@@ -729,6 +729,10 @@ test('floor: a destructive or unreadable migration returns, whatever the flags (
     const x = await go(lane, { branch: name, approvedBy: 'manager', migrationApplied: true });
     assert.equal(x.state, 'returned', name);
     assert.match(x.reason, why, name);
+    // suggestion 2: held for the owner, not a plain return; a manager approval does not cover it
+    assert.equal(x.outcome, 'needs_approval', name);
+    assert.match(x.reason, /^needs owner approval: /, name);
+    assert.equal(x.destructiveMigrations.length, 1, name);
   }
   assert.notEqual(w.main(), before);   // only the two additive branches landed
 });

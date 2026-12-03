@@ -115,6 +115,8 @@ export function reviewCannotEvent(r) {
 // passed --approved-by itself was ignored (approvalRefused) and, told "run integrate request again", went round the queue a second
 // time for the same return (2026-11-28): say who approves and what to do instead.
 function approvalNext(n) {
+  // suggestion 2: a destructive migration waits on the owner's tap; a manager approval does not cover it
+  if (Array.isArray(n.destructiveMigrations) && n.destructiveMigrations.length) return `Only the owner approves a destructive migration, on the dashboard (Integration), for this commit only; --approved-by manager does not cover it. Do not request it again: once approved it is queued by itself. To merge without the owner, make the migration additive.`;
   const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}${deployFlag(n)}`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
@@ -131,12 +133,21 @@ function restartWhen(n, sd, id) {
   return ` Not live until the restart: integrate status ${id} shows "live" with its time.`;
 }
 export function integrationText(r) {
-  const t = stateText(r);
+  const s = stateText(r);
+  const u = s ? unappliedText(r) : '';
+  const t = u ? s.replace(/^[^\n]*/, (l) => `${l}${u}`) : s;
   if (!t || !r.dashboard || t.includes(r.dashboard.text)) return t;
   const [first, ...rest] = t.split('\n');   // the first line is all that `integrate status` and the feed show
   return [`${first} ${r.dashboard.text}`, ...rest].join('\n');
 }
 const hint = (r) => (followUpHint(r.task) ? ` ${followUpHint(r.task)}` : '');
+// suggestion 3: the merge brought migration files the lane never applies; the session applies them (unless the manager attested it)
+const MERGED_STATES = ['merged', 'deployed', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy'];
+export function unappliedText(n) {
+  const f = Array.isArray(n?.unappliedMigrations) ? n.unappliedMigrations : [];
+  if (!f.length || n.alreadyMerged || n.migrationApplied || n.clearedBy || !MERGED_STATES.includes(n.state)) return '';
+  return ` Migration ${f.map(one).join(', ')} merged but NOT applied: the lane never applies migrations. Apply ${f.length > 1 ? 'them' : 'it'} to each database that runs this code, then check.`;
+}
 function stateText(r) {
   if (!r || !isFinal(r.state)) return null;
   const n = normRequest(r);
