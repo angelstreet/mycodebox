@@ -4465,7 +4465,7 @@ function groupRows(rows, key) {
   })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || (y.total - x.total));
 }
 // Burn-rate projection for one quota window: where usage lands at the reset if it keeps this pace.
-const WIN_MIN = { '5h': 300, week: 10080 };
+const WIN_MIN = { '5h': 300, week: 10080, month: 43200 };
 const fmtMin = (m) => { m = Math.max(0, Math.round(m)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
 function paceOf(w) {
   const total = w.minutes || WIN_MIN[w.name];
