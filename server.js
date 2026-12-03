@@ -297,6 +297,9 @@ import { readCloudSessions, cloudBranchLabel } from './cloud-sessions.js';
 import { checkCloudStart, startCloud } from './cloud-launch.js';
 import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
+import { createMinimaxConfig, contextWindowConfig } from './minimax-config.js';
+import { createTokenBudget, budgetConfig } from './token-budget.js';
+import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
@@ -2587,6 +2590,13 @@ const quota = createQuota({
 // Per-session MiniMax calls in the plan's 5h window and the last 24 h, from the ledger (minimax-meter.js); read-only.
 const minimaxMeterConfig = () => { try { return meterConfig(readManagerConfig()); } catch { return meterConfig({}); } };
 const minimaxMeter = createMinimaxMeter({ ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl'), quota: () => quota.get(), config: minimaxMeterConfig, isManager: (n) => loadOwnerHiddenSessions().includes(n) });
+// TASK-287 (owner + manager 2026-12-03): the MiniMax runtime's working context window. The runtime compacts a conversation at
+// floor((window - min(maxOutput, window/4)) * 0.95) — its own GS(). At the model's own 512k limit that trigger is 364,800
+// tokens, so a session spends hundreds of calls at 180-360k of context (intwait read 124.6M tokens over 648 calls on
+// 2026-12-03, lightupodebox 141.5M over 641). At 200k the trigger is 142,500 and the same work costs about half.
+// The runtime drops the key whenever the default model changes, so it is re-asserted at every MiniMax start.
+// manager.json `minimaxContextWindow` sets the window; 0 or 'off' leaves the runtime alone.
+const minimaxConfig = createMinimaxConfig({ file: join(homedir(), '.minimax', 'config.yaml'), value: () => contextWindowConfig(readManagerConfig().minimaxContextWindow) });
 const minimaxToldShare = new Map();   // session -> ms of its last share alert (minimax-meter.js newShareAlerts)
 const minimaxToldPoll = new Map();    // session -> ms of its last poll-share advisory (minimax-meter.js newPollAlerts)
 
@@ -3304,6 +3314,11 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
   }
   if (cmd) {
+    if (agent === 'minimax') {   // the runtime reads its config when it starts: assert the working window before it does
+      const w = await minimaxConfig.ensure().catch((e) => ({ ok: false, error: e.message }));
+      if (w?.changed) console.log(`[createSession] ${real}: minimax context window -> ${w.window}`);
+      else if (w && w.ok === false) console.error(`[createSession] ${real}: minimax context window not set: ${w.error}`);
+    }
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
@@ -5621,7 +5636,19 @@ server.listen(PORT, HOST, async () => {
   const contextAdvisory = createContextAdvisory({ stateDir: STATE_DIR, getSummary: () => usage.get(), record: (e) => managerEvents.record(e),
     startedBy: (n) => (loadManagerSessions().includes(n) ? 'self' : managerOwned(n) ? 'manager' : (sessionMeta.startedBy(n) || history.instances().some((i) => i.name === n)) ? 'owner' : 'unknown'),
     isLive: (n) => !!(latest || lastPolled)?.status?.[n] });
-  const usageTick = () => usage.get().then(() => contextAdvisory.tick()).catch(() => {});   // one small file read per 30 s keeps the status field cheap
+  // TASK-287 (owner + manager 2026-12-03): a token budget per session. Warn at the warn line, park at the park line through
+  // the existing park path (the same one POST /api/sessions/:name/park uses): the pane is closed, the worktree is kept and the
+  // session resumes with `mcode -c`. Nothing did this before: the waste detectors are advisories, the plan is flat and
+  // parking was manual, so intwait read 124.6M tokens in two hours with nothing intervening.
+  const budgetRows = createLedgerTailReader();   // the ledger's last 16 MiB: a day of rows, read once then incrementally
+  const tokenBudget = createTokenBudget({
+    cfg: () => budgetConfig(readManagerConfig().tokenBudget),
+    readRows: () => budgetRows(join(STATE_DIR, 'usage-ledger.jsonl')),
+    park: (name, opts) => parkSession(name, opts),
+    record: (e) => managerEvents.record(e),
+    log: (m) => console.error(m),
+  });
+  const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
   usageTick();
   setInterval(usageTick, 30000);
   // token audit 2026-11-28: after a self-deploy's safe-restart waiter exits, check every unit running the changed code restarted

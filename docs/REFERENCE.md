@@ -2168,6 +2168,38 @@ than 5-minute ones: turn it on per session and compare `cache_write_1h` / `cache
 Note: subscription sessions may already get 1 h automatically (Claude Code's own default); the switch matters most on
 API-key billing (`-b NAME`). Tests: `test/cache-ttl.test.js`.
 
+### Minimax working context window and token budget (TASK-287, owner + manager 2026-12-03)
+
+Two settings that bound what a MiniMax session can cost, from the session-minimax review of 2026-12-03 (intwait read 124.6M
+tokens over 648 calls in two hours, lightupodebox 141.5M over 641).
+
+**The working context window (`minimax-config.js`).** The MiniMax runtime compacts a conversation when its context reaches
+`floor((window - min(maxOutput, window/4)) * 0.95)` (its own `GS()`). At the model's own 512k limit that trigger is 364,800
+tokens, so a session spends hundreds of calls at 180-360k of context before it compacts. `defaultModelContextWindow` in
+`~/.minimax/config.yaml` sets the window: at 200k the trigger is 142,500 and the same work costs about half. The runtime drops
+that key whenever the default model changes, so `createSession` re-asserts it at every MiniMax start (one line of the file,
+edited atomically through `config-write.js`). manager.json `minimaxContextWindow` sets the window (a positive integer, 0 or
+`off` leaves the runtime alone). The value only applies to the runtime-default model: a session that picks a model itself runs
+on the model's own limit again. Tests: `test/minimax-config.test.js`.
+
+**The token budget (`token-budget.js`).** The tokens of one session over a rolling window (the ledger's rows; cached reads
+included, because that is what the plan and the dashboard count). Over the warn line: one `<session>:token-budget-warn` manager
+event per hour. Over the park line: the session is parked through the existing path (the same one `POST /api/sessions/:name/park`
+calls) — the pane is closed, the worktree is kept, the session resumes with `mcode -c`, and the event says so. The park waives the board's
+"working" state (a runaway session is always mid-turn) but nothing else: a park refused for a device lease, an attached
+terminal, a pending question or a running child process stays refused, is reported to the owner, and is retried after the grace.
+The budget never forces a park. The watcher runs on the usage tick (30 s). manager.json `tokenBudget`: `{ warn: 25000000, park: 60000000, windowH: 24, agents: ["minimax"] }`. MiniMax only by
+default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
+to 2026-12-03. Tests: `test/token-budget.test.js`.
+
+**The runtime's own log (`scripts/disk-cleanup.js`).** Two steps for `~/.minimax/v2/sqlite/runtime-state.sqlite`: the
+write-ahead log checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)` — deletes nothing, answers busy instead of waiting when a reader
+holds it) and a history retention that counts the rows older than 30 days and reports what it would reclaim. The policy
+(`scripts/disk-cleanup-policy.json`, key `sqlite`) keeps the deletion off (`retention.apply: false`) until the owner says yes; the
+delete path is tested on a copy of the database. The checkpoint on 2026-12-03 reclaimed 1.89 GB of log (the log was 1.80 GB); the
+retention would reclaim about 915 MB in 123k message rows, and deletes nothing until the owner agrees. Tests:
+`test/disk-cleanup-sqlite.test.js`.
+
 ### Usage view (UI)
 
 The bar-chart icon in the topbar (next to the robot) opens **Usage - API-equivalent**: tabs **Today** (UTC day)
