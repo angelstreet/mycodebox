@@ -80,7 +80,9 @@ test('closeCaller: a local pane cannot close as the owner; it is recorded as its
   assert.deepEqual(closeCaller('owner', found, rec), { by: 'codebox-storage', from: 'codebox-storage', claimed: 'owner' });
   assert.deepEqual(closeCaller('unknown', found, rec), { by: 'codebox-storage', from: 'codebox-storage', claimed: 'unknown' });
   assert.deepEqual(closeCaller('codebox-storage', found, rec), { by: 'codebox-storage', from: 'codebox-storage' }, 'its own name is kept: a starter still closes its child');
-  assert.deepEqual(closeCaller('owner', null, rec), { by: 'owner' }, 'not a local pane (the dashboard over the tailnet): as claimed');
+  assert.deepEqual(closeCaller('owner', null, rec), { by: 'unnamed', claimed: 'owner' }, 'no pane and no owner proof: the claim is not kept');
+  assert.deepEqual(closeCaller('owner', null, rec, { owner: true }), { by: 'owner' }, 'the dashboard over the tailnet');
+  assert.deepEqual(closeCaller('box', null, rec, { sessions: ['box'] }), { by: 'unnamed', claimed: 'box' });
   const v = deleteVerdict({ name: 'zz-close-dirty', by: closeCaller('owner', found, rec).by, facts: { unmerged: true } });
   assert.equal(v.allow, false, 'the owner claim no longer lifts the unmerged-work refusal');
 });

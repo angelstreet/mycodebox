@@ -53,4 +53,11 @@ test('a short note that mentions the confirm is not an answer', () => {
   const q = 'the publish tool asks user_ok: reply "publish-now" to confirm';
   assert.equal(answersConfirm(q, { keys: 'I raised your publish confirm to the owner; wait for them.' }), false);
   assert.equal(answersConfirm(q, { keys: 'confirmed, publish it' }), true);
+  assert.equal(answersConfirm(q, { keys: `yes ${'x'.repeat(100)}` }), true, 'padding does not hide an opening yes');
+  assert.equal(answersConfirm(q, { keys: `I raised it to the owner; wait for them.\n${'x'.repeat(40)}\npublish-now` }), true, 'the confirm word on a later line');
+  assert.equal(answersConfirm(q, { keys: 'I raised it to the owner; wait for them.\nyes' }), true);
+  assert.equal(answersConfirm(q, { keys: '' }), true, 'an empty send presses Enter');
+  assert.equal(answersConfirm(q, { keys: '', enter: false }), false);
+  assert.equal(answersConfirm(q, { key: 'Down' }), true);
+  assert.equal(answersConfirm(q, { key: 'Up' }), true);
 });

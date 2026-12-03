@@ -134,6 +134,14 @@ restart). Without the file no direct connection counts; the journal's `[owner-sc
 dashboard host itself, an SSH port forward or a non-root reverse proxy needs `GHOSTY_OWNER_LOCAL=allow` once the server listens beyond
 loopback or sits behind a proxy, which also lets scripts on that host pass as the owner ([REFERENCE](REFERENCE.md), "Owner proof").
 
+**Who a send is recorded as.** A session on this host is recognised only when it connects straight to the dashboard (loopback or the TLS port):
+the server follows that connection to the tmux pane. The same session going through the Serve HTTPS address is the proxy's connection, so a `by`
+of `owner`, the manager or another session is not kept. The phone and laptop browser are still the owner; nothing has to be set for that.
+Serve adds `Tailscale-User-Login` itself. Those headers count only from the local root proxy, and only when the client is another machine.
+To let a non-browser tailnet client count as the owner, list its login in `$GHOSTY_STATE_DIR/owner-logins.json` (`["<login>"]`) or
+`GHOSTY_OWNER_LOGIN` (comma-separated). A login of this host's own curl never counts. No Serve flag has to change. Do not put another proxy in
+front of the dashboard: a root proxy is what makes the identity headers believable.
+
 ### Alternative: direct Tailscale access
 
 For a simple HTTP dashboard without Serve, bind to the node's actual Tailscale IPv4 address:

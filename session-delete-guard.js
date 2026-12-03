@@ -1,3 +1,5 @@
+import { trustedSender } from './sender-verify.js';
+
 // Who may delete a session, and what a delete is refused for (harness review 2026-11-11, item 1).
 // 14 sessions were closed through DELETE /api/sessions in 5 minutes and nobody could say who: the caller is now recorded
 // (`by`), and a delete of a session that still has an open owner ask, a held lease or unmerged commits is refused unless the
@@ -7,13 +9,17 @@ export const callerOf = (by, header) => {
   return v || 'unknown';
 };
 
-// The `by` a close is recorded and judged with (2026-11-30): a caller found in a local tmux pane cannot take another's name, the
-// owner's included (the same rule as a send, sender-verify.js); with no name it is recorded as its pane's session, not 'unknown'.
-// recorded: sender-verify.js recordedSender. -> { by, from?, claimed? }
-export function closeCaller(claimed, found, recorded) {
-  if (!found) return { by: claimed };
-  const by = claimed === 'unknown' ? found.session : recorded(claimed, found);
-  return { by, from: found.session, ...(by !== claimed ? { claimed } : {}) };
+// The `by` a close is recorded and judged with (2026-11-30, proxy path 2026-12-03): a caller found in a local tmux pane cannot take
+// another's name, the owner's included (the same rule as a send, sender-verify.js); with no name it is recorded as its pane's session,
+// not 'unknown'. With no pane, trustedSender drops an unproven owner, manager or live session. opts are trustedSender's (owner, proxy,
+// sessions, ownerLogins, managers). -> { by, from?, claimed?, via? }
+export function closeCaller(claimed, found, recorded, opts = {}) {
+  if (found?.session) {
+    const by = claimed === 'unknown' ? found.session : recorded(claimed, found);
+    return { by, from: found.session, ...(by !== claimed ? { claimed } : {}) };
+  }
+  const d = trustedSender(claimed, null, opts);
+  return { by: d.by, ...(d.claimed ? { claimed: d.claimed } : {}), ...(d.via ? { via: d.via } : {}) };
 }
 
 // -> { allow, reasons[] }. facts: { openAsk, leases: [ids], unmerged }. startedBy: sessionMeta.startedBy(name).

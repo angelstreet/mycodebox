@@ -9,7 +9,7 @@ const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 const LIVE_MENU = /^\s*[❯›>]\s*\d{1,2}[.)]\s+\S/m;
 // Claude Code's plan approval is a permission prompt in other words ("Would you like to proceed? ❯ 1. Yes, and bypass permissions"; tester-78a9de40a6)
 const PLAN_RE = /Would you like to proceed\?|Yes, and (?:bypass permissions|auto-accept edits|manually approve edits)|No, keep planning/i;
-const ANSWER_MAX = 80;                       // a reply to a confirm is short; a harness note that mentions "approved" is not an answer
+const ANSWER_MAX = 80;                       // a later line this short that opens with an approval is an answer; a long note that only mentions one is not
 const TAIL_LINES = 15;                       // an open prompt sits at the bottom of the pane; one scrolled up was answered
 // the words owner-stop-triage.js reads as a human confirmation (its regex is global, so not shared)
 const CONFIRM_RE = /\b(?:reply|answer|type|send|respond)\s+(?:with\s+)?["'`]?([\w.-]+)["'`]?\s+to\s+confirm\b|\buser_ok\b|\b(?:human|person|owner)(?:'s)?\s+(?:confirm\w*|approval)\b|\bonly (?:from )?(?:a|the) (?:person|human|owner)\b/i;
@@ -22,15 +22,18 @@ export function permissionPrompt(pane = '') {
   return LIVE_MENU.test(tail) && (PERMISSION_RE.test(tail) || PLAN_RE.test(tail)) ? 'a permission prompt' : null;
 }
 
-// Pure: a stop's question (whatever the session's state: a text stop reads 'done') and a send -> true when the send would answer a person-only confirm
+// Pure: a stop's question (whatever the session's state: a text stop reads 'done') and a send -> true when the send would answer a person-only confirm.
+// A long note still goes through when it does not open with an approval and does not contain the confirm word: padding past 80 characters used to hide both.
 export function answersConfirm(question, payload = {}) {
   const q = String(question || '');
   if (!CONFIRM_RE.test(q)) return false;
   const word = q.match(CONFIRM_WORD)?.[1];
-  if (payload.key !== undefined) return true;   // a menu key or Enter on that stop
-  const keys = String(payload.keys || '').trim();
-  if (keys.length > ANSWER_MAX) return false;
-  return AFFIRM.test(keys) || (!!word && new RegExp(`(?:^|\\W)${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\W|$)`, 'i').test(keys));
+  if (payload.key !== undefined) return true;   // a menu key, an arrow or Enter on that stop
+  const keys = String(payload.keys ?? '').trim();
+  if (!keys) return payload.enter !== false;   // an empty send presses Enter, which submits the stop
+  if (word && new RegExp(`(?:^|\\W)${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\W|$)`, 'i').test(keys)) return true;
+  if (AFFIRM.test(keys)) return true;          // the message opens with an approval, however long the rest is
+  return keys.split('\n').some((l) => { const t = l.trim(); return t.length > 0 && t.length <= ANSWER_MAX && AFFIRM.test(t); });
 }
 
 export const personOnlyRefusal = (session, what) => `${session} is at ${what}: only the owner answers it, on the dashboard. Do not answer it for them: `

@@ -107,7 +107,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
-import { localSender, recordedSender } from './sender-verify.js';
+import { localSender, recordedSender, serveProxyIdentity, trustedSender, claimTaken } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
@@ -245,7 +245,7 @@ import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
-import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
+import { ownerPeer, localRule, approvedDevices, peerUids } from './owner-peer.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -1942,12 +1942,41 @@ function fromOwnerScreen(req) {
   }
   return ownerScreens.get(req);
 }
-// The `by` to record for a request that types or relays a note: a caller found in a local pane cannot take another's name.
-// `sender` goes into the journal: `from` = that pane's session, `claimed` = the name it asked for when that was not kept.
+// Tailnet logins that are the owner (phone or laptop). The browser path does not need this: owner-peer.js already
+// counts that screen. A listed login counts only through the real Serve proxy, and never from this host.
+function ownerLoginList() {
+  const fromEnv = String(process.env.GHOSTY_OWNER_LOGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
+  let fromFile = [];
+  try {
+    const j = JSON.parse(readFileSync(join(STATE_DIR, 'owner-logins.json'), 'utf8'));
+    fromFile = (Array.isArray(j) ? j : Array.isArray(j?.logins) ? j.logins : []).map((s) => String(s).trim()).filter(Boolean);
+  } catch { /* no file: the phone browser still counts through owner-peer */ }
+  return [...fromEnv, ...fromFile];
+}
+function proxyOf(req) {
+  const s = req.socket;
+  if (!s) return null;
+  return serveProxyIdentity({ remoteAddress: s.remoteAddress, localAddress: s.localAddress, remotePort: s.remotePort, localPort: s.localPort, headers: req.headers }, { uids: peerUids });
+}
+// Live session names, or null when tmux could not be asked (then no unverified claim is kept).
+async function liveSessionNames() {
+  try {
+    const { stdout } = await exec(TMUX, ['list-panes', '-a', '-F', '#{session_name}']);
+    return [...new Set(stdout.split('\n').map((s) => s.trim()).filter(Boolean))];
+  } catch { return null; }
+}
+// The `by` to record for a request that types, closes or relays a note. A pane is that session. The owner's screen is the owner.
+// Anything else keeps a script label and nothing that already belongs to someone (sender-verify.js trustedSender).
 async function whoSends(req, body) {
   const claimed = senderOf(req.headers, body), found = await localSender(req.socket, { tmux: TMUX });   // while the caller still waits for its answer
-  const by = recordedSender(claimed, found, { managers: loadManagerSessions() });
-  return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
+  const managers = loadManagerSessions();
+  const owner = fromOwnerScreen(req);
+  const proxy = proxyOf(req);
+  const remotePerson = proxy && !proxy.localClient;
+  let sessions = found?.sessions || [];
+  if (!found?.session && !owner && !remotePerson && !claimTaken(claimed, { managers, sessions: [] })) sessions = await liveSessionNames();
+  const decided = trustedSender(claimed, found?.session ? found : null, { managers, owner, proxy, sessions, ownerLogins: ownerLoginList() });
+  return { by: decided.by, sender: { ...(found?.session ? { from: found.session } : {}), ...(decided.claimed ? { claimed: decided.claimed } : {}), ...(decided.via ? { via: decided.via } : {}) } };
 }
 // A permission prompt or a person-only confirm is the owner's: no agent (starter, manager, peer) answers it through the API (person-only.js).
 // What only a person answers in the pane right now (person-only.js): a live permission prompt, or a waiting stop's person-only confirm this send answers
@@ -4222,8 +4251,10 @@ async function handleHttp(req, res) {
       const plan = scrollPlan(body?.dir);
       if (!plan) return json(res, 400, { ok: false, error: 'dir must be up, down, top or bottom' });
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
+      const { by } = await whoSends(req, body);
+      await assertAgentPane(session, by);
+      await guardPersonOnly(req, session, by, { key: 'Down' });   // arrows, PageUp and the wheel all reach the pane; a menu treats them as an answer
       if (!lastSnapshots.get(session)?.alt) return json(res, 409, { ok: false, error: 'pane has scrollback: scroll the terminal' });
-      await assertAgentPane(session, actorOf(body));
       const snap = lastSnapshots.get(session);
       const depth = snap.depth || PANE_LINES;
       const before = await capturePane(session, depth).catch(() => snap.pane);   // fresh: the tick's copy can be up to 1 s old
@@ -4438,8 +4469,12 @@ async function handleHttp(req, res) {
   if (req.method === 'DELETE' && p.startsWith('/api/sessions/')) {
     try {
       // a local pane caller is recorded (and judged) as itself, never as the owner it may claim to be (codebox-storage's test closes, 2026-11-30)
-      const who = closeCaller(callerOf(url.searchParams.get('by'), req.headers['x-ghosty-by']), await localSender(req.socket, { tmux: TMUX }),
-        (c, f) => recordedSender(c, f, { managers: loadManagerSessions() }));
+      const found = await localSender(req.socket, { tmux: TMUX });
+      const managers = loadManagerSessions();
+      const claimedClose = callerOf(url.searchParams.get('by'), req.headers['x-ghosty-by']);
+      const who = found?.session
+        ? closeCaller(claimedClose, found, (c, f) => recordedSender(c, f, { managers }))
+        : closeCaller(claimedClose, null, null, { owner: fromOwnerScreen(req), proxy: proxyOf(req), sessions: await liveSessionNames(), managers, ownerLogins: ownerLoginList() });
       const closing = decodeURIComponent(p.slice('/api/sessions/'.length));
       if (cloudRemote.owns(closing)) {
         if (who.by !== DEFAULT_ACTOR || url.searchParams.get('confirm') !== closing) throw httpError(403, 'only the owner removes a cloud card, with ?confirm=<name>');
@@ -4447,7 +4482,7 @@ async function handleHttp(req, res) {
         return json(res, 200, { ok: true, removed: true, cloud: true });
       }
       return json(res, 200, await killSession(decodeURIComponent(p.slice('/api/sessions/'.length)), url.searchParams.get('confirm'), { by: who.by,
-        meta: { ip: req.socket?.remoteAddress || null, ua: String(req.headers['user-agent'] || '').slice(0, 80), ...(who.from ? { from: who.from } : {}), ...(who.claimed ? { claimed: who.claimed } : {}) } }));
+        meta: { ip: req.socket?.remoteAddress || null, ua: String(req.headers['user-agent'] || '').slice(0, 80), ...(who.from ? { from: who.from } : {}), ...(who.claimed ? { claimed: who.claimed } : {}), ...(who.via ? { via: who.via } : {}) } }));
     }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
@@ -4653,6 +4688,7 @@ async function handleHttp(req, res) {
         return json(res, 200, { ok: true, enqueued: q.id, repo: q.repo, session: item.session });
       }
       await assertAgentPane(item.session, by);   // the same guarded send path as every other owner send
+      await guardPersonOnly(req, item.session, by, { keys: plan.send, enter: true });   // the text is submitted with Enter, which picks the menu row
       const out = await sendKeys(item.session, plan.send, true, { by });
       logSend(item.session, by, { keys: plan.send }, { sender });
       await logRevert({ id, session: item.session, by });

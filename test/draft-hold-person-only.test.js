@@ -14,7 +14,7 @@ const setup = (state) => {
   return { queue, events, hold };
 };
 
-test('at a permission prompt: harness text waits in the queue, keys that pick are refused, Escape and arrows pass, the owner passes', async () => {
+test('at a permission prompt: harness text waits in the queue, every key is refused, the owner passes', async () => {
   const state = { only: 'a permission prompt' };
   const { queue, events, hold } = setup(state);
   const out = await hold.text('s', { by: 'harness', keys: 'integration merged' });
@@ -23,11 +23,13 @@ test('at a permission prompt: harness text waits in the queue, keys that pick ar
   assert.equal(events.at(-1).why, 'permission');
   const auto = await hold.text('s', { keys: 'continue' });   // no `by`: automatic
   assert.equal(auto.held, 'permission');
-  for (const key of ['Enter', '1', '2', 'y', 'Space']) {
+  for (const key of ['Enter', '1', '2', 'y', 'Space', 'Escape', 'Up', 'Down', 'Left', 'Right', 'C-c']) {
     await assert.rejects(hold.key('s', key, 'manager'), (e) => e.status === 409 && e.reason === 'a permission prompt' && /only the owner answers/.test(e.message), key);
   }
   await assert.rejects(hold.key('s', 'Enter'), /permission prompt/);   // quota-resume and other automatic keys
-  for (const key of ['Escape', 'Up', 'Down', 'C-c']) await hold.key('s', key, 'manager');
+  state.only = null;
+  for (const key of ['Escape', 'Up', 'Down', 'C-c']) await hold.key('s', key, 'manager');   // a draft, not a menu: these do not submit it
+  state.only = 'a permission prompt';
   await assert.rejects(hold.text('s', { by: 'manager', keys: '' }), /permission prompt/, 'a bare Enter');
   await assert.rejects(hold.text('s', { by: 'manager', keys: 'x', queueId: 'q1' }), (e) => e.reason === 'a permission prompt', 'the queue keeps its entry');
   assert.equal(await hold.text('s', { by: 'owner', keys: '1' }), null);

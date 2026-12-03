@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { BROWSER_UA } from './helpers/dashboard.js';
-import { localSender, recordedSender } from '../sender-verify.js';
+import { localSender, recordedSender, serveProxyIdentity, trustedSender } from '../sender-verify.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +29,36 @@ test('a caller found in a pane never gets another name; script labels and its ow
   const mgr = { ...found, session: 'manager' };
   assert.equal(as('manager-agent', mgr), 'manager-agent');
   assert.equal(as('owner', mgr), 'manager', 'the manager is not the owner either');
-  assert.equal(as('owner', null), 'owner', 'unverified callers keep their claim');
+  assert.equal(as('owner', null), 'owner', 'recordedSender does not judge a missing pane; trustedSender does');
+});
+
+test('an unproven claim cannot be the owner, the manager or a live session, on any path', () => {
+  const pane = { session: 'demo-work', sessions: ['demo-work', 'box'] };
+  const phone = { login: 'Owner@Example.com', localClient: false };
+  const own = () => ['192.0.2.2'];
+  const root = () => [0];
+  const proxy = (headers, uids = root) => serveProxyIdentity({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 4000, localPort: 7777, headers }, { uids, own });
+  assert.deepEqual(proxy({ 'tailscale-user-login': 'Owner@Example.com', 'x-forwarded-for': '198.51.100.9' }), { login: 'Owner@Example.com', localClient: false });
+  assert.equal(proxy({ 'tailscale-user-login': 'Owner@Example.com', 'x-forwarded-for': '198.51.100.9' }, () => [1000]), null, 'a user process that sets the header is not Serve');
+  assert.equal(proxy({ 'x-forwarded-for': '198.51.100.9' }), null, 'no login header');
+  assert.equal(proxy({ 'tailscale-user-login': 'Owner@Example.com' }, root).localClient, true, 'no forwarded client: treat as this host');
+  const here = proxy({ 'tailscale-user-login': 'Owner@Example.com', 'x-forwarded-for': '192.0.2.2' });
+  assert.equal(here.localClient, true, 'the Serve URL from this host is not a tailnet user');
+  assert.deepEqual(trustedSender('owner', null, { proxy: here, ownerLogins: ['owner@example.com'], sessions: ['box'] }), { by: 'unnamed', claimed: 'owner' });
+  assert.deepEqual(trustedSender('box', null, { proxy: here, sessions: ['box'] }), { by: 'unnamed', claimed: 'box' });
+  assert.deepEqual(trustedSender('manager-agent', null, { proxy: here, managers: ['manager'], sessions: ['box'] }), { by: 'unnamed', claimed: 'manager-agent' });
+  assert.deepEqual(trustedSender('manager-watch', null, { proxy: here, sessions: ['box'] }), { by: 'manager-watch' });
+  assert.deepEqual(trustedSender('owner', null, { proxy: phone, ownerLogins: ['owner@example.com'] }), { by: 'owner', via: 'Owner@Example.com' });
+  assert.deepEqual(trustedSender('box', null, { proxy: phone, ownerLogins: ['owner@example.com'], sessions: ['box'] }), { by: 'owner', via: 'Owner@Example.com', claimed: 'box' });
+  assert.deepEqual(trustedSender('owner', null, { proxy: { login: 'guest@example.com', localClient: false }, ownerLogins: ['owner@example.com'] }), { by: 'ts:guest@example.com', via: 'guest@example.com', claimed: 'owner' });
+  assert.deepEqual(trustedSender('owner', null, { sessions: ['box'] }), { by: 'unnamed', claimed: 'owner' }, 'loopback or the TLS port, no pane and no owner screen');
+  assert.deepEqual(trustedSender('box', null, { sessions: ['box'] }), { by: 'unnamed', claimed: 'box' });
+  assert.deepEqual(trustedSender('mac:laptop', null, { sessions: [] }), { by: 'unnamed', claimed: 'mac:laptop' });
+  assert.deepEqual(trustedSender('manager-watch', null, { sessions: ['box'] }), { by: 'manager-watch' });
+  assert.deepEqual(trustedSender('manager-watch', null, { sessions: null }), { by: 'unnamed', claimed: 'manager-watch' }, 'tmux could not be listed');
+  assert.deepEqual(trustedSender('owner', null, { owner: true }), { by: 'owner' }, 'the phone browser');
+  assert.equal(trustedSender('owner', pane, { owner: true, proxy: phone, ownerLogins: ['owner@example.com'] }).by, 'demo-work', 'a pane wins over every header');
+  assert.equal(trustedSender('manager-agent', { session: 'manager', sessions: ['manager'] }, { managers: ['manager'] }).by, 'manager-agent');
 });
 
 test('only a loopback caller with a pane above it is found; any failure leaves it unverified', async () => {
@@ -92,11 +121,27 @@ test('server: a note sent from inside a pane is recorded under that session, wha
     const r = request(`${url}/api/send/box`, { method: 'POST', headers: { 'content-type': 'application/json' } }, (res) => { let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => done(JSON.parse(t))); });
     r.on('error', fail); r.end(JSON.stringify({ keys: 'outside any pane', by: 'owner' }));
   });
-  assert.equal(direct.claimed, undefined);
+  assert.deepEqual([direct.by, direct.claimed], ['unnamed', 'owner'], JSON.stringify(direct));
+  const ask = (body, extra = {}) => new Promise((done, fail) => {
+    const r = request(`${url}/api/send/box`, { method: 'POST', headers: { 'content-type': 'application/json', ...extra } }, (res) => { let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => done(JSON.parse(t))); });
+    r.on('error', fail); r.end(JSON.stringify(body));
+  });
+  const dash = await ask({ keys: 'from the local dashboard' }, { origin: url, 'user-agent': BROWSER_UA });
+  assert.equal(dash.claimed, undefined, JSON.stringify(dash));
+  const spoof = await ask({ keys: 'spoofed login', by: 'owner' }, { 'tailscale-user-login': 'owner@example.com', 'x-forwarded-for': '203.0.113.50' });
+  assert.notEqual(spoof.by, 'owner', JSON.stringify(spoof));
+  const asBox = await ask({ keys: 'as the other session', by: 'box' });
+  assert.deepEqual([asBox.by, asBox.claimed], ['unnamed', 'box'], JSON.stringify(asBox));
+  const label = await ask({ keys: 'a detached label', by: 'manager-watch' });
+  assert.equal(label.claimed, undefined, JSON.stringify(label));
   await sleep(500);
   const sends = readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((e) => e.type === 'send');
   const seen = sends.map((e) => [e.text, e.by, e.from || null, e.claimed || null]);
   assert.deepEqual(seen.find((s) => s[0] === 'a note to many'), ['a note to many', 'sender', 'sender', 'owner'], JSON.stringify(seen));
   assert.deepEqual(seen.find((s) => s[0] === 'a label stays'), ['a label stays', 'demo-watch', 'sender', null]);
-  assert.deepEqual(seen.find((s) => s[0] === 'outside any pane'), ['outside any pane', 'owner', null, null]);
+  assert.deepEqual(seen.find((s) => s[0] === 'outside any pane'), ['outside any pane', 'unnamed', null, 'owner']);
+  assert.deepEqual(seen.find((s) => s[0] === 'from the local dashboard'), ['from the local dashboard', 'owner', null, null]);
+  assert.deepEqual(seen.find((s) => s[0] === 'as the other session'), ['as the other session', 'unnamed', null, 'box']);
+  assert.deepEqual(seen.find((s) => s[0] === 'a detached label'), ['a detached label', 'manager-watch', null, null]);
+  assert.notEqual(seen.find((s) => s[0] === 'spoofed login')?.[1], 'owner');
 });

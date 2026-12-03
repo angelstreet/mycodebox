@@ -120,6 +120,8 @@ test('server wiring: every route that types for a request names its sender with 
     ['send-many', /async function sendMany\([^\n]*\n\s*const \{ by, sender \} = await whoSends\(req, payload\);/],
     ['mockup objection', /mockups\.object\(mo\[1\], \{ by: \(await whoSends\(req, b\)\)\.by \}\)/],
     ['revert', /const \{ by, sender \} = await whoSends\(req, b\);\n\s*const item = await decidedItem/],
+    ['revert menu', /await assertAgentPane\(item\.session, by\);[^\n]*\n\s*await guardPersonOnly\(req, item\.session, by/],
+    ['scroll menu', /p\.startsWith\('\/api\/scroll\/'\)\) \{[\s\S]{0,700}?await guardPersonOnly\(req, session, by/],
     ['voice', /voice\.route\([^\n]*owner: fromOwnerScreen\(req\)/],
     ['direct connections need an approved device', /ownerPeer\([^\n]*approved: approvedDevices\(join\(STATE_DIR, 'owner-devices\.json'\)\)/],
     ['voice proof starts from the dashboard headers', /function fromOwnerScreen\(req\) \{[\s\S]{0,200}?if \(fromDashboard\(req\.headers\)\)/],

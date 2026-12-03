@@ -448,9 +448,15 @@ For a request from this machine (any 127/8 address, `::1` or one of its own inte
 cannot be recorded as `owner`, `unnamed`, a `mac:` session or another live session, and only a configured manager session can be
 `manager-agent`: it is recorded under its own session name (the reply carries `by` and `claimed`), so copied browser headers no longer count
 as the owner's screen. Its own name and script labels (`manager-watch`) stay. The journal's `send` / `send-queued` line has `from` (the found
-session) and `claimed` (when replaced). **Not verified, the claim is kept:** the browser through the tailnet proxy, services, a detached job
-(no pane above it), another box, a local process that goes through the tailnet serve URL or another proxy, a client that hangs up before the answer, the name of a
-session that is no longer live, and any failure of `ss` / `tmux`. It is attribution, not authentication.
+session) and `claimed` (when replaced). **A claim is not proof** (2026-12-03, bug-2711fe4a). With no pane, the name is kept only when something else proves it:
+the owner's screen (below), or a `Tailscale-User-Login` on a connection whose peer uid is root and whose forwarded client is not this host.
+A listed login (`$GHOSTY_STATE_DIR/owner-logins.json`, a JSON array, or `GHOSTY_OWNER_LOGIN`) is the owner; any other tailnet login is recorded as
+`ts:<login>`, never as `owner` and never as a session. A session on this host that uses the Serve URL is that proxy's connection, so it is not a pane
+and not the owner: `owner`, `manager-agent`, a `mac:` name or a live session name becomes `unnamed` (the reply and the journal keep `claimed`).
+A script label (`manager-watch`) stays. The same rule is the close on `DELETE /api/sessions`. The phone and laptop browser are unchanged: they are the
+owner's screen, and they do not need `owner-logins.json`. A plain loopback install is unchanged for a real browser. Root on this box can still pretend
+to be the proxy. A per-session token is not used: every session runs as the same user and could read it. If `ss` / `tmux` cannot list sessions, no
+unverified claim is kept. A name of a session that is no longer live is not someone else's.
 
 **Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup
 objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
@@ -467,8 +473,8 @@ approved device (it is recognised by its address alone), a program editing the s
 `unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
 `unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
 view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
-and gets 409 while the box holds unsent text. There is no login: a program that the check above cannot place in a session, and that copies both
-headers or sends `by:"owner"`, still passes as the owner for the hold. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
+and gets 409 while the box holds unsent text. There is no login: a program the owner-screen check counts (a plain loopback install, or a root proxy
+forwarding another machine) still passes as the owner. A `by: "owner"` alone does not: it is recorded as `unnamed` and the hold applies. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
 cancels a held `/exit` and exits 3 (nothing restarted: delivered later it would end the manager with nothing to relaunch it); a held nudge or
 kickoff stays queued. The open-suggestions note is never appended to a bare `/exit` or `/quit`.
 Paths that type with tmux itself check too:
@@ -3868,19 +3874,21 @@ STATUS table.
 - **Floor** (`STARTER_FLOOR`, in `starterRule` and the typed ask): a starter never answers a person-only confirm (`user_ok`) or a hard-floor item
   (money, customers, publishing, credentials, data deletion, a physical action) for the session it started; it raises it to the owner from its own
   session (`scripts/manager-ask.js --source <child>` or its own needs-owner line).
-  Enforced in code (suggestion 1, 2026-11-30, `person-only.js`): `POST /api/send/<s>` and `/api/send-many` answer 409 to anyone but the owner's
-  dashboard while the pane shows a live CLI permission menu (the cursor on option 1 plus the `stall.js` `PERMISSION_RE` words, in the last 15
-  lines, colour escapes stripped; the plan approval "Would you like to proceed? 1. Yes, and bypass permissions" counts too), or while the open
-  stop asks a person-only confirm (user_ok, "type X to confirm", a human's approval) and the send would answer it (a key, a reply of at most 80
-  characters that opens with an approval, or the confirm word); a plain note still goes through. "Open stop" is any state but `working`: a
-  `needs-owner` / `needs-manager` text stop reads `done` (tester reopen, 2026-11-30). A script on `POST /api/voice/answer` (no owner headers)
-  gets the same 409. Each refusal is a `send-refused` event in `stalls.jsonl`.
+  Enforced in code (suggestion 1, 2026-11-30, `person-only.js`): `POST /api/send/<s>`, `/api/send-many`, `/api/scroll/<s>` and a "Decided for you"
+  revert answer 409 to anyone but the owner's dashboard while the pane shows a live CLI permission menu (the cursor on a numbered option plus the
+  `stall.js` `PERMISSION_RE` words, in the last 15 lines, colour escapes stripped; the plan approval "Would you like to proceed? 1. Yes, and bypass
+  permissions" counts too), or while the open stop asks a person-only confirm (user_ok, "type X to confirm", a human's approval) and the send would
+  answer it (any key, including arrows, Escape and Enter; an empty send, which presses Enter; a message that opens with an approval; the confirm
+  word anywhere, however long the rest is; a later short line that opens with an approval). A plain note still goes through. "Open stop" is any
+  state but `working`: a `needs-owner` / `needs-manager` text stop reads `done` (tester reopen, 2026-11-30). A script on `POST /api/voice/answer`
+  (no owner headers) gets the same 409. Each refusal is a `send-refused` event in `stalls.jsonl`.
   The server's own typing (lane results, harness notes, the manager's sends, quota resume) goes through the draft hold (`draft-hold.js`,
   suggestion 4): at a permission prompt its text waits in the send queue (`send-queued`, `why: permission`) and is typed once the prompt is gone;
-  a key that would pick an option is refused (`send-key-refused`); a person-only confirm is never typed by it, not even later.
+  every key is refused (`send-key-refused`), arrows and Escape included, because they move the cursor or dismiss the menu; a person-only confirm
+  is never typed by it, not even later. With no prompt, Escape, arrows and Ctrl-C still pass a draft (they do not submit it).
   A live menu counts with the cursor on **any** numbered option (`LIVE_MENU` in `person-only.js`; tester reopen, 2026-11-30: with the cursor moved to
   option 2 the prompt read as no prompt, so an automatic answer and a peer's send were typed into it).
-- **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
+- **Limits:** the recorded sender is the pane, the owner's screen, or a proven tailnet login (`sender-verify.js`); a bare `by` is not. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)
 

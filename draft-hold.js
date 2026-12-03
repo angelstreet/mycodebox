@@ -6,9 +6,9 @@ const ANON = 'automatic';
 // keys that submit the box or change its text; the others (Escape, arrows, C-c) never send a draft
 const SUBMITS_OR_TYPES = (key) => ['Enter', 'Space', 'BSpace'].includes(key) || String(key).length === 1;
 
-// The same hold covers what only a person answers (suggestion 4 of T-261130-560255, person-only.js): at a live permission prompt a key that would
-// pick an option is refused and text is parked until the prompt is gone (its Enter would pick "Yes"); a send that would answer a person-only
-// confirm is refused outright. /api/send refuses agents earlier; this is every other automatic sender (manager answers, harness notes, the lane).
+// The same hold covers what only a person answers (suggestion 4 of T-261130-560255, person-only.js): at a live permission prompt every key is
+// refused (arrows move the cursor, Escape dismisses the menu, Enter picks the row) and text is parked until the prompt is gone; a send that
+// would answer a person-only confirm is refused outright. /api/send refuses agents earlier; this is every other automatic sender.
 const refuse = (what, reason = 'draft') => Object.assign(new Error(reason === 'draft' ? `a person's unsent text is in the input box: ${what}` : `the session is at ${reason}, which only the owner answers: ${what}`), { status: 409, reason });
 const CONFIRM = 'a person-only confirm';
 
@@ -42,12 +42,14 @@ export function createDraftHold({ hasDraft, queue, log = () => {}, personOnly = 
       return { ok: true, queued: true, held: why, id: entry.id, session, pending: queue.pending(session) };
     },
     async key(session, key, by = null) {
-      if (by === OWNER || !SUBMITS_OR_TYPES(key)) return;
+      if (by === OWNER) return;
+      // At a permission prompt every key answers it: arrows move the cursor, Escape dismisses it, Enter picks the row under the cursor.
       const only = await personOnly(session, { key });
       if (only) {
         log({ type: 'send-key-refused', session, by: by || ANON, key: String(key), why: only });
         throw refuse(`${key} not pressed`, only);
       }
+      if (!SUBMITS_OR_TYPES(key)) return;   // a draft is not sent by Escape, arrows or C-c
       if (!(await hasDraft(session))) return;
       log({ type: 'send-key-refused', session, by: by || ANON, key: String(key), why: 'draft' });
       throw refuse(`${key} not pressed`);

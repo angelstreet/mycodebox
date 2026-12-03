@@ -1,5 +1,6 @@
-// Through the real server: no agent answers a session's permission prompt or person-only confirm through /api/send or /api/send-many; the owner's
-// dashboard still does (person-only.js, suggestion 1 of T-261130-560255). One stand-in agent pane on an isolated tmux socket shows a CLI permission menu.
+// Through the real server: no agent answers a session's permission prompt or person-only confirm through /api/send, /api/send-many or /api/scroll;
+// the owner's dashboard still does (person-only.js). The stand-in wipes tmux scrollback (\033[3J): a plain `clear` leaves the menu and the
+// "esc to interrupt" line in the history, so the prompt never counts as gone and the turn never counts as stopped.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -30,7 +31,7 @@ test('server: a permission prompt is answered by the owner\'s dashboard only; an
   const kidLog = join(base, 'kid.log'), flag = join(base, 'menu');
   // the stand-in agent: while the flag file exists it shows a permission menu, else a plain input box; it logs what is typed into it
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
-draw() { clear; if [ "$(cat "${flag}" 2>/dev/null)" = plan ]; then printf 'Here is the plan:\\n  1. change the walk\\n\\n Would you like to proceed?\\n\\n ❯ 1. Yes, and bypass permissions\\n   2. Yes, and manually approve edits\\n   3. No, keep planning\\n'; elif [ -e "${flag}" ]; then printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh --prod\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. Yes, and don'"'"'t ask again for ./deploy.sh commands\\n   3. No, and tell Claude what to do differently (esc)\\n'; else printf '● Ready.\\n\\n──────────────\\n❯ \\n──────────────\\n  ⏵⏵ bypass permissions on\\n'; fi; }
+draw() { printf '\\033[H\\033[2J\\033[3J'; if [ "$(cat "${flag}" 2>/dev/null)" = plan ]; then printf 'Here is the plan:\\n  1. change the walk\\n\\n Would you like to proceed?\\n\\n ❯ 1. Yes, and bypass permissions\\n   2. Yes, and manually approve edits\\n   3. No, keep planning\\n'; elif [ -e "${flag}" ]; then printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh --prod\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. Yes, and don'"'"'t ask again for ./deploy.sh commands\\n   3. No, and tell Claude what to do differently (esc)\\n'; else printf '● Ready.\\n\\n──────────────\\n❯ \\n──────────────\\n  ⏵⏵ bypass permissions on\\n'; fi; }
 draw
 while IFS= read -r line; do printf '%s\\n' "$line" >> "$1"; draw; done
 `);
@@ -54,10 +55,18 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$1"; draw; done
   const dashboard = { origin: url, 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) test' };
 
   // the menu is up: its starter, the manager and a peer are refused, by key or by text, on both routes; nothing reaches the pane
-  for (const body of [{ key: '1', by: 'lead' }, { keys: 'yes', by: 'lead' }, { keys: '2', by: 'manager-agent' }, { key: 'Enter', by: 'some-peer' }]) {
+  for (const body of [{ key: '1', by: 'lead' }, { keys: 'yes', by: 'lead' }, { keys: '2', by: 'manager-agent' }, { key: 'Enter', by: 'some-peer' },
+    { key: 'y', by: 'lead' }, { key: 'Up', by: 'lead' }, { key: 'Down', by: 'lead' }, { key: 'Left', by: 'lead' }, { key: 'Escape', by: 'lead' },
+    { keys: '1', enter: false, by: 'lead' }, { keys: '\u001b[B', enter: true, by: 'lead' }]) {
     const r = await post('/api/send/kid', body);
     assert.equal(r.status, 409, JSON.stringify(body)); assert.match(r.body.error, /^kid is at a permission prompt: only the owner answers it/);
   }
+  const arrows = await post('/api/send-many', { sessions: ['kid'], key: 'Down', by: 'lead' });
+  assert.equal(arrows.body.results?.[0]?.ok, false, JSON.stringify(arrows.body));
+  assert.match(arrows.body.results[0].error, /permission prompt/);
+  const scroll = await post('/api/scroll/kid', { dir: 'down', by: 'lead' });
+  assert.equal(scroll.status, 409, JSON.stringify(scroll.body));
+  assert.match(scroll.body.error, /permission prompt/);
   const many = await post('/api/send-many', { sessions: ['kid', 'lead'], keys: 'yes', by: 'manager-agent' });
   assert.ok(many.body.results, JSON.stringify(many));
   assert.deepEqual(many.body.results.map((x) => [x.session, x.ok === false]), [['kid', true], ['lead', true]]);
@@ -76,7 +85,8 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$1"; draw; done
   assert.match(typed(), /owner says yes/);
   // the menu is gone: the starter's note goes through
   rmSync(flag); await post('/api/send/kid', { keys: 'redraw' }, dashboard); await sleep(800);
-  assert.equal((await post('/api/send/kid', { keys: 'carry on with the tests', by: 'lead' })).status, 200);
+  const carry = await post('/api/send/kid', { keys: 'carry on with the tests', by: 'lead' });
+  assert.equal(carry.status, 200, JSON.stringify(carry.body));
   for (let i = 0; i < 20 && !typed().includes('carry on'); i++) await sleep(250);
   assert.match(typed(), /carry on with the tests/);
   // the plan approval is a permission prompt too (tester-78a9de40a6: "yes" by lead went through)
@@ -107,7 +117,7 @@ menu() { printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh 
 if [ "$2" = lead ]; then
   shown=
   while true; do
-    if [ -e "${flag}" ]; then [ "$shown" = menu ] || { clear; menu; shown=menu; }; else [ "$shown" = box ] || { clear; box; shown=box; }; fi
+    if [ -e "${flag}" ]; then [ "$shown" = menu ] || { printf '\\033[H\\033[2J\\033[3J'; menu; shown=menu; }; else [ "$shown" = box ] || { printf '\\033[H\\033[2J\\033[3J'; box; shown=box; }; fi
     if read -r -t 0.5 line; then printf '%s\\n' "$line" >> "$1"; fi
   done
 fi
@@ -115,9 +125,9 @@ box
 while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
-  clear
+  printf '\\033[H\\033[2J\\033[3J'
   for i in 1 2 3 4; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
-  clear
+  printf '\\033[H\\033[2J\\033[3J'
   printf '● Turn over.\\n\\n  STATUS: needs-owner: which of the two layouts should I keep?\\n\\n✻ Crunched for 3s\\n\\n'
   box
 done
@@ -174,9 +184,9 @@ while read -r line; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
   case "$line" in start*|next*) ;; *) continue;; esac
-  n=$((n+1)); clear
+  n=$((n+1)); printf '\\033[H\\033[2J\\033[3J'
   for i in 1 2 3 4; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
-  clear
+  printf '\\033[H\\033[2J\\033[3J'
   if [ $n = 1 ]; then w=needs-owner; else w=needs-manager; fi
   printf '● Ready to publish.\\n\\n  STATUS: %s: the publish tool asks user_ok: reply "publish-now" to confirm\\n\\n✻ Crunched for 3s\\n\\n' $w
   box
@@ -204,7 +214,8 @@ done
   for (const [turn, kind] of [['start', 'needs-owner'], ['next', 'needs-manager']]) {
     assert.equal((await post('/api/send/kid', { keys: turn }, dashboard)).status, 200);
     const r = await stopOn(kind);
-    for (const body of [{ keys: 'yes', by: 'manager-agent' }, { keys: 'publish-now', by: 'manager-agent' }, { keys: 'yes', by: 'lead' }, { key: '1', by: 'lead' }]) {
+    for (const body of [{ keys: 'yes', by: 'manager-agent' }, { keys: 'publish-now', by: 'manager-agent' }, { keys: 'yes', by: 'lead' }, { key: '1', by: 'lead' },
+      { keys: '', by: 'lead' }, { keys: `yes ${'x'.repeat(100)}`, by: 'lead' }, { keys: 'I raised it.\npublish-now', by: 'lead' }, { key: 'Down', by: 'lead' }, { key: 'Enter', by: 'lead' }]) {
       const out = await post('/api/send/kid', body);
       assert.equal(out.status, 409, `${kind} (${r.state}) ${JSON.stringify(body)} -> ${JSON.stringify(out.body)}`);
       assert.match(out.body.error, /person-only confirm: only the owner answers it/);
