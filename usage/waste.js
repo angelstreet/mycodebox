@@ -56,8 +56,8 @@ export function buildWaste(records, now, opts = {}, accountMap = {}) {
   const perAccount = {}, bySession = new Map(), hourly = new Map();
   for (const r of rows) {
     const c = ctxOf(r), acc = accountOfRow(r, accountMap);
-    const pa = perAccount[acc] || (perAccount[acc] = { turns: 0, context: 0, cost: 0, cacheWrite: 0, subagentContext: 0 });
-    pa.turns++; pa.context += c; pa.cost += costOf(r); pa.cacheWrite += writeOf(r); if (r.subagent) pa.subagentContext += c;
+    const pa = perAccount[acc] || (perAccount[acc] = { turns: 0, context: 0, cost: 0, cacheWrite: 0, cacheRead: 0, subagentContext: 0 });
+    pa.turns++; pa.context += c; pa.cost += costOf(r); pa.cacheWrite += writeOf(r); pa.cacheRead += r.usage?.cache_read || 0; if (r.subagent) pa.subagentContext += c;
     const hk = `${Math.floor(r.ts / H)}|${acc}`;
     const h = hourly.get(hk) || { hour: Math.floor(r.ts / H) * H, account: acc, turns: 0, context: 0, cost: 0 };
     h.turns++; h.context += c; h.cost += costOf(r); hourly.set(hk, h);
