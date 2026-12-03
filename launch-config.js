@@ -12,6 +12,7 @@ export function launchConfig(env = process.env) {
       minimax: env.AGENT_CMD_MINIMAX ?? 'PATH=$HOME/.local/node-v24.21.0-linux-x64/bin:$PATH mcode',
       // OpenRouter, free models only; the script reads the key, so it never shows on the command line (scripts/opencode-agent).
       opencode: env.AGENT_CMD_OPENCODE ?? OPENCODE_LAUNCHER,
+      openrouter: env.AGENT_CMD_OPENROUTER ?? fileURLToPath(new URL('./scripts/openrouter-agent', import.meta.url)),
       bash: env.AGENT_CMD_BASH ?? '',
     },
   };
