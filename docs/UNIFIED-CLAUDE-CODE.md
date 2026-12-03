@@ -109,7 +109,7 @@ owner has authorized their metered use.
 - **Frontend**: the selector is enabled by the live registry; deployed desktop/phone evidence and automatic graphical
   review have not been recorded for this acceptance task.
 - **Manager, judges and batch sessions** are not migrated.
-- **Automatic seat choice** for new sessions is planned, not built: [TASK-285](tasks/TASK-285-auto-router.md).
+- **Automatic seat choice** for new sessions is planned, not built: [TASK-286](tasks/TASK-286-auto-router.md).
 
 ## Tests
 
