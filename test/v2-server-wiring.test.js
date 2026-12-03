@@ -348,14 +348,14 @@ test('integrate hook: an unreachable remote is a note (no effect recorded, bound
   assert.equal(effects.length, before, 'no effect recorded for an unreachable remote');
 });
 
-test('session history: dashboard create/kill, manager tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000 }, async () => {
+test('session history: dashboard create/kill, host tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000 }, async () => {
   const w = world();
   const s = await boot(w);
   const histFile = path.join(w.state, 'session-history.jsonl');
   const recs = () => (fs.existsSync(histFile) ? fs.readFileSync(histFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   try {
-    // The tick records the fixture tmux session first seen as the manager's (no opener).
-    await until(() => recs().some((r) => r.name === 'wiring-fixture' && r.started_by === 'manager'), 15_000, () => s.log());
+    // The tick records the fixture tmux session first seen as 'host' (no opener).
+    await until(() => recs().some((r) => r.name === 'wiring-fixture' && r.started_by === 'host'), 15_000, () => s.log());
     // Dashboard create (agent bash = no command) and kill.
     const c = await s.api('POST', '/api/sessions', { name: 'hist-dash', agent: 'bash', cwd: path.join(w.base, 'home') });
     assert.equal(c.status, 200, JSON.stringify(c.body));

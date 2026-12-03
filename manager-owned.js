@@ -15,7 +15,7 @@ import { createSessionHistory } from './session-history.js';
 export const MANAGER_ACTOR = 'manager-agent';   // `by` of the manager's own sends
 export const MANAGER_NAMES = ['mm-manager', 'manager'];
 const OWNER_STARTS = new Set(['owner', 'dashboard', 'v2']);
-const NO_ANSWER = new Set(['', 'unknown', 'cbsession']);   // the starter was not recorded: manager-children.jsonl may know it
+const NO_ANSWER = new Set(['', 'unknown', 'cbsession', 'host']);   // the starter was not recorded ('host' = the tick saw it first): manager-children.jsonl may know it
 const STALE_MS = 86400e3;   // a manager-children line this much older than the running instance belongs to an earlier session of that name
 
 // manager-children.jsonl is written by hand by the manager: {name|session|id, started|at|ts?}. -> Map(name -> newest time or null)

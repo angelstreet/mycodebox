@@ -1,5 +1,5 @@
 // Round 6b (live defect 2026-10-14): after PR #4 went live, sessions that existed before the restart were first seen
-// (started_by manager) at the restart and showed 0 turns although the ledger held their whole history; sessions that
+// (started_by host) at the restart and showed 0 turns although the ledger held their whole history; sessions that
 // ended before history existed did not appear at all. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ function world() {
   const view = createHistoryView({ history: h, ledgerFile: ledger, now: () => t });
   return { dir, ledger, h, view, add: (r) => fs.appendFileSync(ledger, JSON.stringify(r) + '\n'), tick: (ms) => { t += ms; } };
 }
-const start = (h, name, ts, o = {}) => h.append({ kind: 'session.started', name, provider: 'claude', model: null, cwd: `/w/${name}`, started_by: 'manager', prompt_ref: null, handover_ref: null, ts, ...o });
+const start = (h, name, ts, o = {}) => h.append({ kind: 'session.started', name, provider: 'claude', model: null, cwd: `/w/${name}`, started_by: 'host', prompt_ref: null, handover_ref: null, ts, ...o });
 
 test('a first-seen session starts at its earliest ledger turn and counts every turn of its label', async () => {
   const w = world();

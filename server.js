@@ -1246,7 +1246,7 @@ function flagUnownedSession(name) {
   const tag = inst?.tmux_created ?? inst?.start ?? null;
   if (unownedFlagged.get(name) === tag) return;
   unownedFlagged.set(name, tag);
-  try { sessionMeta.setStartedBy(name, 'manager'); } catch (e) { console.error('[unowned] setStartedBy', e.message); }   // the manager's close passes the delete guard (by=manager === startedBy)
+  try { if (!sessionMeta.startedBy(name)) sessionMeta.setStartedBy(name, 'host'); } catch (e) { console.error('[unowned] setStartedBy', e.message); }   // the manager's close passes the delete guard; never override a recorded starter
   managerEvents.record({
     key: `unowned:${name}:${tag}`,
     title: `${name} was opened outside the harness (no opener recorded)`,
@@ -2896,13 +2896,13 @@ async function pollOnce() {
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
     // The opener the tick reads: the tmux option @ghosty_parent, else the opener already recorded in sessions.json (set by
-    // cbsession / the dashboard). A session whose opener is known is never adopted as the manager's: the manager is only the
-    // fallback for a session with no opener at all (owner 2026-12-03: never 'unknown'). Without this, the tick overwrote a
-    // recorded starter (e.g. startedBy 'lead') with 'manager' and every starter-routed stop went to the manager instead.
+    // cbsession / the dashboard). A session whose opener is known is never adopted: the manager is only the fallback for a
+    // session with no opener at all (owner 2026-12-03: never 'unknown'). 'host'/'unknown'/'manager' are the tick's own or
+    // legacy markers, not a real opener.
     const openerOf = new Map(sessions.map((x) => {
       if (x.parent) return [x.name, x.parent];
       const sb = sessionMeta.startedBy(x.name);
-      return [x.name, sb && sb !== 'unknown' && sb !== 'manager' ? sb : null];
+      return [x.name, sb && sb !== 'host' && sb !== 'unknown' && sb !== 'manager' ? sb : null];
     }));
     history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: openerOf.get(k) ?? null }])), { skip: historyStarting })
       .then((r) => {
@@ -3182,7 +3182,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
-  try { await exec(TMUX, ['set-option', '-t', `=${real}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // the opener the tick reads (a dashboard start is the owner)
+  try { await exec(TMUX, ['set-option', '-t', `=${real}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
@@ -4412,7 +4412,7 @@ async function handleHttp(req, res) {
         const name = `login-${m[1]}`.slice(0, 40).replace(/[.:]/g, '_');
         if (await sessionExists(name)) return json(res, 200, { ok: true, name, existing: true });
         await exec(TMUX, ['new-session', '-d', '-s', name, '-c', HOME, '-x', '120', '-y', '40']);
-        try { await exec(TMUX, ['set-option', '-t', `=${name}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // an owner helper, not an unowned session
+        try { await exec(TMUX, ['set-option', '-t', `=${name}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // an owner helper, not an unowned session
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', claudeAccounts.commandFor('claude', m[1])]);
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
         sessionMeta.reset(name); sessionMeta.sync([name]);
