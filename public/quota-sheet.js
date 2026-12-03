@@ -269,7 +269,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const active = provider && available.some((x) => x.id === provider) ? provider : null;
   const shownSub = active ? rows.filter((r) => r.provider === active) : rows;
   const shownMoney = active ? moneyRows.filter((r) => r.provider === active) : moneyRows;
-  const sub = shownSub.length ? `<h3 class="qsmock-heading">Subscriptions <span>used per window, reset under each bar</span></h3><div class="qst-scroll" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div><p class="qsmock-foot">One table, one set of columns. — means the plan has no such window.</p>` : '';
-  const pay = shownMoney.length ? `<h3 class="qsmock-heading">Pay as you go <span>no plan: what is left, and what was used</span></h3><div class="qst-scroll" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div><p class="qsmock-foot">RunPod shows only what is left. OpenRouter shows credit left and what was spent.</p>` : '';
+  const sub = shownSub.length ? `<h3 class="qsmock-heading">Subscriptions</h3><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div>` : '';
+  const pay = shownMoney.length ? `<h3 class="qsmock-heading">Pay as you go</h3><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
   return filterBar(available, active) + sub + pay;
 };

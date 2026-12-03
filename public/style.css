@@ -1532,8 +1532,7 @@ button.prio{ cursor:pointer; }
 .qst-reset{ display:block; color:var(--ink-3); font-size:11px; white-space:nowrap; }
 .qst-money{ font-weight:400; white-space:nowrap; }
 .qsmock-heading{ margin:18px 14px 7px; color:var(--ink-2); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-.qsmock-heading span{ margin-left:8px; color:var(--ink-3); font-size:11px; font-weight:400; letter-spacing:0; text-transform:none; }
-.qsmock-foot{ margin:6px 14px 12px; color:var(--ink-3); font-size:11px; line-height:1.35; }
+.qsmock-panel{ border:1px solid var(--line); border-radius:10px; background:var(--bg-2); padding:0 12px; }
 .qst-mock-sub{ min-width:0; }
 .qst-mock-sub .c1{ width:34%; } .qst-mock-sub .c2, .qst-mock-sub .c3, .qst-mock-sub .c4{ width:22%; }
 .qst-mock-pay{ min-width:0; }
