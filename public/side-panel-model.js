@@ -38,3 +38,14 @@ export function whenLabel(at, now = new Date()) {
   return d.toDateString() === now.toDateString() ? hm : `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${hm}`;
 }
 export const splitPath = (p) => { const s = String(p || ''), i = s.lastIndexOf('/'); return { name: s.slice(i + 1), dir: i > 0 ? s.slice(0, i) : '' }; };
+
+// a long upload name says nothing in a one-line row: keep its head and its extension, "…" between
+export function shortName(name, max = 34) {
+  const s = String(name || '');
+  if (s.length <= max) return s;
+  const dot = s.lastIndexOf('.');
+  const ext = dot > 0 && s.length - dot <= 8 ? s.slice(dot) : '';
+  const keep = Math.max(2, max - 1 - ext.length);
+  const head = Math.ceil(keep / 2);
+  return `${s.slice(0, head)}…${s.slice(s.length - ext.length - (keep - head))}`;
+}

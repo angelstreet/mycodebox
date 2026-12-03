@@ -3326,6 +3326,7 @@ body:has(.main.sp-closed) #dock{ margin-right:46px; }
 #sidePanel .sp-it small{ display:block; color:var(--ink-3); font-size:11px; }
 #sidePanel .sp-prompt span{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.4; }
 #sidePanel .sp-file{ display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center; }
+#sidePanel .sp-file .sp-name{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #sidePanel .sp-file small{ grid-column:1 / -1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #sidePanel .sp-tag, #sidePanel .sp-res{ font-style:normal; font-size:10.5px; border:1px solid var(--line); border-radius:5px; padding:0 6px; color:var(--ink-3); }
 #sidePanel .sp-tag.edited{ color:var(--accent); } #sidePanel .sp-tag.sent{ color:#4fd6c8; }
