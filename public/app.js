@@ -5837,7 +5837,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = true;   // model chip list: the free models until the box is unticked (then the paid ones)
+  let freeOnly = false;   // model chip list: the paid models until the free box is ticked (then the free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create

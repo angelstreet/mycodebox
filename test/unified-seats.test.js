@@ -151,3 +151,19 @@ test('a claude-code-proxy seat is ready only while the bridge is healthy, and la
   assert.equal(launch.env.ANTHROPIC_MODEL, 'opencode-go/deepseek-v4.1-flash');
   assert.ok(launch.clear.includes('ANTHROPIC_API_KEY'));
 });
+
+test('a claude-code-proxy gateway seat is a movable target (handover, not native-only)', () => {
+  const config = { enabled: true, seats: {
+    'claude:seat-a': { enabled: true },
+    'codex:main': { enabled: true, mode: 'gateway', executor: 'claude-code-proxy', provider: 'codex', billing: 'subscription', baseUrl: 'http://127.0.0.1:18765', models: ['gpt-6-sol'], credentialRef: 'env:PROXY' },
+  } };
+  const reg = buildRegistry({ config, proxyHealthy: true });
+  const v = validateMove(reg, { from: 'claude:seat-a', to: 'codex:main' });
+  assert.equal(v.ok, true);
+  assert.equal(v.transition, 'stop-and-resume-handover');
+  const opts = moveOptions(reg, { currentSeat: 'claude:seat-a' });
+  assert.equal(opts.find((o) => o.id === 'codex:main').eligible, true);
+  // a gateway seat with no executor stays refused
+  const none = buildRegistry({ config: { enabled: true, seats: { 'anthropic-api:seat-a': { enabled: true } } }, proxyHealthy: true });
+  assert.equal(validateMove(none, { from: 'claude:seat-a', to: 'anthropic-api:seat-a' }).code, 'unsupported-mode');
+});

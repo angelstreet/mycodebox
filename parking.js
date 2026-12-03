@@ -343,11 +343,21 @@ export async function readManualNotes(file) {
 }
 
 export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
-  // tmux = { exists(name), kill(name), sendText(name, text), sendEnter(name), sendCtrlC(name)?, create(name, cwd) }
+  // tmux = { exists(name), kill(name), sendText(name, text), sendEnter(name), sendKey(name, key)?, sendCtrlC(name)?, create(name, cwd) }
   let data = { parked: {} };
   let loaded = false;
   // A pane whose only command was the agent closes with it: that exit worked, there is nothing left to kill.
   const closePane = async (name) => { try { await tmux.kill(name); } catch (e) { if (await tmux.exists(name)) throw e; } };
+  // A stop leaves the prompt the agent preserved in its input box (a usage-limit stop does: "Your prompt is preserved").
+  // The quit command typed into that box is appended to the draft and submitted, so the agent never quits and the park
+  // hangs or times out (2026-12-03, the arduino-q park). Clear the box first. Ctrl-U empties it in every agent (verified
+  // live on Claude Code 2.1.335, MiniMax mcode 0.6.3, OpenCode 1.18.32 and Codex 0.172); two Escapes clear only Claude's
+  // box and flash its rewind hint on an empty one, and MiniMax, OpenCode and Codex keep their draft through Escape.
+  // An empty box is unaffected, so this is safe before every quit.
+  const clearBox = async (name) => {
+    if (typeof tmux.sendKey !== 'function') return;
+    try { await tmux.sendKey(name, 'C-u'); await sleep(150); } catch { /* the pane is gone */ }
+  };
   async function load() {
     if (loaded) return;
     loaded = true;
@@ -442,6 +452,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now() };
         data.parked[name] = rec;
         await save();                       // the id is on disk before anything is closed
+        await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow /exit
         await tmux.sendText(name, '/exit');
         await sleep(300);
         await tmux.sendEnter(name);
@@ -481,6 +492,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex || facts.opencode ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now() };
         data.parked[name] = rec;
         await save();
+        await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow the quit command
         await tmux.sendText(name, agent === 'codex' ? '/quit' : '/exit');   // Codex quits on /quit, Claude on /exit
         await sleep(300);
         await tmux.sendEnter(name);

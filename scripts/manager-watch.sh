@@ -3,6 +3,9 @@
 # The manager died silently twice: (a) manager-fresh.sh sent /exit and the relaunch failed readiness, leaving a bare
 # shell pane; (b) it ended a turn with no background waiter and no wakeup, so nothing ever woke it again. This script
 # covers both: a dead pane is relaunched, a live pane that stopped taking turns gets one nudge. No tokens, no LLM.
+# A manager whose every Claude account is used up cannot take a turn until a reset, so the nudge is skipped then
+# (48 h wake audit 2026-12-03: 10 watchdog nudges landed on an exhausted manager and none could be acted on). The
+# dead-pane relaunch above still runs: the loop must be back for the reset.
 #   scripts/manager-watch.sh            (systemd timer)
 #   scripts/manager-watch.sh --dry-run  (print the decision only: no send, no relaunch, no stamp)
 set -uo pipefail
@@ -13,7 +16,7 @@ STATE_DIR="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
 STAMP="$STATE_DIR/manager-watch.last"; EVENTS="$STATE_DIR/manager-events.jsonl"; WAKES="$STATE_DIR/manager-wakes.jsonl"
 STALE_MS=$((75*60*1000)); DEBOUNCE_MS=$((60*60*1000))   # dead-loop threshold, one nudge per hour
 DRY=0; if [ "${1:-}" = "--dry-run" ]; then DRY=1; fi
-NUDGE='Watchdog: no wake for 75 min, your loop is dead. Relaunch `Bash run_in_background: ~/ghosty-sessions/scripts/manager-wait.sh` and ScheduleWakeup the hourly sweep (TASK-44-MANAGER.md §4), then do one sweep. Do not ask the owner anything already in manager-asks.jsonl.'
+NUDGE='Watchdog: no wake for 75 min, your loop is dead. Relaunch `Bash run_in_background: ~/ghosty-sessions/scripts/manager-wait.sh` and ScheduleWakeup the sweep (every 2 h is enough: the event wait already delivers what a wake acts on — 48 h wake audit 2026-12-03), then do one sweep. Do not ask the owner anything already in manager-asks.jsonl.'
 say() { echo "manager-watch: $1"; }
 
 # Milliseconds of the newest wake from the wakes log, 0 when there is none. A manager turn is no signal here: manager
@@ -75,6 +78,11 @@ wakeAt=$(lastWake); case "$wakeAt" in ''|*[!0-9]*) wakeAt=0;; esac   # never let
 [ "$wakeAt" -gt "$last" ] && last=$wakeAt
 age=$(( now - last ))
 [ "$age" -ge "$STALE_MS" ] || { say "last turn/send $(( age/60000 )) min ago (< 75), nothing to do"; exit 0; }
+
+# All Claude accounts used up: the manager cannot take a turn until a reset (manager-rotation.js already parked it), so a nudge can
+# do nothing but sit as a useless wake. Skip it and let the reset free an account (48 h wake audit 2026-12-03).
+usedUp=$(node "$SCRIPT_DIR/manager-accounts-used-up.js" "$STATE_DIR" 2>/dev/null || echo 0)
+if [ "$usedUp" = 1 ]; then say "every Claude account is used up: no nudge until a reset"; exit 0; fi
 
 # Debounce: one nudge per hour. The stamp also remembers the turnAt at that nudge, so two nudges in a row with an
 # unchanged turnAt can be reported as an unresponsive manager.

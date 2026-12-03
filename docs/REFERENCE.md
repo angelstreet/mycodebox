@@ -474,7 +474,10 @@ kickoff stays queued. The open-suggestions note is never appended to a bare `/ex
 Paths that type with tmux itself check too:
 - Parking and account swap (`parking.js`) refuse with 409 `not parked: a person's unsent text is in the input box` before they interrupt or type
   anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on. A pane that cannot be read counts as a draft,
-  a forced move reads the box again after its interrupt, and a limit swap that keeps failing the same way is retried but announced once.
+  a forced move reads the box again after its interrupt, and a limit swap that keeps failing the same way is retried but announced once. A park that
+  goes on first clears the box with Ctrl-U (`parking.js` clearBox) before the quit command: a usage-limit stop leaves the submitted prompt in the box
+  ("Your prompt is preserved"), where `/exit` is appended to that draft and submitted instead of run, so a Claude park timed out and the others were
+  force-killed after the wait. Ctrl-U empties every agent's box and does nothing to an empty one, so a normal park is unchanged.
 - Crash resume refuses (`input-not-empty`) when the dead shell's last prompt has typed text.
 - `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
 The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) no longer clears the box (no Ctrl-U): it presses Escape, and with a
@@ -630,7 +633,7 @@ the next append would push it past 5 MB. A freshly-started agent catches up via
 **Wake batch window and event policy (owner, 2026-11-02).** On 2026-11-01 the manager woke 652 times, one wake per filtered event, and
 84 % of the wakes did nothing (`GET /api/manager/wakes`): every wake re-reads the whole context, so idle wakes were most of the manager's
 tokens. `scripts/manager-wait.sh` now keeps collecting for `MANAGER_WAIT_WINDOW` seconds (default 60) after the first delivered event, so
-one wake carries the batch; an **urgent** event closes the window `MANAGER_WAIT_GRACE` seconds (default 2) after it arrived. Since 2026-11-28 (token audit point d) a non-urgent batch is also held until `MANAGER_WAIT_MIN_S` seconds (default 300) have passed since the previous delivery (`<state>/manager-reports/.last-delivery`), so a trickle of routine events is one wake every 5 min, not one per event; urgent lines ignore it, `0` turns it off. Which events are
+one wake carries the batch; an **urgent** event closes the window `MANAGER_WAIT_GRACE` seconds (default 2) after the latest urgent line. Since 2026-11-28 (token audit point d) no batch is delivered until `MANAGER_WAIT_MIN_S` seconds (default 300) have passed since the previous delivery (`<state>/manager-reports/.last-delivery`), so a trickle of events is one wake every 5 min, not one per event; `0` turns the spacing off. The 48 h wake audit of 2026-12-03 found the old rule let an urgent line bypass that floor, so a burst of asks / stops woke the manager once per line (84 % of its wakes were its own waiter): a batch that holds an urgent line now waits for the floor too, and `MANAGER_WAIT_URGENT_MIN_S` overrides the floor for urgent batches alone (`0` = never delay an urgent, the pre-2026-12-03 behaviour). Which events are
 urgent, routine or ignored is a table, not code: `scripts/manager-event-policy.json` (repo defaults) merged with
 `<state dir>/manager-event-policy.json` (the owner's copy wins per key), `'<kind>'` or `'<kind>:<state>'` -> `pass | ignore | urgent`.
 `ignore` drops the event before the built-in filter rules; `pass` keeps it even where a built-in rule would drop it (for example
@@ -683,6 +686,14 @@ human-kind prompts and were counted as owner prompts until 2026-12-03. A prompt 
 manager's own restart kick was never a `kick`). The list is `TRIGGERS` in `manager-wakes.js`.
 The 48 h audit of 2026-12-03 (267 wakes, $32.06, 84 % of them the manager's own waiter finishing) is
 [MANAGER-WAKE-AUDIT-2026-12-03](MANAGER-WAKE-AUDIT-2026-12-03.md).
+
+**Wake-economy follow-up (owner, 2026-12-03).** Three changes came out of that audit. (1) `scripts/manager-wait.sh` holds
+a batch that contains an urgent line for the spacing floor too, so a burst of urgent events is one wake
+(`MANAGER_WAIT_URGENT_MIN_S` overrides it; `0` restores the immediate urgent). (2) `scripts/manager-watch.sh` asks
+`scripts/manager-accounts-used-up.js` before nudging and stays quiet while every Claude account is used up — the 10
+watchdog wakes of the audit window all landed on an exhausted manager and did nothing (the dead-pane relaunch still runs).
+(3) the restart kickoff (`scripts/manager-fresh.sh`) and the watchdog nudge ask for a **2-hourly** sweep, not hourly: 16 of
+22 sweeps did nothing and the event wait already delivers what a sweep acts on.
 
 **Context cap (2026-11-25).** The nightly restart alone let the manager's context reach 887k in one day, and calls over
 400k were half of its cost. `scripts/manager-context-cap.js` (token-free, run by `scripts/manager-watch.sh` every 5 min
@@ -1370,7 +1381,7 @@ without picking it. Starred projects are listed first, then recently used ones, 
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
 **cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
-**free** (OpenCode only) is a tick box under the models, ticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, nemotron-3.5-super-vl), while a text-only one (glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
+**free** (OpenCode only) is a tick box under the models, unticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, nemotron-3.5-super-vl), while a text-only one (glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name

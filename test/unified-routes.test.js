@@ -76,6 +76,7 @@ test('feature off: /api/providers is safe and the eight seats are listed with ho
   assert.ok(!/sk-ant|apiKey|ANTHROPIC_AUTH_TOKEN|token/i.test(b), 'no credential value or token field');
   assert.equal(p.body.capability.find((x) => x.seat === 'minimax:main').capability, 'legacy');
   assert.equal(p.body.capability.find((x) => x.seat === 'anthropic-api:seat-a').capability, 'blocked');
+  assert.equal(typeof p.body.proxy?.healthy, 'boolean', 'the bridge health is reported');
 });
 
 test('feature off: move options are visible but a move is refused with feature-disabled', async () => {

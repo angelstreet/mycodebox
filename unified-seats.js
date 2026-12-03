@@ -200,8 +200,10 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (!dst.featureEnabled) return { ok: false, code: 'disabled', reason: `target seat ${to} is turned off in the registry`, source: src, target: dst };
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
   if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
-  if (dst.mode !== 'native') return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build; only verified native seats can move`, source: src, target: dst };
-  if (src.mode !== 'native') return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build; only verified native seats can move`, source: src, target: dst };
+  // A seat is movable when it has an executor: a native Claude account, or the claude-code-proxy bridge.
+  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && s.executor === 'claude-code-proxy');
+  if (!movable(dst)) return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build; only native or claude-code-proxy seats can move`, source: src, target: dst };
+  if (!movable(src)) return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build; only native or claude-code-proxy seats can move`, source: src, target: dst };
   if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
   if (dst.billing === 'metered' && !(allowMetered || registry.allowMetered)) {
     return { ok: false, code: 'metered-not-authorized', reason: `seat ${to} is metered: a person or an authorized budget must allow it`, source: src, target: dst };
