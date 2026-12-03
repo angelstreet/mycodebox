@@ -1,13 +1,13 @@
 # mycodebox release notes
 
-- **DeepSeek OpenCode sessions open again (2026-12-03)** — route DeepSeek V4.1 Flash to OpenCode's actual free model instead of a nonexistent OpenRouter free ID. Keep OpenCode and OpenRouter credentials separate; preserve saved dashboard selections. Regression coverage: `test/opencode.test.js`.
-
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
 
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+
+- **DeepSeek OpenCode sessions open again (2026-12-03)** — route DeepSeek V4.1 Flash to OpenCode's actual free model instead of a nonexistent OpenRouter free ID. Keep OpenCode and OpenRouter credentials separate; preserve saved dashboard selections. Regression coverage: `test/opencode.test.js`.
 
 - **The session list shows each session's token count (owner, 2026-12-03)** — a session's token burn was only visible in the Usage view, so the owner had to open it to see which session eats the week; every sidebar entry and board row now carries a compact chip (`12.3M tok`) with that session's tokens over the 14-day usage window, and its tooltip gives the exact total plus today's split (input / output / cache read / cache write). A session that never burned a token shows nothing, and a usage summary from an earlier day says "today: unknown" instead of zero. Cost stays in the Usage view (the cost chip was dropped in October). Code: `public/usage.js` (`sessionTokenChip`), `usage-view.js` (`forSession`), `public/app.js` (`syncTokenChip`), `public/style.css`; tests: `test/usageview.test.js`, `test/session-token-chip.test.js` · area: dashboard
 
