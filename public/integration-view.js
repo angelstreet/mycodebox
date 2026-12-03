@@ -39,6 +39,12 @@ export function normRequest(r) {
 export const deployScope = (r) => (r.deploy && typeof r.deploy === 'object' ? r.deploy.scope : r.deploy) || null;
 export const rowsOf = (data) => (Array.isArray(data) ? data : Array.isArray(data?.requests) ? data.requests : []);
 
+// A section the reader can fold away (owner 2026-12-03: "all sections must be collapsible"). `collapsed` is the set (or array)
+// of folded keys the caller remembers across repaints; a key that is absent means open. The whole summary is the tap target.
+const isFolded = (collapsed, key) => (collapsed instanceof Set ? collapsed.has(key) : Array.isArray(collapsed) ? collapsed.includes(key) : false);
+export const foldHtml = (key, cls, head, body, collapsed) =>
+  `<details class="${cls} iv-fold" data-iv-fold="${esc(key)}"${isFolded(collapsed, key) ? '' : ' open'}><summary class="iv-fold-sum">${head}</summary><div class="iv-fold-body">${body}</div></details>`;
+
 // the live output tail: the request's own, else the current (last) step's; the last lines only
 export function tailOf(r) {
   const t = r.tail ?? [...(r.steps || [])].reverse().find((s) => s.tail)?.tail ?? '';
@@ -118,18 +124,20 @@ export function heldRowHtml(r, { armed = null } = {}) {
     + `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha)}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span></div>`;
 }
 
-export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null } = {}) {
+export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
   if (data && data.ok === false) return `<div class="sheet-empty" role="alert">${esc(data.error || 'integration lane unavailable')}</div>`;
   const picked = focus ? rowsOf(data).find((r) => r?.id === focus) : null;
-  if (picked) return focusHtml(picked, now);
+  if (picked) return focusHtml(picked, now, collapsed);
   const groups = groupByRepo(rowsOf(data));
   if (!groups.length) return '<div class="sheet-empty">No integration requests yet. A session hands off with <code>integrate request &lt;branch&gt;</code>.</div>';
-  return groups.map((g) => `<section class="lv-env"><h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`
-    + (g.held.length ? `<h4 class="lv-h">${icon('alert', 12)} waiting for approval (${g.held.length})</h4>${g.held.map((r) => heldRowHtml(r, { armed })).join('')}` : '')
-    + (g.running.length ? g.running.map((r) => runningRowHtml(r, now)).join('') : '<div class="sheet-empty">nothing running</div>')
-    + (g.queue.length ? `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>${g.queue.map((r) => queueRowHtml(r, { armed })).join('')}` : '')
-    + (g.results.length > g.held.length ? `<h4 class="lv-h">recent results</h4>${g.results.filter((r) => !r.ownerApprovable).slice(0, limit).map((r) => resultRowHtml(r, now)).join('')}` : '')
-    + '</section>').join('');
+  return groups.map((g) => {
+    const rk = `repo:${g.repo}`;
+    const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} waiting for approval (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed })).join(''), collapsed) : '';
+    const running = g.running.length ? foldHtml(`${rk}:running`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} running (${g.running.length})</h4>`, g.running.map((r) => runningRowHtml(r, now)).join(''), collapsed) : '<div class="sheet-empty">nothing running</div>';
+    const queue = g.queue.length ? foldHtml(`${rk}:queue`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>`, g.queue.map((r) => queueRowHtml(r, { armed })).join(''), collapsed) : '';
+    const results = g.results.length > g.held.length ? foldHtml(`${rk}:results`, 'lv-sub', '<h4 class="lv-h">recent results</h4>', g.results.filter((r) => !r.ownerApprovable).slice(0, limit).map((r) => resultRowHtml(r, now)).join(''), collapsed) : '';
+    return foldHtml(rk, 'lv-env', `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`, held + running + queue + results, collapsed);
+  }).join('');
 }
 
 // the two-tap rule: a tap arms the button, the same button tapped again fires. -> { arm, fire } (request id)
@@ -207,15 +215,16 @@ export function stepsHtml(raw, now = Date.now()) {
 }
 
 // the request picked in the tile or the list: sentence, steps, then the technical facts in small print
-export function focusHtml(raw, now = Date.now()) {
+export function focusHtml(raw, now = Date.now(), collapsed = null) {
   const r = normRequest(raw);
   const tail = r.state === 'running' || BAD.includes(r.state) ? tailOf(r) : '';
+  const fk = `focus:${r.id}`;
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
     + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(r.ownerApprovable ? 'needs approval' : LABEL[r.state] || r.state)}</span></div>`
     + `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(r.branch)} <span class="dim">${esc(r.repo)}</span></h3>`
     + `<p class="iv-story">${esc(storyOf(r, now))}</p>`
     + (r.reason ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
-    + `<h4 class="lv-h">what the lane did</h4>${stepsHtml(r, now)}`
-    + (tail ? `<h4 class="lv-h">last output</h4><pre class="iv-tail">${esc(tail)}</pre>` : '')
+    + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">what the lane did</h4>', stepsHtml(r, now), collapsed)
+    + (tail ? foldHtml(`${fk}:tail`, 'lv-sub', '<h4 class="lv-h">last output</h4>', `<pre class="iv-tail">${esc(tail)}</pre>`, collapsed) : '')
     + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div></section>`;
 }

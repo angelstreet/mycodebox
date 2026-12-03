@@ -3532,7 +3532,9 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Own-job wake**: `STATUS: waiting: integration <id>` is the session's own job (`job-refs.js`, never a needs-you stop); `own-jobs.js` reads the request
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
-  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap.
+  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap. Every section is a foldable
+  `<details>` (owner 2026-12-03: "all sections must be collapsible"): each repo, its "waiting for approval" / queue / recent-results blocks, the integration-time
+  block and each window; the folded keys are remembered in `ivFolded` (public/app.js) across the 4 s repaint and a reopen.
 - **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
   starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a
   request in the Integration tile, opens that request alone (`focus`): the sentence, why it stopped, "what the lane did" as a checklist of

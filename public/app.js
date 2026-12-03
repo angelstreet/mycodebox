@@ -5175,6 +5175,9 @@ async function openCloudView() {
 }
 $('#cloudBtn').onclick = openCloudView;
 // ----- Integration (⋮ menu, /?integration=1): GET /api/integration/requests; public/integration-view.js is loaded on first use. Cancel of a queued request needs a second tap -----
+// Every section folds away (owner 2026-12-03: "all sections must be collapsible"); the folded keys stay folded across the 4 s
+// repaint and when the sheet is opened again (like the quota sheet).
+const ivFolded = new Set();
 async function openIntegrationView(focus = null) {
   let iv;
   try { iv = await import('/integration-view.js'); } catch { toast('integration view unavailable', 2500); return; }
@@ -5186,7 +5189,7 @@ async function openIntegrationView(focus = null) {
     // one project at a time, the Integration tile's choice, picked at the top; a single opened request is shown whatever it is
     const paint = () => {
       if (!v.data) { body.innerHTML = '<div class="sheet-empty">loading…</div>'; return; }
-      const opts = { now: Date.now(), armed: v.armed, focus: v.focus }, stats = v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats) : '';
+      const opts = { now: Date.now(), armed: v.armed, focus: v.focus, collapsed: ivFolded }, stats = v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats, { collapsed: ivFolded }) : '';
       if (v.focus || v.data.ok === false) { body.innerHTML = stats + iv.viewHtml(v.data, opts); return; }
       const project = tileProject('in'), all = iv.rowsOf(v.data), mine = all.filter((r) => inProject([laneProject(r)], project));
       body.innerHTML = projectBarHtml(all.filter((r) => r.state === 'queued' || r.state === 'running').map((r) => [laneProject(r)]), project)
@@ -5205,6 +5208,14 @@ async function openIntegrationView(focus = null) {
     };
     foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') { clearInterval(v.poll); close(); } else if (a === 'refresh') load(); };
     body.addEventListener('click', async (e) => {
+      const fold = e.target.closest('.iv-fold > summary');
+      if (fold) {
+        e.preventDefault();
+        const key = fold.parentElement.dataset.ivFold;
+        if (ivFolded.has(key)) ivFolded.delete(key); else ivFolded.add(key);
+        paint();
+        return;
+      }
       const pf = e.target.closest('[data-pf]');
       if (pf) { setTileProject('in', pf.dataset.pf); renderIntegBar(); paint(); return; }
       const o = e.target.closest('[data-iv-open]');

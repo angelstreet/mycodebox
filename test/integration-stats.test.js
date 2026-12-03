@@ -43,6 +43,19 @@ test('statsHtml: one table per window, the repo once with its count, minutes and
   assert.match(statsHtml(integrationStats([], { now: NOW })), /no integration ended in this window/);
 });
 
+test('statsHtml: every section folds; the collapsed keys the caller remembers stay folded', () => {
+  const s = integrationStats([req('a', 'merged', 30, 20, 10)], { now: NOW });
+  const open = statsHtml(s);
+  assert.match(open, /<details class="lv-env is-stats iv-fold" data-iv-fold="stats" open>/);
+  assert.match(open, /<details class="lv-sub iv-fold" data-iv-fold="stats:1" open>/);
+  assert.match(open, /data-iv-fold="stats:7" open>/);
+  const folded = statsHtml(s, { collapsed: new Set(['stats:1']) });
+  assert.match(folded, /data-iv-fold="stats" open>/, 'the outer block stays open');
+  assert.doesNotMatch(folded, /data-iv-fold="stats:1" open>/);
+  assert.match(folded, /data-iv-fold="stats:1">/);
+  assert.match(folded, /data-iv-fold="stats:7" open>/);
+});
+
 test('GET /api/integration/stats: through the lane routes; the real lane exposes its records', async () => {
   const { createIntegrationRoutes } = await import('../integration-routes.js');
   const { createIntegrationLane } = await import('../integration-lane.js');
