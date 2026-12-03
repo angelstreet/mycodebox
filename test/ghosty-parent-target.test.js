@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const FILES = ['scripts/cbsession', 'scripts/manager-fresh.sh', 'server.js'];
 
@@ -26,6 +27,7 @@ test('every @ghosty_parent write targets "=NAME:" (exact session), never bare "=
 test('tmux accepts "=NAME:" for a session option and refuses nothing (private tmux server)', { skip: spawnSync('tmux', ['-V']).status !== 0 && 'no tmux' }, () => {
   const sock = `ghosty-parent-test-${process.pid}`;
   const t = (...a) => spawnSync('tmux', ['-L', sock, ...a], { encoding: 'utf8' });
+  reapTmuxWhenGone(sock);
   try {
     assert.equal(t('new-session', '-d', '-s', 'probe', 'sleep 30').status, 0);
     assert.equal(t('set-option', '-t', '=probe:', '@ghosty_parent', 'manager').status, 0);
