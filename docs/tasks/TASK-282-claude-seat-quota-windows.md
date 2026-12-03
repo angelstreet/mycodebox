@@ -1,4 +1,4 @@
-# TASK-279 — Every Claude seat shows its 5-hour and weekly windows, and a window it did not report says why
+# TASK-282 — Every Claude seat shows its 5-hour and weekly windows, and a window it did not report says why
 
 **Goal:** The quota dialog gives every Claude seat the same window columns (5-hour and weekly); a window the seat did not
 report says why, so two seats that look different are read for what they are.
