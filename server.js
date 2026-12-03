@@ -2424,11 +2424,17 @@ async function ensureUnifiedGatewayPane(name) {
   sessionMeta.sync([name]);
   if (parked.priority) sessionMeta.set(name, { priority: parked.priority });
   // Match native resume: recreate the opener marker from the last recorded instance so the manager does not adopt it.
+  await restoreOpener(name);
+}
+// A resumed session keeps its opener (owner 2026-12-03): the last recorded instance's parent, or the owner for a dashboard start.
+// Without it the tick flags the session as the manager's. One place for every resume path (suggestion 14: two copies drifted,
+// one kept a silent catch and turned the test run red). A failed write is logged, not hidden (suggestion 1).
+async function restoreOpener(name) {
   try {
     const prev = history.instances().filter((i) => i.name === name).at(-1);
     const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
     if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
-  } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
+  } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }
 }
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
@@ -3481,12 +3487,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
-      // A resume keeps the opener (owner 2026-12-03): without it the tick would flag the session as the manager's.
-      try {
-        const prev = history.instances().filter((i) => i.name === n).at(-1);
-        const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
-        if (opener) await exec(TMUX, ['set-option', '-t', `=${n}:`, '@ghosty_parent', opener]);
-      } catch (e) { console.error(`[opener] could not record the opener of ${n} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
+      await restoreOpener(n);   // a resume keeps the opener (owner 2026-12-03)
     },
   });
    latest = null;

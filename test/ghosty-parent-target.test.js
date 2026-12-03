@@ -47,3 +47,11 @@ test('no @ghosty_parent write hides its failure', () => {
     });
   }
 });
+
+// suggestion 14 (2026-12-03): the resume paths shared a copied opener block; one copy kept a silent catch and turned the test run
+// red. The opener of a resumed session is worked out in one helper only.
+test('server.js works out a resumed session\'s opener in one place (restoreOpener)', () => {
+  const src = readFileSync(resolve(import.meta.dirname, '..', 'server.js'), 'utf8');
+  assert.equal(src.match(/started_by === 'dashboard' \? 'owner'/g)?.length, 1, 'one copy of the opener rule');
+  assert.ok((src.match(/await restoreOpener\(/g) || []).length >= 2, 'both resume paths call the helper');
+});
