@@ -4851,7 +4851,8 @@ async function openUsagePage() {
     // ui is the page's own view state; tab/view survive a reload through localStorage like the sheet's
     const ui = {
       view: lsGet('ghosty.usageView', 'overview'),
-      dim: lsGet('ghosty.usageDim', 'model'),
+      dim: lsGet('ghosty.usageDim', 'provider'),
+      dimSpeed: lsGet('ghosty.usageDimSpeed', 'provider'),
       range: Number(lsGet('ghosty.usageRange', '7')) || 7,
       selDay: null,
       f: { agent: '', project: '', q: '' },
@@ -4909,6 +4910,8 @@ async function openUsagePage() {
       if (cd) { ui.selDay = ui.selDay === cd.dataset.cday ? null : cd.dataset.cday; paint(); return; }
       const dmn = e.target.closest('[data-dim]');
       if (dmn) { ui.dim = dmn.dataset.dim; lsSet('ghosty.usageDim', ui.dim); paint(); return; }
+      const dsp = e.target.closest('[data-dim-speed]');
+      if (dsp) { ui.dimSpeed = dsp.dataset.dimSpeed; lsSet('ghosty.usageDimSpeed', ui.dimSpeed); paint(); return; }
       const rg = e.target.closest('[data-range]');
       if (rg) { ui.range = Number(rg.dataset.range); lsSet('ghosty.usageRange', String(ui.range)); paint(); return; }
       const ag = e.target.closest('.uv-tr[data-agent]');

@@ -2273,7 +2273,10 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
 
 - **Stored**: `usage-summary.json` carries a `speed` block —
   `{ unit: 'tok/s', windowDays, minOutput, overall, byAgent, byModel, perDay: { day: { overall, byAgent, byModel } }, today }`.
-  Each ledger record keeps `gen_start` / `gen_ms`; Langfuse generations use them as start / end time.
+  Each ledger record keeps `gen_start` / `gen_ms`; Langfuse generations use them as start / end time. `perDay` holds the same
+  groups **day by day** (each entry with its calls, output tokens, generation time and average speed): a day has its own calls,
+  so its average is its own average, not the window's. It is what the speed chart draws, and it is not written to the speed
+  log (the log keeps the window figures).
 - **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl` gets one line per summary write
   (`{ ts, at, unit, windowDays, overall, byAgent, byModel, today }`). Bounded: above 1 MiB the file is rewritten with its
   latest 400 lines; writes are serialized per file.
@@ -2282,9 +2285,15 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   Claude Code session running MiniMax-M3 counts under `claude`; a model row lists every agent that ran it, busiest
   first: `via claude, minimax`; the stored model entry carries `agents` and `agent` = the busiest) and an **Output speed (tok/s)** tile in the Overview
   (the median, slow–fast). A summary of the old shape (no `minOutput`) shows nothing.
+- **The Tokens tab** (owner 2026-12-03: "lets rename Over time token / for the grah dont stack / lets have a second graph with
+  average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
+  and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
+  stacked) and **Output speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
+  both share the selected day and its panel. The volume split also offers project and agent.
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
-  `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`),
-  `public/usage-view.js` (`speedHtml`), `public/app.js` (the classic sheet). Tests: `test/usage-speed.test.js`.
+  `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
+  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`), `public/app.js` (the classic sheet).
+  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`.
 
 The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
 (`restart-check.js`) and the numbers are there within a minute. A summary without the block (an older tailer) shows
