@@ -1773,7 +1773,7 @@ account's percentages are its last reading. Only the account in use colours the 
 | MiniMax (Token Plan) | the calls mcode's `/usage` makes: `GET platform.minimax.io/v1/api/openplatform/coding_plan/remains` with mcode's stored login as bearer token (read per request, in memory, never logged or kept) (plan name/expiry are not read: that needs mcode's signed client calls, deliberately not replicated) | 5h used % = 100 - remaining %; week is `unlimited:true` (no %, never triggers the weekly-projection hold) or a %. The login is never refreshed: when mcode's access token has expired the plan shows the last value as stale with `mcode login expired — open mcode once` |
 
 A failed read keeps the last good value with `stale:true` and an `error` (the quota sheet shows it); a stale plan
-never holds a session. The quota sheet shows each plan's subscription and "unlimited" weekly windows.
+never holds a session. The quota sheet shows each plan under its provider's Subscription group, with its "unlimited" weekly windows.
 
 **Usage-limit resume (`quota-resume.js`, owner 2026-10-27).** A session stopped on a provider usage limit (MiniMax
 `× Error  Usage limit reached. Code: 42212 ... Your prompt is preserved.`, the prompt left in the input box) gets ONE
