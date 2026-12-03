@@ -189,6 +189,20 @@ export function seatForAccount(registry, account) {
   return registry.seats.find((s) => s.mode === 'native' && s.account === account)?.id || null;
 }
 
+// After a gateway move the Claude process has no native account id. Recover its seat only from a committed journal
+// entry whose verified process identity and model still match the running process; never trust a stale last target.
+export function seatForCommittedMove(registry, { move, processId, model } = {}) {
+  if (!move || move.state !== 'committed' || processId == null) return null;
+  const verified = move.verified;
+  if (verified?.processId == null || String(verified.processId) !== String(processId)) return null;
+  const seatId = move.request?.to || move.plan?.target?.id || move.target?.id;
+  const seat = registry.seats.find((s) => s.id === seatId);
+  if (!seat || seat.mode !== 'gateway') return null;
+  const expectedModel = move.request?.model || move.plan?.target?.model || move.target?.model || verified.model;
+  if (expectedModel && model !== expectedModel) return null;
+  return seat.id;
+}
+
 export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
   if (from === to) return 'noop';
   if (from.mode === 'native' && to.mode === 'native') return 'stop-and-resume';

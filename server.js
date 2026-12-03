@@ -223,7 +223,7 @@ import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
-import { buildRegistry, seatForAccount, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
+import { buildRegistry, seatForAccount, seatForCommittedMove, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
 import { createMoveTransaction, moveJournalFile } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -2363,11 +2363,16 @@ setInterval(() => { try { if (readUnifiedConfig().enabled) probeUnifiedProxy(); 
 function unifiedRegistry() {
   return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent, proxyHealthy: unifiedProxy.healthy });
 }
-function unifiedCurrentSession(name) {
+async function unifiedCurrentSession(name) {
   const row = (latest || lastPolled)?.status?.[name];
   const account = row?.claudeAccount || null;
   const reg = unifiedRegistry();
-  return { row, account, seat: account ? seatForAccount(reg, account) : null };
+  const nativeSeat = account ? seatForAccount(reg, account) : null;
+  if (nativeSeat) return { row, account, seat: nativeSeat };
+  const identity = await unifiedIdentity(name);
+  if (!identity?.processId) return { row, account, seat: null };
+  const seat = seatForCommittedMove(reg, { move: unifiedMoves.view(name), processId: identity.processId, model: unifiedArg(identity.args, '--model') });
+  return { row, account, seat };
 }
 async function unifiedIdentity(name) {
   const pane = (await listPanes()).get(name);
@@ -4474,7 +4479,7 @@ async function handleHttp(req, res) {
       try {
         const name = decodeURIComponent(opts[1]);
         if (!(await sessionExists(name))) return json(res, 404, { ok: false, error: 'no such session' });
-        const r = unifiedRegistry(), cur = unifiedCurrentSession(name);
+        const r = unifiedRegistry(), cur = await unifiedCurrentSession(name);
         return json(res, 200, { ok: true, enabled: r.featureEnabled, session: name, currentSeat: cur.seat, currentAccount: cur.account, revision: unifiedMoves.revisionOf(name),
           options: moveOptions(r, { currentSeat: cur.seat, allowMetered: r.allowMetered }), warnings: r.warnings });
       } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
@@ -4496,7 +4501,7 @@ async function handleHttp(req, res) {
         const r = unifiedRegistry();
         if (!r.featureEnabled) return json(res, 403, { ok: false, error: 'unified Claude Code sessions are disabled (off by default)', reason: 'feature-disabled' });
         const body = await readJsonBody(req);
-        const cur = unifiedCurrentSession(name);
+        const cur = await unifiedCurrentSession(name);
         const from = String(body?.from || cur.seat || '');
         const to = String(body?.to || '');
         const allowMetered = body?.allowMetered === true && fromOwnerUi(req, actorOf(body) || DEFAULT_ACTOR);
