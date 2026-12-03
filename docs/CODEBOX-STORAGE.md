@@ -96,7 +96,7 @@ Measured at about 20:00 on 11-30, after the cleanup.
   Cleanup on close only acts on sessions closed from now on. Whether it keeps the count down is **not yet known**.
 - At 18:00, 94 worktrees (10.9 GB) were merged and clean, but 79 had a commit under a day old. Merged and clean does **not** prove idle.
   Another 100 held uncommitted changes or commits not on main: their owners decide.
-- The lane's after-merge cleanup still keeps worktrees of the dashboard's own repository ("is the live checkout"). Closing the session removes them.
+- The lane's after-merge cleanup now removes worktrees of the dashboard's own repository too (fixed 2026-12-03: the lane's call to the cleanup never said the worktree was a linked one of the live checkout, so every merge kept its tree with the reason "is the live checkout"). Closing the session removes them as well.
 - A worktree can belong to another clone (for example under `~/.local/share`), so one repository's `git worktree list` does not show it. Audit every repo.
 - Temporary files named by a conversation of the last 72 h, or by a parked session, are kept. On 11-30 that held all 90 old entries the new step looked at.
 - Bot videos and deliverables (about 10 GB) and app-mapping files (about 6 GB) are still local. No timer removes them. One app-mapping run had
