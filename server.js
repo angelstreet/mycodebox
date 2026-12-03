@@ -213,7 +213,7 @@ import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
-import { findInFolder, resolveServedFile } from './files-route.js';
+import { findInFolder, findNewestInTree, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
@@ -4120,8 +4120,11 @@ async function handleHttp(req, res) {
     if (i <= 0 || !session || !rel) { res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('bad path'); }
     let cwd = '';
     try { cwd = (await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}'])).stdout.trim(); } catch { /* no session */ }
-    const file = cwd ? findInFolder(cwd, rel) : null;
-    if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('no such file in the session folder'); }
+    let file = cwd ? findInFolder(cwd, rel) : null;
+    // not under the session's folder: the agent wrote it beside the repo (a proof folder), so the home folder is searched too
+    // (owner 2026-12-03: the blue .png of a created file was not clickable)
+    if (!file) file = findNewestInTree(homedir(), rel);
+    if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('no such file in the session folder or under home'); }
     res.writeHead(302, { location: '/files' + file.split('/').map(encodeURIComponent).join('/'), 'cache-control': 'no-store' });
     return res.end();
   }

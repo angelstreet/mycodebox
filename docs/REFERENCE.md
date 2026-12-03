@@ -2238,6 +2238,25 @@ These are heuristics, supplemented by reporter facts, not proof that a task succ
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
 
+## A file an agent created is clickable (owner, 2026-12-03)
+
+The owner clicks the blue file name an agent prints when it creates a picture ("Created  panel-questions-after.png ↗")
+and the picture opens. Two parts:
+
+- **The name becomes a link** (`public/media-links.js`): a media file name with no folder ("shot.png") is a link where
+  the agent names a file it just made — the "↗" marker right after the name, or a line that says it created a file. In
+  prose ("the site logo.png") a bare name stays plain text: a name with no folder names no one file. The link points at
+  `/files-in/<session>/<name>`, the route a path with a folder uses.
+- **The server finds the file** (`files-route.js`, `server.js`): `/files-in/<session>/<path>` looks in the session's
+  folder first (`findInFolder`), then, when the file is not there — an agent writes its proof pictures in a folder
+  beside the repo — under the home folder (`findNewestInTree`: bounded depth and entries, dot folders and
+  `node_modules` skipped, the newest match wins, media and pages only). A match less than an hour old is the file the
+  agent just made, so the walk stops there and the answer comes in milliseconds instead of the ~170 ms of the full home
+  tree. The answer is a 302 to `/files/<absolute path>`, whose own checks apply (home folder or the scratchpads, never a
+  dot folder). A name that is nowhere gives a 404.
+
+Tests: `test/reader-media.test.js` (the link, the search), `test/term-links.test.js` (the link providers).
+
 ## Adding xterm sessions automatically
 
 Every tmux session visible to the server's Unix user/socket appears in the dashboard. See [Usage](USAGE.md#first-session)

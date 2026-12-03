@@ -6,8 +6,14 @@ export const MEDIA_LINE = /^!\[[^\]]*\]\(([^)\s]+)\)$/;
 const EXT = /\.(png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm)$/i;
 const PATH_RE = /(?:^|[\s`'"(@\]│])((?:~|\/(?:home|tmp))\/[^\s`'"()<>│]+?\.(?:png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm))(?=$|[\s`'"),;:│]|\.(?:\s|$))/gi;
 // a relative path with at least one folder ("out/ep01.mp4", "scripts/video/x.png"): the agent names it from its own folder, so the
-// server resolves it inside the session's folder (/files-in/<session>/<path>, files-route.js findInFolder). A bare name is too vague.
+// server resolves it inside the session's folder (/files-in/<session>/<path>, files-route.js findInFolder). A bare name is too vague,
+// except where the agent names a file it just made (the rule below).
 const REL_RE = /(?:^|[\s`'"(@\]│])((?:\.\/)?[\w][\w.@+-]*\/[^\s`'"()<>│]*?\.(?:png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm))(?=$|[\s`'"),;:│]|\.(?:\s|$))/gi;
+// A bare file name, no folder ("panel-questions-after.png"). Too vague in prose, but the agent's own list of the files it
+// created names one file: the name, then the "↗" marker ("Created  panel-questions-after.png ↗  ·  what it shows").
+// Such a name is a link too (owner 2026-12-03: the blue .png in the terminal could not be clicked).
+const BARE_RE = /(?:^|[\s`'"(@\[│])((?:[\w@+-][\w@+.-]*\.(?:png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm)))(?=$|[\s`'"),;:│↗])/gi;
+const CREATED_CUE = /\b(?:created|wrote|written|saved|saved to|generated|new file)\b/i;
 
 export function kindOf(path) {
   const m = EXT.exec(String(path || '')); if (!m) return null;
@@ -30,15 +36,22 @@ export function fileUrl(path, session = '') {
 export function mediaPathsIn(text, { relative = false } = {}) {
   return mediaSpansIn(text, { relative }).map((x) => x.path);
 }
+// A bare name is a link only where the agent names a file it made: the "↗" marker right after it, or a line that says it
+// created a file. In prose ("the logo.png of the site") it stays plain text: a name with no folder names no one file.
+function bareIsCreated(text, end) {
+  if (/^\s*↗/.test(text.slice(end))) return true;
+  return CREATED_CUE.test(text);
+}
 // [{ path, start, end }] (end exclusive), for links over a terminal row
 export function mediaSpansIn(text, { relative = false } = {}) {
   const t = String(text || ''), out = [];
-  for (const re of relative ? [PATH_RE, REL_RE] : [PATH_RE]) {
+  for (const re of relative ? [PATH_RE, REL_RE, BARE_RE] : [PATH_RE]) {
     re.lastIndex = 0; let m;
     while ((m = re.exec(t))) {
       const start = m.index + m[0].length - m[1].length, end = start + m[1].length;
       re.lastIndex = Math.max(re.lastIndex, end);
       if (/[*?{}[\]]/.test(m[1])) continue;   // a glob ("raw/*.webm", "{a,b}.mp4") names no one file
+      if (re === BARE_RE && !bareIsCreated(t, end)) continue;
       if (!out.some((o) => start < o.end && end > o.start)) out.push({ path: m[1], start, end });
     }
   }
