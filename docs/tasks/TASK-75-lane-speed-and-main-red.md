@@ -1,7 +1,8 @@
 # TASK-75 — Lower the codebox test time and speed up the integration lane
 
 Created: 2026-12-03. Product: mycodebox.
-Status: in progress (branch `fix/lane-speed-and-main-red-20261203`).
+Status: both parts merged (the lane change and the guard; the guard needed a manager approval, the owner can also approve it
+on the dashboard). The post-deploy test of the lane change was still running when this line was written.
 
 ## Goal
 
