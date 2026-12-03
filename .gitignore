@@ -11,6 +11,11 @@ public/codebox.apk
 .manager-s4.md
 __pycache__/
 
+# The Claude Code project settings are the same in every clone (the agents answer in English everywhere); the rest of
+# .claude/ stays machine-local (skills, worktrees, per-machine settings).
+.claude/*
+!.claude/settings.json
+
 desktop/node_modules/
 desktop/dist/
 
