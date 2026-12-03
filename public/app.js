@@ -4655,7 +4655,8 @@ function speedSectionHtml(sp) {
     ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(e.name)}</b><div class="u2">${e.sessions} session${e.sessions === 1 ? '' : 's'} &middot; ${fmtTok(e.tokens)} tok</div></div><div class="tv"><b>${fmtTok(e.min)}</b></div><div class="tv"><b>${fmtTok(e.avg)}</b></div><div class="tv"><b>${fmtTok(e.max)}</b></div></div>`).join('') || '<div class="dim">none</div>'}`;
   const models = sp.models.slice(0, 20);
   const left = sp.models.length - models.length;
-  return `<div class="urow"><div class="u2">${escapeHtml(sp.unit)} of active time (the 5-minute slots with a turn) &middot; avg = the group&rsquo;s throughput &middot; min / max = its slowest and fastest session &times; model</div></div>`
+  const pooled = sp.overall?.throughput;
+  return `<div class="urow"><div class="u2">${escapeHtml(sp.unit)} of active time (the 5-minute slots with a turn) &middot; avg = the mean of the group&rsquo;s session speeds &middot; min / max = its slowest and fastest session &times; model${pooled == null ? '' : ` &middot; pooled ${escapeHtml(fmtTok(pooled))} ${escapeHtml(sp.unit)} (every session together)`}</div></div>`
     + table('Providers', sp.providers) + table('Models', models)
     + (left > 0 ? `<div class="urow"><div class="u2">${left} more model${left === 1 ? '' : 's'} (fastest first)</div></div>` : '');
 }

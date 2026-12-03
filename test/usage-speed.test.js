@@ -32,15 +32,17 @@ test('buildSpeed: min / avg / max per provider and per model, in tok/s of active
   const s = buildSpeed(RECS, NOW, 14);
   assert.equal(s.unit, SPEED_UNIT);
   assert.equal(s.windowDays, 14);
-  // claude: 4600 tokens today over 3 slots (900 s) -> 5.11 tok/s; yesterday's pair is in the window
+  // claude: three pairs (6.67, 2 and 16.67 tok/s) -> avg 8.44, and the pooled speed 9600 tokens over 4 slots
   const c = s.byAgent.claude;
   assert.equal(c.tokens, 9600);
   assert.equal(c.activeMs, 4 * 300000);
   assert.equal(c.sessions, 3);
-  assert.equal(c.avg, 8);            // 9600 tokens over 4 slots (1200 s)
+  assert.equal(c.avg, 8);            // the mean of the pairs
   assert.equal(c.min, 2);            // the quiet session
-  assert.equal(c.max, 17);           // yesterday's burst
+  assert.equal(c.max, 17);           // the burst
   assert.equal(c.median, 7);         // 6.67 (session A) is the middle of [2, 6.67, 16.67]
+  assert.equal(c.throughput, 8);     // 9600 tokens over 1200 s
+  assert.ok(c.min <= c.avg && c.avg <= c.max, 'avg always sits between min and max');
   // minimax: one session, one slot
   assert.equal(s.byAgent.minimax.avg, 4);
   assert.equal(s.byAgent.minimax.min, 4);
@@ -54,13 +56,28 @@ test('buildSpeed: min / avg / max per provider and per model, in tok/s of active
   assert.equal(s.byModel.m2.avg, 4);
 });
 
+test('buildSpeed: two sessions of one model in the same slot pool their tokens (throughput > max)', () => {
+  // the same model, two sessions, one shared slot: 1000 + 9000 tokens over 300 s
+  const shared = [row('x', 'm9', 'claude', NOW - 600 * 1000, 1000), row('y', 'm9', 'claude', NOW - 600 * 1000, 9000)];
+  const s = buildSpeed(shared, NOW, 14);
+  const g = s.byModel.m9;
+  assert.equal(g.pairs, 2);
+  assert.equal(g.activeMs, 300000, 'the slot is counted once');
+  assert.equal(g.min, 3);            // 1000 tokens over 300 s
+  assert.equal(g.max, 30);           // 9000 tokens over 300 s
+  assert.equal(g.avg, 17);           // the mean of the two pairs
+  assert.equal(g.throughput, 33);    // 10000 tokens over 300 s: pooled, so above max
+  assert.ok(g.min <= g.avg && g.avg <= g.max, 'avg always sits between min and max');
+});
+
 test('buildSpeed: today holds the UTC day, the window holds the last N days', () => {
   const s = buildSpeed(RECS, NOW, 14);
   assert.equal(s.today.byAgent.claude.tokens, 4600);
   assert.equal(s.today.byAgent.claude.activeMs, 3 * 300000);
-  assert.equal(s.today.byAgent.claude.avg, 5);     // 4600 over 900 s
-  assert.equal(s.today.byAgent.claude.max, 7);     // session A
-  assert.equal(s.today.byAgent.claude.median, 4);  // (2 + 6.67) / 2
+  assert.equal(s.today.byAgent.claude.avg, 4);      // the mean of [2, 6.67]
+  assert.equal(s.today.byAgent.claude.max, 7);      // session A
+  assert.equal(s.today.byAgent.claude.median, 4);   // (2 + 6.67) / 2
+  assert.equal(s.today.byAgent.claude.throughput, 5);   // 4600 tokens over 900 s
   assert.equal(s.today.byAgent.claude.sessions, 2);
   assert.equal(s.today.byAgent.minimax.avg, 4);
 });
@@ -86,11 +103,13 @@ test('buildSpeed: the overall figure is every token over every active slot', () 
   assert.equal(s.overall.tokens, 10800);
   assert.equal(s.overall.activeMs, 4 * 300000);   // B and C share one slot: the time is not counted twice
   assert.equal(s.overall.sessions, 4);
-  assert.equal(s.overall.avg, 9);                // 10800 tokens over 1200 s
+  assert.equal(s.overall.avg, 7);                // the mean of [2, 4, 6.67, 16.67]
   assert.equal(s.overall.min, 2);
   assert.equal(s.overall.max, 17);
-  assert.equal(s.today.overall.tokens, 5800);    // today: A + B + C
+  assert.equal(s.overall.throughput, 9);         // 10800 tokens over 1200 s
+  assert.equal(s.today.overall.tokens, 5800);     // today: A + B + C
   assert.equal(s.today.overall.sessions, 3);
+  assert.equal(s.today.overall.avg, 4);           // the mean of [2, 4, 6.67]
 });
 
 test('buildSummary carries the speed block', () => {
@@ -111,7 +130,8 @@ test('speedRows: the sheet rows for the window and for today', () => {
   assert.equal(w.providers[0].max, 17);
   assert.equal(w.models.find((r) => r.name === 'm1').agent, 'claude');
   const t = speedRows(s, 'today');
-  assert.equal(t.providers.find((r) => r.name === 'claude').avg, 5);
+  assert.equal(t.providers.find((r) => r.name === 'claude').avg, 4);   // the mean of today's pairs
+  assert.equal(t.providers.find((r) => r.name === 'claude').throughput, 5);   // today's pooled speed
   assert.equal(speedRows({}, '14d'), null, 'an older summary has no speed block');
 });
 
@@ -144,5 +164,5 @@ test('the speed log record carries the numbers and the time', () => {
   assert.equal(rec.ts, NOW);
   assert.equal(rec.at, new Date(NOW).toISOString());
   assert.equal(rec.byAgent.claude.avg, 8);
-  assert.equal(rec.today.byAgent.claude.avg, 5);
+  assert.equal(rec.today.byAgent.claude.avg, 4);
 });

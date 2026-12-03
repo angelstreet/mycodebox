@@ -7,10 +7,13 @@
 // The unit of observation is a (session, model) pair: the tokens that model produced in that session, over the
 // 5-minute slots in which that model was active. From the pairs of a group (a provider, or a model):
 //
-//   avg     the group's throughput: the group's tokens over the group's active time (the union of its slots)
+//   avg     the mean speed of the group's pairs          (min <= avg <= max, always)
 //   min     the slowest pair of the group
 //   max     the fastest pair of the group
 //   median  the middle pair of the group
+//   throughput  the pooled speed: the group's tokens over the group's active time (the union of its slots). Two
+//               sessions of the same model active in the same slot add their tokens but share the slot, so this
+//               can be higher than max.
 //
 // A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed.
 //
@@ -73,10 +76,16 @@ function groupOf(pairs, keyOf, tokensOfPair, slotsOfPair) {
       pairs: g.pairs,
       tokens: g.tokens,
       activeMs,
-      avg: round(perSecond(g.tokens, activeMs)),      // the group's throughput
+      // avg / min / max / median are one population: the speeds of the group's own (session, model) pairs,
+      // so avg always sits between min and max.
+      avg: round(speeds.reduce((a, b) => a + b, 0) / speeds.length),
       min: round(speeds[0]),
       max: round(speeds[speeds.length - 1]),
       median: round(speeds.length % 2 ? speeds[mid] : (speeds[mid - 1] + speeds[mid]) / 2),
+      // throughput is the pooled speed: the group's tokens over its active time (the union of its slots). Two
+      // sessions of the same model active in the same slot add their tokens but share the slot, so this can be
+      // higher than max (a pair's speed).
+      throughput: round(perSecond(g.tokens, activeMs)),
       agent: g.agent,
     };
   }

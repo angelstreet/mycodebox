@@ -154,11 +154,11 @@ export function speedRows(summary, tab = '14d') {
   const m = today ? s.today?.byModel : s.byModel;
   const o = today ? s.today?.overall : s.overall;
   const row = (name, e) => ({ name, agent: e.agent || name, sessions: num(e.sessions), pairs: num(e.pairs), tokens: num(e.tokens),
-    min: e.min, avg: e.avg, max: e.max, median: e.median });
+    min: e.min, avg: e.avg, max: e.max, median: e.median, throughput: e.throughput });
   const sort = (a, b) => (b.avg ?? 0) - (a.avg ?? 0) || (b.tokens - a.tokens);
   const providers = Object.entries(g || {}).map(([name, e]) => row(name, e)).sort(sort);
   const models = Object.entries(m || {}).map(([name, e]) => row(name, e)).sort(sort);
-  const overall = o ? { name: 'all', agent: 'all', sessions: num(o.sessions), pairs: num(o.pairs), tokens: num(o.tokens), min: o.min, avg: o.avg, max: o.max, median: o.median } : null;
+  const overall = o ? { name: 'all', agent: 'all', sessions: num(o.sessions), pairs: num(o.pairs), tokens: num(o.tokens), min: o.min, avg: o.avg, max: o.max, median: o.median, throughput: o.throughput } : null;
   return { unit: s.unit || 'tok/s', overall, providers, models };
 }
 
