@@ -376,28 +376,32 @@ const SESSION_KINDS = [
   ['cache w', 'cw', '#c678dd'],
 ];
 
-// One small vertical histogram per session (top 24 by tokens): four bars for the token kinds, so a session that
-// spends 124M on cache read and 375k on output is told apart at a glance (owner 2026-12-03: "histogram per session").
+// One stacked bar per session (top 60 by tokens) on a single chart: each bar is split into the token kinds, so the
+// whole page's sessions and their repartition are read at once (owner 2026-12-03: "one graphic for all with repartition").
 export function sessionHistHtml(rows = []) {
-  const shown = rows.slice(0, 24);
+  const shown = rows.slice(0, 60);
   if (!shown.length) return '';
-  const max = Math.max(1, ...shown.flatMap((r) => SESSION_KINDS.map(([, k]) => num(r[k]))));
+  const totalOf = (r) => SESSION_KINDS.reduce((s, [, k]) => s + num(r[k]), 0);
+  const max = niceMax(Math.max(0, ...shown.map(totalOf)));
+  const BAR = 170;
   const legend = SESSION_KINDS.map(([label, , c]) => `<span class="uv-lg"><i style="background:${c}"></i>${esc(label)}</span>`).join('');
-  const cards = shown.map((r) => {
+  const cols = shown.map((r) => {
+    const tot = totalOf(r);
+    const segs = SESSION_KINDS.map(([label, k, c]) => ({ v: num(r[k]), c })).filter((s) => s.v > 0);
     const tip = `${r.session}: ${SESSION_KINDS.map(([label, k]) => `${label} ${fmtTok(r[k])}`).join(' · ')}`;
-    const bars = SESSION_KINDS.map(([label, k, c]) => {
-      const v = num(r[k]);
-      return `<span class="uv-shbar" title="${esc(label)} ${esc(fmtTok(v))}"><i style="height:${(v / max) * 100}%;background:${c};min-height:${v > 0 ? 2 : 0}px"></i></span>`;
-    }).join('');
-    return `<div class="uv-sh" title="${esc(tip)}">
-      <div class="uv-shb">${bars}</div>
-      <div class="uv-shn">${esc(r.session)}</div>
-      <b class="uv-sht tk">${esc(fmtTok(r.tokens))}</b>
+    const h = tot > 0 ? Math.max(1, (tot / max) * BAR) : 0;
+    return `<div class="uv-sesscol" title="${esc(tip)}">
+      <div class="uv-sessbar"><span class="uv-sessstack" style="height:${h}px">${segs.map((s) => `<i style="height:${(s.v / tot) * 100}%;background:${s.c}"></i>`).join('')}</span></div>
+      <div class="uv-sesslab"><span>${esc(r.session)}</span></div>
     </div>`;
   }).join('');
+  const axis = [1, 0.5, 0].map((f) => `<span style="bottom:${f * 100}%">${f ? esc(fmtTok(max * f)) : '0'}</span>`).join('');
   return `${sectionStart('sesshist', 'Per Sessions', 'tokens per session, by kind', true)}
     <div class="uv-legend">${legend}</div>
-    <div class="uv-shgrid">${cards}</div>
+    <div class="uv-sesswrap">
+      <div class="uv-sessaxis" style="height:${BAR}px">${axis}</div>
+      <div class="uv-sessscroll"><div class="uv-sessinner">${cols}</div></div>
+    </div>
     ${rows.length > shown.length ? `<div class="uv-note dim">showing the top ${shown.length} of ${rows.length} sessions</div>` : ''}
     ${sectionEnd()}`;
 }

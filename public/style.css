@@ -3022,14 +3022,18 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-tr.sub.uv-tr-s{ grid-template-columns:minmax(0,1fr) minmax(90px,150px) 78px 210px; }
 @media (max-width:720px){ .uv-th-s, .uv-tr-s{ display:block; } }
 
-/* per-session histogram: one small vertical bar chart per session, four bars for the token kinds (owner 2026-12-03) */
-.uv-shgrid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)); gap:12px 10px; }
-.uv-sh{ display:flex; flex-direction:column; gap:4px; min-width:0; }
-.uv-shb{ display:flex; align-items:flex-end; gap:3px; height:76px; border-bottom:1px solid var(--line); padding-bottom:2px; }
-.uv-shbar{ flex:1; height:100%; display:flex; align-items:flex-end; }
-.uv-shbar i{ display:block; width:100%; border-radius:2px 2px 0 0; }
-.uv-shn{ font-size:10px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.uv-sht{ font-size:11px; }
+/* per-session chart: one stacked bar per session on a single chart, four segments for the token kinds (owner 2026-12-03) */
+.uv-sesswrap{ display:flex; gap:8px; }
+.uv-sessaxis{ flex:0 0 46px; position:relative; }
+.uv-sessaxis span{ position:absolute; right:6px; transform:translateY(50%); font-size:10px; color:var(--ink-3); }
+.uv-sessscroll{ flex:1; overflow-x:auto; padding-bottom:2px; }
+.uv-sessinner{ display:flex; gap:3px; min-width:100%; align-items:flex-end; }
+.uv-sesscol{ flex:1 1 0; min-width:20px; display:flex; flex-direction:column; }
+.uv-sessbar{ height:170px; display:flex; align-items:flex-end; }
+.uv-sessstack{ width:100%; display:flex; flex-direction:column-reverse; border-radius:2px 2px 0 0; overflow:hidden; }
+.uv-sessstack i{ display:block; width:100%; }
+.uv-sesslab{ height:84px; overflow:hidden; display:flex; justify-content:center; }
+.uv-sesslab span{ writing-mode:vertical-rl; transform:rotate(180deg); font-size:9px; color:var(--ink-3); white-space:nowrap; }
 
 /* Read full screen (the card's expand button): the card fills the screen; its header stays, so the same button leaves it. */
 body.reading #topbar, body.reading #health, body.reading #filterBar, body.reading #quickRow, body.reading #rowsBar, body.reading #alertRow, body.reading #tabs, body.reading #dock{ display:none !important; }
