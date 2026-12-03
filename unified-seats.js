@@ -203,6 +203,10 @@ export function seatForCommittedMove(registry, { move, processId, model } = {}) 
   return seat.id;
 }
 
+export function seatForSessionIdentity(registry, { move, processId, model, account } = {}) {
+  return seatForCommittedMove(registry, { move, processId, model }) || seatForAccount(registry, account);
+}
+
 export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
   if (from === to) return 'noop';
   if (from.mode === 'native' && to.mode === 'native') return 'stop-and-resume';

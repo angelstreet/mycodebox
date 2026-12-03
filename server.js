@@ -223,7 +223,7 @@ import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
-import { buildRegistry, seatForAccount, seatForCommittedMove, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
+import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
 import { createMoveTransaction, moveJournalFile } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -2367,11 +2367,14 @@ async function unifiedCurrentSession(name) {
   const row = (latest || lastPolled)?.status?.[name];
   const account = row?.claudeAccount || null;
   const reg = unifiedRegistry();
-  const nativeSeat = account ? seatForAccount(reg, account) : null;
-  if (nativeSeat) return { row, account, seat: nativeSeat };
-  const identity = await unifiedIdentity(name);
-  if (!identity?.processId) return { row, account, seat: null };
-  const seat = seatForCommittedMove(reg, { move: unifiedMoves.view(name), processId: identity.processId, model: unifiedArg(identity.args, '--model') });
+  // Processes without a GHOSTY_CLAUDE_ACCOUNT marker are reported as the default account by accountOfPid.
+  // Resolve a committed gateway move first, or a gateway process can be mislabeled as Claude subscription A.
+  const move = unifiedMoves.view(name);
+  let identity = null;
+  if (move?.state === 'committed') {
+    identity = await unifiedIdentity(name);
+  }
+  const seat = seatForSessionIdentity(reg, { move, processId: identity?.processId, model: unifiedArg(identity?.args, '--model'), account });
   return { row, account, seat };
 }
 async function unifiedIdentity(name) {
