@@ -42,6 +42,7 @@ export function defaults(env = process.env) {
     claudeSessionsDir: env.CLAUDE_SESSIONS_DIR || join(home, '.claude/sessions'),
     codexDir: env.CODEX_SESSIONS_DIR || join(home, '.codex/sessions'),
     minimaxDb: env.MINIMAX_DB || join(home, '.minimax/v2/sqlite/runtime-state.sqlite'),
+    minimaxSessionsDir: env.MINIMAX_SESSIONS_DIR || join(home, '.minimax/v2/sessions'),   // messages.jsonl per session: the call ends (token speed)
     minimaxModel: env.MINIMAX_DEFAULT_MODEL || 'MiniMax-M3',   // the runtime table stores no model; this is its configured default
     opencodeDb: env.OPENCODE_DB || join(home, '.local/share/opencode/opencode.db'),
     // providers whose OpenCode `cost` is real money; for any other (subscription, free, local) cost stays unknown, never 0
@@ -50,7 +51,7 @@ export function defaults(env = process.env) {
     offsetsFile: join(stateDir, 'usage-offsets.json'),
     ledgerFile: join(stateDir, 'usage-ledger.jsonl'),
     summaryFile: join(stateDir, 'usage-summary.json'),
-    speedLogFile: join(stateDir, 'usage-speed.jsonl'),   // one line per summary write: the token-speed history (min / avg / max per provider and model)
+    speedLogFile: join(stateDir, 'usage-speed.jsonl'),   // one line per summary write: the output-speed history (per provider and model)
     accountsFile: join(stateDir, 'session-accounts.json'),   // sessionId -> [{account, at}]: which Claude account a session ran on (read from the process env while it lives)
     evalStateFile: join(stateDir, 'lfeval-state.json'),   // scores + dataset the eval sync already sent (its own file: the tailer's offsets are never touched)
     evalEnabled: env.LFEVAL !== '0',
@@ -110,6 +111,11 @@ export const OPENCODE_SQL = `SELECT id, session_id, time_created,
   json_extract(data,'$.time.completed') AS completed
   FROM message WHERE json_extract(data,'$.role') = 'assistant' AND (time_created > ? OR (time_created = ? AND id > ?))
   ORDER BY time_created, id LIMIT 5000`;
+// ...and this one (token speed), on the `part` table for one scalar per message: the last tool's start time, where the
+// model's call ended. A tool runs inside the message's step, so time.completed includes the tool run; parallel tools
+// start as soon as each call is written, so the LAST start is the end of the writing. Part text is never loaded.
+export const OPENCODE_TOOL_SQL = `SELECT MAX(json_extract(data,'$.state.time.start')) AS t FROM part
+  WHERE message_id = ? AND json_extract(data,'$.type') = 'tool'`;
 
 const LAUNCH_PROVIDER = { claude: 'claude', codex: 'codex', minimax: 'minimax', opencode: 'opencode' };
 export const normalizeMinimaxModel = (m) => (typeof m === 'string' && m.trim() ? m.trim().replace(/^minimax\//i, '') : null);
@@ -174,8 +180,15 @@ export function workCwdOfSubagent(texts) {
 
 // Codex rollout file: stateful (session_meta + turn_context precede the usage lines). Feed lines in order.
 export function codexReader() {
-  const st = { session: null, cwd: null, model: null };
+  const st = { session: null, cwd: null, model: null, mark: null };
+  // token speed: the call starts at the last input the model got (a tool output, the user's message, the task start)
+  const INPUTS = new Set(['function_call_output', 'custom_tool_call_output', 'local_shell_call_output', 'user_message', 'task_started']);
   return function feed(o) {
+    const p0 = o && o.payload;
+    if (p0 && (INPUTS.has(p0.type) || (o.type === 'response_item' && p0.type === 'message' && p0.role === 'user'))) {
+      const t = Date.parse(o.timestamp); if (Number.isFinite(t)) st.mark = t;
+      return null;
+    }
     if (o.type === 'session_meta') { st.session = o.payload.session_id || o.payload.id || st.session; st.cwd = o.payload.cwd || st.cwd; return null; }
     if (o.type === 'turn_context') { st.model = o.payload.model || st.model; st.cwd = o.payload.cwd || st.cwd; return null; }
     if (o.type !== 'token_usage_record') return null;
@@ -184,12 +197,15 @@ export function codexReader() {
     const ts = Date.parse(o.timestamp);
     if (!Number.isFinite(ts)) return null;
     const cached = n(u.cached_input_tokens);
+    const genStart = st.mark != null && st.mark <= ts ? st.mark : null;
+    st.mark = null;   // one start per call: a call with no new input before it has no measured time
     return {
       id: `codex:${p.response_id || `${st.session}:${o.ordinal}`}`, agent: 'codex', session: st.session, cwd: st.cwd, ts,
       model: st.model || 'unknown',
       // codex input_tokens includes the cached part; Langfuse/price "input" is the uncached remainder
       usage: { input: Math.max(0, n(u.input_tokens) - cached), output: n(u.output_tokens), cache_read: cached, cache_write_5m: n(u.cache_write_input_tokens), cache_write_1h: 0 },
       subagent: false,
+      ...(genStart != null ? { gen_start: genStart } : {}),
     };
   };
 }
@@ -356,7 +372,8 @@ export function langfuseEvents(records, traces, sentAt = Date.now()) {
     events.push({ id: randomUUID(), type: 'generation-create', timestamp: stamp, body: {
       id: genIdOf(r.id), traceId: r.trace, name: r.name || (r.subagent ? `${r.agent}-subagent-turn` : `${r.agent}-turn`),
       ...(r.error ? { level: 'ERROR', statusMessage: String(r.error).slice(0, 500) } : {}),
-      startTime: new Date(r.ts).toISOString(), endTime: new Date(r.ts).toISOString(), model: r.model, usageDetails,
+      // a measured call (token speed) carries its real start and length, so Langfuse shows its latency too
+      startTime: new Date(r.gen_ms ? r.gen_start : r.ts).toISOString(), endTime: new Date(r.gen_ms ? r.gen_start + r.gen_ms : r.ts).toISOString(), model: r.model, usageDetails,
       ...(r.prompt ? { promptName: r.prompt.name, promptVersion: r.prompt.version } : {}),
       ...(r.input !== undefined ? { input: r.input } : {}), ...(r.output !== undefined ? { output: r.output } : {}),
       ...(r.cost ? { costDetails: { input: r.cost.input, output: r.cost.output, cache_read: r.cost.cache_read, cache_creation: r.cost.cache_creation, total: r.cost.total } } : {}),
@@ -423,6 +440,46 @@ function minimaxModel(row, cfg, history, cwd) {
   return m ? { model: m, model_source: row.model ? 'row' : 'launch' } : { model: cfg.minimaxModel, model_source: 'default' };
 }
 
+// ---------------------------------------------------------------------------
+// Token speed: the end of a call where the tool logs only its start (pure)
+// ---------------------------------------------------------------------------
+
+// A MiniMax session folder ends in session_<base64url of the session id>.
+export function minimaxSessionId(b64) {
+  try { const id = Buffer.from(b64, 'base64url').toString('utf8'); return /^[\w.-]+$/.test(id) ? id : null; } catch { return null; }
+}
+// Tools that finish in milliseconds: their result's time is the end of the call that asked for them.
+const QUICK_TOOLS = new Set(['read', 'edit', 'write', 'todowrite', 'glob', 'grep', 'ls']);
+// A MiniMax messages.jsonl -> [[assistant start ts, call end ts]]. The end = the earliest start among the tools the
+// call asked for (a bash result carries its timer start; a quick tool's result time is close enough). A call that
+// ends the turn (no tool after it) has no measured end.
+export function minimaxEnds(text) {
+  const out = [];
+  let cur = null, best = Infinity;
+  const close = () => { if (cur != null && Number.isFinite(best) && best > cur) out.push([cur, best]); cur = null; best = Infinity; };
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    let m; try { m = JSON.parse(line).message; } catch { continue; }
+    if (!m) continue;
+    if (m.role === 'assistant') { close(); if (m.usage) cur = Number(m.timestamp); continue; }
+    if (cur == null) continue;
+    if (m.role === 'toolResult') {
+      const timer = Number(m.details?.timing?.commandTimerStartedAt);
+      const t = Number.isFinite(timer) && timer > 0 ? timer : (QUICK_TOOLS.has(m.toolName) ? Number(m.timestamp) : Infinity);
+      if (t < best) best = t;
+    } else if (m.role === 'user') close();
+  }
+  close();
+  return out;
+}
+// OpenCode: the step's start to its last tool's start (the tools run inside the step), else to its completion.
+export function openCodeGenMs(row) {
+  if (row.completed == null || row.time_created == null) return null;
+  const end = row.tool_start != null && row.tool_start < row.completed ? row.tool_start : row.completed;
+  const ms = end - row.time_created;
+  return ms > 0 ? ms : null;
+}
+
 export function createIngester(cfg, hooks = {}) {
   const projectOf = hooks.projectOf || gitProject;
   const panesOf = hooks.tmuxPanes || tmuxPanes;
@@ -430,6 +487,8 @@ export function createIngester(cfg, hooks = {}) {
   const history = hooks.history || createSessionHistory({ file: cfg.historyFile || join(cfg.stateDir, 'session-history.jsonl'), readOnly: true });   // the dashboard process writes it: re-read as it grows   // absent file = empty history
   let state = null;            // { files:{path:offset}, minimaxLastId, cwdProject, traceLabel }
   const byId = new Map();      // committed records within the window, by record id
+  const claudeMarks = new Map();   // transcript path -> { ts, api }: the start of the call in flight (token speed; lost on restart = one call)
+  const minimaxDirs = new Map();   // MiniMax session id -> its messages.jsonl (token speed)
   const traces = new Map();    // trace -> { first, models:Set, days:Set }
 
   async function init(forceBackfill) {
@@ -476,6 +535,37 @@ export function createIngester(cfg, hooks = {}) {
     t.first = Math.min(t.first, r.ts); t.models.add(r.model); t.days.add(dayOf(r.ts));
   }
 
+  // MiniMax: the usage row's ts is the call's START (the assistant message's timestamp); its end is in the session's
+  // messages.jsonl: the next tool's start (a bash timer start, or a quick tool's result). -> Map "session:ts" -> end ms
+  async function minimaxCallEnds(db, afterId) {
+    const out = new Map();
+    let sessions = [];
+    try { sessions = db.prepare('SELECT DISTINCT session_id FROM local_runtime_token_usage WHERE id > ?').all(afterId).map((r) => r.session_id); } catch { return out; }
+    if (!sessions.length) return out;
+    if (sessions.some((s) => !minimaxDirs.has(s))) await indexMinimaxSessions();
+    for (const s of sessions) {
+      const file = minimaxDirs.get(s);
+      if (!file) continue;
+      let text; try { text = await fs.readFile(file, 'utf8'); } catch { continue; }
+      for (const [ts, end] of minimaxEnds(text)) out.set(`${s}:${ts}`, end);
+    }
+    return out;
+  }
+  async function indexMinimaxSessions() {
+    const since = cfg.now() - (cfg.backfillDays + 1) * DAY_MS;
+    for (let t = since; t <= cfg.now() + DAY_MS; t += DAY_MS) {
+      const d = new Date(t).toISOString().slice(0, 10).split('-');
+      const dir = join(cfg.minimaxSessionsDir, ...d);
+      let names = []; try { names = await fs.readdir(dir); } catch { continue; }
+      for (const name of names) {
+        const i = name.indexOf('session_');
+        if (i < 0) continue;
+        const id = minimaxSessionId(name.slice(i + 8));
+        if (id) minimaxDirs.set(id, join(dir, name, 'messages.jsonl'));
+      }
+    }
+  }
+
   async function collect() {
     const since = cfg.now() - cfg.backfillDays * DAY_MS;
     const fresh = [];             // records not yet committed
@@ -487,8 +577,18 @@ export function createIngester(cfg, hooks = {}) {
     const push = (r) => {
       if (!r || r.ts < since) return;
       const old = pending.get(r.id) || byId.get(r.id);
-      if (old && size(r) <= size(old)) return;
-      if (old) r.ts = old.ts;          // keep the first line's timestamp as the turn start
+      const end = r.ts;
+      // token speed: Claude Code writes one line per content block as each block ends, all with the final usage; the
+      // call ends at its LAST line, so a later line of the same size still moves the end (and re-sends a committed one)
+      const oldEnd = old && old.gen_ms != null ? old.gen_start + old.gen_ms : null;
+      const later = old && oldEnd != null && r.gen_start != null && end > oldEnd;
+      if (old && (size(r) < size(old) || (size(r) === size(old) && !later))) return;
+      if (old) {
+        r.ts = old.ts;                 // keep the first line's timestamp as the turn start
+        if (old.gen_start != null) r.gen_start = old.gen_start;
+      }
+      // token speed: a parser that knows the call's start but not its length (Claude, Codex) gets it from this line's time
+      if (r.gen_start != null && r.gen_ms == null) { const ms = end - r.gen_start; if (ms > 0) r.gen_ms = ms; else delete r.gen_start; }
       pending.set(r.id, r);
     };
 
@@ -513,8 +613,24 @@ export function createIngester(cfg, hooks = {}) {
       const iter = lines || completeLines(buf, off);
       for (const l of iter) {
         end = l.end;
-        if (!l.text.includes('"usage"')) continue;
-        try { push(parseClaudeLine(JSON.parse(l.text), { subagent: sub, workCwd: sub ? workCwd : null })); } catch {}
+        // token speed: a call starts at the `api-request` line Claude Code writes when it sends it; an older
+        // transcript (no such line) falls back to the last user / tool-result line
+        if (l.text.startsWith('{"type":"api-request"')) {
+          const t = Date.parse((/"timestamp":"([^"]+)"/.exec(l.text.slice(0, 600)) || [])[1]);
+          if (Number.isFinite(t)) { claudeMarks.set(f.path, { ts: t, api: true }); }
+          continue;
+        }
+        if (!l.text.includes('"usage"') && !l.text.includes('"type":"user"')) continue;
+        let o; try { o = JSON.parse(l.text); } catch { continue; }
+        if (o && o.type === 'user') {
+          const t = Date.parse(o.timestamp), m = claudeMarks.get(f.path);
+          if (Number.isFinite(t) && !(m && m.api)) claudeMarks.set(f.path, { ts: t, api: false });
+          continue;
+        }
+        const r = parseClaudeLine(o, { subagent: sub, workCwd: sub ? workCwd : null });
+        const m = claudeMarks.get(f.path);
+        if (r && m && m.ts <= r.ts) r.gen_start = m.ts;
+        push(r);
       }
       nextFiles[f.path] = end;
     }
@@ -567,6 +683,7 @@ export function createIngester(cfg, hooks = {}) {
         }
         const sess = new Map();
         for (const s of db.prepare('SELECT session_id, parent_session_id, workspace_dir FROM local_runtime_sessions').all()) sess.set(s.session_id, s);
+        const ends = await minimaxCallEnds(db, minimaxLastId);
         const root = (id) => { let s = sess.get(id), guard = 0; while (s && s.parent_session_id && sess.get(s.parent_session_id) && guard++ < 10) { id = s.parent_session_id; s = sess.get(id); } return id; };
         for (const row of db.prepare('SELECT * FROM local_runtime_token_usage WHERE id > ? ORDER BY id').all(minimaxLastId)) {
           minimaxLastId = row.id;
@@ -576,6 +693,7 @@ export function createIngester(cfg, hooks = {}) {
             ts: row.ts, ...minimaxModel(row, cfg, history, (sess.get(rid) || sess.get(row.session_id) || {}).workspace_dir || null),
             usage: { input: row.input_tokens, output: row.output_tokens, cache_read: row.cache_read_tokens, cache_write_5m: row.cache_write_tokens, cache_write_1h: 0 },
             subagent: rid !== row.session_id,
+            ...(ends.has(`${row.session_id}:${row.ts}`) ? { gen_start: row.ts, gen_ms: ends.get(`${row.session_id}:${row.ts}`) - row.ts } : {}),
           });
         }
       } finally { db.close(); }
@@ -589,16 +707,19 @@ export function createIngester(cfg, hooks = {}) {
       const db = new DatabaseSync(cfg.opencodeDb, { readOnly: true });
       try {
         let cur = opencodeCursor || { t: since, id: '' };
+        let toolStmt = null; try { toolStmt = db.prepare(OPENCODE_TOOL_SQL); } catch { /* no part table: completion time only */ }
         for (const row of db.prepare(OPENCODE_SQL).all(cur.t, cur.t, cur.id)) {
           if (row.completed == null && cfg.now() - row.time_created < 3600000) break;   // still streaming: revisit next pass (cursor stays before it)
           cur = { t: row.time_created, id: row.id };
           if (row.t_in == null && row.t_out == null) continue;
           const model = `${row.provider || 'unknown'}/${row.model || 'unknown'}`;
+          if (toolStmt && row.completed != null) { try { row.tool_start = toolStmt.get(row.id)?.t ?? null; } catch {} }
           const metered = cfg.opencodeMetered.includes(row.provider);
           push({
             id: `opencode:${row.id}`, agent: 'opencode', session: row.session_id, cwd: row.cwd || null, ts: row.time_created, model,
             usage: { input: n(row.t_in), output: n(row.t_out) + n(row.t_reason), cache_read: n(row.t_cread), cache_write_5m: n(row.t_cwrite), cache_write_1h: 0 },
             subagent: false, providerCost: metered && row.cost > 0 ? row.cost : null,
+            ...(openCodeGenMs(row) ? { gen_start: row.time_created, gen_ms: openCodeGenMs(row) } : {}),
           });
         }
         opencodeCursor = cur;
@@ -748,7 +869,7 @@ export function createIngester(cfg, hooks = {}) {
     } catch (e) { console.error('[usage] waste:', e.message); }
     s.writer = writer;   // which code wrote this (usage/code-version.js)
     await atomicWrite(cfg.summaryFile, JSON.stringify(s, null, 1));
-    // The speed history: one line per summary write, so min / avg / max per provider and model are greppable
+    // The speed history: one line per summary write, so the output speed per provider and model is greppable
     // over time and not only in the snapshot. The write never breaks the summary (a failed log is not a failure).
     if (s.speed) { try { await appendSpeedLog(cfg.speedLogFile, speedLogRecord(s.speed, now)); } catch (e) { console.error('[usage] speed log:', e.message); } }
     return s;
