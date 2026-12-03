@@ -14,9 +14,9 @@ test('the sidebar row and the board row carry the token chip', () => {
   assert.match(app, /syncTokenChip\(row\.querySelector\('\.tok'\), n\)/); // the board row is filled
 });
 
-test('the chip is empty and hidden when the session has no figure to show', () => {
+test('the chip is empty but stays in the layout (space reserved) when the session has no figure to show', () => {
   assert.match(app, /const html = chip \? `<b>\$\{chip\.text\}<\/b><span class="tk-u">tok<\/span>` : '';/);
-  assert.match(app, /el\.classList\.toggle\('hidden', !chip\)/);
+  assert.match(app, /reserving its space keeps/);   // the empty chip still occupies its layout slot
   assert.match(app, /sessionTokenChip\(\(state\.status\[n\] \|\| \{\}\)\.usage\)/);   // the live per-session usage
 });
 

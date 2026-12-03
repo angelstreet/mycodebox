@@ -2450,8 +2450,9 @@ function syncTokenChip(el, n) {
   if (el.dataset.h !== html) {
     el.dataset.h = html;
     el.innerHTML = html;
-    el.classList.toggle('hidden', !chip);
   }
+  // the chip slot stays in the layout even when empty (no token usage yet): reserving its space keeps
+  // the row's badges aligned instead of shifting when a figure appears later
   const title = chip ? chip.title : '';
   // the framed tooltip (tip.js) took the title away while the pointer rests on the chip: keep its copy in step
   if (el.dataset.tip != null) el.dataset.tip = title;
