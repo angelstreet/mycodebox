@@ -7,6 +7,13 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Today's provider breakdown names OpenCode (owner, 2026-12-03)** — the "Today" tab's per-model entries carried
+  no agent, so the usage view had to guess the provider from the model name; an OpenCode model (`opencode/…`,
+  `openrouter/…`) has no name it can guess, and its tokens landed in "Other" next to Anthropic, OpenAI and
+  MiniMax. The tailer now writes the agent into today's per-model entries, like the 14-day window's, so
+  OpenCode's own row (its flat monthly fee, a dash and never `$0`) stands where it belongs. Code:
+  `usage/ingest.js`; test: `test/usage.test.js` · area: usage
+
 - **The session rows keep the token column's space, and OpenCode reads like the other monthly plans (owner, 2026-12-03)** — a session with no token usage left a hole in its row, so the elapsed times and the token counts did not line up from one row to the next; the chip's slot now keeps its width even when the figure is missing, in the sidebar list and in the board rows alike. OpenCode Go is a flat monthly plan like the others (Claude Max, ChatGPT Plus, MiniMax Token Plan), so the usage sheets now name it — "OpenCode" in the provider breakdown instead of a raw id — and the docs list it with the other monthly subscriptions. A model with no list price shows a dash, never `$0`. Code: `public/style.css`, `public/usage.js`, `public/usage-view.js`, `public/app.js`; tests: `test/session-token-chip.test.js`, `test/opencode-provider-label.test.js` · area: usage
 
 - **The quota sheet opens on a phone (owner, 2026-12-03, suggestion 1)** — the quota chip is hidden below 1320 px, so a phone had no way into the sheet that holds every plan window and every API spend. The **More** menu now carries a **Quota by provider** entry (the `scale` icon) that opens the same dialog. Code: `public/index.html`, `public/app.js`; test: `test/quota-sheet.test.js`, `scripts/quota-sheet-check.py` · area: dashboard

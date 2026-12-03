@@ -321,6 +321,15 @@ test('buildSummary: perDayModel splits each UTC day by model', () => {
   assert.equal(s.perDayModel['2026-10-02'].a.total, 3);
 });
 
+test("buildSummary: today's per-model entries carry the agent too (an OpenCode model is not 'Other')", () => {
+  const mk = (ts, model, agent) => ({ ts, model, agent, label: 'x', trace: 't', project: 'p',
+    usage: { input: 5, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }, cost: { total: 1 } });
+  const s = buildSummary([mk(NOW - 1000, 'opencode/deepseek-v4.1-flash-free', 'opencode'), mk(NOW - 1000, 'claude-opus-5-5', 'claude')], NOW);
+  assert.equal(s.today.perModel['opencode/deepseek-v4.1-flash-free'].agent, 'opencode', 'the usage view can name the provider');
+  assert.equal(s.today.perModel['claude-opus-5-5'].agent, 'claude');
+  assert.equal(s.perModel['opencode/deepseek-v4.1-flash-free'].agent, 'opencode');
+});
+
 test('tailer eval pass: labels in stalls.jsonl become scores + a dataset item; own state file, tailer offsets untouched', async () => {
   const lf = await mockLangfuse();
   const { cfg } = await fixture(lf);
