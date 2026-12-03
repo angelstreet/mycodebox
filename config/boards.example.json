@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "refreshSeconds": 60,
+  "boards": [
+    {
+      "id": "example-app",
+      "label": "example app",
+      "owner": { "type": "user", "login": "example-user" },
+      "number": 1,
+      "repo": "example-user/example-app",
+      "statusAliases": {
+        "Backlog": ["Backlog"],
+        "To do": ["To do", "Todo"],
+        "In progress": ["In progress", "In Progress"],
+        "In review": ["In review", "In Review"],
+        "Done": ["Done"]
+      },
+      "writable": true
+    },
+    {
+      "id": "no-backlog",
+      "label": "no backlog board",
+      "owner": { "type": "org", "login": "example-org" },
+      "number": 2,
+      "repo": "example-org/no-backlog",
+      "statusAliases": {
+        "Backlog": [],
+        "To do": ["Todo"],
+        "In progress": ["In Progress"],
+        "In review": ["In Review"],
+        "Done": ["Done"]
+      },
+      "writable": false
+    }
+  ]
+}

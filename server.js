@@ -13,6 +13,8 @@
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
 //                                 each stopped agent also has `lastTurn` {at, elapsedMs, tokens{in,out,cacheRead,cacheWrite,total}, status, info, line, source} (turn-meter.js; null parts = unknown)
+//   POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, GET /api/boards, GET /api/bots → boards-bots-routes.js (owner login cookie,
+//                                 strict Origin + X-Ghosty-CSRF on writes; docs/REFERENCE.md "Boards, Bots and Pages")
 //   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl, with the main thread's times (event-loop-lag.js)
 //   GET  /api/sessions?full=1   → same, plus `reply` text per session
 //   GET  /api/reply/:session    → {reply, replyHash, summary, status}: agent's last reply block, plain text; the turn's Summary: lines and STATUS {kind, headline}
@@ -295,6 +297,7 @@ import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
+import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -3094,6 +3097,9 @@ async function readJsonBody(req) {
   });
 }
 
+// Boards, Bots and Pages routes (Phase 0: login, CSRF, secrets store, config stubs). Cheap to build: no timers, no I/O until a request.
+const boardsBotsRoutes = createBoardsBotsRoutes({ stateDir: STATE_DIR, publicUrl: PUBLIC_URL, json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r) });
+
 // V2 task engine: opt-in (GHOSTY_V2=1). Off means nothing is imported or constructed: no store, no timers, no lease.
 // On: orchestration/v2-runtime.js assembles the engine (one store handle for routes and goal loop) and starts the loop
 // under the controller lease; another live controller -> routes stay read-only here.
@@ -3776,6 +3782,9 @@ async function handleHttp(req, res) {
       && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv|html)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
     return json(res, 415, { ok: false, error: 'content-type must be application/json' });
   }
+
+  // --- Boards, Bots and Pages: owner login + strict Origin + CSRF on every new route (boards-bots-routes.js, auth.js) ---
+  if (isGatedPath(p)) return boardsBotsRoutes.handle(req, res, p);
 
   // --- V2 task routes (behind the Origin + JSON content-type checks above) ---
   if (p.startsWith('/api/v2/')) {
