@@ -2315,8 +2315,18 @@ function unifiedLogin(account) {
   const dir = account?.configDir || join(homedir(), '.claude');
   return existsSync(join(dir, '.credentials.json'));   // presence only, never read
 }
+// The claude-code-proxy bridge (docs/UNIFIED-GATEWAY.md): a gateway seat with executor 'claude-code-proxy' is ready
+// only while the bridge answers. Any HTTP response (even 404 at /) means it is up; a refused connection means down.
+const UNIFIED_PROXY_URL = process.env.UNIFIED_PROXY_URL || 'http://127.0.0.1:18765';
+let unifiedProxy = { url: UNIFIED_PROXY_URL, healthy: false, at: 0 };
+async function probeUnifiedProxy() {
+  let healthy = false;
+  try { await fetch(`${UNIFIED_PROXY_URL}/`, { signal: AbortSignal.timeout(1500) }); healthy = true; } catch { healthy = false; }
+  unifiedProxy = { url: UNIFIED_PROXY_URL, healthy, at: Date.now() };
+}
+setInterval(() => { try { if (readUnifiedConfig().enabled) probeUnifiedProxy(); } catch { /* feature off */ } }, 5000).unref();
 function unifiedRegistry() {
-  return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent });
+  return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent, proxyHealthy: unifiedProxy.healthy });
 }
 function unifiedCurrentSession(name) {
   const row = (latest || lastPolled)?.status?.[name];
@@ -4339,7 +4349,7 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p === '/api/providers') {
     try {
       const r = unifiedRegistry();
-      return json(res, 200, { ok: true, enabled: r.featureEnabled, allowMetered: r.allowMetered, gatewayRouteVerified: r.gatewayRouteVerified, seats: r.seats, capability: capabilityTable(r), warnings: r.warnings, checkedAt: r.checkedAt });
+      return json(res, 200, { ok: true, enabled: r.featureEnabled, allowMetered: r.allowMetered, gatewayRouteVerified: r.gatewayRouteVerified, seats: r.seats, capability: capabilityTable(r), warnings: r.warnings, proxy: unifiedProxy, checkedAt: r.checkedAt });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   {
