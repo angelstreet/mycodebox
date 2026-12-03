@@ -1381,44 +1381,44 @@ button.prio{ cursor:pointer; }
 .quota-sheet{ --ink-3:#989690; }
 .qsprov{ border-bottom:1px solid var(--line); padding:2px 0 10px; }
 .qsprov:last-child{ border-bottom:0; }
-.qsprov-h{ display:flex; align-items:center; gap:8px; padding:12px 14px 6px; }
+.qsprov-h{ display:flex; align-items:center; gap:8px; padding:9px 14px 3px; }
 .qsprov-h b{ font-size:14px; font-weight:700; letter-spacing:.02em; }
 .qsprov-h .grow{ flex:1; }
 .qschip{ font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:2px 7px; border-radius:999px; background:var(--bg-3); color:var(--ink-3); }
 .qschip.warn{ background:rgba(232,154,74,.16); color:var(--accent); }
 .qschip.crit{ background:rgba(255,95,95,.10); color:var(--waiting); }
 .qsg{ padding:0 14px; }
-.qsg-h{ display:flex; align-items:center; gap:8px; padding:8px 0 4px; }
+.qsg-h{ display:flex; align-items:center; gap:8px; padding:6px 0 2px; }
 .qsg-h .grow{ flex:1; }
 .qsg-h .dim{ font-size:11px; color:var(--ink-3); }
 .qstag{ font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; padding:2px 7px; border-radius:6px; background:var(--bg-3); color:var(--ink-2); }
 .qstag.api{ background:rgba(111,168,255,.14); color:var(--done); }
-.qsent{ padding:6px 0 8px; }
+.qsent{ padding:4px 0 6px; }
 /* a line between the entries of a group, but not before the first one (the group header already separates it) */
 .qsent + .qsent{ border-top:1px solid var(--line); }
-.qsent-h{ display:flex; align-items:center; gap:7px; padding:2px 0 4px; font-size:12.5px; }
+.qsent-h{ display:flex; align-items:center; gap:7px; padding:1px 0 2px; font-size:12.5px; }
 .qsent-h b{ font-weight:700; }
 .qsent-h .grow{ flex:1; }
 .qsent-h .dim{ font-size:11px; color:var(--ink-3); }
 .qsent.on .qsent-h b{ color:var(--accent); }
 .qsdot{ width:7px; height:7px; border-radius:50%; background:var(--line-2); flex-shrink:0; }
 .qsdot.on{ background:var(--accent); }
-/* one row: name | bar | value | when -- the same shape for a percentage and for a dollar amount */
-.qsrow{ display:grid; grid-template-columns:46px minmax(48px,1fr) 62px minmax(0,auto); align-items:center; gap:8px; padding:2px 0; font-size:12px; font-variant-numeric:tabular-nums; }
+/* one row: name | value | when -- the value is the label (a % for a subscription, a $ for an API spend); no bar
+   (owner 2026-12-03: "no need for the bar visualization percentage label is better") */
+.qsrow{ display:grid; grid-template-columns:46px 58px minmax(0,1fr); align-items:baseline; gap:8px; padding:1px 0; font-size:12px; font-variant-numeric:tabular-nums; }
 .qsrow-n{ color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; }
-.qsrow .qbar{ width:auto; }
 .qsrow-p{ text-align:right; font-weight:700; }
 .qsrow-t{ font-size:11px; color:var(--ink-3); text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .qsrow.warn .qsrow-p{ color:var(--accent); } .qsrow.crit .qsrow-p{ color:var(--waiting); }
-.qsrow.warn .qbar i{ background:var(--accent); } .qsrow.crit .qbar i{ background:var(--waiting); }
 .qsrow.na .qsrow-p{ color:var(--ink-3); font-weight:400; }
-.qsmark{ font-size:11px; color:var(--accent); padding-top:3px; }
-.qsfoot{ font-size:11px; color:var(--ink-3); padding-top:3px; line-height:1.4; }
+.qsmark{ font-size:11px; color:var(--accent); padding-top:1px; }
+.qsfoot{ font-size:11px; color:var(--ink-3); padding-top:1px; line-height:1.35; }
 .qsfoot.warn{ color:var(--accent); }
 .qsempty{ padding:18px 14px; color:var(--ink-3); font-size:12px; text-align:center; }
 @media (max-width:420px){
-  .qsrow{ grid-template-columns:48px minmax(36px,1fr) 56px; }
-  .qsrow-t{ grid-column:1 / -1; text-align:left; }
+  /* the row stays on one line: the time left is dropped (the tooltip keeps it) rather than pushed under */
+  .qsrow{ grid-template-columns:46px 54px minmax(0,1fr); }
+  .qrel{ display:none; }
 }
 
 /* usage view + cost chip (TASK-44 phase 3) */

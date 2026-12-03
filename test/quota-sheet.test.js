@@ -63,6 +63,14 @@ test('a subscription shows a flat fee and percentage windows', () => {
   assert.match(html, /16%/);         // codex week
 });
 
+test('the row is the value itself, with no bar (owner 2026-12-03)', () => {
+  const html = sheet();
+  assert.doesNotMatch(html, /qbar/);                 // no bar anywhere in the sheet
+  // one row: name | value | when
+  assert.match(html, /<span class="qsrow-n">week<\/span><span class="qsrow-p">100%<\/span><span class="qsrow-t dim"/);
+  assert.match(html, /<span class="qsrow-n">spent<\/span><span class="qsrow-p">\$12\.34<\/span>/);
+});
+
 test('an API row shows dollars, never a percentage', () => {
   const html = sheet();
   assert.match(html, /\$900\.00 \/ month/);

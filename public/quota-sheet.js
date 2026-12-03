@@ -40,17 +40,17 @@ export const monthName = (m) => (/^\d{4}-\d{2}$/.test(String(m || '')) ? MONTHS[
 // A date that parses, or '' -- a broken timestamp must not print "Invalid Date".
 export const dayText = (iso) => { const t = Date.parse(iso); return Number.isNaN(t) ? '' : when(t); };
 
-// One window row: name | bar | value | when. The bar is the same for a percentage and for a share of a budget.
+// One window row: name | value | when. The value is the label itself -- a percentage for a subscription, a dollar
+// amount for an API spend -- and there is no bar: the number is what the reader compares, not a shape.
 const winRow = (w, now) => {
   const name = `<span class="qsrow-n">${esc(w.name)}</span>`;
   if (w.usedPercent == null) {
-    return `<div class="qsrow na">${name}<span class="qbar"></span><span class="qsrow-p">${w.unlimited ? '&infin;' : '?'}</span><span class="qsrow-t dim">${w.unlimited ? 'unlimited' : 'unknown'}</span></div>`;
+    return `<div class="qsrow na">${name}<span class="qsrow-p">${w.unlimited ? '&infin;' : '?'}</span><span class="qsrow-t dim">${w.unlimited ? 'unlimited' : 'unknown'}</span></div>`;
   }
-  const pct = Math.max(0, Math.min(100, w.usedPercent));
   const lvl = qLevel(w.usedPercent);
-  const until = w.resetsAt ? `${when(w.resetsAt * 1000)} <span class="dim">(${rel(w.resetsAt * 1000, now)})</span>` : '';
+  const until = w.resetsAt ? `${when(w.resetsAt * 1000)} <span class="qrel dim">(${rel(w.resetsAt * 1000, now)})</span>` : '';
   const tip = w.resetsAt ? `resets in ${rel(w.resetsAt * 1000, now)}` : '';
-  return `<div class="qsrow ${lvl}">${name}<span class="qbar"><i style="width:${pct}%"></i></span><span class="qsrow-p">${Math.round(w.usedPercent)}%</span><span class="qsrow-t dim"${tip ? ` title="${esc(tip)}"` : ''}>${w.expired ? 'reset' : until}</span></div>`;
+  return `<div class="qsrow ${lvl}">${name}<span class="qsrow-p">${Math.round(w.usedPercent)}%</span><span class="qsrow-t dim"${tip ? ` title="${esc(tip)}"` : ''}>${w.expired ? 'reset' : until}</span></div>`;
 };
 
 // A Claude account: which seat it is, and each of its windows.
@@ -70,13 +70,12 @@ const orgBlock = (o) => {
   const has = o.spentUsd != null;
   // An unknown share of the budget is not a warning: the amount stays plain, not greyed.
   const lvl = o.usedPercent == null ? 'ok' : qLevel(o.usedPercent);
-  const pct = Math.max(0, Math.min(100, o.usedPercent ?? 0));
   const spentRow = has ? `<div class="qsrow ${lvl}">
-      <span class="qsrow-n">spent</span><span class="qbar"><i style="width:${pct}%"></i></span><span class="qsrow-p">${usd(o.spentUsd)}</span>
+      <span class="qsrow-n">spent</span><span class="qsrow-p">${usd(o.spentUsd)}</span>
       <span class="qsrow-t dim">${o.leftUsd != null ? (o.leftUsd < 0 ? `${usd(-o.leftUsd)} over` : `${usd(o.leftUsd)} left`) : ''}</span>
     </div>` : '';
   const creditRow = o.creditLeftUsd != null ? `<div class="qsrow ${o.creditLeftUsd <= 0 ? 'crit' : 'ok'}">
-      <span class="qsrow-n">credit</span><span class="qbar"></span><span class="qsrow-p">${usd(o.creditLeftUsd)}</span>
+      <span class="qsrow-n">credit</span><span class="qsrow-p">${usd(o.creditLeftUsd)}</span>
       <span class="qsrow-t dim"${o.creditUsd != null && o.creditAt ? ` title="console showed ${esc(usd(o.creditUsd))} on ${esc(dayText(o.creditAt))}"` : ''}>${o.creditLeftUsd <= 0 ? 'prepaid used up' : 'prepaid left'}</span>
     </div>` : '';
   return `<div class="qsent">
