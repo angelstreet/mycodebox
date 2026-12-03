@@ -32,7 +32,9 @@ export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci
 // A request is settled when it is final AND the lane has no work left for it: a request that is deployed but whose test
 // after the deploy has not run yet is not settled (owner 2026-12-02: `integrate wait` returned at the deploy, so the
 // session read the status again for the result of that test).
-export const requestSettled = (r) => FINAL.includes(r?.state) && r?.testAfter !== 'pending';
+// A repo with `waitForTestAfter: false` (mycodebox: "ship first, test after") settles at the deploy: the session is free at once, and a red
+// test after the deploy still reaches it as a message (owner 2026-12-03: every session waited a median 7.5 min, up to 20, for that test).
+export const requestSettled = (r, repoCfg) => FINAL.includes(r?.state) && (r?.testAfter !== 'pending' || repoCfg?.waitForTestAfter === false);
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -338,6 +340,7 @@ export function validateConfig(raw) {
       ...(c.uiReviewOffTurn === true ? { uiReviewOffTurn: true } : {}),
       ...(Number.isInteger(c.uiReviewMaxSkips) && c.uiReviewMaxSkips >= 0 && c.uiReviewMaxSkips <= 100 ? { uiReviewMaxSkips: c.uiReviewMaxSkips } : {}),
       ...(Number.isInteger(c.batchMax) && c.batchMax >= 1 && c.batchMax <= 20 ? { batchMax: c.batchMax } : {}),
+      ...(c.waitForTestAfter === false ? { waitForTestAfter: false } : {}),   // `integrate wait` returns at the deploy, not after the test after it
       // testAfterDelaySec: how long the lane waits after a deploy before the test after the deploy starts (the default is below).
       // A burst of merges that lands inside it is covered by one run; a longer window means fewer runs, a shorter one less waiting.
       ...(Number.isFinite(Number(c.testAfterDelaySec)) && Number(c.testAfterDelaySec) >= 0 ? { testAfterDelaySec: Number(c.testAfterDelaySec) } : {}),
@@ -3726,7 +3729,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     wait(id, timeoutMs = 30_000) {
       const r = reqs.get(id);
       if (!r) return Promise.resolve(null);
-      if (requestSettled(r)) return Promise.resolve(view(r));
+      if (requestSettled(r, repoCfg(r.repo))) return Promise.resolve(view(r));
       return new Promise((resolve) => {
         const set = waiters.get(id) || new Set(); waiters.set(id, set);
         const done = () => { clearTimeout(t); set.delete(done); if (!set.size) waiters.delete(id); resolve(view(reqs.get(id))); };
