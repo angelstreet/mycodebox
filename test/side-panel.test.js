@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createPanelReader, emptyState, addLine, addCodexLine, addMinimaxLine, panelOfOpencode, panelView } from '../session-panel.js';
 import { allDecisions, pickDecisions } from '../session-decisions.js';
 import { createDecisionStore } from '../session-decision-store.js';
-import { panelTarget, findPrompt, newerSameAs, promptBefore, shortPrompt, whenLabel, splitPath } from '../public/side-panel-model.js';
+import { panelTarget, findPrompt, newerSameAs, promptBefore, shortPrompt, shortName, whenLabel, splitPath } from '../public/side-panel-model.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const line = (type, content, extra = {}) => JSON.stringify({ type, timestamp: '2030-01-01T10:00:00Z', message: { content }, ...extra });
@@ -152,4 +152,11 @@ test('a picked prompt is found in the reader, not in a block that only quotes it
   assert.equal(shortPrompt('@/home/fake/.ghosty/uploads/1-a.png look'), '[attachment] look');
   assert.equal(whenLabel(''), '');
   assert.deepEqual(splitPath('/a/b/c.js'), { name: 'c.js', dir: '/a/b' });
+  assert.equal(shortName('short.png'), 'short.png');
+  const long = '1796305756636-e6099b-Screenshot_2026-12-03_at_14.49.12.png';
+  const cut = shortName(long);
+  assert.ok(cut.length <= 34, cut);
+  assert.ok(cut.startsWith('1796305756636'), cut);
+  assert.ok(cut.endsWith('.png'), cut);
+  assert.ok(cut.includes('…'), cut);
 });
