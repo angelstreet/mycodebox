@@ -1,4 +1,4 @@
-# TASK-285 — Auto router: a short Sonnet call picks the seat, model and effort for every new session
+# TASK-286 — Auto router: a short Sonnet call picks the seat, model and effort for every new session
 
 Status: plan only (2026-12-03). No code changes in this document. Builds on
 [TASK-284](TASK-284-unified-claude-code-plan.md) (one Claude Code terminal over eight seats,
