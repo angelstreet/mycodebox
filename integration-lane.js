@@ -2159,9 +2159,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (named.has(x.id) && x.state === 'deployed') x.redRun = named.get(x.id);
       if (!ok && x.state === 'deployed') {
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
+        const slow = slowFilesOf(res.out);
         transition(x, 'returned_after_deploy', mainRed
           ? { reason: `${mainRed.reason} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}${logFile ? ` · full output: ${logFile}` : ''}`, tail: mainRed.tail, outcome: 'test_after_main_red' }
-          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names}${slowFilesOf(res.out) ? ` · slowest test files: ${slowFilesOf(res.out)}` : ''} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
+          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names}${slow ? ` · slowest test files: ${slow}` : ''} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
       // The session that waits on this request held on its pending test: the result is known now.
       wake(x.id);
