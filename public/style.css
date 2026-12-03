@@ -524,7 +524,7 @@ body{ display:flex; flex-direction:column; }
 .dock .keys button:active{ background:var(--bg-3); color:var(--ink); }
 .dock .keys button.danger{ color:var(--waiting); }
 .dock .row{ display:flex; gap:6px; align-items:flex-end; }
-.dock .dmodel{ display:grid; grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr); container-type:inline-size; align-items:baseline; column-gap:10px; padding:0 8px; margin-top:-2px; font-size:11.5px; line-height:16px; white-space:nowrap; overflow:hidden; }
+.dock .dmodel{ display:grid; grid-template-columns:276px minmax(0,auto) minmax(max-content,1fr); container-type:inline-size; align-items:baseline; column-gap:10px; padding:0 8px; margin-top:-2px; font-size:11.5px; line-height:16px; white-space:nowrap; overflow:hidden; }   /* 276px + 8px padding + 10px gap starts the token line under the message box's left edge */
 .dock .dmodel .dr{ grid-column:3; justify-self:end; display:flex; gap:8px; min-width:0; }
 .dock .dmodel .du{ grid-column:2; display:flex; gap:12px; font-size:11px; min-width:0; overflow:hidden; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 .dock .dmodel .du b{ color:var(--ink-3); font-weight:500; }

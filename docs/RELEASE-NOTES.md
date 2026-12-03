@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dock token line starts under the message box (2026-12-03)** — the context, session and cache line now aligns with the message box's left border instead of drifting with the row's controls · area: dashboard
+
 - New session shows Claude version numbers and restores up to four Codex choices from the CLI catalogue instead of filtering out listed models · area: dashboard
 
 - Subscription usage shows the percentage and reset time on one line without visualization bars, making the quota table more compact · area: dashboard
