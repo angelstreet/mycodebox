@@ -53,7 +53,7 @@ test('server: upload and send answer 507 disk_full; a typed message with an unsa
   child = spawn(process.execPath, ['--import', path.join(ROOT, 'test', 'fixtures', 'fake-full-disk.mjs'), 'server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   const post = async (p, body, type = 'application/json') => {
     const r = await fetch(`${base}${p}`, { method: 'POST', headers: { ...dashboardHeaders(base), 'content-type': type }, body: type === 'application/json' ? JSON.stringify(body) : body });
     return { status: r.status, body: await r.json() };

@@ -37,7 +37,7 @@ test('server.js wires the lane to notify: a merged request waits for the digest 
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const url = `http://127.0.0.1:${port}`;
   try {
-    await waitServer(url, () => log);
+    await waitServer(url, () => log, { child });
     const tokenFile = join(state, 'reporter.token');
     assert.ok(existsSync(tokenFile), 'reporter token file');
     const token = readFileSync(tokenFile, 'utf8').trim();
@@ -85,7 +85,7 @@ test('a request resumed at boot (pushed, deploy pending) finds notify and deploy
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const url = `http://127.0.0.1:${port}`;
   try {
-    await waitServer(url, () => log);
+    await waitServer(url, () => log, { child });
     let pending = null, event = null;
     for (let i = 0; i < 100 && !(pending && event); i++) {
       pending = pendingOf(state).find((p) => p.title.includes('int-seedmerged')) || null;

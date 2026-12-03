@@ -53,7 +53,7 @@ cat >> ${got}
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`http://127.0.0.1:${port}`, () => log);
+  await waitServer(`http://127.0.0.1:${port}`, () => log, { child });
   await sleep(4000);   // seen working first: ghosty alerts on changes, never on first sight
   writeFileSync(go, '1');
   const journal = join(state, 'ui-review-ask.jsonl');

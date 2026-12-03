@@ -54,7 +54,7 @@ test('server: a long send is submitted:true only when the box was seen holding i
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   const send = async (s) => (await fetch(`${base}/api/send/${s}`, { method: 'POST', headers: { ...dashboardHeaders(base), 'content-type': 'application/json' }, body: JSON.stringify({ keys: 'sample message line one\nsample line two' }) })).json();
   const journal = () => JSON.parse(fs.readFileSync(path.join(state, 'send-journal.json'), 'utf8')).records.map((r) => r.session);
 

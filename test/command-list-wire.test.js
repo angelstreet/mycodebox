@@ -49,7 +49,7 @@ test('server: a finished turn stays done, with its draft flag, while a tall comm
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const seen = async () => (await (await fetch(`${url}/api/sessions`)).json()).status;
   const until = async (what, ok) => {
     let last;

@@ -40,7 +40,7 @@ test('server: a builder\'s code gets a tester under another task; a follow-up ge
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
 
   const token = readFileSync(join(state, 'reporter.token'), 'utf8').trim();
   const request = async (body) => {

@@ -67,7 +67,7 @@ done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const rows = () => (existsSync(stalls) ? readFileSync(stalls, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const status = async () => (await (await fetch(`${url}/api/sessions`, { headers: { connection: 'close' } })).json()).status;
   const screen = () => tmux('capture-pane', '-p', '-J', '-S', '-300', '-t', 'lead');

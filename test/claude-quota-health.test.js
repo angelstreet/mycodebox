@@ -35,7 +35,7 @@ test('week 95% remains usable in both quota and health while marked/99% accounts
   }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   t.after(async () => { if (child.exitCode == null) { const exited = once(child, 'exit'); child.kill('SIGTERM'); await exited; } });
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   // Wait for the real startup quota poll, which refreshes accounts before publishing its plan.
   let plan;
   const deadline = Date.now() + 30000;

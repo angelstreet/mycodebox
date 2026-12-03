@@ -47,7 +47,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$1"; draw; done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   await sleep(2000);
   const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   const typed = () => (existsSync(kidLog) ? readFileSync(kidLog, 'utf8') : '');
@@ -135,7 +135,7 @@ done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   await sleep(3000);
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
   const events = () => (existsSync(join(state, 'stalls.jsonl')) ? readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -193,7 +193,7 @@ done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   await sleep(2000);
   const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   const row = async () => (await (await fetch(`${url}/api/sessions`, { headers: CLOSE })).json()).status.kid;

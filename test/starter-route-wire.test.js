@@ -88,7 +88,7 @@ done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   await sleep(ms(4000));
   const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   const record = async () => (await (await get(`${url}/api/suggestions`)).json()).sessions.kid;
@@ -201,7 +201,7 @@ done
     child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const me = child; cleanups.push(() => me.kill('SIGKILL'));
     child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-    await waitServer(`${url}`, () => log); await sleep(ms(3000));
+    await waitServer(`${url}`, () => log, { child }); await sleep(ms(3000));
   };
   await start();
   const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, ...CLOSE }, body: JSON.stringify(body) }); return r.status; };

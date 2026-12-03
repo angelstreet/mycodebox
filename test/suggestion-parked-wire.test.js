@@ -38,7 +38,7 @@ test('server: a parked suggestion is listed and only the owner\'s dashboard answ
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   const parked = async () => (await (await fetch(`${url}/api/suggestions/owner`)).json()).items;
   const post = async (body, headers = {}) => { const r = await fetch(`${url}/api/suggestions/owner`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 

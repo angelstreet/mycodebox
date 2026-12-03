@@ -185,7 +185,7 @@ test('server: /p/ list, /p/<slug>/ sandboxed with no API access, /api/pages', as
       TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem') } });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
 
   const list = await fetch(`${base}/p/`);
   assert.equal(list.status, 200);
