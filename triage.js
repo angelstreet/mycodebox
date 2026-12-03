@@ -163,7 +163,7 @@ export async function callReviewer({ url, apiKey, facts, system, fetchFn = fetch
 }
 
 // ---- context lines for the reviewer (pure; server.js passes the cached quota / leases / deploy queue) ----
-const PLAN_NAME = { claude: 'Claude Max', codex: 'Codex', minimax: 'MiniMax' };
+const PLAN_NAME = { claude: 'Claude Max', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 export function quotaLine(quota) {
   const parts = (quota?.plans || []).map((p) => {
     if (p.stale) return `${PLAN_NAME[p.plan] || p.plan} unknown`;
