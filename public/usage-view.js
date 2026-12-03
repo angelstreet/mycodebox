@@ -432,7 +432,7 @@ export function speedTimeHtml(u, tab, ui) {
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
   const left = dim === 'model' ? ranked.length - series.length : 0;
-  const note = `<div class="uv-note dim">the average speed of the day: its output tokens over the generation time of its calls${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
+  const note = `<div class="uv-note dim uv-note-chart">the average speed of the day: its output tokens over the generation time of its calls${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
   const vals = series.map((s) => ({ s, e: block(sel)[s.key] })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
   const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
