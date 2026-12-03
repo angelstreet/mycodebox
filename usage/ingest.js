@@ -451,13 +451,21 @@ export function minimaxSessionId(b64) {
 }
 // Tools that finish in milliseconds: their result's time is the end of the call that asked for them.
 const QUICK_TOOLS = new Set(['read', 'edit', 'write', 'todowrite', 'glob', 'grep', 'ls']);
+// A tool that waits for something else (task_output blocks up to wait_ms): its result time is not the end of the call.
+const WAITING_TOOLS = new Set(['task_output']);
 // A MiniMax messages.jsonl -> [[assistant start ts, call end ts]]. The end = the earliest start among the tools the
-// call asked for (a bash result carries its timer start; a quick tool's result time is close enough). A call that
-// ends the turn (no tool after it) has no measured end.
+// call asked for (a bash result carries its timer start; a quick tool's result time is close enough). When no tool
+// start is known (a bash started in the background, task, skill, web_fetch, an mcp tool: they answer in seconds) the
+// end is the next event of the file, the first tool result. A call that ends the turn (the next event is the owner's
+// message or a reminder: minutes of idle time) and a call that waits on a tool (task_output) still have no end.
 export function minimaxEnds(text) {
   const out = [];
-  let cur = null, best = Infinity;
-  const close = () => { if (cur != null && Number.isFinite(best) && best > cur) out.push([cur, best]); cur = null; best = Infinity; };
+  let cur = null, best = Infinity, next = Infinity;
+  const close = () => {
+    const end = Number.isFinite(best) ? best : next;
+    if (cur != null && Number.isFinite(end) && end > cur) out.push([cur, end]);
+    cur = null; best = Infinity; next = Infinity;
+  };
   for (const line of text.split('\n')) {
     if (!line) continue;
     let m; try { m = JSON.parse(line).message; } catch { continue; }
@@ -466,8 +474,10 @@ export function minimaxEnds(text) {
     if (cur == null) continue;
     if (m.role === 'toolResult') {
       const timer = Number(m.details?.timing?.commandTimerStartedAt);
-      const t = Number.isFinite(timer) && timer > 0 ? timer : (QUICK_TOOLS.has(m.toolName) ? Number(m.timestamp) : Infinity);
+      const t = Number.isFinite(timer) && timer > cur ? timer : (QUICK_TOOLS.has(m.toolName) ? Number(m.timestamp) : Infinity);
       if (t < best) best = t;
+      const at = Number(m.timestamp);
+      if (!WAITING_TOOLS.has(m.toolName) && at < next) next = at;
     } else if (m.role === 'user') close();
   }
   close();

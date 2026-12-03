@@ -2262,7 +2262,7 @@ cache writes and input never count. No provider API returns a duration, so each 
 | Claude Code | the `api-request` line before the reply (else the last user/tool-result line) | the LAST content-block line of the message (each block line repeats the final usage) |
 | Codex | the last input line (tool output, user message, task start) before the usage record | the usage record |
 | OpenCode | the message's `time_created` | the start of its LAST tool part (parallel tools start while the model still writes), else `time.completed` |
-| MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; a call that ends the turn has no end and is not measured |
+| MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; else the next event of the session file (the first tool result of a background bash, task, skill, web_fetch, mcp tool: they answer in seconds). A call that ends the turn (the next event is the owner's message, minutes later), a call that waits on `task_output`, and a call with no next event yet are not measured (about 7 % of the calls of 50 tokens or more) |
 
 A call with fewer than 50 output tokens (`MIN_OUTPUT`: all time-to-first-token) or longer than 15 min (a lost start mark)
 is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy.

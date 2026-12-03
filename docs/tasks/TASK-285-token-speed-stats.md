@@ -75,3 +75,9 @@ whose tool is still running at poll time, has no end).
 
 Tests: `test/usage-speed.test.js` (rewritten), `test/usage-attribution.test.js` (the OpenCode `part` statement reads one
 scalar, never text or a credential table); `scripts/ui-overflow-check.js` carries the new shape (13 views fit 390 px).
+
+## 7. More MiniMax calls measured (2026-12-03, suggestion 2)
+
+`minimaxEnds` falls back to the next event of the session file (the first tool result, except `task_output`, which waits) when no tool start is known. On the last two days of sessions: 90.9 % -> 92.7 % of MiniMax calls have a speed; the median stays 77 tok/s (no bias). The rest is turn-ending calls (the next event is the owner, minutes later: would read as a fake slow call), `task_output` waits and calls with no next event yet. Test: `test/usage-speed.test.js` `minimaxEnds`.
+
+The speed-over-time chart reads `speed.perDay` (the new block, `speedByDay` in `public/usage.js`), not the old all-token block: already merged with `feat/speed-volume`.
