@@ -304,6 +304,23 @@ test('view: cancel is armed by a first tap; escaping; empty and error states; js
   assert.match(iv.viewHtml({ ok: false, error: 'lane down' }, { now }), /lane down/);
 });
 
+test('view: every section is a foldable details; a collapsed key the caller remembers stays folded', () => {
+  const data = { requests: [
+    rq({ id: 'h1', state: 'returned', ownerApprovable: true, branchSha: 'a'.repeat(40), endedAt: iso(now - 1_000), updatedAt: iso(now - 1_000) }),
+    rq({ id: 'q1', position: 1 }),
+    rq({ id: 'r1', state: 'running', step: 'test' }),
+    rq({ id: 'd1', state: 'merged', endedAt: iso(now - 2_000), updatedAt: iso(now - 2_000) }) ] };
+  const h = iv.viewHtml(data, { now });
+  assert.match(h, /<details class="lv-env iv-fold" data-iv-fold="repo:demo-repo" open>/);
+  assert.match(h, /data-iv-fold="repo:demo-repo:held" open>/);
+  assert.match(h, /data-iv-fold="repo:demo-repo:running" open>/);
+  assert.match(h, /data-iv-fold="repo:demo-repo:queue" open>/);
+  assert.match(h, /data-iv-fold="repo:demo-repo:results" open>/);
+  const folded = iv.viewHtml(data, { now, collapsed: new Set(['repo:demo-repo:held']) });
+  assert.doesNotMatch(folded, /data-iv-fold="repo:demo-repo:held" open>/);
+  assert.match(folded, /data-iv-fold="repo:demo-repo:queue" open>/, 'another section stays open');
+});
+
 test('static: view icons exist, no emoji or pasted svg; the service worker precaches the view and the menu and app wire it', () => {
   const rd = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const view = rd('../public/integration-view.js'), sw = rd('../public/sw.js'), html = rd('../public/index.html'), app = rd('../public/app.js');
