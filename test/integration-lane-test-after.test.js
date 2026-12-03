@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
 import { integrationText } from '../integration-notify.js';
-import { describeAfter } from '../integration-routes.js';
+import { describeAfter, describeAfterResult } from '../integration-routes.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -115,6 +115,42 @@ test('a failure of the branch\'s own after the deploy is still the branch\'s: no
   assert.equal(x.outcome, 'test_after', x.reason);
   assert.match(x.reason, /fix forward/);
   assert.equal(x.testAfterResult.mainRed, undefined);
+  lane.stop();
+});
+
+// suggestion 12 (2026-12-03): a red run whose failing tests already pass on the target's tip (another merge fixed them) names
+// no session to fix it: the merge stays deployed and says so.
+const FIXED_TEST = "import { test } from 'node:test';\ntest('branch broke', () => {});\n";
+test('red after the deploy, but the failing tests pass on the moved target: not returned, nobody named to fix it', async () => {
+  const w = makeWorld();
+  w.branch('feat-f', { 't/own.test.js': OWN_TEST });
+  const lane = mk(w, { testAfter: NODE_TEST, baseTest: NODE_BASE }, undefined, { testAfterDelayMs: 1500 });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'feat-f', session: 's6', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'deployed');
+  w.moveMain({ 't/own.test.js': FIXED_TEST }, 'another session fixes the test');   // before the test after the deploy starts
+  const fixedTip = w.main();
+  await until(() => lane.get(r.id).testAfterResult, 20000);
+  const x = lane.get(r.id);
+  assert.equal(x.testAfterResult.ok, false, 'the run itself was red');
+  assert.equal(x.state, 'deployed', x.reason);
+  assert.equal(x.outcome, 'test_after_fixed_on_target');
+  assert.equal(x.testAfterResult.fixedOn.sha, fixedTip);
+  assert.equal(x.redRun, undefined, 'nobody is named to fix it');
+  assert.match(describeAfterResult(x), /pass on the target .*nothing to fix/);
+  lane.stop();
+});
+
+test('red after the deploy and still red on the moved target: returned as before', async () => {
+  const w = makeWorld();
+  w.branch('feat-g', { 't/own.test.js': OWN_TEST });
+  const lane = mk(w, { testAfter: NODE_TEST, baseTest: NODE_BASE }, undefined, { testAfterDelayMs: 1500 });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'feat-g', session: 's7', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'deployed');
+  w.moveMain({ 'other.js': 'x\n' }, 'main moves, the test is not fixed');
+  await until(() => lane.get(r.id).state === 'returned_after_deploy', 20000);
+  const x = lane.get(r.id);
+  assert.equal(x.outcome, 'test_after', x.reason);
+  assert.equal(x.testAfterResult.fixedOn, undefined);
   lane.stop();
 });
 

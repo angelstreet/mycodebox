@@ -670,7 +670,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // -> a Ret, or null (not main red, no file names to re-run, or the check itself could not run: the plain red return stands).
   // `root`: the tree the run happened in; the failing test files are named relative to it (the post-deploy run uses its own worktree).
   const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
-  async function mainRedRet(r, c, targetSha, failing, logFile, tail, root) {
+  // The failing test files of a red run, run again on `targetSha` alone (one run per sha and file set, cached in baseRuns).
+  // -> { base: { red, failing, failedStep } | null, files, whole, text }, or null (no command to run)
+  async function failingOn(r, c, targetSha, failing, logFile, tail, root, { filesOnly = false } = {}) {
     failing = failing || [];
     if (!targetSha) return null;
     let text = tail || '';
@@ -683,7 +685,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const fileCmd = c.baseTest && !text.includes('✖ failing tests:') ? null : baseTestCmd(c), whole = !(files.length && fileCmd);
     const wholeCmd = baseWholeCmd(c);
     const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : wholeCmd && (wholeCmd === c.test ? testCmd(c) : wholeCmd);
-    if (!cmd) return null;
+    if (!cmd || (whole && filesOnly)) return null;   // filesOnly: never the whole suite (the check after the deploy stays short)
     const k = `${targetSha} ${whole ? '*' : files.join(' ')}`;
     if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
       const bw = path.join(dir, 'wt', `${r.id}-base`), tmpd = path.join(dir, 'tmp', `${r.id}-base`);
@@ -700,9 +702,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
             env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
           const red = res.code !== 0 && !res.timedOut;
           const base = red ? testFailure(res.out).failing : [];
-          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, red, failing: base, failedStep: failedStep(res.out) } };
+          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, red, green: res.code === 0 && !res.timedOut, failing: base, failedStep: failedStep(res.out) } };
         });
-        return s.ok ? { red: !!s.info?.red, failing: s.info?.failing || [], failedStep: s.info?.failedStep || null } : null;
+        return s.ok ? { red: !!s.info?.red, green: !!s.info?.green, failing: s.info?.failing || [], failedStep: s.info?.failedStep || null } : null;
       } catch (e) { if (e instanceof Ret) throw e; log('base test failed', r.id, e?.message); return null; }
       finally {
         await G(r, c, ['worktree', 'remove', '--force', bw]).catch(() => {});
@@ -711,6 +713,13 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     })());
     const base = await baseRuns.get(k);
     if (baseRuns.size > 20) baseRuns.delete(baseRuns.keys().next().value);
+    return { base, files, whole, text };
+  }
+  async function mainRedRet(r, c, targetSha, failing, logFile, tail, root) {
+    failing = failing || [];
+    const b = await failingOn(r, c, targetSha, failing, logFile, tail, root);
+    if (!b) return null;
+    const { base, files, whole, text } = b;
     if (!base?.red) return null;
     // the whole command stopped at another step there: the branch's failure is not the target's
     const own = whole ? failedStep(text) : null;
@@ -783,7 +792,21 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => retryMainRed(r.repo, r.sha || r.mergeSha)); };   // the target moved: queued ones may conflict now
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
+  // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
+  // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
+  // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
+  async function closeSuperseded(r) {
+    const into = r.sha || r.mergeSha, c = repoCfg(r.repo);
+    if (!into || !c) return;
+    for (const x of [...reqs.values()]) {
+      if (x === r || x.repo !== r.repo || x.branch !== r.branch || x.target !== r.target || x.state !== 'returned' || !x.branchSha || x.seq > r.seq) continue;
+      if ((await G(x, c, ['merge-base', '--is-ancestor', x.branchSha, into])).code !== 0 || x.state !== 'returned') continue;
+      transition(x, 'cancelled', { outcome: 'superseded', supersededBy: r.id,
+        reason: `closed by the lane: its commit ${x.branchSha.slice(0, 12)} is in ${r.target} through ${r.id}; nothing left to approve or request` });
+      log('superseded: closed', x.id, '->', r.id);
+    }
+  }
   const writeRequest = createRequestWriter(file);
   const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } writeHold(); };
   // ---- restart hold (manager 2026-11-29: five self-deploy restarts in 23 min cut one VirtualPyTest turn's UI review each time) ----
@@ -2183,6 +2206,25 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const what = !failing.length ? 'the test command fails' : failing.length === 1 ? `the failing test (${shown}) fails` : `the ${failing.length} failing tests (${shown}) fail`;
     return { reason: `main is red: ${what} on ${c.target} ${run.base.slice(0, 12)} without this merge; nothing to fix on your branch — the merge stays live, and the lane marks it landed when a later test run passes the failed test file(s)`, tail: mr.tail, extra: mr.extra };
   }
+  // suggestion 12 (2026-12-03): the target may have moved on since this run, and a later merge may already fix the red (twice in
+  // one day the named session found its failure already fixed on main by another branch). Before anyone is told to fix it, the
+  // failing test files run again on the target's tip: they pass there = nothing to fix, the merges stay deployed.
+  // -> the tip sha when they pass there; null when still red there, the target did not move past the run, or the check could not run.
+  async function fixedOnTip(c, run, r, failing, logFile, tail) {
+    if (!r || !failing.length) return null;
+    try {
+      const tip = await remoteTip(r, c);
+      if (!tip || tip === run.sha) return null;
+      const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+      if (!(await have(tip))) {   // objects only, as in the queued check: no ref of the worker moves
+        const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', c.remote, `refs/heads/${c.target}`]);
+        if (f.code !== 0 || !(await have(tip))) return null;
+      }
+      if ((await G(r, c, ['merge-base', '--is-ancestor', run.sha, tip])).code !== 0) return null;
+      const b = await failingOn(r, c, tip, failing, logFile, tail, run.wt, { filesOnly: true });
+      return b?.base?.green ? tip : null;
+    } catch (e) { log('fixed on tip', r.id, e?.message); return null; }
+  }
   // The result goes to every covered request that still waits for one
   async function finishAfter(c, run, res) {
     const { sha, base, covers } = run;
@@ -2197,12 +2239,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const mine = () => covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending');
     // main's own red: no session is named to fix it (the fixer rules are for a red this run's merges caused).
     const mainRed = ok || res.timedOut ? null : await mainRedAfter(c, run, mine()[0], f.failing, logFile, f.tail);
-    const named = ok || mainRed ? new Map() : await nameFixer(c, run, mine().filter((x) => x.state === 'deployed'), files);
+    const fixedOn = ok || res.timedOut || mainRed ? null : await fixedOnTip(c, run, mine()[0], f.failing, logFile, f.tail);
+    const named = ok || mainRed || fixedOn ? new Map() : await nameFixer(c, run, mine().filter((x) => x.state === 'deployed'), files);
     for (const x of mine()) {
       delete x.testAfter;
-      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), ...(files.length ? { failingFiles: files } : {}), log: logFile, ...(mainRed ? { mainRed: mainRed.extra?.mainRed || null } : {}) };
+      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), ...(files.length ? { failingFiles: files } : {}), log: logFile, ...(mainRed ? { mainRed: mainRed.extra?.mainRed || null } : {}), ...(fixedOn ? { fixedOn: { sha: fixedOn, at: iso() } } : {}) };
       if (named.has(x.id) && x.state === 'deployed') x.redRun = named.get(x.id);
-      if (!ok && x.state === 'deployed') {
+      if (!ok && x.state === 'deployed' && fixedOn) { x.outcome = 'test_after_fixed_on_target'; persist(x); log('test after deploy', x.id, `red at ${sha.slice(0, 12)}, the failing tests pass on ${c.target} ${fixedOn.slice(0, 12)}: not returned`); }
+      else if (!ok && x.state === 'deployed') {
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
         const slow = slowFilesOf(res.out);
         transition(x, 'returned_after_deploy', mainRed

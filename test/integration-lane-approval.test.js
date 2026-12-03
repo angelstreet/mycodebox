@@ -226,3 +226,33 @@ test('a branch that brings something the target does not have still asks for its
   assert.equal(items.filter((i) => i.kind === 'merge').length, 1, 'one approval item');
   lane.stop();
 });
+
+// suggestion 11 (2026-12-03): a request returned for approval whose commit later merges through another request of the branch
+// is closed by the lane, so its status no longer says "needs manager approval" for code that is live.
+test('a returned request whose commit merges through a later request of the branch is closed as superseded', async () => {
+  const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+  const { lane } = mk(w, { lane: { managerSessions: () => MANAGERS } });
+  const first = await go(lane, { branch: 'infra', session: 'worker' });
+  assert.equal(first.state, 'returned'); assert.equal(first.outcome, 'needs_approval');
+  const second = await go(lane, { branch: 'infra', session: 'manager', approvedBy: 'manager' });
+  assert.equal(second.state, 'merged', JSON.stringify(second));
+  const end = Date.now() + 5000;
+  while (lane.get(first.id).state === 'returned' && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+  const x = lane.get(first.id);
+  assert.equal(x.state, 'cancelled', JSON.stringify(x));
+  assert.equal(x.outcome, 'superseded'); assert.equal(x.supersededBy, second.id);
+  assert.match(x.reason, /nothing left to approve/);
+  lane.stop();
+});
+
+test('a returned request of another branch, or one whose commit is not in the merge, stays returned', async () => {
+  const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' }); w.branch('other', { 'o.js': 'o\n' });
+  const { lane } = mk(w, { lane: { managerSessions: () => MANAGERS } });
+  const first = await go(lane, { branch: 'infra', session: 'worker' });
+  assert.equal(first.state, 'returned');
+  const other = await go(lane, { branch: 'other', session: 's2' });
+  assert.equal(other.state, 'merged', JSON.stringify(other));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(lane.get(first.id).state, 'returned', 'another branch merging closes nothing');
+  lane.stop();
+});

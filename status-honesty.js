@@ -330,6 +330,22 @@ export function laneWaitOf(spans, startAt, nowMs, box) {
   for (const [a, b] of cut) { if (b > end) { total += b - Math.max(a, end); end = b; } }
   return Math.min(total, box, LANE_WAIT_CAP_MS);
 }
+// One row -> { n, word, text } or null. The verdict is the word right after the number when a separator (— – : - . **) or the
+// end follows it; else a label-first row `<n>. <label>: pass — <evidence>` takes the verdict after the label's colon; else a bare
+// leading verdict word as before. suggestion 13 (2026-12-03): `1. Failed opener writes are logged: pass.` read as fail, and its
+// label-first neighbours were not read at all.
+const VERDICT = '(pass(?:ed)?|fail(?:ed)?|not checked|dropped by owner|dropped)';
+const ROW_LEAD = new RegExp(`^(?:[-*]\\s*)?(\\d+)\\s*[.)]\\s*\\**\\s*${VERDICT}\\b\\**\\s*(?:(?:[—–:.-]\\s*)(.*)|$)`, 'i');
+const ROW_LABEL = new RegExp(`^(?:[-*]\\s*)?(\\d+)\\s*[.)]\\s*(.+?):\\s*\\**${VERDICT}\\b\\**\\s*(?:[—–:.,;-]\\s*)?(.*)$`, 'i');
+const ROW_BARE = new RegExp(`^(?:[-*]\\s*)?(\\d+)\\s*[.)]\\s*\\**\\s*${VERDICT}\\b\\**\\s*(.*)$`, 'i');
+export function verificationRow(l) {
+  let m = ROW_LEAD.exec(l);
+  if (m) return { n: Number(m[1]), word: m[2], text: m[3] || '' };
+  m = ROW_LABEL.exec(l);
+  if (m) return { n: Number(m[1]), word: m[3], text: `${m[2]}: ${m[4]}`.trim() };
+  m = ROW_BARE.exec(l);
+  return m ? { n: Number(m[1]), word: m[2], text: m[3] } : null;
+}
 // The last `Verification:` block of the closing text -> [{ n, verdict: 'pass'|'fail'|'not checked'|'dropped', text }] (rows `<n>. pass | fail | not checked — <why>`).
 export function verificationRowsOf(text) {
   const lines = String(text || '').split('\n');
@@ -341,8 +357,8 @@ export function verificationRowsOf(text) {
     const l = lines[i].trim();
     if (!l) { if (rows.length) break; continue; }
     if (/^\W*STATUS:/i.test(l)) break;
-    const m = /^(?:[-*]\s*)?(\d+)\s*[.)]\s*\**\s*(pass(?:ed)?|fail(?:ed)?|not checked|dropped by owner|dropped)\b\**\s*(?:[—–:-]\s*)?(.*)$/i.exec(l);
-    if (m) rows.push({ n: Number(m[1]), verdict: /^pass/i.test(m[2]) ? 'pass' : /^fail/i.test(m[2]) ? 'fail' : /^not/i.test(m[2]) ? 'not checked' : 'dropped', text: m[3].slice(0, 200) });
+    const m = verificationRow(l);
+    if (m) rows.push({ n: m.n, verdict: /^pass/i.test(m.word) ? 'pass' : /^fail/i.test(m.word) ? 'fail' : /^not/i.test(m.word) ? 'not checked' : 'dropped', text: m.text.slice(0, 200) });
     else if (rows.length && /^\s/.test(lines[i]) && !/^\d+\s*[.)]/.test(l)) { const r = rows[rows.length - 1]; r.text = `${r.text} ${l}`.slice(0, 400); }   // a row wrapped in the pane (bugs-fix-first 2026-11-12: 1 of 5 rows read)
     else if (rows.length) break;
   }
