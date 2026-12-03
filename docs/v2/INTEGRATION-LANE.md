@@ -86,6 +86,10 @@ temp `GHOSTY_STATE_DIR`), never the service's own keys and tokens.
 
 **The website repo** (`website`, 2026-11-11): `target: "master"`, `deploy: null` (Vercel deploys from `master`), `test: "python3 -m pytest tests -q"`, `conventions: []`. The entry is `config/integration-repos/website.json`; see REFERENCE "Integration lane".
 
+**The mycodebox repo** (`mycodebox`, owner 2026-12-03: "we ship and test afterwards; after the deploy a browser check with a screenshot in about a minute; the full suite only when the change is critical"): `test: null` (nothing runs before the push) and `testAfter: "node scripts/lane_fast_check.js"`. The entry is `config/integration-repos/mycodebox.json`; see REFERENCE "Integration lane".
+
+The check after the deploy decides with the repo's own policy (`sensitivePath` / `laneControlPath` in `merge-policy.js`, plus `server.js`, `package.json` and `package-lock.json`): a **critical** change (authentication, a database, a deploy, the infrastructure, the lane's own rules, the dependencies, the service core) runs the changed-only suite as before; a **normal** change runs `scripts/lane_browser_check.py`, a headless browser on the live dashboard with one screenshot per view the change touches and every write blocked by `scripts/live_check.py`. Measured on 2026-12-03: the whole changed-only suite took 6.3 min from live to the result (median over 6 merges, 154 of 639 test files), while the browser check takes about 10 s for the views a change touches. The session waits for that result, so the wait the owner saw was the suite, not the merge (the merge, the push and the deploy took 12 to 50 s).
+
 **The virtualpytest repo runs the repo's own bug-id check as its lane test** (`bash scripts/docs/check_bug_ids.sh &&
 bash -n .githooks/pre-push`). It used to be a no-op, and that is how a duplicate bug number reached `main` three times
 in one day (2026-10-26): the check reads the working tree, so each session saw its own number as free and the clash
