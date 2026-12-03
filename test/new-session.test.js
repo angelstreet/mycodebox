@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd } from '../new-session.js';
+import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, OPENROUTER_MODELS } from '../new-session.js';
 
 const H = '/home/u';
 
@@ -27,6 +27,15 @@ test('launch args carry the model per CLI and read the prompt from a file', () =
   assert.equal(launchArgs('bash', { promptFile: '/s/p.txt' }), '');
   assert.equal(launchArgs('claude', {}), '');
   assert.throws(() => launchArgs('claude', { model: 'opus; rm -rf ~' }), /invalid model/);
+});
+
+test('OpenRouter exposes at most five free models and rejects anything else', () => {
+  assert.equal(OPENROUTER_MODELS.length, 5);
+  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('deepseek/')));
+  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('nvidia/nemotron')));
+  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('z-ai/glm')));
+  assert.match(launchArgs('openrouter', { model: OPENROUTER_MODELS[0] }), /-m/);
+  assert.throws(() => launchArgs('openrouter', { model: 'not-free/model' }), /OpenRouter/);
 });
 
 test('codex models: listed ones only, configured default first', () => {

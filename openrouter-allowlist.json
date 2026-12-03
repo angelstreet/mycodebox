@@ -1,8 +1,10 @@
 {
-  "_comment": "The only model ids that may be sent to OpenRouter (owner, 2026-10-27). o4 Mini was listed first and removed: it stopped resolving for our key on 2026-10-24 (HTTP 404). Claude and MiniMax run on their subscriptions. Glob patterns, lowercase; '*' matches any run of characters.",
+  "_comment": "The only free model ids that may be sent to OpenRouter. Keep this list capped at five models.",
   "models": [
-    "qwen/qwen3-vl-8b-instruct",
-    "typesafe/jev-1.13",
-    "typesafe/jev-router"
+    "deepseek/deepseek-r1-0528:free",
+    "nvidia/nemotron-3-nano-30b-a3b:free",
+    "z-ai/glm-4.5-air:free",
+    "qwen/qwen3-coder:free",
+    "moonshotai/kimi-k2:free"
   ]
 }

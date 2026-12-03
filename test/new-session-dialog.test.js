@@ -15,3 +15,12 @@ test('the free box reads "free" and starts unticked', () => {
 test('ticked keeps only the free models; unticked keeps only the paid ones', () => {
   assert.match(app, /agent === 'opencode' \? c\.models\.filter\(\(m\) => m\.endsWith\(':free'\) === freeOnly\) : c\.models/);
 });
+
+test('new sessions show OpenRouter and do not expose a priority control', () => {
+  assert.match(app, /'openrouter'/);
+  assert.match(app, /deepseek\/deepseek-r1-0528:free/);
+  assert.match(app, /nvidia\/nemotron-3-nano-30b-a3b:free/);
+  assert.match(app, /z-ai\/glm-4.5-air:free/);
+  assert.doesNotMatch(app, /id="nsPrio"/);
+  assert.match(app, /body: JSON\.stringify\(\{ name, agent, cwd, priority,/);
+});
