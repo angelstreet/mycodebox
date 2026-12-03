@@ -127,6 +127,11 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
 
 ## Working in the code
 
+- **Batch the tool calls of one step (owner 2026-12-03, session-minimax review).** One tool call is one full-context round trip:
+  the whole conversation is sent again. Measured over the MiniMax transcripts of 7 days, 86% of the turns that carried tool
+  calls issued exactly one, though the runtime runs several in a single message when asked. So, for one step: one `bash` with
+  `&&` (or `;`) instead of three calls, one `rg` with `| head -n` instead of many, and independent reads or edits issued
+  together in the same turn. Never one call per message when the calls do not depend on each other.
 - **Tasks have numbers (owner, 2026-12-03).** Every task must have a unique numeric `TASK-<number>` in its document filename,
   heading and task title. Check this repository's numbered task files and references before assigning the next unused number.
   Keep any harness `T-...` identifier as a separate technical record; it does not replace the visible task number.

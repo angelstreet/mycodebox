@@ -3,17 +3,19 @@
 // The feature is off by default; callers must pass enabled:true before a move is offered.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { OPENROUTER_MODELS } from './new-session.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
   'anthropic-api:seat-a', 'anthropic-api:seat-b',
-  'minimax:main', 'codex:main', 'opencode-go:main',
+  'minimax:main', 'codex:main', 'opencode-go:main', 'openrouter:main',
 ];
 // The env marker a seat-launched Claude Code carries; read back from /proc/<pid>/environ.
 export const SEAT_ENV = 'GHOSTY_UNIFIED_SEAT';
 // Owner 2026-12-03: every new session starts on Claude Code. A request for another provider's CLI starts Claude Code on
-// that provider's seat instead (openrouter has no seat yet and keeps its own CLI).
-export const AGENT_SEATS = Object.freeze({ codex: 'codex:main', minimax: 'minimax:main', opencode: 'opencode-go:main' });
+// that provider's seat instead. OpenRouter (owner 2026-12-03) speaks the Anthropic format itself: openrouter:main is a
+// compatible-key seat on its endpoint, with the dashboard's OpenRouter key in its own protected key file.
+export const AGENT_SEATS = Object.freeze({ codex: 'codex:main', minimax: 'minimax:main', opencode: 'opencode-go:main', openrouter: 'openrouter:main' });
 export function seatOfEnviron(environ) {
   const v = String(environ || '').split('\0').find((e) => e.startsWith(`${SEAT_ENV}=`));
   const id = v ? v.slice(SEAT_ENV.length + 1) : '';
@@ -55,6 +57,7 @@ function defaults() {
       'minimax:main': { label: 'MiniMax subscription', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-login', credentialRef: 'mcode-login:en', baseUrl: 'https://agent.minimax.io/mavis/api/v1/llm', models: ['MiniMax-M4', 'MiniMax-M3', 'MiniMax-M3.1-Flash'], enabled: false },
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
+      'openrouter:main': { label: 'OpenRouter', provider: 'openrouter', mode: 'gateway', billing: 'metered', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:openrouter', baseUrl: 'https://openrouter.ai/api', compactWindow: 131072, models: [...OPENROUTER_MODELS], enabled: false },
     },
   };
 }
@@ -102,6 +105,7 @@ function normalizeSeat(id, raw) {
     ...(account ? { account } : {}),
     ...(credentialRef ? { credentialRef } : {}),
     ...(baseUrl && URL_RE.test(baseUrl) ? { baseUrl } : {}),
+    ...(Number.isInteger(r.compactWindow) && r.compactWindow >= 16384 && r.compactWindow <= 2097152 ? { compactWindow: r.compactWindow } : {}),
     models: modelsOf(r.models, mode),
     features: features(r.features),
     quotaSource: norm(r.quotaSource, 80) || (billing === 'subscription' ? 'claude-account' : 'billing-api'),
@@ -188,6 +192,7 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
       ...(s.account ? { account: s.account } : {}),
       ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
       ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
+      ...(s.compactWindow ? { compactWindow: s.compactWindow } : {}),
       models: s.models,
       features: s.features,
       quota: { source: s.quotaSource, freshness: 'unknown' },
@@ -392,7 +397,7 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 // requested selection; compatible-provider credentials are read from a key file only after the child starts.
 // seatId tags the process (GHOSTY_UNIFIED_SEAT) so the dashboard knows its seat without a move record (a session started
 // on a seat); extraArgs (e.g. the first prompt) go after the model and effort arguments.
-export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null, settingsFile = null, seatId = null, extraArgs = '' } = {}) {
+export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null, settingsFile = null, seatId = null, extraArgs = '', compactWindow = 524288 } = {}) {
   if ((!baseUrl && executor !== 'anthropic-api-key') || !model || !claudeCommand) throw new Error('gateway launch needs a base URL, model and Claude command');
   if (seatId != null && !SEAT_RE.test(String(seatId))) throw new Error('invalid seat id');
   const tag = seatId ? ` ${SEAT_ENV}=${shellQuote(seatId)}` : '';
@@ -419,7 +424,7 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(model)}`,
       `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(model)}`,
       `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
-      'CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288',
+      `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${Number(compactWindow) || 524288}`,   // the seat's context (OpenRouter models are ~128k)
       ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
     ].join(' ');
     const inner = `export ANTHROPIC_AUTH_TOKEN="$(cat -- ${shellQuote(keyFile)})"; exec ${claudeCommand}${selectedArgs}`;

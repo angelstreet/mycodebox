@@ -30,7 +30,7 @@ const allEnabled = (extra = {}) => ({
   },
 });
 
-test('default registry carries the eight target seats, feature off, no credential values', () => {
+test('default registry carries the nine target seats (OpenRouter added 2026-12-03), feature off, no credential values', () => {
   const r = registry();
   assert.deepEqual(r.seats.map((s) => s.id), SEAT_IDS);
   assert.equal(r.featureEnabled, false);
@@ -40,7 +40,7 @@ test('default registry carries the eight target seats, feature off, no credentia
   assert.equal(r.seats.find((s) => s.id === 'anthropic-api:seat-a').capability, 'blocked');
   assert.equal(r.seats.find((s) => s.id === 'minimax:main').executor, 'anthropic-compatible-login');
   assert.equal(r.seats.find((s) => s.id === 'minimax:main').capability, 'blocked', 'MiniMax CLI login is absent');
-  assert.equal(r.seats.length, 8);
+  assert.equal(r.seats.length, 9);
 });
 
 test('a credential value in config is dropped and reported, only references survive', () => {
@@ -110,13 +110,13 @@ test('metered native seats still require explicit authorization and the handover
 test('move options and capability table keep every target seat visible and honest', () => {
   const on = registry(allEnabled({ enabled: true }));
   const opts = moveOptions(on, { currentSeat: 'claude:seat-a' });
-  assert.equal(opts.length, 8);
+  assert.equal(opts.length, 9);
   assert.equal(opts.find((o) => o.id === 'claude:seat-a').current, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-b').eligible, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-c').eligible, false);
   assert.equal(opts.find((o) => o.id === 'anthropic-api:seat-a').eligible, false);
   const table = capabilityTable(on);
-  assert.equal(table.length, 8);
+  assert.equal(table.length, 9);
   assert.ok(table.every((row) => row.liveAcceptance === 'not-run'));
   assert.equal(table.find((r) => r.seat === 'minimax:main').capability, 'blocked');
   assert.equal(table.find((r) => r.seat === 'anthropic-api:seat-a').executor, 'anthropic-api-key');
@@ -227,9 +227,9 @@ test('MiniMax runs on its subscription login through an apiKeyHelper, never a re
   assert.equal(blocked.available, false);
   assert.match(blocked.reason, /mcode login/);
 
-  let asked = null;
-  const up = buildRegistry({ config, credentialPresent: (ref) => { asked = ref; return true; } });
-  assert.equal(asked, 'mcode-login:en');
+  const asked = new Set();
+  const up = buildRegistry({ config, credentialPresent: (ref) => { asked.add(ref); return true; } });
+  assert.ok(asked.has('mcode-login:en'));
   const seat = up.seats.find((s) => s.id === 'minimax:main');
   assert.equal(seat.available, true);
   assert.equal(seat.billing, 'subscription');
