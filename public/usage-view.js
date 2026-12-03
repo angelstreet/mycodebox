@@ -466,16 +466,19 @@ export function speedTimeHtml(u, tab, ui) {
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
   const left = dim === 'model' ? ranked.length - series.length : 0;
-  const note = `<div class="uv-note dim uv-note-chart">the average speed of the day: its output tokens over the generation time of its calls${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
   const vals = series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
   const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
-  const panel = `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(sel))}</b><span class="grow"></span><b>${overall?.avg != null ? `${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>${rows || '<div class="uv-note dim">no measured call that day</div>'}</div>`;
+  // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
+  // not the volume"); the helper note is gone, so the two charts stand at the same height.
+  const legend = `<div class="uv-legend uv-legend-num">
+    <div class="uv-lg-h"><span>tokens per /s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>
+    ${rows || '<div class="uv-note dim">no measured call that day</div>'}
+    ${left > 0 ? `<div class="uv-note dim">${left} other model${left === 1 ? '' : 's'} left out</div>` : ''}</div>`;
   return `<section class="uv-sec"><h2>Token speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
-    ${ctrl}${note}
+    ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
-    ${legendHtml(series)}
-    ${panel}</section>`;
+    ${legend}</section>`;
 }
 
 // ---------- trending: 7 days against the 7 before, per model ----------

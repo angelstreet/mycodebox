@@ -2302,6 +2302,11 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   volume / ensure that we cache those info to not reload refresh and fetch all time"): the split badges (provider / model / project /
   agent) and the range badges (7d / 14d) sit on **one line**; the two sections stand **side by side in two columns**
   (`.uv-cols`, one column under 900 px); the speed section reads **Token speed**, coherent with **Token volume**.
+- **The two charts, aligned** (owner 2026-12-03: "both graph should be aligned reduce height also / remove helper the average speed
+  of the day: its output tokens over the generation time of its calls / i should see in legend the speed not the volume"): both
+  plots are 150 px tall (120 px on a narrow screen) and start at the same height — no row of text pushes one of them down; the
+  helper note under the speed chart is gone; the speed chart's **legend** carries the numbers of the selected day
+  (`tokens per /s`, the calls, the output tokens and the average of every series, `.uv-legend-num`).
 - **The usage payload is cached** (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"):
   the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the hash of the
   summary's content (the write time apart: the tailer rewrites the file every minute even when the numbers did not move), the live

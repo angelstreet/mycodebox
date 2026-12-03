@@ -200,6 +200,11 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   assert.match(h, /90/, 'the average speed of the day');
   assert.match(h, /2 calls/, 'the calls of the day');
   assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
+  // the legend under the chart carries the speed, and the helper note is gone (owner 2026-12-03: "i should see in
+  // legend the speed not the volume" and "remove helper the average speed of the day ...")
+  assert.match(h, /tokens per \/s/);
+  assert.match(h, /uv-legend-num/);
+  assert.doesNotMatch(h, /average speed of the day/);
   // an older tailer has no per-day speed: it says so instead of drawing nothing
   assert.match(speedTimeHtml(usage(), '14d', ui(), []), /tailer/);
   // the speed graph stands on its own data: it draws without the volume split
@@ -378,6 +383,8 @@ test('the Tokens tab: the two charts side by side, the badges on one line', () =
   // the range badges follow the split badges, on the same line (no spacer pushing them to the far right)
   assert.match(h, /data-dim="agent">agent<\/button><button class="uv-chip[^"]*" data-range="7"/);
   assert.doesNotMatch(h, /<span class="grow"><\/span><button class="uv-chip" data-range/);
+  // the two charts stand at the same height: neither section carries a row of its own before the chart
+  assert.doesNotMatch(h, /uv-note-chart/, 'no helper note pushes one chart down');
 });
 
 test('the page keeps the usage payload: it paints what it has and asks the server conditionally', async () => {
