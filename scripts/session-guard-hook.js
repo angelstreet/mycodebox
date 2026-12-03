@@ -9,7 +9,9 @@
 //                 `devices:{}` deleted every DEVICE key of a host .env, 2026-11-11 14:27 UTC, bug-591e8166)
 //   (d) manager-bg  the MANAGER session starting a background command that is not its event wait: every background command wakes the manager
 //                 again when it ends (61 such wakes on 2026-11-11, 53 did nothing; TASK-239 G6). Only manager-wait.sh, `integrate wait`,
-//                 a `vpt-lease ... --wait` / `vpt-lease run` and cbsession may run in the background there.
+//                 a `vpt-lease ... --wait` / `vpt-lease run` and cbsession may run in the background there. A second event wait while one
+//                 already holds manager-wait.lock is refused too: it exits 3 and its completion notice is a full-context wake for nothing
+//                 (141 in the log, all no-ops; 2026-12-03 wake audit).
 //   (e) live-checkout  a branch switch in the live dashboard checkout, also through a failed `cd` (2026-11-28); override name live-checkout
 //   (f) send-keys raw `tmux send-keys` / `paste-buffer` into another agent session (2026-11-30: such notes read as the owner's own typing);
 //                 override name send-keys (scripts/send-keys-guard.js)
@@ -125,9 +127,31 @@ export function hostConfigWithoutDevices(cmd, { readFile = (p) => readFileSync(p
 
 // ---- (d) the manager's own background commands ----
 const MANAGER_BG_OK = /manager-wait\.sh|\bintegrate\s+wait\b|\bvpt-lease\b[^;&|\n]*(?:--wait|\brun\b)|\bcbsession\b/;
-export function managerBackground(cmd, { background = false, session = '', managers = [] } = {}) {
+const EVENT_WAIT = /\bmanager-wait\.sh\b/;
+// The event wait is a singleton (scripts/manager-wait.sh holds manager-wait.lock for its whole life). A second copy loses the lock,
+// exits 3, and its "failed with exit code 3" completion notice wakes the manager with the whole context for nothing: 141 such wakes
+// in the log, every one a no-op, and the 2026-12-03 wake audit names the racing waiters. So a background event wait is refused while
+// one already holds the lock; the running one wakes the manager on the next event. `waitBusy` is injectable for tests.
+export function eventWaitBusy(stateDir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty')) {
+  const lock = join(stateDir, 'manager-wait.lock');
+  try {
+    execFileSync('flock', ['-n', lock, '-c', 'true'], { stdio: 'ignore', timeout: 2000 });   // exit 0 = free (flock also creates the lock file)
+    return null;
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return null;                            // no flock on this host: cannot tell, do not block the manager
+    try { return readFileSync(lock, 'utf8').trim() || 'another'; } catch { return 'another'; }   // held: name the holder pid when it is readable
+  }
+}
+export function managerBackground(cmd, { background = false, session = '', managers = [], waitBusy = undefined } = {}) {
   if (!background || !session || !managers.map((m) => String(m).toLowerCase()).includes(String(session).toLowerCase())) return null;
-  if (MANAGER_BG_OK.test(String(cmd))) return null;
+  const c = String(cmd);
+  if (EVENT_WAIT.test(c)) {
+    const busy = waitBusy === undefined ? eventWaitBusy() : waitBusy;
+    if (busy) return deny('manager-bg', `the event wait is already running (pid ${busy}); a second copy exits 3 and its "failed" notice wakes you with the whole context for nothing. `
+      + 'Do not re-arm while one is running: it wakes you on the next event. Re-arm only once it has exited.');
+    return null;
+  }
+  if (MANAGER_BG_OK.test(c)) return null;
   return deny('manager-bg', 'a background command wakes you again when it ends, for nothing (61 such wakes on 2026-11-11, 53 did nothing). Run this command in the '
     + 'foreground (Bash timeout up to 600000 ms). Only the event wait (scripts/manager-wait.sh), `integrate wait`, a `vpt-lease ... --wait` / `vpt-lease run` and '
     + 'cbsession run in the background.');
@@ -156,7 +180,7 @@ export function sendKeysToAgent(cmd, { session = '', env = {}, panesOf } = {}) {
 }
 
 // -> { rule, why } | null. override: the session environment's GHOSTY_GUARD_OVERRIDE (never the command's).
-export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined } = {}) {
+export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined, waitBusy = undefined } = {}) {
   const c = String(cmd || '');
   if (!c.trim()) return null;
   if (/\bGHOSTY_GUARD_OVERRIDE\s*=/.test(c)) return deny('override', 'GHOSTY_GUARD_OVERRIDE is the owner\'s switch, read from the session environment; it cannot be set inside a command. Use the route / lease the refusal named, or ask with STATUS: needs-manager.');
@@ -164,7 +188,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   const on = (r) => !off.has(r) && !off.has('all');
   const opts = readFile ? { readFile } : {};
   if (on('kill-search')) { const r = killOfSearchedPids(c, { cwd }); if (r) return r; }   // first: a throw in a later rule cannot drop it
-  if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers }); if (r) return r; }
+  if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers, waitBusy }); if (r) return r; }
   if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }

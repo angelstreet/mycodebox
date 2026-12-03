@@ -2,10 +2,11 @@
 // Commands shaped like the ones of 2026-11-11, with fake host names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { guardCommand, sqlWrite, restartWithoutLease, hostConfigWithoutDevices } from '../scripts/session-guard-hook.js';
+import { guardCommand, sqlWrite, restartWithoutLease, hostConfigWithoutDevices, eventWaitBusy, managerBackground } from '../scripts/session-guard-hook.js';
+import { tmp } from './helpers-tmp.js';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'session-guard-hook.js');
 const lease = (id, resources, session, mode = 'exclusive') => ({ id, resources, session: `codebox:${session}`, agent: `codebox:${session}`, mode });
@@ -108,7 +109,7 @@ test('install-guard-hooks: adds one Bash entry next to kill-guard, idempotent; t
 
 // ---- (d) the manager's own background commands (owner 2026-11-12, TASK-239 G6) ----
 test('(d) the manager may run only its event wait and system waits in the background; other sessions are not concerned', () => {
-  const m = { session: 'manager', managers: ['manager'], background: true };
+  const m = { session: 'manager', managers: ['manager'], background: true, waitBusy: false };
   assert.equal(guardCommand('curl -s http://127.0.0.1:7777/api/alerts -d x', m)?.rule, 'manager-bg');
   assert.equal(guardCommand('echo "Re-arm the wait"; sleep 30', m)?.rule, 'manager-bg');
   assert.equal(guardCommand('~/ghosty-sessions/scripts/manager-wait.sh', m), null);
@@ -118,6 +119,35 @@ test('(d) the manager may run only its event wait and system waits in the backgr
   assert.equal(guardCommand('curl -s http://127.0.0.1:7777/api/alerts -d x', { ...m, background: false }), null, 'a foreground command passes');
   assert.equal(guardCommand('curl -s http://127.0.0.1:7777/api/alerts -d x', { ...m, session: 'kpi-web' }), null, 'a worker session may run background jobs');
   assert.equal(guardCommand('curl -s http://x', { ...m, override: 'manager-bg' }), null, 'the owner override');
+});
+
+// The event wait is a singleton: a second copy while one runs exits 3 and that completion notice is a full-context wake for nothing.
+test('(d) a second event wait while one already holds the lock is refused; a free lock or a non-manager session passes', () => {
+  const m = { session: 'manager', managers: ['manager'], background: true };
+  const r = guardCommand('~/ghosty-sessions/scripts/manager-wait.sh', { ...m, waitBusy: '4821' });
+  assert.equal(r.rule, 'manager-bg');
+  assert.match(r.why, /already running \(pid 4821\)/);
+  assert.match(r.why, /Re-arm only once it has exited/);
+  assert.equal(guardCommand('~/ghosty-sessions/scripts/manager-wait.sh', { ...m, waitBusy: null }), null, 'no wait running: the arm passes');
+  assert.equal(managerBackground('~/ghosty-sessions/scripts/manager-wait.sh', { background: true, session: 'kpi-web', managers: ['manager'], waitBusy: '1' }), null, 'another session is not the manager');
+  assert.equal(managerBackground('~/ghosty-sessions/scripts/manager-wait.sh', m), null, 'foreground: no wake to save');
+});
+
+test('(d) eventWaitBusy reads the real lock: free when nobody holds it, the holder pid when one does', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dir = tmp('ghosty-mwait-lock-');
+  const lock = join(dir, 'manager-wait.lock');
+  assert.equal(eventWaitBusy(dir), null, 'no lock file: free');
+  const hold = spawn('flock', [lock, 'sleep', '5'], { detached: true, stdio: 'ignore' });   // own group: the sleep child inherits the lock fd
+  await new Promise((r) => setTimeout(r, 400));
+  try {
+    writeFileSync(lock, '9911\n');
+    assert.equal(eventWaitBusy(dir), '9911', 'held: the holder pid is read back');
+  } finally {
+    try { process.kill(-hold.pid, 'SIGKILL'); } catch { hold.kill('SIGKILL'); }
+    await new Promise((r) => hold.on('close', r));
+  }
+  assert.equal(eventWaitBusy(dir), null, 'released again');
 });
 
 test('(b) real host names are vpt-* too; `ssh -p` / `user@` are read; text that only mentions a restart is not a restart (2026-11-12 replay)', () => {
