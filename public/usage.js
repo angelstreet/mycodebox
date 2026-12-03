@@ -275,13 +275,12 @@ export function dockUsageHtml(u) {
     const used = fmtTok(c.used), window = c.window ? fmtTok(c.window) : '';
     const suffix = window.match(/[kMB]$/)?.[0];
     const ratio = window ? `${suffix && used.endsWith(suffix) ? used.slice(0, -1) : used}/${window}` : used;
-    parts.push(part('context', ratio, c.pct != null ? `${c.pct}%` : '', c.pct >= 85 ? ' critical' : c.pct >= 70 ? ' high' : ''));
+    parts.push(part('context', `${ratio}${c.pct != null ? ` · ${c.pct}%` : ''}`, '', c.pct >= 85 ? ' critical' : c.pct >= 70 ? ' high' : ''));
   }
   const sub = u.subagents?.tokens;
   parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : '', ` ${tokenUsageLevel(u.total.tokens)}`));
-  parts.push(part('in', fmtTok(u.total.input + u.total.cacheRead + u.total.cacheWrite), ''));
   parts.push(part('out', fmtTok(u.total.output), ''));
-  if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, `${fmtTok(u.total.cacheRead)} read`));
+  if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, ''));
   const tip = [
     c ? `context window: ${c.used.toLocaleString('en-US')} tokens${c.window ? ` of ${c.window.toLocaleString('en-US')}` : ''}` : '',
     'context is the latest call; session is cumulative across all calls, including repeated cached input and output',

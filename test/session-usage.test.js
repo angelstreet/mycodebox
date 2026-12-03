@@ -89,7 +89,8 @@ test('the dock line shows context, session with subagents and cache', () => {
   assert.match(text, /context 174\/200k · 87%/);
   assert.match(text, /session 47\.6M · subagents 12\.1M/);
   assert.match(text, /cache 97% · 46\.1M read/);
-  assert.match(text, /in 47\.4Mout 200k/);
+  assert.doesNotMatch(text, /\bin\b/);
+  assert.match(text, /out 200k/);
   assert.match(html, /dug critical/);
   assert.match(html, /dug high/);
   assert.equal(dockUsageHtml(null), '');
@@ -99,7 +100,9 @@ test('dock session colors share the sidebar thresholds and context uses capacity
   for (const [tokens, level] of [[9999999, 'normal'], [10000000, 'high'], [50000000, 'critical']]) {
     const html = dockUsageHtml({total:{tokens,input:tokens-1,output:1,cacheRead:0,cacheWrite:0},context:{used:60000,window:475000,pct:13}});
     assert.ok(html.includes(`dug ${level}"><b>session`));
-    assert.ok(html.includes('context</b> 60/475k'));
+    assert.ok(html.includes('context</b> 60/475k · 13%'));
     assert.ok(html.includes('<b>out</b> 1'));
+    assert.ok(!html.includes('<b>in</b>'));
+    assert.ok(!html.includes('read</span>'));
   }
 });
