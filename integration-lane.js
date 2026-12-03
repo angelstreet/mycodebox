@@ -672,7 +672,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
   // The failing test files of a red run, run again on `targetSha` alone (one run per sha and file set, cached in baseRuns).
   // -> { base: { red, failing, failedStep } | null, files, whole, text }, or null (no command to run)
-  async function failingOn(r, c, targetSha, failing, logFile, tail, root) {
+  async function failingOn(r, c, targetSha, failing, logFile, tail, root, { filesOnly = false } = {}) {
     failing = failing || [];
     if (!targetSha) return null;
     let text = tail || '';
@@ -685,7 +685,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const fileCmd = c.baseTest && !text.includes('✖ failing tests:') ? null : baseTestCmd(c), whole = !(files.length && fileCmd);
     const wholeCmd = baseWholeCmd(c);
     const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : wholeCmd && (wholeCmd === c.test ? testCmd(c) : wholeCmd);
-    if (!cmd) return null;
+    if (!cmd || (whole && filesOnly)) return null;   // filesOnly: never the whole suite (the check after the deploy stays short)
     const k = `${targetSha} ${whole ? '*' : files.join(' ')}`;
     if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
       const bw = path.join(dir, 'wt', `${r.id}-base`), tmpd = path.join(dir, 'tmp', `${r.id}-base`);
@@ -792,7 +792,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
   // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
   // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
   // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
@@ -806,7 +806,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         reason: `closed by the lane: its commit ${x.branchSha.slice(0, 12)} is in ${r.target} through ${r.id}; nothing left to approve or request` });
       log('superseded: closed', x.id, '->', r.id);
     }
-  }   // the target moved: queued ones may conflict now
+  }
   const writeRequest = createRequestWriter(file);
   const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } writeHold(); };
   // ---- restart hold (manager 2026-11-29: five self-deploy restarts in 23 min cut one VirtualPyTest turn's UI review each time) ----
@@ -2221,7 +2221,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (f.code !== 0 || !(await have(tip))) return null;
       }
       if ((await G(r, c, ['merge-base', '--is-ancestor', run.sha, tip])).code !== 0) return null;
-      const b = await failingOn(r, c, tip, failing, logFile, tail, run.wt);
+      const b = await failingOn(r, c, tip, failing, logFile, tail, run.wt, { filesOnly: true });
       return b?.base?.green ? tip : null;
     } catch (e) { log('fixed on tip', r.id, e?.message); return null; }
   }
