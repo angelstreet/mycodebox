@@ -29,20 +29,21 @@ const screen = (n) => SCREENS[n];
 const tail = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-15);
 
 test('the same list as the OpenRouter era, now on the Go plan: the agent never calls OpenRouter', () => {
-  assert.equal(OPENCODE_MODELS.length, 5);
+  assert.equal(OPENCODE_MODELS.length, 6);
   assert.equal(OPENCODE_MODELS[0], 'deepseek/deepseek-v4.1-flash:free');
   assert.equal(OPENCODE_MODELS[1], 'deepseek/deepseek-v4.1-flash');
   assert.equal(OPENCODE_MODELS[2], 'z-ai/glm-5.3-flash:free');
   assert.equal(OPENCODE_MODELS[3], 'z-ai/glm-5.3-flash');
   assert.equal(OPENCODE_MODELS[4], 'z-ai/glm-5.4');
+  assert.equal(OPENCODE_MODELS[5], 'nvidia/nemotron-3.5-super-vl:free');
   assert.ok(!OPENCODE_MODELS.some((m) => m.includes('ernie')));
-  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 2);
+  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 3);
   assert.equal(startModel('opencode', null), DEFAULT_MODELS.opencode);
   assert.equal(startModel('opencode', null, 'my-opencode'), null);
   const cfg = opencodeConfig();
-  assert.deepEqual(cfg.enabled_providers, ['opencode-go'], 'only the Go plan: the router key keeps its weekly credit');
+  assert.deepEqual(cfg.enabled_providers, ['opencode-go', 'opencode'], 'Go plan + the free tier for nemotron, never OpenRouter');
   assert.equal(cfg.provider.openrouter, undefined, 'no OpenRouter provider at all');
-  assert.equal(cfg.provider.opencode, undefined);
+  assert.deepEqual(cfg.provider.opencode.whitelist, ['nemotron-3.5-super-vl-free']);
   assert.deepEqual(cfg.provider['opencode-go'].whitelist, ['deepseek-v4.1-flash', 'glm-5.3-flash', 'glm-5.4']);
   assert.equal(cfg.model, 'opencode-go/deepseek-v4.1-flash');
   assert.equal(cfg.small_model, 'opencode-go/deepseek-v4.1-flash');
@@ -51,7 +52,7 @@ test('the same list as the OpenRouter era, now on the Go plan: the agent never c
 test('a shell session of the owner picks its own model: the same config without the whitelist', () => {
   const cfg = opencodeConfig(OPENCODE_MODELS, { whitelist: false });
   assert.equal(cfg.provider, undefined, 'no whitelist: cbsession may call any model of the plan');
-  assert.deepEqual(cfg.enabled_providers, ['opencode-go']);
+  assert.deepEqual(cfg.enabled_providers, ['opencode-go', 'opencode']);
   assert.equal(cfg.model, 'opencode-go/deepseek-v4.1-flash');
   assert.equal(cfg.permission, 'allow');
 });
@@ -67,7 +68,7 @@ test('the launch line carries a listed model and the prompt file, never a key; a
 test('a saved selection of the OpenRouter era, and of the first Go list, still runs on the Go plan', () => {
   assert.equal(launchArgs('opencode', { model: 'deepseek/deepseek-v4.1-flash:free' }), " -m 'opencode-go/deepseek-v4.1-flash'");
   assert.equal(launchArgs('opencode', { model: 'z-ai/glm-5.3-flash' }), " -m 'opencode-go/glm-5.3-flash'");
-  assert.equal(launchArgs('opencode', { model: 'nvidia/nemotron-3.5-super-vl:free' }), " -m 'opencode-go/deepseek-v4.1-flash'");
+  assert.equal(launchArgs('opencode', { model: 'nvidia/nemotron-3.5-super-vl:free' }), " -m 'opencode/nemotron-3.5-super-vl-free'");
   assert.equal(launchArgs('opencode', { model: 'openrouter/deepseek/deepseek-v4.1-flash' }), " -m 'opencode-go/deepseek-v4.1-flash'");
   assert.equal(launchArgs('opencode', { model: 'opencode-go/glm-5.4' }), " -m 'opencode-go/glm-5.4'");
   assert.equal(launchArgs('opencode', { model: 'opencode-go/glm-5.3-flash:free' }), " -m 'opencode-go/glm-5.3-flash'");
