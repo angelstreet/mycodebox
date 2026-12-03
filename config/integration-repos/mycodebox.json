@@ -17,6 +17,5 @@
   "unionFiles": [
     "docs/RELEASE-NOTES.md"
   ],
-  "testAfter": "node scripts/lane_fast_check.js",
-  "baseTest": "npm test --"
+  "testAfter": null
 }

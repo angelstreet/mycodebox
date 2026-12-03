@@ -5,6 +5,9 @@ The release note of this repo (owner 2026-11-13). Every merged code change (not 
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+
+- Removed automatic post-deploy checks for mycodebox: the lane still merges and deploys, but no longer launches browser checks or test suites afterwards. Focused tests remain the shipping agent’s responsibility · area: integration
+
 - Usage progress bars use the dashboard green color token so filled bars and healthy percentages remain visible · area: dashboard
 - Usage follows the compact mockup with bordered tables, stacked percentage bars and reset times; both tables expand and collapse while provider badges still filter them · area: dashboard
 - **A Codex stop is no longer missed, and the lane heals a live checkout left on another branch (owner, 2026-12-03)** — a newer Codex ends a turn with `Worked for 7s • 17:33` (no rule) and its input box hid the `STATUS` line, so a `STATUS: needs-manager` row stayed idle and the manager was never woken (link2 waited for ever). The turn marker now matches without the rule and the box is cut before the hand-over check. The deploy self-heal also puts a clean live checkout back on main when it sits on another branch whose tip is already in main (it used to heal only a detached HEAD), so a session that switches the live checkout no longer makes every deploy refuse.

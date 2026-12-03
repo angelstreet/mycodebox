@@ -2,6 +2,10 @@
 
 Guidance for AI coding agents working in, or installing, the `mycodebox` repository.
 
+## Post-deploy checks removed (owner 2026-12-03)
+
+Mycodebox no longer runs automatic integration checks after deployment: its lane entry has `testAfter: null` and no UI review. This supersedes older instructions requiring the lane's changed-only suite or browser check after each deploy. Keep merging and deploying through the lane, and run focused tests before shipping. This does not change agent verification of a UI fix or feature, or other repositories' checks.
+
 ## Ship rule (read first, owner 2026-11-11)
 
 After a change: run the touched tests / typecheck yourself, commit by explicit path, `git push -u origin <branch>`, then
