@@ -1539,8 +1539,9 @@ button.prio{ cursor:pointer; }
 .qsusage{ border:0; }
 .qsusage .qsmock-heading{ margin:0; min-height:24px; }
 .qsusage .qsprov-h{ padding:6px 14px 3px; }
-.qst-mock-sub{ min-width:540px; }
-.qst-mock-sub .c1{ width:40%; } .qst-mock-sub .c2, .qst-mock-sub .c3, .qst-mock-sub .c4{ width:20%; }
+.qst-mock-sub{ min-width:880px; }
+.qst-mock-sub .c1{ width:240px; }
+.qst-mock-sub :is(.c2,.c3,.c4,.c5){ width:auto; }
 .qst-mock-pay{ min-width:400px; }
 .qst-mock-pay .c1{ width:44%; } .qst-mock-pay .c2, .qst-mock-pay .c3{ width:28%; }
 .qsusage .qst :is(th,td){ padding:5px 8px; text-transform:none; letter-spacing:normal; }
