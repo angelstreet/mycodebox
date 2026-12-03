@@ -48,7 +48,7 @@ const manyPerId = (k) => k.some((i) => i.startsWith('TASK-'));
 const solid = (lines) => lines.filter((l) => l.trim()).join('\n');
 
 function mergeFlat(B, O, T) {
-  const no = (why) => ({ ok: false, error: `${why}; merge the target yourself` });
+  const no = (why) => ({ ok: false, error: `${why}; merge the target yourself` });   // only for text above Unreleased
   if (T.head.join('\n') !== B.head.join('\n') && T.head.join('\n') !== O.head.join('\n')) return no('the branch edits the release-note text above "## Unreleased"');
   const texts = (s) => new Set(sections(s.un).flatMap((x) => x.entries.map((e) => e.text)));
   const base = texts(B), have = texts(O);
@@ -58,16 +58,17 @@ function mergeFlat(B, O, T) {
     const at = left.findIndex((_, i) => e.lines.every((l, j) => left[i + j] === l));
     if (at >= 0) left.splice(at, e.lines.length);
   }
-  if (solid(left) !== solid(B.un)) {
-    const bad = left.find((l) => l.trim() && !B.un.includes(l)) || B.un.find((l) => l.trim() && !left.includes(l)) || '';
-    return no(`the branch does more than add entries under "## Unreleased" (it edits, removes or moves lines, e.g. ${JSON.stringify(bad.slice(0, 90))})`);
-  }
+  // Not a whole new entry (an edit, a removal, a move, a stray line): main's entries are kept as they are and only the branch's new whole
+  // entries are added (owner 2026-12-03: three returns "does more than add entries" cost each session a manual merge; an edited entry now
+  // lands as a new entry beside main's, and the rest of the branch's edit is dropped, named in `ignored`).
+  let ignored = null;
+  if (solid(left) !== solid(B.un)) ignored = left.find((l) => l.trim() && !B.un.includes(l)) || B.un.find((l) => l.trim() && !left.includes(l)) || '';
   const add = [...new Map(mine.filter((e) => !have.has(e.text)).map((e) => [e.text, e])).values()];
   let at = 1;
   while (at < O.un.length && !O.un[at].trim()) at++;
   const un = [O.un[0], '', ...add.flatMap((e) => [...e.lines, '']), ...O.un.slice(at)];
   if (un.at(-1) !== '') un.push('');
-  return { ok: true, text: [...O.head, ...(add.length ? un : O.un), ...O.rest].join('\n'), added: add.length };
+  return { ok: true, text: [...O.head, ...(add.length ? un : O.un), ...O.rest].join('\n'), added: add.length, ...(ignored !== null ? { ignored: ignored.slice(0, 90) } : {}) };
 }
 
 export function mergeReleaseNote(base, ours, theirs, { flat = false } = {}) {

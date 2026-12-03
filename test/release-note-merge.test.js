@@ -68,13 +68,23 @@ test('flat: an entry main already has is not repeated, and an empty list takes b
   assert.equal(merge(flat(), flat('- main'), flat('- mine')).text, flat('- mine', '- main'));
 });
 
-test('flat: anything but new whole entries is returned', () => {
+test('flat: an edit, removal, move or stray line is dropped, main stays as is, and the branch\'s new entries land (owner 2026-12-03)', () => {
   const base = flat('- one\n  more', '- two'), ours = flat('- main', '- one\n  more', '- two');
-  for (const [what, theirs] of [
-    ['edit', flat('- mine', '- one\n  more', '- two, edited')], ['removal', flat('- mine', '- two')], ['reorder', flat('- two', '- one\n  more')],
-    ['continuation of an old entry', flat('- one\n  more\n  even more', '- two')], ['stray line', flat('loose text', '- one\n  more', '- two')],
-    ['new heading', flat('### Fixes', '- one\n  more', '- two')], ['text above Unreleased', base.replace('one line.', 'two lines.')], ['heading gone', base.replace('## Unreleased', '## Next')],
+  for (const [what, theirs, added] of [
+    ['edit', flat('- mine', '- one\n  more', '- two, edited'), 2], ['removal', flat('- mine', '- two'), 1], ['reorder', flat('- two', '- one\n  more'), 0],
+    ['continuation of an old entry', flat('- one\n  more\n  even more', '- two'), 1], ['stray line', flat('loose text', '- one\n  more', '- two'), 0],
+    ['new heading', flat('### Fixes', '- one\n  more', '- two'), 0],
   ]) {
+    const r = merge(base, ours, theirs);
+    assert.equal(r.ok, true, what); assert.equal(r.added, added, what);
+    assert.ok(r.text.includes('- main\n\n- one\n  more\n\n- two'), `${what}: main's entries are untouched`);
+    assert.equal(typeof r.ignored, 'string', `${what}: what was dropped is named`);
+  }
+});
+
+test('flat: text above Unreleased or a missing heading is still returned', () => {
+  const base = flat('- one'), ours = flat('- main', '- one');
+  for (const [what, theirs] of [['text above Unreleased', base.replace('one line.', 'two lines.')], ['heading gone', base.replace('## Unreleased', '## Next')]]) {
     const r = merge(base, ours, theirs);
     assert.equal(r.ok, false, what); assert.match(r.error, /merge the target yourself/, what);
   }
