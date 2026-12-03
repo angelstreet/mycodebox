@@ -103,6 +103,7 @@ test('dock session colors share the sidebar thresholds and context uses capacity
     assert.ok(html.includes('context</b> 60/475k · 13%'));
     assert.ok(html.includes('<b>out</b> 1'));
     assert.ok(html.includes('<b>in</b> 0'));
+    assert.ok(!html.includes('title="')); 
     assert.ok(!html.includes('read</span>'));
   }
 });
