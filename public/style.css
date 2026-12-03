@@ -1382,7 +1382,10 @@ button.prio{ cursor:pointer; }
 .quota.crit{ background:rgba(255,95,95,0.12); }
 @media (max-width: 720px){ .quota{ font-size:10.5px; padding:2px 8px; } }
 /* quota popup: a centred dialog (owner 2026-11-28), one section per provider */
-.sheet-back.center .sheet.quota-sheet{ max-height:min(88dvh, 780px); }
+/* A fixed height, not a max one (owner 2026-12-03: the filter "should not move in y ... keep the height fixed"):
+   the dialog is centred, so a height that followed the content moved the whole panel up and down on every provider
+   pick. The height is constant now and the body scrolls its own content, so the panel stays put. */
+.sheet-back.center .sheet.quota-sheet{ height:min(88dvh, 780px); max-height:min(88dvh, 780px); }
 /* a table wants width, but not more than its columns need: the sheet is a little wider than the other dialogs and no
    wider, so the columns sit together instead of spread across a mostly empty row (owner 2026-12-03: "we waste too
    much space, see how to organize better") */
