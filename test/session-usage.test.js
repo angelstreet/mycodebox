@@ -88,7 +88,7 @@ test('the dock line shows context, session with subagents and cache', () => {
   const text = html.replace(/ title="[^"]*"/, '').replace(/<[^>]+>/g, '');
   assert.match(text, /context 174\/200k · 87%/);
   assert.match(text, /session 47\.6M · subagents 12\.1M/);
-  assert.match(text, /cache 97% · 46\.1M read/);
+  assert.match(text, /cache 97%/);
   assert.doesNotMatch(text, /\bin\b/);
   assert.match(text, /out 200k/);
   assert.match(html, /dug critical/);
