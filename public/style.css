@@ -3060,7 +3060,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-gbars .uv-col{ align-items:stretch; }
 .uv-grow{ height:calc(100% - 18px); width:100%; display:flex; flex-direction:row; align-items:flex-end; justify-content:center; gap:2px; }
 .uv-grow i{ flex:1 1 0; max-width:14px; min-width:2px; border-radius:2px 2px 0 0; }
-.uv-col.sel .uv-grow{ outline:1px solid var(--accent); outline-offset:-1px; }
+/* the selected day: its bars carry the ring, not the whole column (one day would frame the whole plot) */
+.uv-col.sel .uv-grow i{ outline:1px solid var(--accent); outline-offset:-1px; }
 .uv-x{ font-size:9px; color:var(--ink-3); height:18px; line-height:18px; text-align:center; }
 .uv-legend{ display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--ink-2); margin-bottom:10px; }
 .uv-lg{ display:inline-flex; align-items:center; gap:5px; } .uv-lg i{ width:9px; height:9px; border-radius:2px; }
