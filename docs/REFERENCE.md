@@ -3486,9 +3486,18 @@ repository, run by the server in its own clone, one request at a time per repo (
 
 `anthropic-spend.js` pulls at most once an hour (the disk cache `anthropic-spend.json` survives a restart): the Claude Max account's monthly extra-usage budget (not in the quota strip since 2026-11-28; from `api.anthropic.com/api/oauth/usage` with the Claude Code login token, read in the server only). `GET /api/anthropic-spend` returns the cached reading; a failed pull keeps the last good one, marked stale; an expired Claude login gives no reading.
 
-### Quota popup: API credit and every Claude account (owner, 2026-11-28)
+### Quota sheet: one section per provider (owner, 2026-12-02)
 
-The quota button opens a centred dialog (`.sheet-back.center`, `.quota-sheet`), not a bottom sheet. Top to bottom:
+The quota button opens a centred dialog (`.sheet-back.center`, `.quota-sheet`), not a bottom sheet. It is titled **Quota by provider** and is built by `public/quota-sheet.js` (pure HTML over the same payloads, unit tested in `test/quota-sheet.test.js`; `public/app.js` only opens it and refreshes it).
+
+Before 2026-12-02 the sheet was one flat list — API credit first, then the Claude accounts, then the other plans — so a line said nothing about which provider it belonged to, and a flat monthly fee sat next to a pay-per-token dollar amount with nothing to tell them apart. The sheet now has **one section per provider** (`Anthropic`, `OpenAI`, `MiniMax`, and any unknown plan gets a section of its own), each with a chip for its worst window (`full`, or `16% used`), and inside a provider two groups that read differently on purpose:
+
+- **Subscription** (grey tag): a flat monthly fee. What it gives is time — a window (`5h`, `week`) and how full it is, in `%`. The plan's price is on the group header (`Claude Max · 200 EUR/month`).
+- **API** (blue tag): pay per token. What it costs is money — spent against a monthly budget, in `$`. Only Anthropic has one: the API credit the sheet reads is Anthropic's.
+
+One row grammar for both (name, bar, value, when), so a percentage and a dollar amount are read the same way and a dollar amount never hides behind a percentage.
+
+Top to bottom:
 
 - **Header chip** (`apiCreditChips`, `public/anthropic-chips.js`): one group `Claude API 94/945$ - 200/200$` (owner, 2026-11-28: "we take too much spaces"), one value per org (`max`, `team`, then any other org with a reading): spent this month / prepaid credit left, whole dollars with a trailing `$`; once the org reached its monthly limit (API calls stopped until the 1st) spent / limit, red. Without a credit reading spent / limit, or spent alone. Org, cents, limit and credit in each value's title; amber 80 %, red 95 % of the limit or no credit left; `?` when never read.
 - **API credit · <month>**: one row per Anthropic org from `api-credit.js`: spent this month (UTC month start), the org's monthly spend limit, left, a bar, and the prepaid credit left. Source:
@@ -3505,8 +3514,8 @@ The quota button opens a centred dialog (`.sheet-back.center`, `.quota-sheet`), 
   billing field, so API-key (`cbsession -b`) spend cannot be told apart from subscription use.
 - **RunPod credit** (top bar, owner 2026-12-01): `GET /api/runpod-credit` is the RunPod prepaid balance, `{ok, balance, spendPerHr, hoursLeft, at}`, from RunPod's GraphQL API. The key is `RUNPOD_API_KEY` in the service environment or in `~/.config/runpod/api.env` (never in a response); `ok:false, noKey:true` without one, which shows the chip as "no key". Cached 10 min, a failed pull keeps the last figure with `stale`; pushed as `runpod` on `/ws/status`. In the top bar a quota plan with a window at 100% reads `full`.
 - **Claude accounts**: one block per account of `claude-accounts.json` (`claudeAccounts.view()`, now with `mark: {until, reason}`): 5h and week
-  bars with reset times, `● active` on the active one, `limit until <time> — <reason>` while a mark is live.
-- **Plans**: Codex, MiniMax (and the Claude plan when there is a single account).
+  bars with reset times, `● active` on the active one, `blocked until <time>` while a mark is live (the reason is in the line's tooltip).
+- **Plans**: Codex, MiniMax (and the Claude plan when there is a single account), each under its provider's Subscription group.
 
 ## STATUS vocabulary (owner, 2026-11-11)
 
