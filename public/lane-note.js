@@ -8,14 +8,24 @@ const WORDS = {
   merged_ci_red: 'merged, CI red', merged_ci_superseded: 'merged, superseded', deploy_failed: 'deploy failed', cancelled: 'cancelled',
 };
 const at = (l) => (l.at ? ` at ${String(l.at).slice(11, 16)} UTC` : '');
+// The integration id a claim names.
+export const WAIT_INT_ID = /\bint-[0-9a-z]{6,40}\b/i;
 // The lane states a claim can be stale about. A queued or running request is no news: the claim is right.
 export const laneIsFinal = (st) => !!(st?.waitLane?.state && FINAL_STATES.has(st.waitLane.state));
 // The suffix for a row that names an integration: " · merged at 14:03 UTC". '' when the claim is still true.
-export function laneNote(st) {
+// The claim matters: a card shows the session's last sentence, which often names no request at all (then the note says what it is
+// about: "its integration merged"), and a card that names another request gets no note (this one is not about that request).
+export function laneNote(st, claim = '') {
   const l = st?.waitLane;
   if (!l || !l.state || !FINAL_STATES.has(l.state)) return '';
-  return ` · ${WORDS[l.state] || l.state}${at(l)}`;
+  const named = WAIT_INT_ID.exec(String(claim || ''));
+  if (named && named[0].toLowerCase() !== String(l.id || '').toLowerCase()) return '';
+  const word = WORDS[l.state] || l.state;
+  return named ? ` · ${word}${at(l)}` : ` · its integration ${word}${at(l)}`;
 }
+// The claim a card shows, with the lane truth beside it. Every card path goes through here: the note must not be lost on the
+// path that shows the session's last sentence (the common one: the STATUS line is often absent from the turn record).
+export const claimWithLane = (claim, st) => `${String(claim ?? '').trim()}${laneNote(st, claim)}`;
 // The same truth as a labelled line for the Needs you detail.
 export function laneDetail(st) {
   const l = st?.waitLane;
@@ -23,8 +33,6 @@ export function laneDetail(st) {
   const branch = l.branch ? ` (${l.branch})` : '';
   return { label: 'Its integration', text: `${l.id}: ${WORDS[l.state] || l.state}${at(l)}${branch}` };
 }
-// The integration id a claim names.
-export const WAIT_INT_ID = /\bint-[0-9a-z]{6,40}\b/i;
 // Pure: the lane state of the first integration named in the given texts. `brief(id)` looks the request up (the lane, in memory).
 export function waitLaneOf(texts, brief) {
   const list = Array.isArray(texts) ? texts : [texts];
@@ -35,4 +43,14 @@ export function waitLaneOf(texts, brief) {
     if (b) return b;
   }
   return null;
+}
+// The lane state of the request this session owns. A request of another session is not this card's business: an id pasted in the
+// pane (the owner's own request, a colleague's) names no request of ours. Pure: `brief(id)` looks the request up.
+export function ownLaneOf(texts, brief, name) {
+  return waitLaneOf(texts, (id) => {
+    const b = brief(id);
+    if (!b) return null;
+    if (b.session && b.session !== name && b.forSession !== name) return null;
+    return b;
+  });
 }

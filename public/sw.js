@@ -41,6 +41,7 @@ const SHELL_FILES = [
   '/quota-sheet.js',
   '/quota-level.js',
   '/needs-detail.js',
+  '/lane-note.js',
   '/new-session-error.js',
   '/icons.js',
   '/tasks-view.js',
