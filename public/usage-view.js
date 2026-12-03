@@ -86,8 +86,11 @@ function groupRows(rows, key) {
 }
 
 // The provider of a model: the tailer's own mapping (perModel carries the agent it recorded); the name
-// guess is the fallback for a model the summary does not know.
-const providerKey = (u, m) => u?.perModel?.[m]?.agent || modelAgent(m);
+// guess is the fallback for a model the summary does not know. An agent we do not name is "Other".
+const providerKey = (u, m) => {
+  const k = u?.perModel?.[m]?.agent || modelAgent(m);
+  return PROVIDER_KEYS.includes(k) ? k : 'other';
+};
 const providerLabel = (k) => (k === 'other' ? 'Other' : (PROVIDER[k] || k));
 
 // day -> key -> {total, cost}, for the chosen split. perDayModel is tailer-owned; project/agent come from the session rows.
@@ -416,24 +419,37 @@ export function speedTimeHtml(u, tab, ui) {
   if (!perDay) return `<section class="uv-sec"><h2>Output speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
   const block = (d) => (perDay[d] || {})[dim === 'model' ? 'byModel' : 'byAgent'] || {};
+  const group = (k) => (dim === 'provider' && !PROVIDER_KEYS.includes(k) ? 'other' : k);   // an agent we do not name is "Other"
+  // The numbers of one day, per group: the calls, the tokens and the generation time pooled, so a group that
+  // holds several agents keeps one honest speed (its tokens over its time), like the tailer's own overall.
+  const cache = new Map();
+  const dayPool = (d) => {
+    if (cache.has(d)) return cache.get(d);
+    const m = new Map();
+    for (const [k, e] of Object.entries(block(d))) {
+      const g = group(k);
+      const c = m.get(g) || { calls: 0, tokens: 0, genMs: 0, avg: null };
+      c.calls += num(e.calls); c.tokens += num(e.tokens); c.genMs += num(e.genMs);
+      m.set(g, c);
+    }
+    for (const c of m.values()) c.avg = c.genMs ? Math.round(c.tokens / (c.genMs / 1000)) : null;
+    cache.set(d, m);
+    return m;
+  };
   // The series come from the speed data itself, ranked by the tokens they burned: a provider keeps its color
   // whatever the ranking, a model takes the first five (the rest would not fit side by side).
   const totals = new Map();
-  const group = (k) => (dim === 'provider' && !PROVIDER_KEYS.includes(k) ? 'other' : k);   // an agent we do not name is "Other"
-  for (const d of days) for (const [k, e] of Object.entries(block(d))) {
-    const key = group(k);
-    totals.set(key, (totals.get(key) || 0) + num(e.tokens));
-  }
+  for (const d of days) for (const [g, c] of dayPool(d)) totals.set(g, (totals.get(g) || 0) + c.tokens);
   const ranked = [...totals].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const series = dim === 'provider'
     ? PROVIDER_KEYS.filter((k) => totals.has(k)).map((k) => ({ key: k, label: providerLabel(k), color: PROVIDER_COLOR[k] || OTHER_C }))
     : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: k, color: PAL[i] }));
-  const valueOf = (d, k) => num(block(d)[k]?.avg);
+  const valueOf = (d, k) => num(dayPool(d).get(k)?.avg);
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
   const left = dim === 'model' ? ranked.length - series.length : 0;
   const note = `<div class="uv-note dim uv-note-chart">the average speed of the day: its output tokens over the generation time of its calls${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
-  const vals = series.map((s) => ({ s, e: block(sel)[s.key] })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
+  const vals = series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
   const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
   const panel = `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(sel))}</b><span class="grow"></span><b>${overall?.avg != null ? `${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>${rows || '<div class="uv-note dim">no measured call that day</div>'}</div>`;

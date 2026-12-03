@@ -216,6 +216,19 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   assert.doesNotMatch(fast, /<b>2k<\/b>/, 'a rate is never shortened like a token count');
 });
 
+test('output speed: an agent we do not name is "Other", with its own pooled speed', () => {
+  const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
+    [day(0)]: { overall: { calls: 2, tokens: 1500, genMs: 2000, avg: 750 }, byAgent: {
+      claude: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 },
+      gemini: { calls: 1, tokens: 500, genMs: 1000, avg: 500 },
+    } },
+  } } });
+  const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
+  assert.match(h, /Other/, 'the unnamed agent is listed as Other');
+  assert.match(h, /<b>500<\/b>/, 'and it keeps its own speed, not an empty series');
+  assert.match(h, /<b>1000<\/b>/, 'the named provider keeps its own speed');
+});
+
 test('trending: 7 days against the 7 before, and it refuses to invent a split', () => {
   const h = trendHtml(usage());
   assert.match(h, /Trending/);
