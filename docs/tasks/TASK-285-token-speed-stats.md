@@ -24,8 +24,10 @@ open overnight is not reported as slow.
 The unit of observation is a **(session, model) pair**: the tokens that model produced in that session, over the slots in
 which that model was active. Per group (provider, model, or everything):
 
-- `avg` = the group's throughput: its tokens over its active time (the union of its slots);
+- `avg` = the mean speed of the group's pairs (the same population as `min` and `max`, so `min <= avg <= max` always);
 - `min` / `max` / `median` = the spread over its (session, model) pairs;
+- `throughput` = the pooled speed: the group's tokens over its active time (the union of its slots). Two sessions of
+  the same model active in the same slot add their tokens but share the slot, so this can be higher than `max`;
 - `sessions`, `pairs`, `tokens`, `activeMs` = what the group is made of.
 
 A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed.

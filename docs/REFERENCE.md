@@ -2213,10 +2213,11 @@ model produced in that session, over the 5-minute slots in which that model was 
 
 | Field | Meaning |
 |---|---|
-| `avg` | the group's **throughput**: the group's tokens over the group's active time (the union of its slots) |
+| `avg` | the **mean** speed of the group's pairs — the same population as `min` and `max`, so `min <= avg <= max` always |
 | `min` | the group's slowest (session, model) pair |
 | `max` | the group's fastest (session, model) pair |
 | `median` | the middle pair |
+| `throughput` | the **pooled** speed: the group's tokens over the group's active time (the union of its slots). Two sessions of the same model active in the same slot add their tokens but share the slot, so this can be higher than `max` |
 | `sessions`, `pairs`, `tokens`, `activeMs` | what the group is made of |
 
 A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed. A slot shared by

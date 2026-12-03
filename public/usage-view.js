@@ -151,7 +151,6 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
   const speedTile = sp
     ? tile('Token speed (tok/s)', esc(fmtTok(sp.avg)), `<span class="dim">avg &middot; min ${esc(fmtTok(sp.min))} &middot; max ${esc(fmtTok(sp.max))} &middot; ${sp.sessions} sessions</span>`)
     : '';
-
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
     ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
@@ -300,7 +299,8 @@ export function speedHtml(u, tab, ui) {
   const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no provider data</div>';
   const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no model data</div>';
   const left = r.models.length - Math.min(25, r.models.length);
-  const note = `<div class="uv-note dim">${esc(r.unit)} of active time &middot; avg = the group&rsquo;s throughput &middot; min / max = its slowest and fastest session &times; model${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'} (fastest first)` : ''}</div>`;
+  const pooled = r.overall?.throughput;
+  const note = `<div class="uv-note dim">${esc(r.unit)} of active time &middot; avg = the mean of the group&rsquo;s session speeds &middot; min / max = its slowest and fastest session &times; model${pooled == null ? '' : ` &middot; pooled ${esc(fmtTok(pooled))} ${esc(r.unit)} (every session together)`}${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'} (fastest first)` : ''}</div>`;
   return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}${note}
     <div class="uv-sub">Providers</div>${head}${providers}
     <div class="uv-sub">Models</div>${head}${models}${sectionEnd()}`;
