@@ -3176,6 +3176,7 @@ const parking = createParking({
     kill: async (name) => { await killSession(name, name, { by: 'parking', guard: false }); },
     sendText: (name, text) => exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', text]),
     sendEnter: (name) => exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']),
+    sendKey: (name, key) => exec(TMUX, ['send-keys', '-t', `=${name}:`, key]),   // a named key, not text: 'C-u' clears a preserved prompt before /exit (parking.js clearBox)
     sendCtrlC: (name) => exec(TMUX, ['send-keys', '-t', `=${name}:`, 'C-c']),
     create: (name, cwd) => exec(TMUX, ['new-session', '-d', '-s', name, '-c', cwd, '-x', '120', '-y', '40']),
   },

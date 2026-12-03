@@ -71,11 +71,12 @@ test('claude index reads session files and ignores junk', async () => {
   assert.deepEqual([...m.keys()], [5]);
 });
 
-function harness({ exits = true } = {}) {
+function harness({ exits = true, hasSendKey = false } = {}) {
   const dir = tmp('pk-');
   const log = [];
   let alive = true, exists = true;
   const tmux = { exists: async () => exists, kill: async (n) => { log.push('kill ' + n); exists = false; }, sendText: async (n, t) => log.push('text ' + t), sendEnter: async () => { log.push('enter'); if (exits) alive = false; },
+    ...(hasSendKey ? { sendKey: async (_n, k) => log.push('key ' + k) } : {}),
     create: async (n, cwd) => { log.push('create ' + cwd); exists = true; } };
   const p = createParking({ file: join(dir, 'parked.json'), tmux, exitWaitMs: 50, pollMs: 5, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5))) });
   const facts = { claude: { pid: 9, info: { status: 'idle', sessionId: 'sid', cwd: '/w', name: 'N', statusUpdatedAt: 7 }, args: 'claude --dangerously-skip-permissions --remote-control N' }, state: 'idle', attached: false, reporterWaiting: false, backgroundWork: 0, busy: [], leases: [], rssMb: 300, priority: 'P1' };
@@ -210,7 +211,7 @@ test('session-cap-check: no finding under the cap, one finding listing idle-long
   assert.equal(f.length, 1); assert.match(f[0].body, /a \(2d\)/);
 });
 // MiniMax harness: same shape as harness() above, but the pane's agent is minimax-code / mcode; no claude session file.
-function mmHarness({ exits = true, hasCtrlC = true } = {}) {
+function mmHarness({ exits = true, hasCtrlC = true, hasSendKey = false } = {}) {
   const dir = tmp('pk-mm-');
   const log = [];
   let alive = true, exists = true;
@@ -219,6 +220,7 @@ function mmHarness({ exits = true, hasCtrlC = true } = {}) {
     kill: async (n) => { log.push('kill ' + n); exists = false; },
     sendText: async (n, t) => log.push('text ' + t),
     sendEnter: async () => { log.push('enter'); if (exits) alive = false; },
+    ...(hasSendKey ? { sendKey: async (_n, k) => log.push('key ' + k) } : {}),
     ...(hasCtrlC ? { sendCtrlC: async () => log.push('ctrlc') } : {}),
     create: async (n, cwd) => { log.push('create ' + cwd); exists = true; },
   };
@@ -292,6 +294,24 @@ test('minimax park: missing sendCtrlC falls through to kill (still finishes)', a
   const rec = await h.p.park('S', h.facts, { claudeAlive: h.isAlive });
   assert.equal(rec.agent, 'minimax');
   assert.deepEqual(h.log, ['text /exit', 'enter', 'kill S']);
+});
+
+// A usage-limit stop leaves the submitted prompt in the box ("Your prompt is preserved"): /exit typed into it is
+// appended to the draft and submitted, so the agent never quits and the park hangs (2026-12-03). Ctrl-U clears the
+// box first, in every agent (Claude, MiniMax, OpenCode, Codex); an empty box is unaffected.
+test('park clears a preserved prompt with Ctrl-U before the quit command, for every agent', async () => {
+  const c = harness({ hasSendKey: true });
+  await c.p.park('S', c.facts, { claudeAlive: c.isAlive });
+  assert.deepEqual(c.log, ['key C-u', 'text /exit', 'enter', 'kill S']);
+
+  const m = mmHarness({ hasSendKey: true });
+  await m.p.park('S', m.facts, { claudeAlive: m.isAlive });
+  assert.deepEqual(m.log, ['key C-u', 'text /exit', 'enter', 'kill S']);
+
+  const x = mmHarness({ hasSendKey: true });
+  const codex = { codex: { pid: 12, cwd: '/w', args: 'codex', sessionId: 'c1' }, state: 'idle', attached: false, reporterWaiting: false, backgroundWork: 0, busy: [], leases: [], rssMb: 200 };
+  await x.p.park('S', codex, { claudeAlive: x.isAlive });
+  assert.deepEqual(x.log, ['key C-u', 'text /quit', 'enter', 'kill S']);
 });
 
 test('minimax park refuses with reasons and does not touch tmux', async () => {
