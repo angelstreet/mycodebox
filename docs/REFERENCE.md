@@ -1405,7 +1405,7 @@ sends `continue`. A held session that moves on by itself loses the hold. Cards, 
 "held: quota" (tooltip = reason); the manager panel lists held sessions. The manager never switches an agent.
 
 **New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
-model (at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
+model (a dropdown under the field, always opening downwards, owner 2026-12-03; at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
 other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
