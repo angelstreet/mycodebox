@@ -3965,6 +3965,29 @@ function applyDock() {
   els.side.inert = !els.side.classList.contains('on');
   setTimeout(() => { for (const n of state.terms.keys()) relayoutTerm(n); }, 220);
 }
+// drag the right edge of the docked list: 380px (the default) up to 580px, remembered per browser
+const SIDE_MIN = 380, SIDE_MAX = 580;
+const setSideW = (w) => document.documentElement.style.setProperty('--sidew', Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(w))) + 'px');
+{
+  const saved = Number(lsGet('ghosty.sideW', ''));
+  if (saved) setSideW(saved);
+  const h = document.createElement('div');
+  h.id = 'sideResize';
+  els.side.appendChild(h);
+  h.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    document.body.classList.add('side-resizing');
+    const move = (ev) => setSideW(ev.clientX);
+    const up = () => {
+      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      document.body.classList.remove('side-resizing');
+      lsSet('ghosty.sideW', String(parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sidew'), 10) || SIDE_MIN));
+      for (const n of state.terms.keys()) relayoutTerm(n);
+    };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  });
+}
 function setDock(on) { state.sideDock = on; lsSet('ghosty.sideDock', on ? '1' : '0'); applyDock(); }
 dockMQ.addEventListener('change', applyDock);
 function openSide() {
@@ -4851,7 +4874,8 @@ async function openUsagePage() {
     // ui is the page's own view state; tab/view survive a reload through localStorage like the sheet's
     const ui = {
       view: lsGet('ghosty.usageView', 'overview'),
-      dim: lsGet('ghosty.usageDim', 'model'),
+      dim: lsGet('ghosty.usageDim', 'provider'),
+      dimSpeed: lsGet('ghosty.usageDimSpeed', 'provider'),
       range: Number(lsGet('ghosty.usageRange', '7')) || 7,
       selDay: null,
       f: { agent: '', project: '', q: '' },
@@ -4909,6 +4933,8 @@ async function openUsagePage() {
       if (cd) { ui.selDay = ui.selDay === cd.dataset.cday ? null : cd.dataset.cday; paint(); return; }
       const dmn = e.target.closest('[data-dim]');
       if (dmn) { ui.dim = dmn.dataset.dim; lsSet('ghosty.usageDim', ui.dim); paint(); return; }
+      const dsp = e.target.closest('[data-dim-speed]');
+      if (dsp) { ui.dimSpeed = dsp.dataset.dimSpeed; lsSet('ghosty.usageDimSpeed', ui.dimSpeed); paint(); return; }
       const rg = e.target.closest('[data-range]');
       if (rg) { ui.range = Number(rg.dataset.range); lsSet('ghosty.usageRange', String(ui.range)); paint(); return; }
       const ag = e.target.closest('.uv-tr[data-agent]');
@@ -5908,7 +5934,8 @@ function openNewSession() {
     body.innerHTML = `
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
         </div>
-      <div class="nsmodelrow"><select class="nsmodel" id="nsModel" aria-label="Model"></select>
+      <div class="nsmodelrow"><div class="ucombo nsmodels"><button type="button" class="nsmodel" id="nsModelBtn" aria-label="Model" aria-haspopup="listbox" aria-expanded="false"><span class="ucl" id="nsModelText"></span></button>
+        <div class="ucpanel hidden" id="nsModelPanel" role="listbox" aria-label="Model"></div></div>
         <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5922,7 +5949,10 @@ function openNewSession() {
     foot.innerHTML = `<button class="sbtn" data-a="cancel">cancel</button><span class="grow"></span><button class="sbtn primary" id="nsGo" data-a="go">create</button>`;
     const nameIn = body.querySelector('#nsName'), cwdIn = body.querySelector('#nsCwd'), list = body.querySelector('#nsDirs');
     const panel = body.querySelector('#nsPanel'), search = body.querySelector('#nsSearch'), projBtn = body.querySelector('#nsProj');
-    const promptIn = body.querySelector('#nsPrompt'), modelSelect = body.querySelector('#nsModel'), clip = body.querySelector('#nsAttach');
+    const promptIn = body.querySelector('#nsPrompt'), modelBtn = body.querySelector('#nsModelBtn'), modelPanel = body.querySelector('#nsModelPanel'), modelText = body.querySelector('#nsModelText'), clip = body.querySelector('#nsAttach');
+    // The model list is a dropdown of its own: it always opens downwards, the same for every agent (owner 2026-12-03).
+    // A native <select> is not used: the browser opens its popup up or down by itself, so the list landed over the top bar.
+    const closeModelList = () => { modelPanel.classList.add('hidden'); modelBtn.setAttribute('aria-expanded', 'false'); };
     const taken = (n) => state.sessions.some((s) => s.name === n);
     // put the unfinished draft back into the fields once the project list is ready
     const restoreDraft = () => {
@@ -5947,7 +5977,7 @@ function openNewSession() {
       nameIn.value = '';
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
-    // Keep the provider/model id visible in the native select; free entries are explicitly marked for quick scanning.
+    // Keep the provider/model id visible in the model list; free entries are explicitly marked for quick scanning.
     const modelLabel = (m) => agent === 'claude'
       ? ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m)
       : m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
@@ -5960,8 +5990,11 @@ function openNewSession() {
       const cur = modelOf(agent, list);
       // keep the stored selection inside the currently shown list
       if (!list.includes(models[agent])) models[agent] = cur;
-      modelSelect.innerHTML = list.map((m) => `<option value="${escapeHtml(m)}"${m === cur ? ' selected' : ''}>${escapeHtml(modelLabel(m))}</option>`).join('');
-      modelSelect.classList.toggle('hidden', !list.length);
+      modelText.textContent = cur ? modelLabel(cur) : '';
+      // the list lives under the button, in the page: it opens downwards, never over the top bar
+      modelPanel.innerHTML = list.map((m) => `<button type="button" class="uci${m === cur ? ' on' : ''}" role="option" aria-selected="${m === cur}" data-m="${escapeHtml(m)}">${escapeHtml(modelLabel(m))}</button>`).join('');
+      body.querySelector('.nsmodels').classList.toggle('hidden', !list.length);
+      closeModelList();
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
     const projects = () => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
@@ -5987,10 +6020,10 @@ function openNewSession() {
       suggest();
       saveDraft();
     };
-    projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); } };
+    projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); closeModelList(); } };
     panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) { pick(b.dataset.p); panel.classList.add('hidden'); } };   // a click closes the list; the preselect must not
     search.oninput = drawDirs;
-    body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
+    body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); if (!e.target.closest('.nsmodels')) closeModelList(); });
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); saveDraft(); };   // emptied again: back to automatic
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
@@ -6026,7 +6059,42 @@ function openNewSession() {
       drawMedia();
       drawModels(); suggest(); saveDraft();
     };
-    modelSelect.onchange = () => { models[agent] = modelSelect.value; drawModels(); drawMedia(); saveDraft(); };
+    // the model dropdown: opens downwards under the button, closes on a pick, on Escape or on a click outside
+    modelBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = modelPanel.classList.contains('hidden');
+      modelPanel.classList.toggle('hidden', !open);
+      modelBtn.setAttribute('aria-expanded', String(open));
+      if (open) panel.classList.add('hidden');   // one list at a time
+    };
+    modelPanel.onclick = (e) => {
+      e.stopPropagation();
+      const b = e.target.closest('[data-m]');
+      if (!b) return;
+      models[agent] = b.dataset.m;
+      closeModelList();
+      drawModels(); drawMedia(); saveDraft();
+    };
+    modelBtn.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); closeModelList(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const rows = [...modelPanel.querySelectorAll('[data-m]')];
+      if (!rows.length) return;
+      if (modelPanel.classList.contains('hidden')) { modelPanel.classList.remove('hidden'); modelBtn.setAttribute('aria-expanded', 'true'); }
+      const at = rows.findIndex((r) => r.dataset.m === models[agent]);
+      const next = e.key === 'ArrowDown' ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+      rows[next].focus();
+    };
+    modelPanel.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); closeModelList(); modelBtn.focus(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const rows = [...modelPanel.querySelectorAll('[data-m]')];
+      const at = rows.indexOf(document.activeElement);
+      e.preventDefault();
+      const next = e.key === 'ArrowDown' ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+      rows[next]?.focus();
+    };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
       if (isTextOnlyModel(agent, models[agent])) return;   // a text-only model reads no picture
