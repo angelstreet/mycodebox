@@ -215,7 +215,7 @@ test('union conflict: both sides entries are kept and the merge goes through', a
 });
 
 // 2026-11-26: two mycodebox branches each adding at the top of the flat list came back three times in a row
-test('flat release note (docs/RELEASE-NOTES.md): two branches adding at the top both merge, each entry once; an edit is returned', async () => {
+test('flat release note (docs/RELEASE-NOTES.md): two branches adding at the top both merge, each entry once; an edit lands as a new entry', async () => {
   const F = 'docs/RELEASE-NOTES.md';
   const rn = (...e) => `# notes\n\n## Unreleased\n\n${e.join('\n\n')}\n`;
   const w = makeWorld({ base: { 'src.js': 'a\n', 'VERSION.txt': '1\n', [F]: rn('- old (TASK-44)') } });
@@ -226,10 +226,10 @@ test('flat release note (docs/RELEASE-NOTES.md): two branches adding at the top 
   const r = await go(lane, { branch: 'feat' });
   assert.equal(r.state, 'merged', JSON.stringify(r));
   assert.equal(w.show('main', F), rn('- mine (TASK-44)', '- theirs (TASK-44)', '- old (TASK-44)'));
-  const before = w.main();
-  const bad = await go(lane, { branch: 'edits' });
-  assert.equal(bad.state, 'returned', JSON.stringify(bad)); assert.match(bad.reason, /does more than add entries/);
-  assert.equal(w.main(), before);
+  const edited = await go(lane, { branch: 'edits' });
+  assert.equal(edited.state, 'merged', JSON.stringify(edited));
+  const out = w.show('main', F);
+  assert.match(out, /- other/); assert.match(out, /- old, rewritten/); assert.match(out, /- old \(TASK-44\)/, 'main\'s own entry is kept');
 });
 
 test('release note: main promoted entries to a shipped build next to the branch addition: shipped sections stay main\'s, no duplicates', async () => {
