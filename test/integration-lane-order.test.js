@@ -99,18 +99,18 @@ test('fast never starves the others: a request passed over 3 times goes next; th
   assert.deepEqual(started, [d[0], d[1], d[2], code, d[3]], JSON.stringify(started));
 });
 
-test('an unanswered approval is asked again at 5 min, then every 15 min, until it is answered', async () => {
+test('an unanswered approval is asked again at 2 min, then every 5 min, until it is answered', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
   const held = add(lane, 'infra'); await lane.idle();
   assert.equal(items.length, 1);
   const tick = async (min) => { clock.t += min * 60e3; await lane.realertApprovals(); };
-  await tick(4); assert.equal(items.length, 1);
-  await tick(1.1); assert.equal(items.length, 2);
+  await tick(1.5); assert.equal(items.length, 1);
+  await tick(0.6); assert.equal(items.length, 2);
   assert.equal(items[1].key, `lane:approval-wait:${held}:1`); assert.equal(items[1].priority, 'high');
   assert.match(items[1].body, /Reminder 1 of 8/); assert.match(items[1].body, /--approved-by manager/);
-  await tick(10); assert.equal(items.length, 2);
-  await tick(5.1); assert.equal(items.length, 3); assert.equal(items[2].key, `lane:approval-wait:${held}:2`);
+  await tick(4); assert.equal(items.length, 2);
+  await tick(1.1); assert.equal(items.length, 3); assert.equal(items[2].key, `lane:approval-wait:${held}:2`);
   approve(lane, 'infra'); await lane.idle();
   await tick(30); assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 2, 'answered: no more reminders');
 });
@@ -119,7 +119,7 @@ test('reminders stop after 8 and never start for an ask older than a day', async
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
   add(lane, 'infra'); await lane.idle();
-  for (let i = 0; i < 20; i++) { clock.t += 16 * 60e3; await lane.realertApprovals(); }
+  for (let i = 0; i < 20; i++) { clock.t += 6 * 60e3; await lane.realertApprovals(); }
   assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 8);
   const w2 = makeWorld(); w2.branch('infra', infraFiles);
   const old = mk(w2);

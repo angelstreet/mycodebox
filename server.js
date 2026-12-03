@@ -5153,7 +5153,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events
-  managerItem: (it) => { const ev = it.kind === 'merge' ? { key: `merge:${it.id}:manager-item`, title: `${it.repo}: ${it.branch} needs infra approval`, body: String(it.text).slice(0, 1500), url: '/', priority: 'default', session: it.session || undefined } : it;
+  managerItem: (it) => { const ev = it.kind === 'merge' ? { key: `merge:${it.id}:manager-item`, title: `${it.repo}: ${it.branch} needs infra approval`, body: String(it.text).slice(0, 1500), url: '/', priority: 'high', session: it.session || undefined } : it;
     Promise.resolve(managerEvents.record(ev)).catch((e) => console.error('[integration] manager item', e.message)); },
   // advice on a held diff (manager 2026-11-28): one Opus read, sent to the manager beside its approval ask; never an approval.
   // manager.json laneAdvice: "off" turns it off.

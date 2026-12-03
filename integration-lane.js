@@ -866,13 +866,14 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     return [...reqs.values()].filter((x) => x.repo === repo && x.state === 'queued').sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
   }
   // ---- approval reminders (manager 2026-11-28: a held cloud fix waited 20 min on a busy manager) ---------------------------
-  // A request returned for approval and not answered yet (no later request of its branch) is asked again after 5 min, then every
-  // 15 min, at most REALERT_MAX times and never for an ask older than a day. Reminders only: nothing is approved by them.
+  // A request returned for approval and not answered yet (no later request of its branch) is asked again after 2 min, then every
+  // 5 min, at most REALERT_MAX times and never for an ask older than a day. Reminders only: nothing is approved by them.
   // Only an ask this code sent (`askedAt`, set by askItem): a return recorded before the feature is never reminded. Before each
   // reminder the remote is read: a branch whose asked commit is already in the target, that moved since the ask, or that is gone
   // stops its reminders for good (`realert.stop`); an unreadable remote skips this round (manager 2026-11-28: a 223 min old,
   // already merged ask was re-sent).
-  const REALERT_FIRST_MS = 5 * 60e3, REALERT_EVERY_MS = 15 * 60e3, REALERT_MAX = 8, REALERT_WITHIN_MS = 24 * 3600e3;
+  const REALERT_FIRST_MS = 2 * 60e3, REALERT_EVERY_MS = 5 * 60e3,   // owner 2026-12-03: approvals held 25-45 min; was 5 then 15
+     REALERT_MAX = 8, REALERT_WITHIN_MS = 24 * 3600e3;
   const unanswered = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt && !r.realert?.stop
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // -> null (still waits), a stop reason, or undefined (cannot tell now)
