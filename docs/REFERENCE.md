@@ -2199,6 +2199,47 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
   per-session `today` / `days` need the tailer that writes the `today` block: after updating, restart `ghosty-usage`.
 - Helpers (pure, unit-tested): `public/usage.js`; server side `usage-view.js`; tests `test/usageview.test.js`.
 
+### Token speed (per provider and per model)
+
+Owner 2026-12-03: "I need somewhere to have min max average token speed per provider models; we need to store those data
+and log them".
+
+**The metric.** Token speed = tokens per second of **active** time. Active time is the same 5-minute-slot active time the
+Usage view already uses for "cost per active hour" (`usage/ingest.js`): the idle wait between two turns does not count, so a
+session left open overnight is not reported as slow. The unit of observation is a **(session, model) pair**: the tokens that
+model produced in that session, over the 5-minute slots in which that model was active.
+
+**The numbers**, per group (a provider, a model, or everything together):
+
+| Field | Meaning |
+|---|---|
+| `avg` | the group's **throughput**: the group's tokens over the group's active time (the union of its slots) |
+| `min` | the group's slowest (session, model) pair |
+| `max` | the group's fastest (session, model) pair |
+| `median` | the middle pair |
+| `sessions`, `pairs`, `tokens`, `activeMs` | what the group is made of |
+
+A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed. A slot shared by
+two sessions is counted once in the group's active time.
+
+**Where the data lives.**
+
+- **Stored**: `usage-summary.json` carries a `speed` block —
+  `{ unit: 'tok/s', windowDays, overall, byAgent, byModel, today: { overall, byAgent, byModel } }`. The usage tailer
+  (`ghosty-usage`) writes it on every summary pass.
+- **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl` gets one line per summary write
+  (`{ ts, at, unit, windowDays, byAgent, byModel, today }`), so the history is greppable and not only the snapshot. Bounded:
+  above 1 MiB the file is rewritten with its latest 400 lines (the `uploads.jsonl` precedent); writes are serialized per file.
+- **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): a **Token speed** section with the
+  providers and the models, plus a **Token speed (tok/s)** tile in the Overview carrying the overall average and its min / max.
+- **Code**: `usage/speed.js` (`buildSpeed`, pure; `appendSpeedLog`), `usage/ingest.js` (`buildSummary` → `speed`),
+  `public/usage.js` (`speedRows`), `public/usage-view.js` (`speedHtml`), `public/app.js` (the classic sheet).
+  Tests: `test/usage-speed.test.js`.
+
+The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
+(`restart-check.js`) and the numbers are there within a minute. A summary without the block (an older tailer) shows
+"needs the updated ghosty-usage tailer (restart the unit)" instead of figures.
+
 ## V2 task API (opt-in)
 
 Enabled only with `GHOSTY_V2=1`. Handlers are in `orchestration/http.js` (tested without the server), assembled with the

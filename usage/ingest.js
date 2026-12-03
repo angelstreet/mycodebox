@@ -22,6 +22,7 @@ import { createSessionHistory } from '../session-history.js';
 import { buildScorecard, langfuseScoreEvents, scorecardTraceId, foldRuns } from '../scorecard.js';
 import { createLoopScanner } from './loops.js';
 import { buildWaste, burnVsLimit, wasteLine, readLimits, foldAccounts } from './waste.js';
+import { buildSpeed, appendSpeedLog, speedLogRecord } from './speed.js';
 import { accountOfPid } from '../claude-accounts.js';
 import { writerStamp } from './code-version.js';
 
@@ -49,6 +50,7 @@ export function defaults(env = process.env) {
     offsetsFile: join(stateDir, 'usage-offsets.json'),
     ledgerFile: join(stateDir, 'usage-ledger.jsonl'),
     summaryFile: join(stateDir, 'usage-summary.json'),
+    speedLogFile: join(stateDir, 'usage-speed.jsonl'),   // one line per summary write: the token-speed history (min / avg / max per provider and model)
     accountsFile: join(stateDir, 'session-accounts.json'),   // sessionId -> [{account, at}]: which Claude account a session ran on (read from the process env while it lives)
     evalStateFile: join(stateDir, 'lfeval-state.json'),   // scores + dataset the eval sync already sent (its own file: the tailer's offsets are never touched)
     evalEnabled: env.LFEVAL !== '0',
@@ -320,6 +322,9 @@ export function buildSummary(records, now, days = 14) {
       today: t.slots.size ? { ...round((({ slots: _s, ...x }) => x)(t)), hours: Math.max(0.1, Math.round(t.slots.size * 5 / 60 * 100) / 100), rate: t.rate != null ? Math.round(t.rate * 100) / 100 : null } : null,
       days: Object.fromEntries([...dm].sort().map(([k, v]) => [k, { cost: Math.round(v.cost * 1e6) / 1e6, total: v.total, unpriced: v.unpriced }])),
     })).sort((a, b) => b.cost - a.cost),
+    // token speed (owner 2026-12-03): tokens per second of active time, per provider and per model.
+    // avg = the group's throughput, min / max / median = the spread over its (session, model) pairs.
+    speed: buildSpeed(records, now, days),
     outliers: outliers.map((o) => ({ ...o, reason: `${o.ratio}x the ${o.project} median: $${o.costPerHour}/h vs $${o.projectMedianPerHour}/h` })),
   };
 }
@@ -742,6 +747,9 @@ export function createIngester(cfg, hooks = {}) {
     } catch (e) { console.error('[usage] waste:', e.message); }
     s.writer = writer;   // which code wrote this (usage/code-version.js)
     await atomicWrite(cfg.summaryFile, JSON.stringify(s, null, 1));
+    // The speed history: one line per summary write, so min / avg / max per provider and model are greppable
+    // over time and not only in the snapshot. The write never breaks the summary (a failed log is not a failure).
+    if (s.speed) { try { await appendSpeedLog(cfg.speedLogFile, speedLogRecord(s.speed, now)); } catch (e) { console.error('[usage] speed log:', e.message); } }
     return s;
   }
 

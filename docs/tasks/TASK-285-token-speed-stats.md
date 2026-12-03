@@ -1,0 +1,60 @@
+# TASK-285 — Token speed per provider and per model: min, max, average, stored and logged
+
+Status: implemented, 2026-12-03. Owner request: "I need somewhere to have min max average token speed per provider models;
+we need to store those data and log them".
+
+## 1. Goal and completion contract
+
+Goal: measure how fast tokens are burned, per provider (agent) and per model, and keep the figures where they can be read
+back: stored in the usage summary, written to a log, and shown in the Usage view.
+
+Done when:
+1. The usage summary carries a `speed` block with min / max / average per provider and per model, reproducible from the
+   usage ledger.
+2. The tailer appends each snapshot to a bounded log file under the state directory.
+3. The Usage view shows the figures per provider and per model (and the headline average), on the phone layout too.
+4. The touched tests pass; the change is merged and deployed through the integration lane.
+
+## 2. The metric
+
+Token speed = tokens per second of **active** time. Active time is the 5-minute-slot active time the Usage view already
+uses for "cost per active hour" (`usage/ingest.js`): the idle wait between two turns does not count, so a session left
+open overnight is not reported as slow.
+
+The unit of observation is a **(session, model) pair**: the tokens that model produced in that session, over the slots in
+which that model was active. Per group (provider, model, or everything):
+
+- `avg` = the group's throughput: its tokens over its active time (the union of its slots);
+- `min` / `max` / `median` = the spread over its (session, model) pairs;
+- `sessions`, `pairs`, `tokens`, `activeMs` = what the group is made of.
+
+A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed.
+
+## 3. What changed
+
+| File | Change |
+|---|---|
+| `usage/speed.js` (new) | `buildSpeed` (pure): the speed block from the ledger rows; `appendSpeedLog`: the bounded log writer; `speedLogRecord` |
+| `usage/ingest.js` | `buildSummary` carries `speed`; `summary()` writes the summary and appends the log line; `speedLogFile` in the defaults |
+| `public/usage.js` | `speedRows`: the sheet rows (window / today) |
+| `public/usage-view.js` | `speedHtml`: the "Token speed" section of the Usage page; the "Token speed (tok/s)" tile of the Overview |
+| `public/app.js` | the same section in the classic sheet; the section opens with the page |
+| `public/style.css` | the 6-column grid of the speed table, the sub-heading |
+| `scripts/ui-overflow-check.js` | the synthetic summary carries a speed block, so the phone-width check covers the new section |
+| `test/usage-speed.test.js` (new) | the metric, the log, the sheet rows, the page section |
+
+## 4. Where to read the numbers
+
+- **Stored**: `usage-summary.json` → `speed` (`overall`, `byAgent`, `byModel`, `today`).
+- **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl`, one line per summary write, bounded to the latest 400 lines above 1 MiB.
+- **Shown**: Usage view (the bar-chart icon, or `/?usage-page=1`) → the "Token speed" section, and the Overview tile.
+
+The block is written by the `ghosty-usage` tailer: after the deploy the unit restarts (`restart-check.js`) and the numbers
+appear within a minute. Before that the view says the tailer needs a restart.
+
+## 5. Tests
+
+`test/usage-speed.test.js` (the metric, the log writer, the sheet rows, the page section) plus the usage files it touches:
+`test/usage.test.js`, `test/usageview.test.js`, `test/usage-memory.test.js`, `test/usage-waste.test.js`,
+`test/usage-loops.test.js`, `test/usage-code-version.test.js`, `test/usage-attribution.test.js`, `test/history-ui.test.js`.
+`scripts/ui-overflow-check.js` covers the new section at 390 px.

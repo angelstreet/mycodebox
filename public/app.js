@@ -39,7 +39,7 @@ import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
@@ -4645,6 +4645,20 @@ function trendHtml(u, tab, ui) {
   const ctrl = '<div class="octrl"><span class="dim">tokens &middot; last 7 days vs the 7 before</span></div>';
   return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(PROVIDER[r.agent] || '')}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? '#8a8d96' : '#6ed1c0')}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
 }
+// Token speed (owner 2026-12-03): min / avg / max tok/s per provider and per model, from the tailer's stored
+// speed block. The unit is tokens per second of active time (the 5-minute slots with a turn).
+// sp = speedRows(summary, tab) or null (an older tailer that writes no speed block).
+function speedSectionHtml(sp) {
+  if (!sp) return '<div class="dim">needs the updated ghosty-usage tailer (restart the unit)</div>';
+  const table = (title, rows) => `<div class="urow"><div class="u1"><b>${escapeHtml(title)}</b></div></div>
+    <div class="trow"><div class="tn"><span class="dim">name</span></div><div class="tv"><span class="dim">min</span></div><div class="tv"><span class="dim">avg</span></div><div class="tv"><span class="dim">max</span></div></div>
+    ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(e.name)}</b><div class="u2">${e.sessions} session${e.sessions === 1 ? '' : 's'} &middot; ${fmtTok(e.tokens)} tok</div></div><div class="tv"><b>${fmtTok(e.min)}</b></div><div class="tv"><b>${fmtTok(e.avg)}</b></div><div class="tv"><b>${fmtTok(e.max)}</b></div></div>`).join('') || '<div class="dim">none</div>'}`;
+  const models = sp.models.slice(0, 20);
+  const left = sp.models.length - models.length;
+  return `<div class="urow"><div class="u2">${escapeHtml(sp.unit)} of active time (the 5-minute slots with a turn) &middot; avg = the group&rsquo;s throughput &middot; min / max = its slowest and fastest session &times; model</div></div>`
+    + table('Providers', sp.providers) + table('Models', models)
+    + (left > 0 ? `<div class="urow"><div class="u2">${left} more model${left === 1 ? '' : 's'} (fastest first)</div></div>` : '');
+}
 // headline for Overview: cost, change vs the previous period, and what that is worth against the flat subscriptions
 function valueHtml(u, tab) {
   const today = tab === 'today', tk = (d) => (u.perDay?.[d]?.total) || 0;
@@ -4711,10 +4725,12 @@ function usageHtml(u, tab, ui) {
       + sec('session', 'Sessions', `${shown.length}${rows.length > shown.length ? ` of ${rows.length}` : ''}`, undefined, sessHtml);
   }
   const mgrBlock = (!filtered && tab === 'today' && ui.score) ? managerBlockHtml(ui.score.today, ui.score.days, { fmtTok, fmtUsd, costOrNull: (e) => e, bugs: ui.score.bugs }) : '';
+  const sp = speedRows(u, tab);
   return mgrBlock
     + valueHtml(u, tab)
     + sec('quota', 'Quota &amp; pace', '', undefined, quotaPaceHtml(state.quota, fa) + (filtered ? '' : creditRowHtml(ui.jev?.credits)))
     + sec('agent', 'Agents &amp; models', agents.length + (jevRow ? 1 : 0), undefined, agentHtml + jevRow)
+    + sec('speed', 'Token speed', sp ? `${sp.providers.length} provider${sp.providers.length === 1 ? '' : 's'}` : '', sp ? `<b class="tk">${escapeHtml(sp.unit)}</b>` : '', speedSectionHtml(sp))
     + sec('total', 'Total', '', `<b class="tk">${fmtTok(total.total)}</b>`, totalHtml);
 }
 function openUsage() {
@@ -4723,7 +4739,7 @@ function openUsage() {
     foot.classList.remove('hidden');
     foot.innerHTML = `${state.links?.langfuse ? `<a class="sbtn lf" href="${escapeHtml(state.links.langfuse)}" target="_blank" rel="noopener"><img src="/langfuse.svg" width="16" height="16" alt="">Langfuse</a>` : ''}<span class="grow"></span><button class="sbtn" data-a="close">close</button>`;
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
-    const ui = { f: { agent: '', project: '', q: '' }, open: { chart: true, total: true, quota: true, agent: true, project: true, session: true, day: true }, openAgents: new Set(), metric: 'total', dim: 'model', range: 7, selDay: null, view: lsGet('ghosty.usageView', 'overview'), ioOnly: lsGet('ghosty.usageIoOnly', '0') === '1' };
+    const ui = { f: { agent: '', project: '', q: '' }, open: { chart: true, total: true, quota: true, agent: true, project: true, session: true, day: true, speed: true }, openAgents: new Set(), metric: 'total', dim: 'model', range: 7, selDay: null, view: lsGet('ghosty.usageView', 'overview'), ioOnly: lsGet('ghosty.usageIoOnly', '0') === '1' };
     let tab = 'today', data = null;
     body.innerHTML = `<div class="utabs"><button class="sbtn on" data-tab="today">Today</button><button class="sbtn" data-tab="14d">14 days</button></div>
       <div class="uviews"><button data-view="overview">Overview</button><button data-view="time">Over time</button><button data-view="trend">Trending</button><button data-view="sessions">Sessions</button><button data-io-toggle>in + out only</button></div>
@@ -4829,7 +4845,7 @@ async function openUsagePage() {
       selDay: null,
       f: { agent: '', project: '', q: '' },
       openAgents: new Set(),
-      open: new Set(lsGet('ghosty.usageOpen', ['models'])),
+      open: new Set(lsGet('ghosty.usageOpen', ['models', 'speed'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
     const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
