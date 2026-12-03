@@ -18,11 +18,11 @@ export function pickableProject(path, home) {
 const MODEL_RE = /^[\w.\-[\]/]{1,64}$/;
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
 export const MINIMAX_MODELS = ['MiniMax-M3'];
-export const OPENROUTER_FREE_MODELS = ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'perplexity/pplx-decider-latest:free'];
+export const OPENROUTER_FREE_MODELS = ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free'];
 export const OPENROUTER_PAID_MODELS = ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'];
 export const OPENROUTER_MODELS = [...OPENROUTER_FREE_MODELS, ...OPENROUTER_PAID_MODELS];
 // Preselected until the owner picks another one (owner 2026-11-12); at most 4 models per provider.
-export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: OPENROUTER_MODELS[0] };
+export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' };   // answers with tools; the Gemma ones are often rate-limited upstream, the Perplexity one was withdrawn (2026-12-03)
 export const MAX_MODELS = 4;
 const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol'];
 

@@ -5,7 +5,6 @@
     "google/gemma-4-31b-it:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "nvidia/nemotron-3.5-embed-8b:free",
-    "perplexity/pplx-decider-latest:free",
     "deepseek/deepseek-v4.1-flash",
     "z-ai/glm-5.3-flash",
     "moonshotai/kimi-k2.6"
