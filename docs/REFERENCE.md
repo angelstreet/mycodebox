@@ -2278,7 +2278,8 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   (`{ ts, at, unit, windowDays, overall, byAgent, byModel, today }`). Bounded: above 1 MiB the file is rewritten with its
   latest 400 lines; writes are serialized per file.
 - **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): an **Output speed** section
-  (calls · slow · median · avg · fast per provider and per model) and an **Output speed (tok/s)** tile in the Overview
+  (calls · slow · median · avg · fast per agent and per model; an agent row is the CLI that ran the session, so a
+  Claude Code session running MiniMax-M3 counts under `claude`, and the model row says `via claude`) and an **Output speed (tok/s)** tile in the Overview
   (the median, slow–fast). A summary of the old shape (no `minOutput`) shows nothing.
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`),

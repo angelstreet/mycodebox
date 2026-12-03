@@ -122,7 +122,8 @@ test('the usage page shows the output speed table, and says so when the tailer i
   const html = speedHtml(buildSummary(RECS, NOW, 14), '14d', {});
   assert.match(html, /Output speed/);
   assert.match(html, /<b>m1<\/b>/, 'the models are listed');
-  assert.match(html, /Anthropic/, 'the provider is named');
+  assert.match(html, /Agents/, 'grouped by agent, not by model maker');
+  assert.match(html, /via claude/, 'a model row names the agent that ran it');
   assert.match(html, /per API call/);
   assert.match(speedHtml({}, '14d', {}), /needs the updated ghosty-usage tailer/);
 });
