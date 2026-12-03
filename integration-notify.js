@@ -178,7 +178,7 @@ function stateText(r) {
     case 'merged_ci_red': return `Integration ${id}: merged ${where(n)} but CI is red (${reason.replace(/[.\s]+$/, '')}). The merge stays on ${one(n.target) || 'the target'}; the manager decides, do not revert it yourself.`;
     case 'merged_ci_superseded': return `Integration ${id}: merged ${where(n)}, but its CI run was superseded by ${sha12(n.supersededBy) || 'a newer commit'} on ${one(n.target) || 'the target'}. CI runs on the newer tip: nothing to fix, do not branch again.${n.deployHeld ? ' The deploy you asked for waits for the newer tip CI.' : ''}`;
     case 'deploy_failed': return `Integration ${id}: merged ${where(n)} but the ${sd ? 'live ghosty ' : ''}${scopeOf(n) ? `${scopeOf(n)} ` : ''}deploy failed (${reason.replace(/[.\s]+$/, '')}). The manager decides what happens next.${rollback}${hint(r)}`;
-    case 'cancelled': return `Integration ${id} cancelled.`;
+    case 'cancelled': return r.outcome === 'superseded' && r.reason ? `Integration ${id} cancelled: ${r.reason}.` : `Integration ${id} cancelled.`;
     default: return null;
   }
 }
@@ -240,7 +240,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
       const targets = [...new Set([forSession, session].filter(Boolean))];
       const tell = async (target) => {
         let sent = false, why = 'no session', kept = false;
-        if (request.state === 'cancelled') why = 'cancelled (the session asked for it)';
+        if (request.state === 'cancelled') why = request.outcome === 'superseded' ? `cancelled (superseded: merged through ${request.supersededBy})` : 'cancelled (the session asked for it)';
         else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
           else {

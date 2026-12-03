@@ -6,6 +6,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The lane closes a returned request once its commit merged through a later request (suggestion 11, 2026-12-03)** — it said "needs manager approval" for code already live; now it is cancelled as superseded, naming the merge that carried it · area: lane
+- **A red run after the deploy that main already fixed names nobody to fix it (suggestion 12, 2026-12-03)** — the failing tests run again on the target's tip first; passing there, the merges stay deployed and say so · area: lane
+- **A Verification row reads its verdict where it is (suggestion 13, 2026-12-03)** — a label-first row `<n>. <label>: pass — ...` reads, and a label starting "Failed" is no longer a fail · area: done-check
+- **One helper restores a resumed session's opener (suggestion 14, 2026-12-03)** — two copied resume blocks drifted and turned the test run red; both paths call restoreOpener now · area: sessions
+
 - **A session that is not named to fix a shared red test run is told to carry on, not to wait (owner, 2026-12-03)** — the lane's message to the other merges of a red run said "Wait" and offered `STATUS: waiting`, so sessions sat about 10 minutes (sssion-log, openrouter-mix) on a red they did not cause. It now says it is not theirs to fix and not to wait; the merge is still marked landed by itself when a later green run passes the failed files.
 - **`integrate wait` returns at the deploy for mycodebox; the test after still runs and reports (owner, 2026-12-03: "speed up whatever it takes")** — sessions waited a median 7.5 min (up to 20) after the deploy for the test after it, and a red there came back as a wait list for other sessions' failures. New repo switch `waitForTestAfter: false` (default: wait, as before): the request settles when it is deployed; a red test after the deploy still reaches the session as a message.
 
