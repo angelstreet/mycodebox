@@ -5793,15 +5793,11 @@ function openNewSession() {
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
       lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
-    // no prompt: the project's name as before; a prompt and no name typed: the field stays empty and the prompt names the session
+    // The field stays empty (owner 2026-12-03): a typed name is kept, and create fills one only when it is left empty
     const suggest = () => {
       if (nameTouched) return;
       nameIn.placeholder = promptIn.value.trim() ? 'named from your prompt' : 'session name';
-      if (promptIn.value.trim()) { nameIn.value = ''; return; }
-      const b = safeName(baseName(cwdIn.value)) || agent;
-      let n = b, i = 2;
-      while (taken(n)) n = `${b}-${i++}`;
-      nameIn.value = n;
+      nameIn.value = '';
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // a phone hides the prefix: one line. OpenCode ids shorten to their first two words (deepseek-v4.1, glm-5.3); the free variant ends in -free, the full id stays in the tooltip
@@ -5918,7 +5914,6 @@ function openNewSession() {
       if (uploading) { toast('a file is still uploading — wait a moment'); return; }
       let name = safeName(nameIn.value);
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
-      if (!name && !prompt) { toast('name required'); return; }
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
       if (agent === 'claude' && cloud) {   // cloud-start takes up to 2 min: no 20 s abort here
@@ -5939,10 +5934,10 @@ function openNewSession() {
         finally { go.disabled = false; drawCloud(); }
         return;
       }
-      go.disabled = true; go.textContent = name ? 'creating…' : 'naming…';
+      go.disabled = true; go.textContent = name || !prompt ? 'creating…' : 'naming…';
       try {
-        if (!name) {   // the prompt names the session (about 6 s); a failure falls back to the project's name
-          const j = await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!name) {   // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03)
+          const j = prompt ? await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
           const b = safeName(j?.name) || safeName(baseName(cwd)) || agent;
           name = b; for (let i = 2; taken(name); i++) name = safeName(`${b.slice(0, 28)}-${i}`);
           nameIn.value = name; go.textContent = 'creating…';
