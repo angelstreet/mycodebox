@@ -10,9 +10,14 @@ const SGR_RE = /\x1b\[[0-9;:]*m/g;
 export function planPaint(prev, next, rows) {
   if (prev == null || !(rows >= 2)) return { mode: 'full' };
   if (prev === next) return { mode: 'skip' };
-  const pl = prev.split('\n'), nl = next.split('\n');
+  const pl = prev.split('\n'); let nl = next.split('\n');
+  // A bottom row that blanks and refills (a status line, a spinner) flips the line count by one each tick. Growing is an append, but
+  // shrinking was a full repaint (clear + rewrite): the card flashed and the text bounced a row up and down every second. Keep the
+  // painted height instead: pad the shorter text with blank rows (invisible), and report what was really written as `text`.
+  if (pl.length > rows && nl.length < pl.length && pl.length - nl.length <= 2) { while (nl.length < pl.length) nl.push(''); next = nl.join('\n'); }
+  if (prev === next) return { mode: 'skip', text: next };
   const app = planAppend(pl, nl, rows);
-  if (app) return app;
+  if (app) return { ...app, text: next };
   if (pl.length !== nl.length && Math.max(pl.length, nl.length) > rows) return { mode: 'full' };   // lines scrolled: the screen is not the same rows
   let d = 0;
   while (d < pl.length && d < nl.length && pl[d] === nl[d]) d++;
@@ -21,7 +26,7 @@ export function planPaint(prev, next, rows) {
   // tmux -e carries colour state across lines: replay the head's SGR codes so the first row of the tail starts in the right state
   const carry = (nl.slice(0, screenTop).join('\n').match(SGR_RE) || []).join('');
   const tail = nl.slice(screenTop).map((l) => `${l}\x1b[K`).join('\r\n');
-  return { mode: 'inplace', data: `\x1b[?25l\x1b[H\x1b[0m${carry}${tail}\x1b[J` };
+  return { mode: 'inplace', text: next, data: `\x1b[?25l\x1b[H\x1b[0m${carry}${tail}\x1b[J` };
 }
 
 // New output pushed k lines into the history (the usual tick of a working session): the old paint cleared the scrollback and rewrote

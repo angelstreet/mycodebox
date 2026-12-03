@@ -50,7 +50,7 @@ test('planPaint: a change in the visible rows is in place, with no clear and no 
 test('planPaint: a history line changed, or lines scrolled, is a full repaint', () => {
   const a = lines(100), b = a.slice(); b[3] = 'edited in the scrollback';
   assert.equal(planPaint(text(a), text(b), 24).mode, 'full');
-  assert.equal(planPaint(text(lines(30)), text(lines(29)), 24).mode, 'full');
+  assert.equal(planPaint(text(lines(40)), text(lines(35)), 24).mode, 'full');
 });
 
 test('planPaint: the in-place screen equals a full repaint (growing, shrinking and ticking panes), scrollback unchanged', () => {
@@ -103,4 +103,14 @@ test('planPaint: a changed history line or a shrunk history is still a full repa
   const a = lines(100), b = lines(101); b[50] = 'rewritten';
   assert.equal(planPaint(text(a), text(b), 24).mode, 'full');
   assert.equal(planPaint(text(lines(100)), text(lines(90)), 24).mode, 'full');
+});
+
+test('a bottom row that blanks and refills never forces a full repaint (card flashed every tick)', () => {
+  const hist = Array.from({ length: 30 }, (_, i) => `h${i}`);
+  const a = [...hist, 's1', 's2', 's3', 'spin', 'status'].join('\n');
+  const b = [...hist, 's1', 's2', 's3', 'spin'].join('\n');
+  const r = planPaint(a, b, 5);
+  assert.equal(r.mode, 'inplace');
+  assert.equal(r.text.split('\n').length, a.split('\n').length);
+  assert.notEqual(planPaint(r.text, a, 5).mode, 'full');
 });
