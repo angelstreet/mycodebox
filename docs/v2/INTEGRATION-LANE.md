@@ -280,12 +280,25 @@ only recorded). The merge is journaled in `merge-decisions.jsonl` as a `merge` d
 `migrationAdditive: true`, plus `migrationRemoved: true` when the diff deletes a migration file outright, which runs no SQL and is neutral) so it shows in the owner's "Decided for you" feed. The "a table the code uses that no schema or
 migration creates" check still applies.
 
-A destructive or unreadable migration still returns the request, with a reason naming what was found:
+A destructive or unreadable migration is not merged by the lane on its own. The reason names what was found:
 
 - `migration is destructive: DROP COLUMN in db/migrations/x.sql` (also `DROP TABLE`, `ALTER ... TYPE`, `RENAME`, `UPDATE`, `DELETE`,
   `INSERT`, `TRUNCATE`, an `op.drop_*`, or a statement that cannot be read)
 
-**Still the owner's:** a destructive migration (any DROP, `ALTER ... TYPE/RENAME`, or data write), an unreadable one, and every
+**Held for the owner (suggestion 2, 2026-12-03).** When these are the request's only floor reasons, the request is returned as
+`needs_approval` (`destructiveMigrations: [files]`, reason `needs owner approval: ...`) instead of a plain return, so the owner
+can approve it on the dashboard (Integration, the held row). The approval covers that commit only (a new push needs a new
+one), the request is queued again by itself, and the merge is journaled as `lane-migration-<id>` with `migrationAdditive: false`
+and `approvedBy: owner`. `--approved-by manager` does not cover it (the manager is told the request waits on the owner). A
+destructive migration beside any other floor reason (secrets, units, ...) is still returned as before.
+
+**Merged is not applied (suggestion 3, 2026-12-03).** The lane never applies a migration. A merge that brings migration files
+(additive or owner-approved; a deleted file does not count) records them as `unappliedMigrations` on the request, adds
+"Migration <files> merged but NOT applied ..." to the first line of the result the session gets, and sends the manager one item
+(`lane:migration-unapplied:<id>`). The session applies them to each database that runs the code. A request whose manager
+attested `--migration-applied`, or whose branch was already on the target, says nothing.
+
+**Still the owner's:** a destructive migration (any DROP, `ALTER ... TYPE/RENAME`, or data write) and an unreadable one (held for the owner's tap, above), and every
 other hard floor (secrets, sudoers, systemd units, red tests, conflicts). The text filter (`FORBIDDEN_RE` in `stall.js`) matches a
 migration only when the text says it is destructive (drop / truncate / delete / irreversible).
 

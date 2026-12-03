@@ -182,6 +182,7 @@ export function storyOf(raw, now = Date.now()) {
   const end = r.finishedAt ?? r.updatedAt;
   const took = span(r.createdAt, end), waited = span(r.createdAt, r.startedAt), worked = span(r.startedAt, end);
   const timing = took ? ` It took ${took}${waited && worked ? ` (${waited} waiting in line, ${worked} of checks)` : ''}.` : '';
+  if (r.ownerApprovable && r.destructiveMigrations?.length) return `A change ${who} removes or rewrites database data (${r.destructiveMigrations.join(', ')}) and waits for your approval before it can merge. The lane does not run it on any database.`;
   if (r.ownerApprovable) return `A change ${who} waits for your approval before it can merge.`;
   switch (r.state) {
     case 'queued': return `A change ${who}, waiting in line (number ${r.position ?? '?'}). When its turn comes it is tested and merged into ${r.target || 'main'}${where ? `, then deployed to ${where}` : ''}.`;

@@ -86,6 +86,8 @@ export function defaultDocReads() {
   try { return spawnSync('python3', ['-c', ''], { timeout: 10_000 }).status === 0 ? `python3 ${sq(DOC_READS_SCRIPT)}` : null; } catch { return null; }
 }
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
+// suggestion 2 (2026-12-03): a request whose only floor reasons are destructive migrations is held for the owner, not returned
+export const DESTRUCTIVE_MIGRATION_REASON = /^migration is destructive: /;
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
 // A cloud branch is one queued with a cloud-* label, or one the cloud session log names (Fable review 2026-11-30, change 4: a cloud
 // branch queued by a local session, or with another label, is still gated; r.cloudLog is the label scripts/cloud-start logged).
@@ -551,7 +553,7 @@ export const defaultHealth = (base = `http://127.0.0.1:${Number(process.env.PORT
 // was the floor's only reason, so it can ask the manager instead of bouncing the branch.
 // Q199: a migration merges by EFFECT. An additive-only migration (CREATE TABLE / CREATE INDEX / ADD COLUMN) merges with the manager's
 // approval AND the --migration-applied attestation (the lane cannot read the target DB, so the manager says the objects are there);
-// a destructive one is returned with the construct that makes it so.
+// a destructive one is held for the owner's approval with the construct that makes it so (suggestion 2: no longer only returned).
 export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, listMerges = null, approveInfra = false, migrationApplied = false, optOut = [] }) {
   const found = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
   // a conflict inside a marked list is no floor reason (the file is still scanned: it is not a convention file)
@@ -1267,10 +1269,20 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (!m?.allowed || !m.files?.length) return;
     jr({ decision_id: `lane-migration-${r.id}${r.attempt > 1 ? `-${r.attempt}` : ''}`, kind: 'merge', ts: iso(),
       question: `Merge additive migration ${m.files.join(', ')}?`, chosen: 'approve',
-      rationale: `Q199 (owner 2026-10-20, narrowed 2026-10-21): the migration floor goes by effect. These files only add objects (CREATE TABLE / CREATE INDEX / ADD COLUMN), which can always be applied and merged; the session applies them itself. A destructive or unreadable migration still returns to the owner`,
+      rationale: `Q199 (owner 2026-10-20, narrowed 2026-10-21): the migration floor goes by effect. These files only add objects (CREATE TABLE / CREATE INDEX / ADD COLUMN), which can always be applied and merged; the session applies them itself. A destructive or unreadable migration is held for the owner's approval on the dashboard`,
       evidence: [`migration files: ${m.files.join(', ')}`, 'effect: additive only (no DROP, ALTER ... TYPE/RENAME, or data writes)', ...(r.migrationApplied ? [`attestation (not required): migrationApplied (${r.migrationAppliedBy || r.approvedBy || 'manager'})`] : [])],
       confidence: null, reversible: true, migrationAdditive: true, ...(m.removed?.length ? { migrationRemoved: true } : {}), ...(r.migrationApplied ? { migrationApplied: true } : {}), migrationFiles: m.files, rollback: 'git revert -m 1 <merge commit> on the target branch (queued through the lane)',
       approvedBy: r.approvedBy, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+  }
+
+  // suggestion 2: the owner's tap let a destructive migration merge; its own decision record, beside the additive ones.
+  function journalDestructive(r, c, e, reasons) {
+    const files = e?.migration?.files || [];
+    jr({ decision_id: `lane-migration-${r.id}${r.attempt > 1 ? `-${r.attempt}` : ''}`, kind: 'merge', ts: iso(),
+      question: `Merge destructive migration ${files.join(', ')}?`, chosen: 'approve',
+      rationale: `suggestion 2 (2026-12-03): a destructive migration is held, not returned, and merges once the owner approves this exact commit on the dashboard (${r.ownerApproval?.identity || 'dashboard'}). The lane does not apply it`,
+      evidence: reasons, confidence: null, reversible: false, migrationAdditive: false, migrationFiles: files, rollback: 'git revert -m 1 <merge commit> on the target branch (queued through the lane); the data the migration removed comes back only from a backup',
+      approvedBy: 'owner', session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
   }
 
   // Every file the lane knows how to resolve on conflict: the repo's conventions plus its union / regenerate files. The
@@ -1354,6 +1366,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
+  // suggestion 2: held for the owner's approval on the dashboard (Integration), bound to this commit. Not a manager approval:
+  // the ask goes to the manager only so it knows the request waits on the owner.
+  async function destructiveAsk(r, c, reasons) {
+    const stat = await diffStat(r, c);
+    const files = [...new Set(reasons.map((x) => x.replace(/^.* in /, '')))];
+    const reason = `needs owner approval: ${reasons.join('; ')}`;
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', destructiveMigrations: files, reasons },
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: files, diffStat: stat, ownerOnly: true,
+        text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nOnly the owner approves a destructive migration: Approve on the dashboard (Integration), for commit ${String(r.branchSha).slice(0, 12)} only. --approved-by manager does not cover it; do not request it again.` } };
+  }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
@@ -1371,14 +1393,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const ev = await step(r, 'evaluate', async () => {
       const e = await floorOf(r, c);
       const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
+      // suggestion 2: destructive migrations alone are held for the owner; the owner's tap on this exact commit lets them merge.
+      // A manager --approved-by does not (it is no owner approval), and any other reason beside them still returns the request.
+      const destructive = reasons.filter((x) => DESTRUCTIVE_MIGRATION_REASON.test(x));
+      const onlyDestructive = destructive.length > 0 && destructive.length === reasons.length;
+      const ownerOk = onlyDestructive && !!r.ownerApproval && r.ownerApproval.sha === r.branchSha;
+      const ok = e?.verdict === 'merge' || ownerOk;
       // The evaluation is the lane's review: recorded as evidence (source: floor, or jev/reasoning when mergeEval reports its decision).
-      recordReview(r, e);
+      recordReview(r, ownerOk ? { ...e, verdict: 'merge' } : e);
       journalVerdict(r, c, e, reasons);
       if (e?.verdict === 'merge') journalMigration(r, c, e);
-      return { ok: e?.verdict === 'merge', tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null } };
+      if (ownerOk) journalDestructive(r, c, e, destructive);
+      // suggestion 3: the migration files this merge brings, which the lane never applies (reported after the push)
+      if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
+      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
+    if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
   }
@@ -2607,6 +2639,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
 
   // The merge is on the target: CI, then the deploy. Nothing here returns the request or reverts anything.
   async function afterPush(r, c) {
+    // suggestion 3: the lane never applies a migration. Said once to the manager here, and to the session in its result line.
+    if (r.unappliedMigrations?.length && !r.alreadyMerged && !r.migrationApplied) {
+      sendItem({ key: `lane:migration-unapplied:${r.id}`, title: `${r.repo}: ${r.branch} merged migration ${r.unappliedMigrations.join(', ')}, not applied`, priority: 'default', url: '/?integration=1',
+        body: `${r.id} merged ${r.unappliedMigrations.join(', ')} into ${c.target} at ${String(r.sha || '').slice(0, 12)}. The lane does not apply migrations: until ${r.session || 'the session'} applies it to each database that runs this code, the code and the database differ.` });
+    }
     // from here the merge is on the target: nothing below returns the request or reverts anything
     // A docs-only merge waits for neither CI nor a registry deploy (nothing runs a doc); the next code deploy carries it.
     // A self deploy still pulls the live checkout (selfDeploy skips the restart itself for a docs-only range).
@@ -2794,7 +2831,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     journal({ kind: 'merge', decision_id: `merge-approval-${r.id}`, ts: r.approvedAt, source: 'integration-lane',
       question: own ? `Approve held request ${own.request} (${v.branch}@${own.sha.slice(0, 12)}) into ${v.target}?` : `Approve the infra-path floor reason for ${v.branch} into ${v.target}?`,
       chosen: 'approve', approvedBy: r.approvedBy, approvedAt: r.approvedAt, rationale: own
-        ? `approved by owner on the dashboard (${own.identity}), for commit ${own.sha.slice(0, 12)} only; UI review, red tests, conflicts, secrets, sudoers, units and destructive migrations still return the request`
+        ? `approved by owner on the dashboard (${own.identity}), for commit ${own.sha.slice(0, 12)} only; it covers a destructive migration held for it (suggestion 2); UI review, red tests, conflicts, secrets, sudoers and units still return the request`
         : 'a manager approval skips only the CI/deploy/infra-path floor reason (image/video files need no approval since 2026-11-17); secrets, migrations, sudoers, units, other binaries, red tests and conflicts still return the request',
       request: r.id, repo: v.key, branch: v.branch, target: v.target });
   }
