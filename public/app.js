@@ -4907,7 +4907,9 @@ async function openUsagePage() {
       open: new Set(lsGet('ghosty.usageOpen', ['models', 'speed'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
-    const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
+    // the page keeps the last usage payload: it paints those numbers at once and refreshes them behind (owner 2026-12-03)
+    const cached = uv.cachedUsage();
+    const v = { usage: cached?.data || null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false, loaded: !!cached?.data };
 
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
@@ -4937,7 +4939,7 @@ async function openUsagePage() {
       fillOptions();
     };
 
-    const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null));
+    const getJson = (url) => fetch(url).then((r) => (r.status === 304 ? uv.NOT_MODIFIED : (r.ok ? r.json() : null)));
     // the scorecard and the Jev tab feed the quality and credits rows; either may be missing or slow, and neither holds back the page
     const load = () => uv.loadFeeds(getJson, v, () => { v.quota = state.quota; if (body.isConnected) paint(); });
 
@@ -4973,7 +4975,8 @@ async function openUsagePage() {
 
     paint();
     load();
-    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 30000);
+    // the summary is rewritten every minute: a poll a minute is enough, and it asks conditionally (304 = nothing new)
+    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 60000);
   });
 }
 
@@ -5920,7 +5923,7 @@ function addRecentDir(d) { lsSet(LS_RECENT, JSON.stringify([d, ...recentDirs().f
 function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop() || ''; }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
-const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
+const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3', 'MiniMax-M3.1-Flash'], default: 'MiniMax-M3' },
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
   openrouter: { models: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)

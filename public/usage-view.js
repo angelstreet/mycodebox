@@ -195,6 +195,16 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
 // The API answers { today, days, bugs }; the tiles and the quality row read one scorecard with the days on it.
 export const pageScore = (j) => (j?.today ? { ...j.today, days: j.days } : null);
 
+// The usage payload is big (the summary carries the rows of 3000+ sessions), so the page keeps the last one:
+// it paints those numbers at once when it opens, and asks the server for a conditional refresh afterwards
+// (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"). The server
+// answers 304 when the summary did not change; the cache then keeps what it has and nothing is downloaded.
+let usageCache = null;   // { data, version }
+export const NOT_MODIFIED = Symbol('not-modified');
+export const cachedUsage = () => usageCache;
+export const cacheUsage = (data, version) => { if (data && version) usageCache = { data, version }; return usageCache; };
+export const clearUsageCache = () => { usageCache = null; };
+
 // The page's three reads into `v`. The first load paints as soon as the usage summary is here, then again as each optional feed
 // lands: /api/jev-ai asks another server and takes about 2 s, and the page sat on "loading…" until it answered (2026-11-30).
 // Later loads (poll, refresh) paint once, so a view the owner is reading is not rebuilt three times.
@@ -202,10 +212,16 @@ export const pageScore = (j) => (j?.today ? { ...j.today, days: j.days } : null)
 export async function loadFeeds(getJson, v, paint) {
   const first = !v.settled;
   const early = () => { if (first) paint(); };
-  try { v.usage = await getJson('/api/usage'); } catch { v.usage = null; }
+  const cached = cachedUsage();
+  if (cached?.data) { v.usage = cached.data; early(); }   // the numbers the page already has, before any fetch
+  try {
+    const since = cached?.version ? `?since=${encodeURIComponent(cached.version)}` : '';
+    const got = await getJson(`/api/usage${since}`);
+    if (got !== NOT_MODIFIED) { v.usage = got || null; cacheUsage(got, got?.version); }
+  } catch { if (!v.usage) v.usage = null; }
   v.loaded = true;
   early();
-  const feed = (url, put) => getJson(url).then((j) => { put(j); early(); }).catch(() => {});
+  const feed = (url, put) => getJson(url).then((j) => { if (j && j !== NOT_MODIFIED) put(j); early(); }).catch(() => {});
   await Promise.all([
     feed('/api/manager/scorecard?days=14', (j) => { v.score = pageScore(j); }),
     feed('/api/jev-ai', (j) => { v.jev = j; }),
@@ -402,7 +418,9 @@ export function volumeHtml(u, tab, ui, rows) {
   const valueOf = (d, k) => volumeValue(dm, series, d, k);
   const grand = days.reduce((s, d) => s + [...Object.values(dm[d] || {})].reduce((a, e) => a + num(e.total), 0), 0);
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
-  const ctrl = `<div class="uv-ctrl">${chips('dim', [['provider', 'provider'], ['model', 'model'], ['project', 'project'], ['agent', 'agent']], dim)}${today ? '' : `<span class="grow"></span>${[7, 14].map((n) => `<button class="uv-chip${ui.range === n ? ' on' : ''}" data-range="${n}">${n}d</button>`).join('')}`}</div>`;
+  // every badge on one line (owner 2026-12-03: "badges to select model project agent in same line"): the split chips,
+  // then the range chips right after them.
+  const ctrl = `<div class="uv-ctrl">${chips('dim', [['provider', 'provider'], ['model', 'model'], ['project', 'project'], ['agent', 'agent']], dim)}${today ? '' : [7, 14].map((n) => `<button class="uv-chip${ui.range === n ? ' on' : ''}" data-range="${n}">${n}d</button>`).join('')}</div>`;
   return `<section class="uv-sec"><h2>Token volume <span class="dim">${esc(fmtTok(grand))} &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtTok, selDay: sel })}
@@ -416,7 +434,7 @@ export function speedTimeHtml(u, tab, ui) {
   const today = tab === 'today';
   const days = today ? lastDays(1) : lastDays(ui.range);
   const perDay = speedByDay(u);
-  if (!perDay) return `<section class="uv-sec"><h2>Output speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
+  if (!perDay) return `<section class="uv-sec"><h2>Token speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
   const block = (d) => (perDay[d] || {})[dim === 'model' ? 'byModel' : 'byAgent'] || {};
   const group = (k) => (dim === 'provider' && !PROVIDER_KEYS.includes(k) ? 'other' : k);   // an agent we do not name is "Other"
@@ -453,7 +471,7 @@ export function speedTimeHtml(u, tab, ui) {
   const overall = perDay[sel]?.overall;
   const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
   const panel = `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(sel))}</b><span class="grow"></span><b>${overall?.avg != null ? `${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>${rows || '<div class="uv-note dim">no measured call that day</div>'}</div>`;
-  return `<section class="uv-sec"><h2>Output speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
+  return `<section class="uv-sec"><h2>Token speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}${note}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
     ${legendHtml(series)}
@@ -664,7 +682,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
   else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
-  else if (view === 'time') bodyHtml = volumeHtml(usage, tab, ui, rows) + speedTimeHtml(usage, tab, ui);
+  else if (view === 'time') bodyHtml = `<div class="uv-cols">${volumeHtml(usage, tab, ui, rows)}${speedTimeHtml(usage, tab, ui)}</div>`;
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)

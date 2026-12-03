@@ -3008,6 +3008,10 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uvvp{ color:var(--accent); }
 
 /* sections */
+/* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both
+   sections over time and speed side by side"); one column on a narrow screen */
+.uv-cols{ display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start; }
+@media (max-width: 900px){ .uv-cols{ grid-template-columns:1fr; } }
 .uv-sec{ margin:0 0 26px; }
 .uv-sec h2{ display:flex; align-items:baseline; gap:10px; margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-2); }
 .uv-sec h2[data-section]{ cursor:pointer; }
