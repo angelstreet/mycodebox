@@ -5646,6 +5646,7 @@ server.listen(PORT, HOST, async () => {
     readRows: () => budgetRows(join(STATE_DIR, 'usage-ledger.jsonl')),
     park: (name, opts) => parkSession(name, opts),
     record: (e) => managerEvents.record(e),
+    stateOf: (n) => (latest || lastPolled)?.status?.[n]?.state || null,   // a session the board says is done is not parked
     log: (m) => console.error(m),
   });
   const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
