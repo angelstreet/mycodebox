@@ -1992,6 +1992,7 @@ function applyRes() {
   document.body.classList.toggle('res-hidden', state.resHidden);
   const t = $('#resToggle');
   if (t) { t.innerHTML = icon(state.resHidden ? 'chevron-right' : 'chevron-left', 16); t.title = state.resHidden ? 'Show the codebox resources (CPU, RAM, quota)' : 'Hide the codebox resources (CPU, RAM, quota) and show the workspace filter'; }
+  syncTitle();
 }
 // One toggle for both rows under the bar, the filter chips (#quickRow) and the status tiles (#alertRow), owner 2026-11-29: "one with both
 // collapse expand is enough". Folded: the bar's own counts (the red needs-you chip) stay; remembered per browser
@@ -3707,7 +3708,20 @@ function tickClock() {
 // ---------- focus ----------
 // title: "codebox" on the overview (grid / board), the session name only on a single card
 function syncTitle() {
-  els.appTitle.textContent = state.mode === 'card' && state.active && phoneView.matches ? displayName(state.active) : 'mycodebox';
+  if (state.mode === 'card' && state.active && phoneView.matches) {
+    els.appTitle.textContent = displayName(state.active);
+    els.appTitle.classList.remove('app-logo');
+    return;
+  }
+  // resources expanded: compact gold asterisk logo (topbar has less space); collapsed: full label
+  if (document.body.classList.contains('res-hidden')) {
+    els.appTitle.classList.remove('app-logo');
+    els.appTitle.textContent = 'mycodebox';
+  } else {
+    els.appTitle.textContent = '';
+    els.appTitle.classList.add('app-logo');
+    els.appTitle.innerHTML = icon('star', 16);
+  }
 }
 function focusSession(name) {
   if (!name) return;
