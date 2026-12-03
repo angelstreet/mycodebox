@@ -2383,9 +2383,29 @@ function unifiedArg(args, flag) {
   return m ? m[1] : null;
 }
 async function unifiedStart(name, target) {
-  if (!target || target.mode !== 'native' || !target.account) throw httpError(400, 'only a verified native seat can be started by this executor');
-  const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
-  return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
+  if (target?.mode === 'native' && target.account) {
+    const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
+    return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
+  }
+  // A claude-code-proxy seat starts a fresh Claude Code pointed at the bridge in the session's pane (the source was parked).
+  const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
+  if (seat?.mode === 'gateway' && seat.executor === 'claude-code-proxy') {
+    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
+    if (!model) throw httpError(400, 'the gateway seat has no model to launch');
+    const env = [
+      `ANTHROPIC_BASE_URL=${seat.baseUrl || 'http://127.0.0.1:18765'}`,
+      'ANTHROPIC_AUTH_TOKEN=unified-proxy',
+      `ANTHROPIC_MODEL=${model}`,
+      `ANTHROPIC_SMALL_FAST_MODEL=${model}`,
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
+    ].join(' ');
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', `${env} ${AGENT_CMDS.claude}`]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
+    sessionMeta.reset(name); sessionMeta.sync([name]);
+    latest = null;
+    return { processId: null, account: null, model, effort: null, resumed: false };
+  }
+  throw httpError(400, 'only a native or claude-code-proxy seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {
