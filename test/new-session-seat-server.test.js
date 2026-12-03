@@ -45,7 +45,9 @@ async function boot({ signedIn }) {
   const auth = path.join(home, '.minimax', 'auth', 'prod', 'en', 'mcode-public');
   fs.mkdirSync(auth, { recursive: true });
   if (signedIn) fs.writeFileSync(path.join(auth, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
-  fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true } } }));
+  fs.mkdirSync(path.join(home, '.config', 'anthropic'), { recursive: true });
+  if (signedIn) fs.writeFileSync(path.join(home, '.config', 'anthropic', 'openrouter.key'), 'synthetic-or-key\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true }, 'openrouter:main': { enabled: true } } }));
   // Fake agents: each writes its seat marker and arguments to a file named after its first word, then waits.
   const fake = (who) => {
     const f = path.join(TMP, `fake-${who}-${id}.sh`);
@@ -54,7 +56,7 @@ async function boot({ signedIn }) {
   };
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
     TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'),
-    AGENT_CMD_CLAUDE: fake('claude'), AGENT_CMD_MINIMAX: fake('minimax') };
+    AGENT_CMD_CLAUDE: fake('claude'), AGENT_CMD_MINIMAX: fake('minimax'), AGENT_CMD_OPENROUTER: fake('openrouter') };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
   let log = '';
@@ -103,4 +105,22 @@ test('a seat that is not ready refuses the start with its reason; legacyAgent ke
   assert.equal(legacy.body.agent, 'minimax');
   assert.equal(legacy.body.seat, undefined);
   assert.ok(await s.ran('minimax'), 'the MiniMax CLI runs');
+});
+
+test('an OpenRouter start runs Claude Code on the openrouter:main seat with the chosen model; no key file refuses it', async () => {
+  const s = await boot({ signedIn: true });
+  const r = await s.api('POST', '/api/sessions', { name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', cwd: s.home, prompt: 'hello router' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.agent, 'claude');
+  assert.equal(r.body.seat, 'openrouter:main');
+  assert.equal(r.body.model, 'deepseek/deepseek-v4.1-flash');
+  const got = await s.ran('claude');
+  assert.ok(got, `the fake claude never ran\n${s.log()}`);
+  assert.match(got, /^seat=openrouter:main account= /);
+  assert.match(got, /--model deepseek\/deepseek-v4\.1-flash hello router/);
+  assert.equal(await s.ran('openrouter'), null, 'the OpenRouter CLI is not started');
+  const off = await boot({ signedIn: false });
+  const no = await off.api('POST', '/api/sessions', { name: 'seat-or-off', agent: 'openrouter', cwd: off.home });
+  assert.equal(no.status, 409);
+  assert.match(no.body.error, /openrouter starts on Claude Code \(seat openrouter:main\), and seat openrouter:main is not ready/);
 });

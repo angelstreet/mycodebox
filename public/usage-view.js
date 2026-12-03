@@ -173,10 +173,10 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
     ? `<span class="dim">filtered${ui.f.agent ? ` &middot; ${esc(ui.f.agent)}` : ''}</span>`
     : `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`;
 
-  // the headline token speed (owner 2026-12-03): the average over the whole window, with its spread
+  // the headline token speed (owner 2026-12-03): how fast the models write, the median call of the window
   const sp = speedRows(u, tab)?.overall;
   const speedTile = sp
-    ? tile('Token speed (tok/s)', esc(fmtTok(sp.avg)), `<span class="dim">avg &middot; min ${esc(fmtTok(sp.min))} &middot; max ${esc(fmtTok(sp.max))} &middot; ${sp.sessions} sessions</span>`)
+    ? tile('Output speed (tok/s)', esc(fmtTok(sp.median)), `<span class="dim">median call &middot; ${esc(fmtTok(sp.slow))}&ndash;${esc(fmtTok(sp.fast))} &middot; ${esc(fmtTok(sp.calls))} calls</span>`)
     : '';
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
@@ -306,29 +306,28 @@ export function providersHtml(u, tab, rows, ui) {
   return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
 }
 
-// ---------- token speed: min / avg / max tok/s per provider and per model (owner 2026-12-03) ----------
+// ---------- token speed: output tok/s of one API call, per provider and per model (owner 2026-12-03) ----------
 
-// The stored speed numbers (usage/ingest.js): tokens per second of ACTIVE time (the 5-minute slots with a turn).
-// avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); min / max = its slowest and
-// fastest pair. A missing figure is a dash, never a zero.
+// The stored speed numbers (usage/speed.js): output tokens over the call's own generation time (request sent ->
+// response ended; no tool run, no idle wait). median = the middle call; slow / fast = the 10th / 90th percentile;
+// avg = output tokens over generation time. A missing figure is a dash, never a zero.
 export function speedHtml(u, tab, ui) {
   const isOpen = (ui.open?.has('speed') ?? true);
   const r = speedRows(u, tab);
-  if (!r) return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}<div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div>${sectionEnd()}`;
+  if (!r) return `${sectionStart('speed', 'Output speed', 'tokens per second', isOpen)}<div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div>${sectionEnd()}`;
   const sp = (v) => (v == null ? '<span class="dim">&mdash;</span>' : esc(fmtSpeed(v)));
   const row = (e, label, sub) => `<div class="uv-tr uv-tr-sp"><div class="uv-td uv-name"><b>${esc(label)}</b><span class="dim">${esc(sub)}</span></div>
-    <div class="uv-td uv-c" data-l="sessions">${e.sessions}</div>
-    <div class="uv-td uv-c dim" data-l="tokens">${esc(fmtTok(e.tokens))}</div>
-    <div class="uv-td uv-c dim" data-l="min">${sp(e.min)}</div>
-    <div class="uv-td uv-c" data-l="avg"><b class="tk">${sp(e.avg)}</b></div>
-    <div class="uv-td uv-c dim" data-l="max">${sp(e.max)}</div></div>`;
-  const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">sessions</span><span class="uv-c">tokens</span><span class="uv-c">min</span><span class="uv-c">avg</span><span class="uv-c">max</span></div>`;
-  const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no provider data</div>';
-  const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no model data</div>';
+    <div class="uv-td uv-c" data-l="calls">${esc(fmtTok(e.calls))}</div>
+    <div class="uv-td uv-c dim" data-l="slow">${sp(e.slow)}</div>
+    <div class="uv-td uv-c" data-l="median"><b class="tk">${sp(e.median)}</b></div>
+    <div class="uv-td uv-c dim" data-l="avg">${sp(e.avg)}</div>
+    <div class="uv-td uv-c dim" data-l="fast">${sp(e.fast)}</div></div>`;
+  const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">calls</span><span class="uv-c">slow</span><span class="uv-c">median</span><span class="uv-c">avg</span><span class="uv-c">fast</span></div>`;
+  const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no measured call</div>';
+  const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no measured call</div>';
   const left = r.models.length - Math.min(25, r.models.length);
-  const pooled = r.overall?.throughput;
-  const note = `<div class="uv-note dim">${esc(r.unit)} of active time &middot; avg = the mean of the group&rsquo;s session speeds &middot; min / max = its slowest and fastest session &times; model${pooled == null ? '' : ` &middot; pooled ${esc(fmtSpeed(pooled))} ${esc(r.unit)} (every session together)`}${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'} (fastest first)` : ''}</div>`;
-  return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}${note}
+  const note = `<div class="uv-note dim">output ${esc(r.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile &middot; calls under ${esc(String(r.minOutput))} output tokens left out${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'}` : ''}</div>`;
+  return `${sectionStart('speed', 'Output speed', 'tokens per second', isOpen)}${note}
     <div class="uv-sub">Providers</div>${head}${providers}
     <div class="uv-sub">Models</div>${head}${models}${sectionEnd()}`;
 }
@@ -413,7 +412,7 @@ export function speedTimeHtml(u, tab, ui) {
   const today = tab === 'today';
   const days = today ? lastDays(1) : lastDays(ui.range);
   const perDay = speedByDay(u);
-  if (!perDay) return `<section class="uv-sec"><h2>Token speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
+  if (!perDay) return `<section class="uv-sec"><h2>Output speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
   const block = (d) => (perDay[d] || {})[dim === 'model' ? 'byModel' : 'byAgent'] || {};
   // The series come from the speed data itself, ranked by the tokens they burned: a provider keeps its color
@@ -432,12 +431,12 @@ export function speedTimeHtml(u, tab, ui) {
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
   const left = dim === 'model' ? ranked.length - series.length : 0;
-  const note = `<div class="uv-note dim">the average speed of the day: the mean of its session speeds, over the 5-minute slots with a turn${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
+  const note = `<div class="uv-note dim">the average speed of the day: its output tokens over the generation time of its calls${left > 0 ? ` &middot; ${left} other model${left === 1 ? '' : 's'} left out` : ''}</div>`;
   const vals = series.map((s) => ({ s, e: block(sel)[s.key] })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
-  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.sessions} session${x.e.sessions === 1 ? '' : 's'} &middot; ${esc(fmtSpeed(x.e.min))}–${esc(fmtSpeed(x.e.max))} tok/s</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
-  const panel = `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(sel))}</b><span class="grow"></span><b>${overall?.avg != null ? `${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>${rows || '<div class="uv-note dim">no speed that day</div>'}</div>`;
-  return `<section class="uv-sec"><h2>Token speed <span class="dim">avg tok/s &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
+  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
+  const panel = `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(sel))}</b><span class="grow"></span><b>${overall?.avg != null ? `${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>${rows || '<div class="uv-note dim">no measured call that day</div>'}</div>`;
+  return `<section class="uv-sec"><h2>Output speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}${note}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
     ${legendHtml(series)}
@@ -584,7 +583,7 @@ export function minimaxHtml(mm) {
 }
 
 // ---------- Waste (owner 2026-11-28): where the tokens go and what is waste; data = usage-summary `waste`, `perAccount`, `burn`, `loops` ----------
-const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt' };
+const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
 const hrs = (h) => (h == null ? 'n/a' : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
 export function wasteHtml(u) {
   const w = u?.waste;
@@ -606,6 +605,7 @@ export function wasteHtml(u) {
   const row = (kind, name, agent, detail, extra = '') => `<div class="urow"><div class="u1"><span class="tag" style="white-space:nowrap;font-size:11px;padding:1px 6px;border-radius:8px;background:var(--bg-3);color:var(--ink)">${esc(KIND_LABEL[kind] || kind)}</span> <i class="adot ${esc(agent || '')}"></i><b>${esc(name)}</b>${extra}</div><div class="u2">${esc(detail)}</div></div>`;
   const finds = (w.findings || []).slice(0, 30).map((f) => row(f.kind, f.session, f.agent, f.detail, f.cost ? `<span class="grow"></span><span class="dim">$${Math.round(f.cost)}</span>` : '')).join('') || '<div class="dim">no waste found in this window</div>';
   const loops = (u.loops || []).slice(0, 15).map((l) => row(l.kind, l.label || l.session, 'claude', `${l.count}× ${l.sample}`)).join('') || '<div class="dim">no repeated commands or prompts</div>';
+  const rts = (u.toolRoundTrips || []).slice(0, 15).map((r) => row('single-call-turns', r.label || r.session, 'minimax', r.detail)).join('') || '<div class="dim">no session issues one call per turn</div>';
   const ADV = [['context-advisory', 'context'], ['subagent-advisory', 'subagent'], ['manager-restart-advisory', 'manager restart']];
   const adv = u.advisories?.kinds ? ADV.map(([k, l]) => { const a = u.advisories.kinds[k]; const ms = a ? Date.now() - new Date(a.at).getTime() : 0;
     return `<div class="urow"><div class="u1"><b>${esc(l)}</b><span class="grow"></span><span class="dim">${a ? `${esc(hrs(ms / 3600e3))} ago${a.session ? ` &middot; ${esc(a.session)}` : ''}` : `never${u.advisories.since ? ` since ${esc(String(u.advisories.since).slice(5, 10))}` : ''}`}</span></div></div>`; }).join('') : '';
@@ -614,6 +614,7 @@ export function wasteHtml(u) {
     <section class="uv-sec"><h2>Burn vs plan limit</h2>${burn}</section>
     <section class="uv-sec"><h2>By account</h2>${accs}</section>
     <section class="uv-sec"><h2>Findings (${(w.findings || []).length})</h2>${finds}<div class="uv-note dim">rules: avg context &gt; ${Math.round((th.avgCtx || 0) / 1e3)}k &middot; cache hit &lt; ${Math.round((th.hitBelow || 0) * 100)}% &middot; cache writes &ge; ${fmtTok(th.churnWrite || 0)} &middot; subagents &ge; ${Math.round((th.subShare || 0) * 100)}% &middot; polling calls &ge; ${Math.round((th.pollShare || 0) * 100)}%</div></section>
+    <section class="uv-sec"><h2>Tool round trips</h2>${rts}<div class="uv-note dim">one tool call is one full-context round trip: a turn that batches three calls reads the context once</div></section>
     ${adv ? `<section class="uv-sec"><h2>Advisories <span class="dim">last sent to the manager</span></h2>${adv}</section>` : ''}
     <section class="uv-sec"><h2>Loops</h2>${loops}<div class="uv-note dim">same command or prompt repeated in one session (transcripts)</div></section>`;
 }

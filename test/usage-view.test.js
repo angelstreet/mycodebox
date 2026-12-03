@@ -189,30 +189,31 @@ test('the provider split rolls the models up; the model split keeps them apart',
   assert.doesNotMatch(model, /Anthropic/, 'the provider split is not mixed into the model split');
 });
 
-test('token speed: the average tok/s of every day, per provider or model', () => {
-  const u = usage({ speed: { unit: 'tok/s', perDay: {
-    [day(0)]: { byAgent: { claude: { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } }, byModel: { 'claude-opus-5': { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } }, overall: { sessions: 2, tokens: 900, avg: 8 } },
+test('output speed: the average tok/s of every day, per provider or model', () => {
+  const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
+    [day(0)]: { byAgent: { claude: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } }, byModel: { 'claude-opus-5': { calls: 2, tokens: 900, genMs: 10000, avg: 90 } }, overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } },
   } } });
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
-  assert.match(h, /Token speed/);
+  assert.match(h, /Output speed/);
   assert.match(h, /uv-gbars/);
   assert.match(h, /Anthropic/, 'the provider is the series');
-  assert.match(h, /8/, 'the average speed of the day');
+  assert.match(h, /90/, 'the average speed of the day');
+  assert.match(h, /2 calls/, 'the calls of the day');
   assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
   // an older tailer has no per-day speed: it says so instead of drawing nothing
   assert.match(speedTimeHtml(usage(), '14d', ui(), []), /tailer/);
   // the speed graph stands on its own data: it draws without the volume split
-  const noVolume = speedTimeHtml(usage({ perDayModel: null, speed: { unit: 'tok/s', perDay: {
-    [day(0)]: { overall: { sessions: 2, tokens: 900, avg: 8 }, byAgent: { claude: { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } } },
+  const noVolume = speedTimeHtml(usage({ perDayModel: null, speed: { unit: 'tok/s', minOutput: 50, perDay: {
+    [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byAgent: { claude: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
   } } }), '14d', ui(), []);
-  assert.match(noVolume, /Token speed/);
+  assert.match(noVolume, /Output speed/);
   assert.match(noVolume, /Anthropic/);
   // a rate is a rate: 1500 tok/s is never shortened to "2k"
-  const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', perDay: {
-    [day(0)]: { overall: { sessions: 1, tokens: 900, avg: 1500 }, byAgent: { claude: { sessions: 1, tokens: 900, min: 1500, avg: 1500, max: 1500 } } },
+  const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
+    [day(0)]: { overall: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 }, byAgent: { claude: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 } } },
   } } }), '14d', ui(), []);
-  assert.match(fast, /1500/);
-  assert.doesNotMatch(fast, /2k/);
+  assert.match(fast, /<b>1500<\/b>/, 'the speed keeps its exact value');
+  assert.doesNotMatch(fast, /<b>2k<\/b>/, 'a rate is never shortened like a token count');
 });
 
 test('trending: 7 days against the 7 before, and it refuses to invent a split', () => {

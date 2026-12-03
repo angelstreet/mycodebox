@@ -2168,6 +2168,47 @@ than 5-minute ones: turn it on per session and compare `cache_write_1h` / `cache
 Note: subscription sessions may already get 1 h automatically (Claude Code's own default); the switch matters most on
 API-key billing (`-b NAME`). Tests: `test/cache-ttl.test.js`.
 
+### Minimax working context window and token budget (TASK-287, owner + manager 2026-12-03)
+
+Two settings that bound what a MiniMax session can cost, from the session-minimax review of 2026-12-03 (intwait read 124.6M
+tokens over 648 calls in two hours, lightupodebox 141.5M over 641).
+
+**The working context window (`minimax-config.js`).** The MiniMax runtime compacts a conversation when its context reaches
+`floor((window - min(maxOutput, window/4)) * 0.95)` (its own `GS()`). At the model's own 512k limit that trigger is 364,800
+tokens, so a session spends hundreds of calls at 180-360k of context before it compacts. `defaultModelContextWindow` in
+`~/.minimax/config.yaml` sets the window: at 200k the trigger is 142,500 and the same work costs about half. The runtime drops
+that key whenever the default model changes, so `createSession` re-asserts it at every MiniMax start (one line of the file,
+edited atomically through `config-write.js`). manager.json `minimaxContextWindow` sets the window (a positive integer, 0 or
+`off` leaves the runtime alone). The value only applies to the runtime-default model: a session that picks a model itself runs
+on the model's own limit again. Tests: `test/minimax-config.test.js`.
+
+**The token budget (`token-budget.js`).** The tokens of one session over a rolling window (the ledger's rows; cached reads
+included, because that is what the plan and the dashboard count). Over the warn line: one `<session>:token-budget-warn` manager
+event per hour. Over the park line: the session is parked through the existing path (the same one `POST /api/sessions/:name/park`
+calls) — the pane is closed, the worktree is kept, the session resumes with `mcode -c`, and the event says so. The park waives the board's
+"working" state (a runaway session is always mid-turn) but nothing else: a park refused for a device lease, an attached
+terminal, a pending question or a running child process stays refused, is reported to the owner, and is retried after the grace.
+The budget never forces a park. The watcher runs on the usage tick (30 s). manager.json `tokenBudget`: `{ warn: 25000000, park: 60000000, windowH: 24, agents: ["minimax"] }`. MiniMax only by
+default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
+to 2026-12-03. Tests: `test/token-budget.test.js`.
+
+**Tool round trips (`usage/tool-round-trips.js`).** One tool call is one full-context round trip: the whole conversation is
+sent again for every call. The metric counts, per MiniMax session, the assistant messages that carry tool calls and how many
+calls each carried; a session where more than 60% of the turns issued a single call is a finding (`single-call-turns`, with the
+calls a batched turn would have saved). The scan reads the runtime's session files, like `usage/loops.js` reads the Claude
+transcripts, at most every 10 minutes; the summary carries it as `toolRoundTrips` and the Usage view shows it under "Tool round
+trips". The AGENTS.md rule (2026-12-03) tells the sessions to batch the calls of one step; this is the measurement that shows
+whether they do. Measured on the transcripts of 7 days: 86% of the turns that carried tool calls issued exactly one (6025 of
+7000), although the runtime runs several in a single message when asked. Tests: `test/tool-round-trips.test.js`.
+
+**The runtime's own log (`scripts/disk-cleanup.js`).** Two steps for `~/.minimax/v2/sqlite/runtime-state.sqlite`: the
+write-ahead log checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)` — deletes nothing, answers busy instead of waiting when a reader
+holds it) and a history retention that counts the rows older than 30 days and reports what it would reclaim. The policy
+(`scripts/disk-cleanup-policy.json`, key `sqlite`) keeps the deletion off (`retention.apply: false`) until the owner says yes; the
+delete path is tested on a copy of the database. The checkpoint on 2026-12-03 reclaimed 1.89 GB of log (the log was 1.80 GB); the
+retention would reclaim about 915 MB in 123k message rows, and deletes nothing until the owner agrees. Tests:
+`test/disk-cleanup-sqlite.test.js`.
+
 ### Usage view (UI)
 
 The bar-chart icon in the topbar (next to the robot) opens **Usage - API-equivalent**: tabs **Today** (UTC day)
@@ -2199,51 +2240,57 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
   per-session `today` / `days` need the tailer that writes the `today` block: after updating, restart `ghosty-usage`.
 - Helpers (pure, unit-tested): `public/usage.js`; server side `usage-view.js`; tests `test/usageview.test.js`.
 
-### Token speed (per provider and per model)
+### Output speed (per provider and per model)
 
 Owner 2026-12-03: "I need somewhere to have min max average token speed per provider models; we need to store those data
-and log them".
+and log them", then, the same day, on the first version (all tokens over active time, ~98 % of them cache reads, so
+"2.8k avg, 24k max tok/s"): "drop it i want speed".
 
-**The metric.** Token speed = tokens per second of **active** time. Active time is the same 5-minute-slot active time the
-Usage view already uses for "cost per active hour" (`usage/ingest.js`): the idle wait between two turns does not count, so a
-session left open overnight is not reported as slow. The unit of observation is a **(session, model) pair**: the tokens that
-model produced in that session, over the 5-minute slots in which that model was active.
+**The metric.** Output speed = the **output** tokens of ONE API call over that call's time (`gen_ms`): from the request
+start to its last token. It includes the time to first token and excludes the tool runs and the idle waits. Cache reads,
+cache writes and input never count. No provider API returns a duration, so each reader finds the two ends in its transcript:
+
+| Agent | Start (`gen_start`) | End |
+|---|---|---|
+| Claude Code | the `api-request` line before the reply (else the last user/tool-result line) | the LAST content-block line of the message (each block line repeats the final usage) |
+| Codex | the last input line (tool output, user message, task start) before the usage record | the usage record |
+| OpenCode | the message's `time_created` | the start of its LAST tool part (parallel tools start while the model still writes), else `time.completed` |
+| MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; a call that ends the turn has no end and is not measured |
+
+A call with fewer than 50 output tokens (`MIN_OUTPUT`: all time-to-first-token) or longer than 15 min (a lost start mark)
+is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy.
 
 **The numbers**, per group (a provider, a model, or everything together):
 
 | Field | Meaning |
 |---|---|
-| `avg` | the **mean** speed of the group's pairs — the same population as `min` and `max`, so `min <= avg <= max` always |
-| `min` | the group's slowest (session, model) pair |
-| `max` | the group's fastest (session, model) pair |
-| `median` | the middle pair |
-| `throughput` | the **pooled** speed: the group's tokens over the group's active time (the union of its slots). Two sessions of the same model active in the same slot add their tokens but share the slot, so this can be higher than `max` |
-| `sessions`, `pairs`, `tokens`, `activeMs` | what the group is made of |
-
-A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed. A slot shared by
-two sessions is counted once in the group's active time.
+| `median` | the middle call — the headline figure |
+| `slow` / `fast` | the 10th / 90th percentile call |
+| `avg` | the pooled speed: the group's output tokens over its summed call time |
+| `calls`, `sessions`, `tokens`, `genMs` | what the group is made of |
 
 **Where the data lives.**
 
 - **Stored**: `usage-summary.json` carries a `speed` block —
-  `{ unit: 'tok/s', windowDays, overall, byAgent, byModel, perDay, today: { overall, byAgent, byModel } }`. The usage tailer
-  (`ghosty-usage`) writes it on every summary pass. `perDay` holds the same groups **day by day**
-  (`{ 'YYYY-MM-DD': { overall, byAgent, byModel } }`, each entry with its sessions, tokens and min / avg / max): a day has its
-  own (session, model) pairs, so its average is its own average, not the window's. It is what the speed chart draws, and it is
-  not written to the speed log (the log keeps the window figures).
+  `{ unit: 'tok/s', windowDays, minOutput, overall, byAgent, byModel, perDay: { day: { overall, byAgent, byModel } }, today }`.
+  Each ledger record keeps `gen_start` / `gen_ms`; Langfuse generations use them as start / end time. `perDay` holds the same
+  groups **day by day** (each entry with its calls, output tokens, generation time and average speed): a day has its own calls,
+  so its average is its own average, not the window's. It is what the speed chart draws, and it is not written to the speed
+  log (the log keeps the window figures).
 - **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl` gets one line per summary write
-  (`{ ts, at, unit, windowDays, byAgent, byModel, today }`), so the history is greppable and not only the snapshot. Bounded:
-  above 1 MiB the file is rewritten with its latest 400 lines (the `uploads.jsonl` precedent); writes are serialized per file.
-- **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): a **Token speed** section with the
-  providers and the models, plus a **Token speed (tok/s)** tile in the Overview carrying the overall average and its min / max.
+  (`{ ts, at, unit, windowDays, overall, byAgent, byModel, today }`). Bounded: above 1 MiB the file is rewritten with its
+  latest 400 lines; writes are serialized per file.
+- **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): an **Output speed** section
+  (calls · slow · median · avg · fast per provider and per model) and an **Output speed (tok/s)** tile in the Overview
+  (the median, slow–fast). A summary of the old shape (no `minOutput`) shows nothing.
 - **The Tokens tab** (owner 2026-12-03: "lets rename Over time token / for the grah dont stack / lets have a second graph with
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
-  stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
+  stacked) and **Output speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
   both share the selected day and its panel. The volume split also offers project and agent.
-- **Code**: `usage/speed.js` (`buildSpeed`, `buildPerDaySpeed`, pure; `appendSpeedLog`), `usage/ingest.js` (`buildSummary` → `speed`),
-  `public/usage.js` (`speedRows`, `speedByDay`), `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`),
-  `public/app.js` (the classic sheet).
+- **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
+  `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
+  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`), `public/app.js` (the classic sheet).
   Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`.
 
 The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
