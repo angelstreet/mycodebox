@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 import { launchArgs, startModel, OPENCODE_MODELS, DEFAULT_MODELS } from '../new-session.js';
 import { launchConfig, hasBypass } from '../launch-config.js';
-import { opencodeConfig } from '../opencode-config.js';
+import { opencodeConfig, opencodeModel } from '../opencode-config.js';
 import { agentFromArgs, interactiveAgentOf, scriptBusyOf, shouldRefuse } from '../api-extras.js';
 import { typedDraft, promptDraft } from '../send-journal.js';
 import { findWaitReason, dialogRows, liveState } from '../pane-state.js';
@@ -34,9 +34,10 @@ test('four free models from four providers, the first preselected', () => {
   assert.equal(startModel('opencode', null), DEFAULT_MODELS.opencode);
   assert.equal(startModel('opencode', null, 'my-opencode'), null);
   const cfg = opencodeConfig();
-  assert.deepEqual(cfg.enabled_providers, ['openrouter']);
-  assert.deepEqual(cfg.provider.openrouter.whitelist, OPENCODE_MODELS);
-  assert.ok(OPENCODE_MODELS.includes(cfg.small_model.replace('openrouter/', '')));
+  assert.deepEqual(cfg.enabled_providers, ['opencode', 'openrouter']);
+  assert.deepEqual(cfg.provider.opencode.whitelist, ['deepseek-v4.1-flash-free']);
+  assert.deepEqual(cfg.provider.openrouter.whitelist, OPENCODE_MODELS.slice(1));
+  assert.equal(cfg.small_model, 'opencode/deepseek-v4.1-flash-free');
 });
 
 test('the launch line carries a listed model and the prompt file, never a key; a paid model is refused', () => {
@@ -47,7 +48,7 @@ test('the launch line carries a listed model and the prompt file, never a key; a
   for (const model of ['z-ai/glm-5.2', 'anthropic/claude-opus', 'openrouter/auto', "x'; rm -rf /"]) assert.throws(() => launchArgs('opencode', { model }), /invalid model/);
 });
 
-test('the launcher takes only the OpenRouter key from the env file and holds OpenCode to the listed models', () => {
+test('the launcher keeps provider credentials separate and holds OpenCode to the listed models', () => {
   const dir = tmp('oc-');
   writeFileSync(join(dir, 'env'), 'OTHER_SECRET=nope\nOPENROUTER_API_KEY="fake-key-123"\n');
   writeFileSync(join(dir, 'bin'), '#!/bin/sh\nprintf "%s|%s|%s|%s\\n" "$OPENROUTER_API_KEY" "${OTHER_SECRET:-unset}" "$OPENCODE_DISABLE_CLAUDE_CODE" "$*"\nprintf "%s\\n" "$OPENCODE_CONFIG_CONTENT"\n');
@@ -56,7 +57,9 @@ test('the launcher takes only the OpenRouter key from the env file and holds Ope
   const [first, cfg] = execFileSync(join(root, 'scripts/opencode-agent'), ['-m', 'x'], { env, encoding: 'utf8' }).split('\n');
   assert.equal(first, 'fake-key-123|unset|1|-m x');
   assert.deepEqual(JSON.parse(cfg), opencodeConfig());
-  assert.throws(() => execFileSync(join(root, 'scripts/opencode-agent'), [], { env: { ...env, GHOSTY_ENV_FILE: join(dir, 'none') }, stdio: 'pipe' }), /OPENROUTER_API_KEY is not set/);
+  writeFileSync(join(dir, 'env'), 'OPENCODE_API_KEY="fake-subscription"\n');
+  writeFileSync(join(dir, 'bin'), '#!/bin/sh\nprintf "%s|%s" "$OPENCODE_API_KEY" "$OPENROUTER_API_KEY"\n');
+  assert.equal(execFileSync(join(root, 'scripts/opencode-agent'), [], { env, encoding: 'utf8' }), 'fake-subscription|');
 });
 
 test('an OpenCode pane is an agent pane; `opencode run` is a script', () => {
@@ -81,4 +84,12 @@ test('the input box: unsent words are a draft, the placeholder and the earlier t
   for (const n of ['idle', 'working', 'done']) assert.equal(typedDraft(screen(n)), null, n);
   assert.match(typedDraft(screen('draft')), /^Run the demo, then\nsay hello\.$/);
   assert.equal(promptDraft(screen('done')), '');
+});
+
+test('DeepSeek launches through the real free OpenCode provider, including saved dashboard selections', () => {
+  assert.equal(opencodeModel(OPENCODE_MODELS[0]), 'opencode/deepseek-v4.1-flash-free');
+  for (const model of [OPENCODE_MODELS[0], `openrouter/${OPENCODE_MODELS[0]}`]) {
+    assert.equal(launchArgs('opencode', { model }), " -m 'opencode/deepseek-v4.1-flash-free'");
+  }
+  assert.equal(opencodeModel(OPENCODE_MODELS[2]), `openrouter/${OPENCODE_MODELS[2]}`);
 });
