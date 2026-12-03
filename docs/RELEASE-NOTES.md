@@ -1,14 +1,12 @@
 # mycodebox release notes
 
-
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
-
-- **Compact horizontal usage rows (2026-12-03)** — the wider quota dialog shows one row per account with its own plan, status, and percentage/reset columns. Subscription badges sit beside provider names; duplicate blocked-until lines are removed. API organizations also use one row each. Tables scroll on phones. Account display metadata is preserved without reading login files. Tests: `test/quota-sheet.test.js`, `test/claude-accounts.test.js`.
-
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+
+- **Compact horizontal usage rows (2026-12-03)** — the wider quota dialog shows one row per account with its own plan, status, and percentage/reset columns. Subscription badges sit beside provider names; duplicate blocked-until lines are removed. API organizations also use one row each. Tables scroll on phones. Account display metadata is preserved without reading login files. Tests: `test/quota-sheet.test.js`, `test/claude-accounts.test.js`. · area: dashboard
 
 - **A cloud branch's python tests run with the same pytest as everyone else (2026-12-03, int-1a23c899fe83a9899)** — a frontend-only `claude/...` branch of virtualpytest was returned "tests red (exit 4)" for an environment fault: cloud branches run in the bubblewrap sandbox, which hides `/home`, and with it the user-site pytest 9.1 / pluggy 1.6; the sandboxed `python3 -m pytest` fell back to the system pytest 7.2 / pluggy 1.0 and `tests/conftest.py` died on `@pytest.hookimpl(wrapper=True)`. The sandbox now binds python's user site-packages read-only and puts it on `PYTHONPATH` (the real home stays hidden). Proof: the lane's collect command in a fresh worktree of main gives exit 4 with the TypeError before, exit 0 (3 tests collected) after. Code: `integration-lane.js` (`pythonUserSite`, `sandboxCmd`); test: `test/integration-lane-cloud-gate.test.js`; doc: `docs/CLOUD.md` · area: harness
 
