@@ -23,6 +23,23 @@ test('renders one semantic table with one shared set of columns', () => {
   assert.match(html, /Claude Team 2/);
 });
 
+test('renders provider filter badges and filters the unified rows', () => {
+  const all = quotaSheetHtml({ quota, credits, runpod, now: NOW });
+  assert.match(all, /class="qsfilter" role="group" aria-label="Filter by provider"/);
+  assert.match(all, /data-f="" aria-pressed="true">All/);
+  assert.match(all, /data-f="anthropic" aria-pressed="false">Anthropic/);
+  const filtered = quotaSheetHtml({ quota, credits, runpod, now: NOW, provider: 'openrouter' });
+  assert.match(filtered, /data-f="openrouter" aria-pressed="true">OpenRouter/);
+  assert.match(filtered, /OpenRouter/);
+  assert.doesNotMatch(filtered, /Claude Max/);
+});
+
+test('keeps table data and provider names regular weight', () => {
+  const html = quotaSheetHtml({ quota, credits, runpod, now: NOW });
+  assert.doesNotMatch(html, /<b[^>]*>Claude Max/);
+  assert.doesNotMatch(html, /<th[^>]*class="qst-account"[^>]*>\s*<b[^>]*>RunPod/);
+});
+
 test('keeps percentage and bar together with reset beneath', () => {
   const html = quotaSheetHtml({ quota, now: NOW });
   assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-bar"><i style="width:42%"><\/i><\/span><\/div><span class="qst-reset"[^>]*>used per window, reset/);

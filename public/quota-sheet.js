@@ -235,9 +235,9 @@ const usageMetric = (w, now) => {
   return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-bar"><i style="width:${pct}%"></i></span></div><span class="qst-reset" title="${esc(tip)}">used per window, reset ${esc(reset)}</span></td>`;
 };
 
-const usageMoney = (name, left, spent = null) => `<tr><th scope="row" class="qst-account"><b>${esc(name)}</b></th><td class="qst-money">${left == null ? '—' : `${usd(left)} left`}</td><td class="qst-money">${spent == null ? '—' : `${usd(spent)} spent`}</td><td class="na">—</td></tr>`;
+const usageMoney = (name, left, spent = null) => `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : `${usd(left)} left`}</td><td class="qst-money">${spent == null ? '—' : `${usd(spent)} spent`}</td><td class="na">—</td></tr>`;
 
-export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now() } = {}) => {
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), provider = null } = {}) => {
   const plans = quota?.plans || [];
   const names = new Set(['5h', 'week', 'month']);
   for (const p of plans) for (const w of p.windows || []) names.add(w.name);
@@ -245,22 +245,28 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const order = ['5h', 'week', 'month'];
   const windows = [...names].sort((a, b) => (order.indexOf(a) < 0 ? 9 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 9 : order.indexOf(b)));
   const rows = [];
+  const available = [];
+  const addProvider = (id, label) => { if (!available.some((x) => x.id === id)) available.push({ id, label }); };
   for (const p of plans) {
+    const providerId = PROVIDER_OF[p.plan] || `plan:${p.plan}`;
+    addProvider(providerId, PROVIDERS.find((x) => x.id === providerId)?.label || p.label || p.plan);
     const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
     for (const a of accounts) {
       const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Claude Max · 200 max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
       const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
-      rows.push(`<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><b data-ui-data>${esc(a.label || product)}</b><span class="qst-plan">${esc(product)}</span></span></th>${cells}</tr>`);
+      rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><span data-ui-data>${esc(a.label || product)}</span><span class="qst-plan">${esc(product)}</span></span></th>${cells}</tr>` });
     }
   }
-  if (runpod?.ok && runpod.balance != null) rows.push(usageMoney('RunPod', runpod.balance));
+  if (runpod?.ok && runpod.balance != null) { addProvider('runpod', 'RunPod'); rows.push({ provider: 'runpod', html: usageMoney('RunPod', runpod.balance) }); }
   if (credits?.ok && credits.balance != null) {
     const keys = (credits.endpoints || []).map((e) => e.key).filter(Boolean);
     const spent = keys.reduce((sum, k) => sum + (k.usage || 0), 0);
-    rows.push(usageMoney('OpenRouter', credits.balance, spent || null));
+    addProvider('openrouter', 'OpenRouter'); rows.push({ provider: 'openrouter', html: usageMoney('OpenRouter', credits.balance, spent || null) });
   }
-  if (apiCredit?.ok) for (const o of apiCredit.orgs || []) rows.push(usageMoney(o.label || o.org, o.creditLeftUsd, o.spentUsd));
+  if (apiCredit?.ok) { addProvider('anthropic', 'Anthropic'); for (const o of apiCredit.orgs || []) rows.push({ provider: 'anthropic', html: usageMoney(o.label || o.org, o.creditLeftUsd, o.spentUsd) }); }
   if (!rows.length) return '<div class="qsempty">no quota reading yet</div>';
   const head = [{ t: 'Account' }, ...windows.map((w) => ({ t: w }))];
-  return `<div class="qst-scroll" tabindex="0" role="region" aria-label="Usage by account">${table('qst-sub qst-unified', head, rows.join(''))}</div>`;
+  const active = provider && available.some((x) => x.id === provider) ? provider : null;
+  const shown = active ? rows.filter((r) => r.provider === active) : rows;
+  return filterBar(available, active) + `<div class="qst-scroll" tabindex="0" role="region" aria-label="Usage by account">${table('qst-sub qst-unified', head, shown.map((r) => r.html).join(''))}</div>`;
 };
