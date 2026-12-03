@@ -17,7 +17,7 @@ async function fake(handler) {
   const url = `http://127.0.0.1:${srv.address().port}`;
   const home = makeTmpDir('intcli-');
   mkdirSync(join(home, 'cfg')); writeFileSync(join(home, 'cfg', 'token'), 'fake-token-0123456789abcdef', { mode: 0o600 });
-  const env = { ...process.env, HOME: home, MYCODEBOX_URL: url, GHOSTY_URL: url, MYCODEBOX_CONFIG_DIR: join(home, 'cfg'), GHOSTY_STATE_DIR: join(home, 'st'), INTEGRATE_RETRY_SEC: '1' };
+  const env = { ...process.env, HOME: home, MYCODEBOX_URL: url, GHOSTY_URL: url, MYCODEBOX_CONFIG_DIR: join(home, 'cfg'), GHOSTY_STATE_DIR: join(home, 'st'), INTEGRATE_RETRY_SEC: '1', MYCODEBOX_SESSION: 'caller-test', TMUX: '', TMUX_PANE: '' };
   return { env, close: () => { srv.closeAllConnections?.(); srv.close(); } };
 }
 const run = (args, env) => { const p = spawn('sh', [SCRIPT, ...args], { env }); let out = ''; p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { out += d; }); return { p, done: new Promise((r) => p.on('close', (code, signal) => r({ code, signal, out }))) }; };
@@ -70,3 +70,45 @@ test('integrate wait says it is waiting while it waits (suggestion 2)', async ()
     assert.match(r.out, /Integration int-x: merged into main/, r.out);
   } finally { f.close(); }
 });
+
+// A different tmux session may be active when an agent invokes the CLI.
+for (const mode of ['pane', 'explicit', 'missing', 'stale', 'external']) {
+  test(`integrate request caller identity: ${mode}`, async () => {
+    const bodies = [];
+    const f = await fake((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        bodies.push(JSON.parse(body));
+        res.end('id=int-x\nposition=1\nrepo=env-a\n');
+      });
+    });
+    try {
+      const bin = join(f.env.HOME, 'bin'); mkdirSync(bin);
+      writeFileSync(join(bin, 'tmux'), `#!/bin/sh
+if [ "$*" = 'display-message -p -t %42 #{session_name}' ]; then
+  [ "$CALLER_MODE" != stale ] || exit 1
+  echo caller-pane
+else
+  echo unrelated-active-session
+fi
+`, { mode: 0o755 });
+      const env = { ...f.env, PATH: `${bin}:${process.env.PATH}`, CALLER_MODE: mode,
+        MYCODEBOX_SESSION: mode === 'explicit' ? 'explicit-caller' : '',
+        TMUX: 'fake-tmux', TMUX_PANE: ['pane', 'explicit', 'stale'].includes(mode) ? '%42' : '' };
+      const args = ['request', 'feat', '--repo', 'env-a', '--no-push-check'];
+      if (mode === 'external') args.push('--mac', 'cloud-test');
+      const r = await run(args, env).done;
+      if (['missing', 'stale'].includes(mode)) {
+        assert.equal(r.code, 1, r.out);
+        assert.match(r.out, /cannot identify the caller/);
+        assert.equal(bodies.length, 0, 'unidentified requests must never reach the lane');
+      } else {
+        assert.equal(r.code, 0, r.out);
+        assert.equal(bodies.length, 1);
+        assert.equal(bodies[0].session, mode === 'explicit' ? 'explicit-caller' : mode === 'pane' ? 'caller-pane' : undefined);
+        if (mode === 'external') assert.equal(bodies[0].mac, 'cloud-test');
+      }
+    } finally { f.close(); }
+  });
+}

@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=25  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=26  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -194,7 +194,12 @@ case "$cmd" in
       case "$_rem" in "$PIN"*) ;; *) die "approval refused: $BRANCH on origin is $(printf %.12s "$_rem"), not $PIN. A push came after your read: read the diff of $(printf %.12s "$_rem"), then integrate request $BRANCH${REPO:+ --repo $REPO} --approved-by $APPROVER --sha $(printf %.12s "$_rem")${DEPLOY:+ --deploy $DEPLOY}" ;; esac
     fi
     SESSION=${MYCODEBOX_SESSION:-}
-    [ -n "$SESSION" ] || { [ -n "$TMUX" ] && SESSION=$(tmux display-message -p '#S' 2>/dev/null); }
+    # Resolve the caller's pane, never tmux's current/most recently active session.
+    if [ -z "$SESSION" ] && [ -n "${TMUX_PANE:-}" ]; then
+      SESSION=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}' 2>/dev/null) || SESSION=
+    fi
+    # Explicit external requests may have no local terminal (Mac/cloud automation).
+    [ -n "$SESSION" ] || [ -n "$MAC" ] || [ "$(uname -s)" = Darwin ] || die 'cannot identify the caller: set MYCODEBOX_SESSION to your session name (or use --mac for an external request)'
     # on the Mac the tmux name is a Mac session: the server only accepts `mac:`-prefixed names from a remote client
     case "$SESSION" in ""|mac:*) ;; *) [ "$(uname -s)" = Darwin ] && SESSION="mac:$SESSION" ;; esac
     # a Mac request is always external: label it with the session name (or "mac") unless --mac says otherwise
