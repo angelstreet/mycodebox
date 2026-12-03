@@ -14,7 +14,7 @@ tmux new-session -s demo
 
 Open the URL configured in INSTALL from a device connected to your tailnet. Sessions appear after the next poll (normally about a second).
 The new-session button can also launch an installed agent; configure `AGENT_CMD_*` first as described in INSTALL.
-OpenCode offers only four free OpenRouter models. Free providers may keep what you send them, so do not give them private material.
+OpenCode offers the models of the OpenCode Go plan (a flat monthly fee, so a session never stops for credits). A provider may keep what you send it, so do not give it private material.
 
 ## Starting sessions from a shell
 
