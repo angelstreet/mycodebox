@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile, readFile, readlink, rm } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, readlink, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, windowsOf, rateFile, createClaudeAccounts, missingWindows, LIMIT_PCT } from '../claude-accounts.js';
+import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, copiedSharedFiles, windowsOf, rateFile, createClaudeAccounts, missingWindows, LIMIT_PCT } from '../claude-accounts.js';
 import { readClaude } from '../quota.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
@@ -124,6 +124,26 @@ test('setupConfigDir links the shared parts of ~/.claude, never the login', asyn
     assert.equal(await readlink(join(dir, 'projects')), join(home, '.claude', 'projects'));
     await assert.rejects(readFile(join(dir, '.credentials.json')));
     assert.deepEqual(await setupConfigDir(dir, { home }), []);   // idempotent
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test('copiedSharedFiles names the shared parts of an account dir that are a copy, not the link', async () => {
+  const home = await makeTmpAsync('cacct-');
+  try {
+    await mkdir(join(home, '.claude'), { recursive: true });
+    await writeFile(join(home, '.claude', 'settings.json'), '{}');
+    await writeFile(join(home, '.claude', 'CLAUDE.md'), '# shared');
+    const dir = join(home, '.claude-accounts', 'team1');
+    await setupConfigDir(dir, { home });
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), []);          // the links it should be
+    // a copy where the link should be: the seat stops sharing the live config, silently (owner, 2026-12-03)
+    await rm(join(dir, 'settings.json'));
+    await writeFile(join(dir, 'settings.json'), '{"language":"french"}');
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), ['settings.json']);
+    // a link that points somewhere else counts as a copy too
+    await rm(join(dir, 'CLAUDE.md'));
+    await symlink(join(home, 'elsewhere.md'), join(dir, 'CLAUDE.md'));
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), ['settings.json', 'CLAUDE.md']);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
@@ -285,10 +305,16 @@ test('view: three accounts each read from their own rate file, the active one fl
     await writeFile(rateFile(dir, 'default'), JSON.stringify(rl(5, 40)));
     await writeFile(rateFile(dir, 'team1'), JSON.stringify({ ...rl(100, 100), at: NOW - 60e3 }));
     await writeFile(rateFile(dir, 'team2'), JSON.stringify(rl(22, 61)));
+    // team1's shared settings.json is a copy instead of the link into ~/.claude: the view says so
+    await mkdir(join(dir, '.claude'), { recursive: true });
+    await writeFile(join(dir, '.claude', 'settings.json'), '{}');
+    await mkdir(join(dir, 'c1'), { recursive: true });
+    await writeFile(join(dir, 'c1', 'settings.json'), '{"language":"french"}');
     const ca = createClaudeAccounts({ file, stateDir: dir, home: dir, now: () => NOW });
     await ca.refresh();
     const v = ca.view();
     assert.deepEqual(v.accounts.map((a) => a.id), ['default', 'team1', 'team2']);
+    assert.deepEqual(v.accounts.map((a) => a.copied), [[], ['settings.json'], []]);
     assert.deepEqual(v.accounts.map((a) => a.active), [false, false, true]);
     assert.deepEqual(v.accounts.map((a) => a.windows.map((w) => [w.name, w.usedPercent])), [[['5h', 5], ['week', 40]], [['5h', 100], ['week', 100]], [['5h', 22], ['week', 61]]]);
     assert.deepEqual({ until: v.accounts[1].mark.until, reason: v.accounts[1].mark.reason }, { until, reason: 'weekly limit' });

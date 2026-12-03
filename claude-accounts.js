@@ -267,8 +267,29 @@ export async function setupConfigDir(dir, { home = homedir(), base = join(home, 
   return linked;
 }
 
+// The shared parts of ~/.claude are symlinks inside an account dir, so a file edited "inside" an account profile writes
+// straight into the live shared config (owner, 2026-12-03: a copied profile dir flipped the shared language to french and
+// replaced the shared CLAUDE.md). A copy left there stops the sharing the other way round: the account keeps its own
+// settings and the owner edits one file while the seats read another. Report those names, so the account view says so
+// instead of leaving it silent. A symlink that points elsewhere counts as a copy too.
+export async function copiedSharedFiles(dir, { home = homedir(), base = join(home, '.claude') } = {}) {
+  const out = [];
+  for (const name of SHARED) {
+    const src = join(base, name), dst = join(dir, name);
+    let st;
+    try { st = await fs.lstat(dst); } catch { continue; }        // nothing there: not shared, not a copy
+    if (st.isSymbolicLink()) {
+      let target = '';
+      try { target = await fs.readlink(dst); } catch { /* unreadable link: treat it as a copy */ }
+      if (target === src) continue;                               // the link it should be
+    }
+    out.push(name);
+  }
+  return out;
+}
+
 export function createClaudeAccounts({ file, stateDir, home = homedir(), now = Date.now } = {}) {
-  let cfg = null, states = {}, readings = {};
+  let cfg = null, states = {}, readings = {}, copied = {};
   const load = () => {
     if (cfg) return cfg;
     try { cfg = normalize(JSON.parse(readFileSync(file, 'utf8')), home); } catch { cfg = normalize({}, home); }
@@ -291,6 +312,8 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       let j = null, at = null;
       try { j = JSON.parse(await fs.readFile(rateFile(stateDir, a.id), 'utf8')); at = Number(j.at) || null; } catch { /* no reading yet */ }
       readings[a.id] = { windows: j ? windowsOf(j, t) : [], at, expected: SEAT_WINDOWS };
+      // A shared file of this account that is a copy instead of the link: the account no longer shares the live config.
+      copied[a.id] = a.configDir ? await copiedSharedFiles(a.configDir, { home }) : [];
     }
     let dirty = false;
     // A mark goes when it ran out, or when the account's own reading, taken after the mark, shows headroom (the stop text
@@ -350,7 +373,8 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
-          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null, ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
+          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
+          copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },
     async add({ id, label, configDir } = {}) {
