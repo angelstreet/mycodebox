@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **AGENTS.md: a small ask is a small change (owner, 2026-12-03)** — sessions widened small asks into docs, task files and 3 deploys (a 47 min session for a display fix). The rule: do only what was asked, merge `origin/main` right before `integrate request`, one request per change, a second lane return is reported, not looped.
 - **The lane no longer returns a branch whose release note edits an existing entry (owner, 2026-12-03: "speed up whatever it takes")** — a branch that edited, removed or moved a line under `## Unreleased` of mycodebox's `docs/RELEASE-NOTES.md` came back with "does more than add entries" (3 times today) and the session merged by hand. Main's entries are now kept as they are and only the branch's new whole entries are added; an edited entry lands as a new entry beside main's. Text above Unreleased and a missing heading are still returned.
 - **The lane closes a returned request once its commit merged through a later request (suggestion 11, 2026-12-03)** — it said "needs manager approval" for code already live; now it is cancelled as superseded, naming the merge that carried it · area: lane
 - **A red run after the deploy that main already fixed names nobody to fix it (suggestion 12, 2026-12-03)** — the failing tests run again on the target's tip first; passing there, the merges stay deployed and say so · area: lane

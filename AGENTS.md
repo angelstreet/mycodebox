@@ -134,6 +134,11 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   registered for the VirtualPyTest project. Blender costs about 1.3 s per cold evaluation and ~300 k LLM tokens per
   part. A model is a `.forma` script plus the exported file, evaluated strict (`WT=ok`, `NM=0`). Forma is
   GPL-3.0-or-later: fine for an internal model, a copyleft question when it ships inside a closed-source product.
+- **A small ask is a small change** (owner 2026-12-03: "every session I ask to code even a small change takes 30 min plus"; the 5h-week-claude session
+  turned a "show 5h and weekly" question into 4 parts, 3 deploys and 47 min). Do what was asked and nothing around it: no extra docs, task
+  files, refactors or renamed tests. A change over a few files, or one that needs a second deploy, is a new ask: say it in the STATUS line instead.
+  Merge `origin/main` into your branch right before `integrate request` (conflicts show in seconds, not as a lane return), at most one
+  request per change, and when the lane returns it, fix that one cause and request once more; a second return is reported, not looped.
 - Before `integrate request`, run only the tests you touched, by file: `npm test -- test/a.test.js test/b.test.js` (the test
   files you added or changed and those that cover the behaviour you changed); they must pass. The wider changed-only run is
   the integration lane's: for mycodebox it runs right after the deploy (ship first, test after, owner 2026-11-30: a red run
