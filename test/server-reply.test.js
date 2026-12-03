@@ -59,7 +59,7 @@ test('/api/reply: summary lines and STATUS of the last turn; null summary when t
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   await sleep(300);
   const get = async (s) => fetch(`${base}/api/reply/${s}`).then((r) => r.json());
   const a = await get('withsum');

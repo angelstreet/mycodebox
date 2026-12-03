@@ -64,7 +64,7 @@ done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(`${url}`, () => log);
+  await waitServer(`${url}`, () => log, { child });
   await sleep(4000);
   const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
   const record = async () => (await (await fetch(`${url}/api/suggestions`)).json()).sessions['worker-session'];

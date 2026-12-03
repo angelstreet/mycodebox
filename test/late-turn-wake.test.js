@@ -43,7 +43,7 @@ while read -r line; do [ -n "$line" ] && printf '%s\\n' "$line" >> ${typed}; don
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   await sleep(8000);   // past the boot re-arm of kept wakes
   const token = readFileSync(join(state, 'reporter.token'), 'utf8').trim();
   const send = async (extra) => {

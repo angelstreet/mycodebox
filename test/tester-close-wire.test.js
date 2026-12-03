@@ -61,7 +61,7 @@ while read -r line; do :; done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const runs = join(state, 'tester', 'runs.jsonl');
   const rows = () => readFileSync(runs, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const who = (kind) => rows().filter((x) => x.kind === kind).map((x) => x.tester).sort();

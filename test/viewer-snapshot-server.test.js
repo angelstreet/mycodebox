@@ -50,7 +50,7 @@ test('a change found by a request\'s poll reaches the open viewer, once', async 
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);   // listening, and the boot tick's poll or this one has seen the pane
+  await waitServer(base, () => log, { child });   // listening, and the boot tick's poll or this one has seen the pane
   await sleep(2000);
 
   const seen = [];

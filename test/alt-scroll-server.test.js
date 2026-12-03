@@ -49,7 +49,7 @@ async function boot() {
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   // the 1 s tick must have seen the panes (alt flag) before a scroll is accepted
   for (let i = 0; i < 50; i++) {
     const r = await fetch(`${base}/api/snapshot/mouse`).then((x) => x.json()).catch(() => null);

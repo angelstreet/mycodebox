@@ -75,7 +75,7 @@ test('server: killing a session closes its open ask, leaves the others, and tell
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const open = async () => (await (await fetch(`${url}/api/owner-asks`)).json()).asks.map((a) => a.id).sort();
   assert.deepEqual(await open(), ['Q1', 'Q2']);
   const listed = async () => (await (await fetch(`${url}/api/suggestions/owner`)).json()).items.map((i) => i.session).sort();

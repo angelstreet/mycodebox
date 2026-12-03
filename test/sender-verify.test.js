@@ -66,7 +66,7 @@ test('server: a note sent from inside a pane is recorded under that session, wha
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   await sleep(1500);
   let n = 0;
   // curl run by a script in the pane of session `sender`, with the headers a copied dashboard request would carry

@@ -50,7 +50,7 @@ test('a headless or automatic prompt neither answers suggestions nor sets the go
     TMUX_BIN: TMUX, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem') };
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   const token = fs.readFileSync(path.join(state, 'reporter.token'), 'utf8').trim();
   const send = async (event, sessionId, extra, session = name) => {
     const r = await fetch(`${base}/api/reporter/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': token },
