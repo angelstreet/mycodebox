@@ -68,88 +68,45 @@ const table = (cls, head, body) => `<table class="qst ${cls}">
 // month -- so the source no longer takes a line of its own under every table (owner 2026-12-03: less wasted space).
 const groupHead = (kind, src, right) => `<div class="qsg-h"><span class="qstag${kind === 'api' ? ' api' : ''}">${kind === 'api' ? 'API' : 'Subscription'}</span>${src ? `<span class="qsg-src">${src}</span>` : ''}<span class="grow"></span><span class="dim">${right}</span></div>`;
 
-// The header of a subscription table: a seat, a window, how full it is, when it opens again.
-const SUB_HEAD = [{ t: 'Seat' }, { t: 'Window' }, { t: 'Used', num: true }, { t: 'Resets' }];
-// The header of an API table: what the row is, what it is worth, and what is left of it.
+// Accounts are horizontal rows; each distinct window gets its own percentage/reset column.
 const API_HEAD = [{ t: 'Item' }, { t: 'Value', num: true }, { t: 'Detail' }];
-
-// One window row of a subscription table: the window, how full it is, when it resets.
-// The value is the label itself -- a percentage -- and there is no bar (owner 2026-12-03).
-const winCells = (w, now) => {
-  if (w.usedPercent == null) {
-    return `<td class="qst-win">${esc(w.name)}</td><td class="qst-val na">${w.unlimited ? '&infin;' : '?'}</td><td class="qst-when">${w.unlimited ? 'unlimited' : 'unknown'}</td>`;
-  }
-  const lvl = qLevel(w.usedPercent);
-  const until = w.resetsAt ? `${when(w.resetsAt * 1000)} <span class="qrel dim">(${rel(w.resetsAt * 1000, now)})</span>` : '';
+const quotaCell = (w, now) => {
+  if (!w) return '<td class="qst-quota na">—</td>';
+  const value = w.usedPercent == null ? (w.unlimited ? '∞' : '?') : `${Math.round(w.usedPercent)}%`;
+  const reset = w.expired ? 'reset' : w.resetsAt ? when(w.resetsAt * 1000) : w.unlimited ? 'unlimited' : 'unknown';
   const tip = w.resetsAt ? `resets in ${rel(w.resetsAt * 1000, now)}` : '';
-  return `<td class="qst-win">${esc(w.name)}</td><td class="qst-val ${lvl}">${Math.round(w.usedPercent)}%</td>`
-    + `<td class="qst-when"${tip ? ` title="${esc(tip)}"` : ''}>${w.expired ? 'reset' : until}</td>`;
+  return `<td class="qst-quota"><strong class="${qLevel(w.usedPercent)}">${value}</strong> <span class="dim" title="${esc(tip)}">${esc(reset)}</span></td>`;
 };
-
-// The seat cell: which seat it is, and whether it is the one in use. The seat name is a value read from the account
-// config (a name, not a word of the interface): data-ui-data says so.
-const seatCell = (a, now, span) => {
-  const mark = a.mark && a.mark.until > now ? a.mark : null;
-  const tip = a.at ? `read ${when(a.at)}` : '';
-  return `<td class="qst-seat" role="rowheader"${span > 1 ? ` rowspan="${span}"` : ''}${tip ? ` title="${esc(tip)}"` : ''}>`
-    + `<span class="qst-name"><i class="qsdot${a.active ? ' on' : ''}"></i><b data-ui-data>${esc(a.label)}</b></span>`
-    + `<span class="qst-state">${a.active ? 'active' : 'standby'}</span></td>`;
-};
-
-// The rows of one seat: a row per window, and the block notice under them when the seat is stopped.
-const acctRows = (a, now) => {
-  const wins = a.windows || [];
-  const mark = a.mark && a.mark.until > now ? a.mark : null;
-  const markRow = mark ? `<tr class="qst-mark"><td colspan="4" title="${esc(mark.reason || '')}">blocked until ${esc(when(mark.until))}</td></tr>` : '';
-  if (!wins.length) {
-    return `<tr>${seatCell(a, now, 1)}<td class="qst-win">-</td><td class="qst-val na">?</td><td class="qst-when">no reading yet</td></tr>${markRow}`;
-  }
-  const rows = wins.map((w, i) => `<tr>${i === 0 ? seatCell(a, now, wins.length) : ''}${winCells(w, now)}</tr>`).join('');
-  return rows + markRow;
-};
-
-// A plan without accounts of its own (Codex, MiniMax): its windows, straight under the subscription group.
-const planRows = (p, now) => {
-  const wins = p.windows || [];
-  const seat = `<td class="qst-seat" role="rowheader"${wins.length > 1 ? ` rowspan="${wins.length}"` : ''}>${esc(p.label || p.plan || '')}</td>`;
-  if (!wins.length) {
-    const why = /login|expired/i.test(p.error || '') ? 'login expired, open the tool once' : (p.error || 'no reading yet');
-    return `<tr>${seat}<td class="qst-win">-</td><td class="qst-val na">?</td><td class="qst-when">${esc(why)}</td></tr>`;
-  }
-  return wins.map((w, i) => `<tr>${i === 0 ? seat : ''}${winCells(w, now)}</tr>`).join('');
-};
-
-// The subscription group of one plan: its accounts (Claude) or its own windows (Codex, MiniMax).
 const subscriptionGroup = (p, now) => {
-  const price = String(p.price || '').replace(/\s*\([^)]*\)\s*$/, '');
-  const accounts = p.accounts?.length ? p.accounts : null;
-  const body = accounts ? accounts.map((a) => acctRows(a, now)).join('') : planRows(p, now);
-  // the plan's own reading source rides the group head now, not a line of its own under the table
-  const src = accounts ? '' : `${esc(p.source || '')}${p.at ? `, read ${esc(when(p.at))}` : ''}${p.stale && p.windows?.length ? ' (not live)' : ''}`;
-  const foot = accounts
-    ? ''
-    : `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;
-  const right = `${esc(PRODUCT[p.plan] || p.label || p.plan)}${price ? ` · ${esc(price)}` : ''}`;
-  return `<div class="qsg">
-    ${groupHead('sub', src, right)}
-    ${table('qst-sub', SUB_HEAD, body)}
-    ${foot}
-  </div>`;
+  const accounts = p.accounts?.length ? p.accounts : [{ label: 'Default', windows: p.windows }];
+  const names = [...new Set(accounts.flatMap((a) => (a.windows || []).map((w) => w.name)))].sort((a, b) => {
+    const order = { '5h': 0, week: 1, month: 2 };
+    return (order[a] ?? 3) - (order[b] ?? 3);
+  });
+  if (!names.length) names.push('Usage');
+  const head = [{ t: 'Account' }, { t: 'Plan' }, { t: 'Status' }, ...names.map((name) => ({ t: `${name} / reset` }))];
+  const rows = accounts.map((a) => {
+    const personal = a.id === 'default';
+    const product = a.planLabel || (p.accounts?.length ? (personal ? 'Max' : 'Team') : PRODUCT[p.plan] || p.label || p.plan);
+    // Never attribute the personal Max fee to a team seat.
+    const price = a.price || (p.accounts?.length ? (personal ? p.price : '') : p.price);
+    const plan = `${product}${price ? ` · ${String(price).replace(/\s*\([^)]*\)\s*$/, '')}` : ''}`;
+    const tip = a.at ? `read ${when(a.at)}` : '';
+    const status = p.accounts?.length ? (a.active ? 'active' : 'standby') : '';
+    const cells = names.map((name) => quotaCell(a.windows?.find((w) => w.name === name), now)).join('');
+    const error = !a.windows?.length ? (p.error || 'no reading yet') : '';
+    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
+  }).join('');
+  const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
+  const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;
+  return `<div class="qsg"><div class="qst-scroll" tabindex="0" role="region" aria-label="Subscription usage" title="${esc(source)}">${table('qst-sub', head, rows)}</div>${foot}</div>`;
 };
 
-// One API org: its name and its monthly limit on a strip of its own, then the money it has spent and the credit it
-// has left. The notes are returned apart: a <div> does not belong inside a <tbody>.
+// One organization per row, keeping money separate from quota percentages.
 const orgRows = (o) => {
-  const has = o.spentUsd != null;
-  // An unknown share of the budget is not a warning: the amount stays plain, not greyed.
-  const lvl = o.usedPercent == null ? 'ok' : qLevel(o.usedPercent);
-  const grp = `<tr class="qst-grp"><td colspan="3"><b data-ui-data>${esc(o.label)}</b>${o.budgetUsd ? `<span class="dim">${usd(o.budgetUsd)} / month</span>` : '<span class="dim">no limit set</span>'}</td></tr>`;
-  const spentRow = has ? `<tr><td class="qst-item">spent</td><td class="qst-val ${lvl}">${usd(o.spentUsd)}</td>`
-    + `<td class="qst-when">${o.leftUsd != null ? (o.leftUsd < 0 ? `${usd(-o.leftUsd)} over` : `${usd(o.leftUsd)} left`) : ''}</td></tr>` : '';
-  const creditRow = o.creditLeftUsd != null ? `<tr><td class="qst-item">credit</td><td class="qst-val ${o.creditLeftUsd <= 0 ? 'crit' : 'ok'}">${usd(o.creditLeftUsd)}</td>`
-    + `<td class="qst-when"${o.creditUsd != null && o.creditAt ? ` title="console showed ${esc(usd(o.creditUsd))} on ${esc(dayText(o.creditAt))}"` : ''}>${o.creditLeftUsd <= 0 ? 'prepaid used up' : 'prepaid left'}</td></tr>` : '';
   const notes = `${o.note ? `<div class="qsfoot">${esc(o.note)}</div>` : ''}${o.error ? `<div class="qsfoot${o.noKey ? '' : ' warn'}">${esc(o.error)}</div>` : ''}`;
-  return { rows: grp + spentRow + creditRow, notes };
+  const rows = `<tr><th scope="row"><b data-ui-data>${esc(o.label)}</b></th><td>${o.budgetUsd != null ? usd(o.budgetUsd) : 'no limit set'}</td><td class="qst-val ${o.usedPercent == null ? 'ok' : qLevel(o.usedPercent)}" title="${esc(o.leftUsd != null ? `${usd(o.leftUsd)} left` : '')}">${usd(o.spentUsd)}</td><td class="qst-val ${o.creditLeftUsd != null && o.creditLeftUsd <= 0 ? 'crit' : 'ok'}" title="${o.creditLeftUsd != null && o.creditLeftUsd <= 0 ? 'prepaid used up' : 'prepaid left'}">${usd(o.creditLeftUsd)}</td></tr>`;
+  return { rows, notes };
 };
 
 // The API group: what the pay-per-token side of this provider cost this month.
@@ -168,7 +125,7 @@ const apiGroup = (apiCredit) => {
   const srcTxt = src ? `${esc(src.source)}${src.refreshedAt ? `, to ${esc(dayText(src.refreshedAt))}` : ''}${src.stale ? ' (not live)' : ''}` : '';
   const built = orgs.map(orgRows);
   const notes = built.map((b) => b.notes).join('');
-  return `<div class="qsg">${groupHead('api', srcTxt, right)}${table('qst-api', API_HEAD, built.map((b) => b.rows).join(''))}`
+  return `<div class="qsg">${groupHead('api', srcTxt, right)}${table('qst-orgs', [{ t: 'Organization' }, { t: 'Budget' }, { t: 'Spent' }, { t: 'Credit left' }], built.map((b) => b.rows).join(''))}`
     + `${notes}${orgs.length > 1 ? `<div class="qsfoot">${usd(total)} spent this month</div>` : ''}</div>`;
 };
 
@@ -213,10 +170,10 @@ const runpodGroup = (runpod) => {
 
 // One provider section: the header folds it (owner 2026-12-03: "each provider collapsible"), so the chip alone answers
 // "how full is this one" without opening it.
-const section = (id, label, dot, body, chip, folded) => `<section class="qsprov${folded ? ' collapsed' : ''}" data-p="${esc(id)}">
+const section = (id, label, dot, body, chip, folded, subscription = false) => `<section class="qsprov${folded ? ' collapsed' : ''}" data-p="${esc(id)}">
     <div class="qsprov-h">
       <button class="qsprov-t" aria-expanded="${folded ? 'false' : 'true'}"><i class="adot ${esc(dot)}"></i><b>${esc(label)}</b></button>
-      <span class="grow"></span>${chip}<span class="qschev" aria-hidden="true">▾</span>
+      ${subscription ? '<span class="qstag">Subscription</span>' : ''}<span class="grow"></span>${chip}<span class="qschev" aria-hidden="true">▾</span>
     </div>
     <div class="qsb">${body}</div>
   </section>`;
@@ -239,7 +196,7 @@ const providerSection = (g, apiCredit, now, folded) => {
   const worst = g.plans.flatMap((p) => (p.accounts?.length ? p.accounts : [{ windows: p.windows }])).flatMap((a) => a.windows || [])
     .reduce((w, x) => Math.max(w, x.usedPercent ?? 0), 0);
   const chip = worst > 0 ? `<span class="qschip ${qLevel(worst)}">${worst >= 100 ? 'full' : `${Math.round(worst)}% used`}</span>` : '';
-  return section(g.id, g.label, g.dot, `${sub}${api}`, chip, folded);
+  return section(g.id, g.label, g.dot, `${sub}${api}`, chip, folded, g.plans.length > 0);
 };
 
 // The whole sheet body: one section per provider, each with a Subscription group and (where there is one) an API group.

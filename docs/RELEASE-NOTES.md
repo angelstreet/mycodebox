@@ -1,7 +1,10 @@
 # mycodebox release notes
 
+
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
+
+- **Compact horizontal usage rows (2026-12-03)** — the wider quota dialog shows one row per account with its own plan, status, and percentage/reset columns. Subscription badges sit beside provider names; duplicate blocked-until lines are removed. API organizations also use one row each. Tables scroll on phones. Account display metadata is preserved without reading login files. Tests: `test/quota-sheet.test.js`, `test/claude-accounts.test.js`.
 
 what changed and why it matters, ending with `· area: <area>`.
 

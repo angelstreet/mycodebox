@@ -254,3 +254,17 @@ test('view: three accounts each read from their own rate file, the active one fl
     assert.equal(v.accounts[2].mark, null);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+
+test('account display metadata survives view and subsequent config saves', async () => {
+  const dir = await makeTmpAsync('account-display-');
+  const file = join(dir, 'accounts.json');
+  await writeFile(file, JSON.stringify({ accounts: [{ id: 'default', email: 'person@example.test', planLabel: 'Max', price: '200 EUR/month' }, { id: 'team', email: 'seat@example.test', planLabel: 'Team' }] }));
+  const service = createClaudeAccounts({ file, stateDir: dir, home: dir, now: () => NOW });
+  assert.equal(service.view().accounts[0].email, 'person@example.test');
+  assert.equal(service.view().accounts[1].planLabel, 'Team');
+  await service.add({ id: 'another' });
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(saved.accounts[0].price, '200 EUR/month');
+  assert.equal(saved.accounts[1].email, 'seat@example.test');
+});

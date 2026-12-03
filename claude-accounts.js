@@ -61,6 +61,11 @@ export function rateFile(stateDir, id) {
   return join(stateDir, id === DEFAULT_ID ? 'claude-rate-limits.json' : `claude-rate-limits.${id}.json`);
 }
 
+// Display metadata is configured explicitly; never read login files for UI labels.
+const accountDetails = (a) => Object.fromEntries(['email', 'planLabel', 'price']
+  .filter((key) => typeof a[key] === 'string' && a[key].trim())
+  .map((key) => [key, a[key].trim().slice(0, 160)]));
+
 // A clean config: the default account first unless listed, valid unique ids, absolute config dirs.
 export function normalize(raw, home = homedir()) {
   const cfg = raw && typeof raw === 'object' ? raw : {};
@@ -71,7 +76,7 @@ export function normalize(raw, home = homedir()) {
     if (!ID_RE.test(id) || seen.has(id)) continue;
     seen.add(id);
     const configDir = id === DEFAULT_ID ? null : (a.configDir ? resolve(expandHome(String(a.configDir), home)) : join(home, '.claude-accounts', id));
-    accounts.push({ id, label: String(a.label || id).slice(0, 80), configDir });
+    accounts.push({ id, label: String(a.label || id).slice(0, 80), configDir, ...accountDetails(a) });
   }
   if (!seen.has(DEFAULT_ID)) accounts.unshift({ id: DEFAULT_ID, label: 'Default (~/.claude)', configDir: null });
   const marks = {};
@@ -246,7 +251,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
     return cfg;
   };
   async function save() {
-    const out = { ...cfg, accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, ...(a.configDir ? { configDir: a.configDir } : {}) })) };
+    const out = { ...cfg, accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), ...(a.configDir ? { configDir: a.configDir } : {}) })) };
     await fs.mkdir(dirname(file), { recursive: true });
     const tmp = `${file}.tmp.${process.pid}`;
     await fs.writeFile(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
@@ -320,7 +325,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       const c = load();
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
-        accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, configDir: a.configDir, active: a.id === c.active,
+        accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
           windows: readings[a.id]?.windows || [], at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null, ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },
