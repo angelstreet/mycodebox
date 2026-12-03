@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The fast check waits as long as the restart does (owner, 2026-12-03)** — the deploy restarts the service, and the restart waits up to 40 min for a running lane test; a check that gave up after a minute and a half would have called a busy box a red. The wait for the merged commit is now 10 min (the happy path is still seconds), and a service that still runs another commit after it says so. Code: `scripts/lane_fast_check.js` (`waitForLive`); test: `test/lane-fast-check.test.js` · area: harness
+
 - **The fast check also waits for the live service to run the merged commit (owner, 2026-12-03)** — the deploy restarts the service, so a check that ran before the restart would have looked at the old code and called it a pass. The check now waits for `GET /api/health` to report a running commit that holds the merged one (the ancestry rule of `restart-check.js`) and gives up with the reason when the service runs another branch. Code: `scripts/lane_fast_check.js` (`waitForLive`, `holds`); tests: `test/lane-fast-check.test.js` · area: harness
 
 - **Client scripts are version 25 (2026-12-03, suggestion 4)** — the `integrate` help says a returned request can be cancelled too (the lane allows it since suggestion 4). Run `integrate self-update` on a Mac. Code: `scripts/integrate`, `scripts/found-bug` · area: lane
