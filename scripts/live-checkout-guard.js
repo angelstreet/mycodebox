@@ -7,6 +7,90 @@ import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, isAbsolute } from 'node:path';
 
+// ---- writes into the live checkout ----
+// 2026-12-03: a session edited the files of the live dashboard checkout by mistake. The change then had to be extracted into a patch,
+// applied in a worktree and reverted in the live checkout, and the revert caught another session's uncommitted change: hours lost on
+// the untangle, not on the change. The rules below refuse the write itself (the branch-switch rule above only caught a checkout).
+// The live checkout serves the running dashboard: a half-written file there breaks it and blocks the deploys.
+
+// The commands that write a file, and which of their arguments is the path they write.
+const WRITES = { tee: 'all', touch: 'all', truncate: 'all', mkdir: 'all', rm: 'all', patch: 'all', cp: 'last', mv: 'last', install: 'last', ln: 'last' };
+// `sed -i`, `perl -i` and `dd of=` write in place.
+const INPLACE = /^-i(.+)?$/;
+
+const homeOf = (home) => String(home || homedir());
+const expandHome = (p, home) => String(p).replace(/^~(?=\/|$)/, home);
+const inside = (root, p) => { if (!root || !p) return false; const a = resolve(p); return a === root || a.startsWith(root + '/'); };
+
+// A path inside the live checkout. `cwd` resolves a relative path (a shell command); an absolute path stands on its own.
+export function liveCheckoutPath(paths, { live = '', cwd = '', home = homedir() } = {}) {
+  if (!live) return null;
+  const L = resolve(expandHome(live, homeOf(home)));
+  for (const raw of paths || []) {
+    const s = String(raw ?? '').trim().replace(/^['"]|['"]$/g, '');
+    if (!s || s === '-' || s === '/dev/null' || s.startsWith('$')) continue;
+    const e = expandHome(s, homeOf(home));
+    const abs = isAbsolute(e) ? resolve(e) : (cwd ? resolve(cwd, e) : null);
+    if (abs && inside(L, abs)) return s;
+  }
+  return null;
+}
+
+// The write commands of a shell line and the paths they write, with the folder the command would run in.
+// -> [{ bin, path, dir }] (best effort: a script's own writes are not followed)
+export function writeTargets(text, { cwd = '', home = homedir() } = {}) {
+  const out = [];
+  let dir = cwd ? resolve(cwd) : null;
+  for (const seg of shellSegments(String(text || ''))) {
+    const [bin, ...args] = seg.words;
+    if (bin === 'cd' || bin === 'pushd') {
+      const t = args.filter((x) => x !== '--' && !/^-[LPe@]+$/.test(x))[0];
+      if (t) { const e = expandHome(t, homeOf(home)); const a = isAbsolute(e) ? resolve(e) : (dir ? resolve(dir, e) : null); if (a) dir = a; }
+      continue;
+    }
+    if (!bin) continue;
+    // a redirect in this segment: `> file` / `>> file` (a descriptor or `>&1` is not a file)
+    for (let i = 0; i < args.length; i++) {
+      if (/^\d*>>?$/.test(args[i]) && args[i + 1]) out.push({ bin: '>', path: args[i + 1], dir });
+    }
+    const name = bin.split('/').pop();
+    if (name === 'sed' || name === 'perl') {
+      const i = args.findIndex((x) => INPLACE.test(x));
+      if (i < 0) continue;
+      // the script is the first argument that is not an option; the files come after it
+      const k = args.findIndex((x, j) => j > i && !x.startsWith('-'));
+      if (k < 0) continue;
+      for (const f of args.slice(k + 1)) if (f && !f.startsWith('-')) out.push({ bin: name, path: f, dir });
+      continue;
+    }
+    if (name === 'dd') {
+      const of = args.find((x) => x.startsWith('of='));
+      if (of) out.push({ bin: name, path: of.slice(3), dir });
+      continue;
+    }
+    const which = WRITES[name];
+    if (!which) continue;
+    const paths = args.filter((x) => x && !x.startsWith('-') && !/^\d*[<>]/.test(x) && x !== '--');
+    if (!paths.length) continue;
+    if (which === 'all') for (const p of paths) out.push({ bin: name, path: p, dir });
+    else out.push({ bin: name, path: paths[paths.length - 1], dir });
+  }
+  // a redirect: > file / >> file (the write is the target after the sign)
+  return out;
+}
+
+// A write whose target is inside the live checkout. -> the refused command (text) | null
+export function liveCheckoutWrite(text, { cwd = '', live = '', home = homedir() } = {}) {
+  if (!live) return null;
+  const L = resolve(expandHome(live, homeOf(home)));
+  for (const t of writeTargets(text, { cwd, home })) {
+    const e = expandHome(t.path, homeOf(home));
+    const abs = isAbsolute(e) ? resolve(e) : (t.dir ? resolve(t.dir, e) : null);
+    if (abs && inside(L, abs)) return text;
+  }
+  return null;
+}
+
 // Quote-aware split into simple commands, each with the operator that follows it. A single-quoted `$` is kept as \0: never expanded.
 export function shellSegments(cmd) {
   const out = [];

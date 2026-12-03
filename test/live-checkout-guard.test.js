@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { liveCheckoutSwitch } from '../scripts/live-checkout-guard.js';
-import { guardCommand } from '../scripts/session-guard-hook.js';
+import { liveCheckoutSwitch, liveCheckoutPath, liveCheckoutWrite } from '../scripts/live-checkout-guard.js';
+import { guardCommand, guardToolPath } from '../scripts/session-guard-hook.js';
 
 const live = '/home/u/ghosty-sessions', wt = '/home/u/wt-a';
 const there = new Set([live, `${live}/.git`, `${live}/public`, wt, `${wt}/.git`, '/home/u']);
@@ -50,4 +50,64 @@ test('the installed hook refuses the call, taking the folder from the hook input
   };
   assert.match(call('git switch some-branch'), /"permissionDecision":"deny".*live-checkout/);
   assert.equal(call('git status'), '');
+});
+
+// ---- a write into the live checkout (2026-12-03) ----
+test('a write into the live checkout is refused: a file tool target, a shell write, a redirect', () => {
+  const w = (paths, cwd = live) => liveCheckoutPath(paths, { cwd, live, home: '/home/u' });
+  assert.equal(w([`${live}/server.js`]), `${live}/server.js`);
+  assert.equal(w([`${live}/public/app.js`]), `${live}/public/app.js`);
+  assert.equal(w(['server.js'], `${live}/public`), 'server.js');   // relative to the folder the command runs in
+  assert.equal(w([`${live}-other/x.js`]), null, 'a folder that only starts with the same letters');
+  assert.equal(w([`${wt}/server.js`]), null, 'a worktree');
+  assert.equal(w(['/tmp/x.js']), null);
+  assert.equal(w([]), null);
+  assert.equal(w([`${live}/server.js`], ''), `${live}/server.js`, 'an absolute path stands on its own');
+
+  const c = (cmd, cwd = live) => liveCheckoutWrite(cmd, { cwd, live, home: '/home/u' });
+  assert.ok(c(`sed -i 's/a/b/' ${live}/server.js`));
+  assert.ok(c(`sed -i 's/a/b/' server.js`));
+  assert.ok(c(`tee ${live}/public/style.css`));
+  assert.ok(c(`echo x > ${live}/notes.md`));
+  assert.ok(c(`cp /tmp/a ${live}/a`));
+  assert.ok(c(`touch ${live}/a`));
+  assert.ok(c(`cd ${live} && rm -rf public`));
+  assert.ok(c(`cd ${live} && echo x > notes.md`), 'a relative write after a cd into the live checkout');
+  assert.ok(c(`cd ${live}/public && echo x > app.js`));
+  assert.ok(c(`cd /home/u/gone; sed -i s/a/b/ ${live}/x.js`));
+  assert.ok(c(`echo x >> ${live}/log.txt`));
+});
+
+test('the writes that belong elsewhere pass: a worktree, /tmp, a read, the lane rollback', () => {
+  const c = (cmd, cwd = live) => liveCheckoutWrite(cmd, { cwd, live, home: '/home/u' });
+  for (const cmd of [
+    `sed -i 's/a/b/' ${wt}/server.js`, `echo x > /tmp/a.md`, 'cat server.js', 'git status', 'git log --oneline',
+    `git -C ${live} checkout --detach 0dd812fb6ae7 && cd ${live} && scripts/safe-restart.sh`,
+    'git checkout -- server.js', `cd ${wt} && sed -i s/a/b/ server.js`, 'npm test -- test/a.test.js',
+    'cmd 2>&1', 'echo done >&2',
+  ]) assert.equal(c(cmd), null, cmd);
+  assert.equal(c('echo x > notes.md', wt), null, 'a relative write outside the live checkout');
+});
+
+test('guardCommand and the file tools: a write in the live checkout is refused, a read is not', () => {
+  const root = '/nowhere-live';
+  assert.equal(guardCommand(`sed -i s/a/b/ ${root}/server.js`, { cwd: root, live: root }).rule, 'live-checkout-write');
+  assert.equal(guardCommand(`sed -i s/a/b/ ${root}/server.js`, { cwd: root, live: root, override: 'live-checkout-write' }), null, 'its own override turns it off');
+  assert.equal(guardCommand(`sed -i s/a/b/ ${root}/server.js`, { cwd: root, live: root, override: 'live-checkout' }).rule, 'live-checkout-write', 'the switch rule has its own name');
+  assert.equal(guardToolPath([`${root}/server.js`], { cwd: root, live: root, tool: 'Edit' }).rule, 'live-checkout-write');
+  assert.equal(guardToolPath([`${root}/server.js`], { cwd: root, live: root, tool: 'Read' }), null, 'a read is not a write');
+  assert.equal(guardToolPath([`${root}/server.js`], { cwd: root, live: root }).rule, 'live-checkout-write', 'no tool name: fail safe');
+});
+
+test('the installed hook refuses a write into the live checkout, from a file tool and from a command', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const call = (input) => {
+    const env = { ...process.env, GHOSTY_LIVE_CHECKOUT: root };
+    delete env.GHOSTY_GUARD_OVERRIDE;
+    return spawnSync(process.execPath, [join(root, 'scripts', 'session-guard-hook.js')], { input: JSON.stringify(input), encoding: 'utf8', env }).stdout;
+  };
+  assert.match(call({ cwd: root, tool_name: 'Edit', tool_input: { file_path: join(root, 'server.js') } }), /"permissionDecision":"deny".*live-checkout-write/);
+  assert.match(call({ cwd: root, tool_name: 'Bash', tool_input: { command: `echo x > ${join(root, 'notes.md')}` } }), /"permissionDecision":"deny".*live-checkout-write/);
+  assert.equal(call({ cwd: root, tool_name: 'Read', tool_input: { file_path: join(root, 'server.js') } }), '');
+  assert.equal(call({ cwd: root, tool_name: 'Edit', tool_input: { file_path: '/tmp/other.js' } }), '');
 });
