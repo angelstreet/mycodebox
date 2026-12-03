@@ -1370,6 +1370,7 @@ without picking it. Starred projects are listed first, then recently used ones, 
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
 **cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
+**free** (OpenCode only) is a tick box under the models, unticked by default; ticked, the list keeps only the `:free` models. An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, nemotron-3.5-super-vl), while a text-only one (glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
