@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Usage — mycodebox mockup</title>
+<style>
+:root{color-scheme:dark;--bg:#191919;--bg-2:#1f1f1f;--bg-3:#2b2b2a;--line:#3a3a38;--ink:#e8e6e1;--dim:#9a978f;--ok:#6ed1a0;--warn:#f5b942;--crit:#ef6a52}
+*{box-sizing:border-box}body{margin:0;padding:20px 16px 48px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}main{max-width:860px;margin:0 auto}h1{font-size:20px;margin:0 0 16px}.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg-2)}table{border-collapse:collapse;width:100%;min-width:650px}th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child th,tr:last-child td{border-bottom:0}thead th{font-size:12px;font-weight:600;color:var(--dim);background:var(--bg-3)}tbody th{font-weight:600}.cell{min-width:0}.cell b{font-variant-numeric:tabular-nums}.metric{display:flex;align-items:center;gap:8px}.bar{height:5px;flex:1;border-radius:3px;background:var(--bg-3);overflow:hidden}.bar i{display:block;height:100%;border-radius:3px}.ok i{background:var(--ok)}.warn i{background:var(--warn)}.crit i{background:var(--crit)}.ok b{color:var(--ok)}.warn b{color:var(--warn)}.crit b{color:var(--crit)}.rs{font-size:11.5px;color:var(--dim)}.na{color:var(--dim)}.num{font-variant-numeric:tabular-nums;font-weight:600}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}.dot.on{background:var(--ok)}.dot.out{background:var(--crit)}
+</style>
+<main>
+<h1>Usage</h1>
+<div class="scroll"><table>
+<thead><tr><th>Account</th><th>5h</th><th>Week</th><th>Month</th></tr></thead>
+<tbody>
+<tr><th scope="row"><i class="dot on"></i>Claude Max<small>200 max</small></th><td class="cell ok"><div class="metric"><b>42%</b><div class="bar"><i style="width:42%"></i></div></div><div class="rs">used per window, reset 18:00</div></td><td class="cell warn"><div class="metric"><b>71%</b><div class="bar"><i style="width:71%"></i></div></div><div class="rs">used per window, reset Mon</div></td><td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot on"></i>Claude Team 1</th><td class="cell ok"><div class="metric"><b>18%</b><div class="bar"><i style="width:18%"></i></div></div><div class="rs">used per window, reset 17:30</div></td><td class="cell ok"><div class="metric"><b>35%</b><div class="bar"><i style="width:35%"></i></div></div><div class="rs">used per window, reset Sat</div></td><td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot out"></i>Claude Team 2</th><td class="cell crit"><div class="metric"><b>100%</b><div class="bar"><i style="width:100%"></i></div></div><div class="rs">used per window, reset 16:40</div></td><td class="cell crit"><div class="metric"><b>93%</b><div class="bar"><i style="width:93%"></i></div></div><div class="rs">used per window, reset Sun</div></td><td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot on"></i>OpenCode Go</th><td class="cell ok"><div class="metric"><b>18%</b><div class="bar"><i style="width:18%"></i></div></div><div class="rs">used per window, reset 17:30</div></td><td class="cell ok"><div class="metric"><b>35%</b><div class="bar"><i style="width:35%"></i></div></div><div class="rs">used per window, reset Sat</div></td><td class="cell ok"><div class="metric"><b>52%</b><div class="bar"><i style="width:52%"></i></div></div><div class="rs">used per window, reset 1 Jan</div></td></tr>
+<tr><th scope="row"><i class="dot on"></i>ChatGPT Plus</th><td class="cell ok"><div class="metric"><b>9%</b><div class="bar"><i style="width:9%"></i></div></div><div class="rs">used per window, reset 19:10</div></td><td class="cell ok"><div class="metric"><b>27%</b><div class="bar"><i style="width:27%"></i></div></div><div class="rs">used per window, reset Fri</div></td><td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot on"></i>MiniMax</th><td class="cell ok"><div class="metric"><b>31%</b><div class="bar"><i style="width:31%"></i></div></div><div class="rs">used per window, reset 17:55</div></td><td class="na">—</td><td class="na">—</td></tr>
+<tr><th scope="row">RunPod</th><td class="num">$18.60 left</td><td class="na">—</td><td class="na">—</td></tr>
+<tr><th scope="row">OpenRouter</th><td class="num">$1.80 credit left</td><td class="num">$8.20 spent</td><td class="na">—</td></tr>
+</tbody></table></div>
+</main>
+</html>
