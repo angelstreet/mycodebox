@@ -7,6 +7,13 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Today's provider breakdown names OpenCode (owner, 2026-12-03)** — the "Today" tab's per-model entries carried
+  no agent, so the usage view had to guess the provider from the model name; an OpenCode model (`opencode/…`,
+  `openrouter/…`) has no name it can guess, and its tokens landed in "Other" next to Anthropic, OpenAI and
+  MiniMax. The tailer now writes the agent into today's per-model entries, like the 14-day window's, so
+  OpenCode's own row (its flat monthly fee, a dash and never `$0`) stands where it belongs. Code:
+  `usage/ingest.js`; test: `test/usage.test.js` · area: usage
+
 - **New session leaves the name empty and fills one only on create (owner, 2026-12-03)** — the dialog pre-filled the name with the project's folder (you saw `ghosty-sessions`), so a session was often named after the checkout you happened to have picked. The field now stays empty: a name you type wins, and only when you press **create** with it empty is one made — from the first message when there is one, otherwise from the project's folder — with a `-2` when that name is taken. The box placeholder still says where the name will come from. Code: `public/app.js` · area: dashboard
 
 - **The session rows keep the token column's space, and OpenCode reads like the other monthly plans (owner, 2026-12-03)** — a session with no token usage left a hole in its row, so the elapsed times and the token counts did not line up from one row to the next; the chip's slot now keeps its width even when the figure is missing, in the sidebar list and in the board rows alike. OpenCode Go is a flat monthly plan like the others (Claude Max, ChatGPT Plus, MiniMax Token Plan), so the usage sheets now name it — "OpenCode" in the provider breakdown instead of a raw id — and the docs list it with the other monthly subscriptions. A model with no list price shows a dash, never `$0`. Code: `public/style.css`, `public/usage.js`, `public/usage-view.js`, `public/app.js`; tests: `test/session-token-chip.test.js`, `test/opencode-provider-label.test.js` · area: usage

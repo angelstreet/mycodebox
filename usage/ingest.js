@@ -308,8 +308,10 @@ export function buildSummary(records, now, days = 14) {
     perDay: Object.fromEntries([...by.day].sort().map(([k, v]) => [k, round(v)])),
     // per day, per model: { total tokens, cost (null-ish 0 when unpriced), unpriced } for the usage view's token chart
     perDayModel: Object.fromEntries([...by.dayModel].sort().map(([d, m]) => [d, Object.fromEntries([...m].map(([k, v]) => [k, { total: v.total, cost: Math.round(v.cost * 1e6) / 1e6, unpriced: v.unpriced }]))])),
-    // today = the UTC day's totals, per agent / project / model (the usage view's "Today" tab)
-    today: { day: today, total: round(tdy.total), perAgent: obj(tdy.agent), perProject: obj(tdy.project), perModel: obj(tdy.model) },
+    // today = the UTC day's totals, per agent / project / model (the usage view's "Today" tab).
+    // The per-model entries carry the agent too, like the window's: without it the usage view has to guess
+    // the provider from the model name, and an OpenCode model (opencode/…, openrouter/…) would fall into "Other".
+    today: { day: today, total: round(tdy.total), perAgent: obj(tdy.agent), perProject: obj(tdy.project), perModel: Object.fromEntries(Object.entries(obj(tdy.model)).map(([k, v]) => [k, { ...v, agent: modelAgent.get(k) }])) },
     // per session: 14-day totals + activeHours (5-minute slots with a record), `today` (null when idle today; rate = cost
     // per active hour, null when unpriced) and `days` (day -> {cost, total, unpriced}, for the per-session history)
     perSession: [...by.session.values()].map(({ today: t, days: dm, slots, models, first, last, ...rest }) => ({

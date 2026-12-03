@@ -1971,7 +1971,8 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
 - **State**: `~/.local/state/ghosty/usage-offsets.json` (byte offsets), `usage-ledger.jsonl` (one compact
   record per turn; compacted by id at tailer start, rows older than `BACKFILL_DAYS` kept since round 6b), `usage-summary.json` (rewritten every minute: totals per session / project / agent / model /
   day for the last 14 days, plus `outliers` = sessions whose cost per active hour today is over 3x their
-  project's median; rule in `buildSummary()`), a `today` block (totals / agent / project / model for the UTC day)
+  project's median; rule in `buildSummary()`), a `today` block (totals / agent / project / model for the UTC day,
+  each model with its agent, like the window's)
   and per session `today`, `days`, `activeHours` for the usage view.
 - **Session history** (`session-history.js`, `history-view.js`): `$GHOSTY_STATE_DIR/session-history.jsonl`, append-only,
   one JSON object per line, `schema_version: 1`; a torn or invalid last line is skipped on read.
