@@ -87,7 +87,7 @@ test('the handover prompt has one merge rule: ship through integrate request, ne
   assert.match(p, /force-push or history rewrites/);
 });
 
-// goal first, verification last (owner 2026-11-11, docs/GOAL-RULE.md)
+// goal first, verification last (owner 2026-11-11, docs/GOAL.md)
 test('cbsession: a handover / prompt file with no checkable Done-when line is refused (exit 2); -D, -A and a -t one-liner start', () => {
   const bare = path.join(home, 'bare.md'); fs.writeFileSync(bare, '# bare\nGoal: do it.\n');
   let r = run('-x', '-n', 'cbg-1', '-d', work, '-H', bare);

@@ -228,16 +228,16 @@ test('done-check (J): done while a lane request is open is told it is waiting (l
   assert.equal(live.sent.length, 1); assert.match(live.sent[0][1], /your STATUS says done, but the harness sees integration int-1a1cc7e0de12c0e88: that is waiting, not done/);
 });
 
-test('the goal-first / verification-last rule (docs/GOAL-RULE.md) is verbatim in AGENTS.md, the cbsession preamble, the MAC-HOOK snippet and REFERENCE', async () => {
+test('the goal-first / verification-last rule (docs/GOAL.md) is verbatim in AGENTS.md, the cbsession preamble, the MAC-HOOK snippet and REFERENCE', async () => {
   const { readFileSync } = await import('node:fs');
   const ROOT = join(import.meta.dirname, '..');
   const norm = (x) => x.replace(/\s+/g, ' ').trim();
-  const rule = norm(readFileSync(join(ROOT, 'docs/GOAL-RULE.md'), 'utf8'));
+  const rule = norm(readFileSync(join(ROOT, 'docs/GOAL.md'), 'utf8').split('## The task rule (every session)')[1].replace(/^[\s\S]*?Keep it last in this file\.\n/, ''));
   assert.match(rule, /Time box/); assert.match(rule, /Verification:/);
   for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(rule), f);
 });
 
-// goal first, verification last: Verification block per stored Done-when line, time box (docs/GOAL-RULE.md)
+// goal first, verification last: Verification block per stored Done-when line, time box (docs/GOAL.md)
 import { readFileSync } from 'node:fs';
 import { verificationRowsOf, verificationOf, verificationMessage, timeBoxOf, timeBoxWakeMessage } from '../status-honesty.js';
 const PARTS = ['merged and deployed', 'bug-1 resolved', 'replay: 26 caught'];

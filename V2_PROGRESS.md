@@ -235,7 +235,7 @@ Base: `origin/main` 44bf60d (round 7 merged), merged up to 6801705. Spec: `.v2/r
 
 | Item | Scope | Owner (model) | State | Result |
 |---|---|---|---|---|
-| R8-1 | `docs/GOALS.md` (G1, G2, existing goals with status), README + index links, OWNER_DECISIONS §15, AGENTS / CONTRACT / INSTALL / REFERENCE floors | coordinator | DONE | 5f86eb1 era docs, 5477a67, 8e9a8f8, 313cdb7 |
+| R8-1 | `docs/GOAL.md` (G1, G2, existing goals with status), README + index links, OWNER_DECISIONS §15, AGENTS / CONTRACT / INSTALL / REFERENCE floors | coordinator | DONE | 5f86eb1 era docs, 5477a67, 8e9a8f8, 313cdb7 |
 | R8-2 | G1: topic split {merge, push, deploy, hard}, push / deploy evaluations (`decide-policy.js`), menu_recommended default + `autonomyVersion` migration, `manager-decisions.jsonl`, Decided for you (`decided.js`, view, revert, daily digest), `merge-eval.js --kind` | Sonnet / Opus + Fable review | DONE (4 review rounds; Fable APPROVE) | d01c807, 9cc92ab, e5f8a69, 11942d4, 61da88f, 7a60af6, 38aae6c |
 | R8-3 | G2: voice audit + `docs/VOICE.md`, `voice.js` queue / answer / digest, voice mode page (Media Session, Wake Lock), notification actions | Sonnet / Opus review | DONE | 5904a8c, 391c28d |
 | R8-4 | mm-manager manual (ops repo) | coordinator | DONE, local branch `mm-r8-autonomy` (not pushed) | 7ebfabd9a |

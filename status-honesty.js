@@ -312,7 +312,7 @@ export function failedHonestyMessage(f) {
     + '`STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what the investigation found, with its evidence> · plan: <next approach, who does it, what it needs>`. One push only.';
 }
 
-// ---- goal first, verification last (owner, 2026-11-11, docs/GOAL-RULE.md) ----
+// ---- goal first, verification last (owner, 2026-11-11, docs/GOAL.md) ----
 // Time box: `Time box: 2 h` / `90 min` / `6h` -> ms, or null. A bare number is hours.
 export function timeBoxOf(prompt) {
   const m = /^\s*(?:[*_#>\s-]*)time[ -]?box\s*[:=]\s*~?(\d+(?:[.,]\d+)?)\s*(h(?:ours?|rs?)?|min(?:utes?)?|m)?\b/im.exec(String(prompt || ''));

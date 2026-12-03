@@ -240,7 +240,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
         }
       } catch (e) { console.error('[remote] stop state', e.message); }
     }
-    // Goal first, verification last (docs/GOAL-RULE.md): a done line needs a `Verification:` block with one row per stored Done-when line, every row pass
+    // Goal first, verification last (docs/GOAL.md): a done line needs a `Verification:` block with one row per stored Done-when line, every row pass
     // (rows journalled to verification.jsonl); a Mac session past its time box is told once at its next stop (dry: journal only).
     let verified = false;
     if (goals && !v.stop_hook_active && checksOn(name)) {
