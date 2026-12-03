@@ -55,7 +55,7 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$log"; box; done
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   await sleep(1500);
   const post = (body, agent, { origin = url, path = '/api/send/box' } = {}) => new Promise((done, fail) => {
     const r = request(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}), 'user-agent': agent } }, (res) => {

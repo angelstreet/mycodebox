@@ -94,7 +94,7 @@ async function boot(w, { v2 = true, extra = {} } = {}) {
     const r = await fetch(`${base}${p}`, { method, headers: { origin: base, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   const s = { child, port, api, exited, log: () => log.split('\n').filter((l) => !/listSessions|^\s*$/.test(l)).join('\n') };
   if (v2) s.status = await until(async () => { const r = await api('GET', '/api/v2/ops/status'); return ['running', 'refused'].includes(r.body?.status?.state) && r.body.status; }, 20_000, () => log);
   return s;

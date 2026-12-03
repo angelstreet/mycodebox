@@ -60,7 +60,7 @@ async function boot(unified) {
     const r = await fetch(`${base}${p}`, { method, headers: { ...dashboardHeaders(base), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   return { api, state, log: () => log };
 }
 

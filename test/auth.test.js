@@ -46,7 +46,7 @@ test('server: login, gate, CSRF, rate limit, permissions, redaction; existing ro
       TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem') } });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`, origin = base;
-  await waitServer(base, () => log);
+  await waitServer(base, () => log, { child });
   const token = execFileSync(process.execPath, ['scripts/owner-token.js'], { cwd: ROOT, env: { ...process.env, GHOSTY_STATE_DIR: state }, encoding: 'utf8' }).trim();
   assert.match(token, /^[0-9a-f]{64}$/);
   assert.equal(fs.statSync(path.join(state, 'secrets', 'owner-token')).mode & 0o777, 0o600);

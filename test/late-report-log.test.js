@@ -32,7 +32,7 @@ test('server: each late report is logged as applied or ignored with the reason, 
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const token = readFileSync(join(state, 'reporter.token'), 'utf8').trim();
   const send = async (event, extra) => {
     const r = await fetch(`${url}/api/reporter/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': token },

@@ -129,7 +129,7 @@ test('server: the sweep runs at start; restarts repeat no reminder and no backlo
     const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     cleanups.push(() => child.kill('SIGKILL'));
     let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-    await waitServer(url, () => log);
+    await waitServer(url, () => log, { child });
     return { log: () => log, stop: () => new Promise((r) => { child.once('exit', r); child.kill('SIGKILL'); }) };
   }
   const want = ['suggestion-orphan:gone-session:2', 'suggestion-orphan:mac:demo:1', 'suggestion-undelivered:mac:demo'];

@@ -394,6 +394,16 @@ async function runNode(root, files, env, tmp, cut) {
   return code;
 }
 
+// suggestion 16 (2026-12-03): a checkout without its packages (a worktree made by hand, not by cbsession) failed every server
+// test on "Cannot find package 'ws'", one by one, which read like real failures. The run stops first with the fix instead.
+// A package counts when node_modules/<name>/package.json is there (a dangling symlink to another checkout's does not).
+export function missingPackages(root) {
+  let pkg; try { pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return []; }
+  return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((n) => !existsSync(path.join(root, 'node_modules', n, 'package.json')));
+}
+export const missingLine = (root, names) => `test-run: packages not installed in ${root} (${names.join(', ')}): run \`npm ci\` there first `
+  + "(never symlink another checkout's node_modules: npm ci empties the link's target); no test was run";
+
 async function main() {
   const cut = readerGone([process.stdout, process.stderr]);
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -416,6 +426,8 @@ async function main() {
   const scope = `${files.length} of ${all.length} test files (${why})${plugins.length ? ` + plugin tests of ${plugins.join(', ')}` : ''}`;
   console.log(`test-run: ${scope}`);
   if (!files.length && !plugins.length) return 0;
+  const missing = missingPackages(root);
+  if (missing.length) { console.log(missingLine(root, missing)); return 1; }
   // not handed on: a run started from inside a test is not the lane's turn
   const { TEST_LANE, TEST_ALSO, ...env } = process.env;
   const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};

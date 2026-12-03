@@ -27,7 +27,7 @@ async function serve(extra) {
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(child);
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await waitServer(url, () => log);
+  await waitServer(url, () => log, { child });
   const put = (agent, body) => fetch(`${url}/api/layout`, { method: 'PUT', headers: { 'content-type': 'application/json', 'user-agent': agent }, body: JSON.stringify(body) });
   const favs = async () => (await (await fetch(`${url}/api/layout`, { headers: { 'user-agent': HEADLESS } })).json()).favDirs;
   return { put, favs, file: join(state, 'layout.json') };

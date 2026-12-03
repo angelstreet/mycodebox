@@ -37,3 +37,19 @@ test('waitServer: a missing node_modules gets the npm ci hint; a present one doe
 test('waitServer: a slow server is still waited for (no crash line, no early failure)', async () => {
   await assert.rejects(waitServer(`http://127.0.0.1:${await freePort()}`, () => 'booting...\n', { timeoutMs: 400 }), /server did not start after \d+ ms \(limit 400 ms\)/);
 });
+
+// suggestion 17 (2026-12-03): with { child }, a server that exits with no crash line fails the wait at once
+test('waitServer: a server that exits quietly (exit 3, no crash line) fails the wait in seconds with its code and log', async () => {
+  const child = spawn(process.execPath, ['-e', "console.error('port taken'); process.exit(3)"], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+  const t0 = Date.now();
+  await assert.rejects(waitServer(`http://127.0.0.1:${await freePort()}`, () => log, { timeoutMs: 30000, child }),
+    (e) => /server exited \(code 3\) before it answered/.test(e.message) && /port taken/.test(e.message));
+  assert.ok(Date.now() - t0 < 10000, `waited ${Date.now() - t0} ms`);
+});
+
+test('waitServer: a server killed by a signal names the signal', async () => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  setTimeout(() => child.kill('SIGKILL'), 200);
+  await assert.rejects(waitServer(`http://127.0.0.1:${await freePort()}`, () => '', { timeoutMs: 30000, child }), /server exited \(signal SIGKILL\)/);
+});
