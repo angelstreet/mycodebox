@@ -5,6 +5,7 @@ The release note of this repo (owner 2026-11-13). Every merged code change (not 
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+- **A Codex stop is no longer missed, and the lane heals a live checkout left on another branch (owner, 2026-12-03)** — a newer Codex ends a turn with `Worked for 7s • 17:33` (no rule) and its input box hid the `STATUS` line, so a `STATUS: needs-manager` row stayed idle and the manager was never woken (link2 waited for ever). The turn marker now matches without the rule and the box is cut before the hand-over check. The deploy self-heal also puts a clean live checkout back on main when it sits on another branch whose tip is already in main (it used to heal only a detached HEAD), so a session that switches the live checkout no longer makes every deploy refuse.
 - A session that deploys itself is now messaged when the dashboard restart is confirmed (first "live" mark), so it runs its live check and finishes instead of sitting on `STATUS: waiting: dashboard restart`; the restart text tells it not to wait.
 
 - **A held approval reaches the manager faster (owner, 2026-12-03)** — merges touching lane, guard, auth or CI files wait for a manager approval (6 today, one 45+ min). The first ask is now `high` priority, and the reminders come after 2 min, then every 5 min (was 5 then 15). The approval gate itself is unchanged: nothing is approved by a reminder.

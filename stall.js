@@ -70,7 +70,7 @@ const RULE_LINE = /^\s*[─━]{4,}/;
 const PROMPT_GLYPH = /^\s*[❯›>]\s?/;
 // A narrow pane wraps a line's last char or two onto its own row ("e", "…", "─"): not content.
 const FRAGMENT = /^\s*(?:[…─━,.;:)]{1,3}|\S)\s*$/;
-const NOISE = /^\s*(?:[✻✶✳✢✽]\s+\S+ for \d|└ Completed in|─+ Worked for|※ recap:|\(disable recaps)|Message · Enter send|bypass permissions|Update installed|\/clear to save|^\s*\/rc\s*$|← for agents|esc to interrupt|for shortcuts|^\s*(?:FULL|Ctx)\b.*│|Ask Mcode|context left/i;
+const NOISE = /^\s*(?:[✻✶✳✢✽]\s+\S+ for \d|└ Completed in|(?:─+ )?Worked for \d|※ recap:|\(disable recaps)|Message · Enter send|bypass permissions|Update installed|\/clear to save|^\s*\/rc\s*$|← for agents|esc to interrupt|for shortcuts|^\s*(?:FULL|Ctx)\b.*│|Ask Mcode|context left/i;
 
 // The input box: the last line that starts with a prompt glyph, within the last 14 lines, below a rule.
 function inputLineIndex(lines) {

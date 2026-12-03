@@ -647,8 +647,8 @@ const CHROME_LINE = /^[\s─━│┃╭╮╰╯┌┐└┘├┤┬┴┼═�
 // Chrome that is never "the agent's message": footers, timings, tips, spinners.
 const NOISE_LINE = /^\s*(?:[✻✶✳✢✽]\s+\S+ for \d|[✻✶✳✢✽]\s+\S+…|[*·]\s+\S+…\s*\(\d|└ Completed in|─ Worked for|⎿\s*$)|Message · Enter send|^\s*(?:⎿\s*)?Tip:|for shortcuts|bypass permissions|Context \d+% left|\d+% context left|esc to interrupt|Update installed|\/clear to save|^\s*\/rc\s*$|ctrl\+x ctrl\+s|Press up to edit queued|^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s|Ask Mcode|interrupting Claude|\(ctrl\+o to expand\)|^\s*… \+\d+ lines|\(ctrl\+b ctrl\+b|install gh for PR status|← for agents/i;
 // A finished turn: Claude "✻ Baked for 8m 10s [· done 8:12 AM]", MiniMax "└ Completed in 8min21s",
-// Codex "─ Worked for 1m 23s ───".
-const TURN_DONE_RE = /^\s*[✻✶✳✢✽]\s+\S+ for \d+\s*[smh]|^\s*└ Completed in \d|^\s*─+ Worked for \d/;
+// Codex "─ Worked for 1m 23s ───", newer Codex "  Worked for 7s • 17:33" (no rule).
+const TURN_DONE_RE = /^\s*[✻✶✳✢✽]\s+\S+ for \d+\s*[smh]|^\s*└ Completed in \d|^\s*(?:─+ )?Worked for \d/;
 const SPINNER_RE = /^\s*(?:[✻✶✳✢✽]\s+\S[^\n]*…[^\n]*|[*·]\s+\S+…\s*\(\d[^\n]*|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S[^\n]*|[•◦]\s*Working\b[^\n]*|[•◦]\s*Thinking\b[^\n]*)$/;
 const TOOL_LINE_RE = /^\s*[⏺●•]\s+[A-Za-z_][\w.:-]*\(/;
 const BULLET_RE = /^(\s*)[⏺●•]\s+/;
@@ -2819,12 +2819,12 @@ async function pollOnce() {
       if (recent && after && hasTurnMarker(plain, end)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
       // A pane that still ends on a hand-over STATUS line stays a finished turn: old, restarted or after a keypress that started nothing,
       // it keeps its stall and verdict (owner 2026-11-26: a bare Enter turned a needs-owner row idle and empty).
-      else if (endsHandedOver(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
+      else if (endsHandedOver(agent === 'codex' ? plain.slice(0, end) : plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
       // so does one ending on running / waiting while its own background work is alive: it shows as working (public/state.js)
       else if (endsOnLiveWork(plain, paneShellOf(plain) || paneBackgroundOf(plain) || reporter.activityOf(s.name)?.backgroundWork > 0)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
       // A recent turn ending on STATUS: waiting / running is finished too, even when no working state was seen after the last send
       // (2026-11-30: a 3 s turn read idle, and the parked wake of its waiting stop was dropped). Old ones stay idle, as before.
-      else if (recent && hasTurnMarker(plain, end) && endsOnStatus(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
+      else if (recent && hasTurnMarker(plain, end) && endsOnStatus(agent === 'codex' ? plain.slice(0, end) : plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
     }
     if (state === 'done') {
       if (t.prevState !== 'done' && (t.realWork || !t.doneAt)) {
