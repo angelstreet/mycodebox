@@ -206,6 +206,7 @@ function order(w) {
 const dayOf = (iso) => String(iso || '').slice(0, 10);   // UTC day, like the usage ledger
 export function wakesOfDay(wakes, day) { return day ? wakes.filter((w) => dayOf(w.start) === day) : wakes; }
 
+export const DIAGNOSIS_CAP_CALLS = 6;   // a wake with more tool calls than this investigated in the manager's own context (TASK-44 index: diagnosis cap)
 // Daily summary: wakes by trigger, usd, usd per trigger, top 5 most expensive, share of wakes that did nothing.
 export function summarizeWakes(wakes) {
   const byTrigger = {}, usdByTrigger = {};
@@ -219,6 +220,7 @@ export function summarizeWakes(wakes) {
   const top = wakes.slice().sort((a, b) => (b.usd || 0) - (a.usd || 0)).slice(0, 5);
   return {
     count: wakes.length, usd: Math.round(usd * 1e6) / 1e6, byTrigger, usdByTrigger,
+    callsOverCap: wakes.filter((w) => (w.calls || 0) > DIAGNOSIS_CAP_CALLS).length,
     nothing, nothingShare: wakes.length ? Math.round((nothing / wakes.length) * 1000) / 1000 : 0, top,
   };
 }

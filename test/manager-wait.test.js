@@ -292,3 +292,16 @@ test('MANAGER_WAIT_MIN_S=0 turns the spacing off', () => {
   assert.deepEqual(ids(run(s).stdout), ['q1']);
   assert.ok(Date.now() - t0 < 2500, `${Date.now() - t0} ms`);
 });
+
+test('an empty batch does not exit: a filter that dies with nothing to say is waited on again, silently', async () => {
+  const s = setup(); s.env.MANAGER_WAIT_DEFAULT_FILTER = 'exit 0';          // the filter ends at once and delivers no line
+  writeFileSync(s.cursor, '0\n');
+  writeFileSync(s.events, ev(1));
+  const p = spawn('bash', [SH], { env: s.env, detached: true });
+  let out = '', closed = false; p.stdout.on('data', (d) => { out += d; }); p.on('close', () => { closed = true; });
+  await new Promise((r) => setTimeout(r, 3500));
+  assert.equal(closed, false, 'still waiting, did not exit with an empty batch');
+  assert.equal(out, '');
+  try { process.kill(-p.pid, 'SIGTERM'); } catch {}
+  await new Promise((r) => p.on('close', r));
+});

@@ -282,7 +282,7 @@ import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
 import { createScriptRunSource } from './wait-ids.js';
-import { findUnanswered, reminderText, reminderTarget, mayRemind, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
+import { findUnanswered, classifyUnanswered, ownerLine, repeatLine, repeatText, reminderText, reminderTarget, mayRemind, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
 import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone } from './integration-notify.js';
@@ -1235,7 +1235,16 @@ async function stopAnswerTick() {
   const mgr = reminderTarget(loadManagerSessions(), (n) => standbyFlagsOf(n).standby);
   if (!mgr) return;
   const [events, sends, actions] = await Promise.all([jsonlTail(join(STATE_DIR, 'manager-events.jsonl')), jsonlTail(LOG_FILE), jsonlTail(join(STATE_DIR, 'manager-actions.jsonl'))]);
-  const list = findUnanswered({ events, sends, actions, done: { has: (k) => pendingWakes.seen(`stopans:${mgr}:${k}`) } });
+  const all = findUnanswered({ events, sends, actions, done: { has: (k) => pendingWakes.seen(`stopans:${mgr}:${k}`) } });
+  // owner-only asks are recorded once by the harness and a repeated question gets the earlier answer re-sent: neither wakes the manager (stop-answer.js)
+  const openAsks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl')).catch(() => []);
+  const { owner, repeats, rest: list } = classifyUnanswered({ list: all, events, sends, actions, openAsks });
+  const actionsFile = join(STATE_DIR, 'manager-actions.jsonl');
+  for (const u of owner) { if (!u.held) { try { appendJsonLine(actionsFile, ownerLine(u)); } catch (e) { console.error('[stop-answer]', e.message); } } pendingWakes.markDone(`stopans:${mgr}:${u.key}`); }
+  for (const u of repeats) {
+    try { await harnessSend(u.session, repeatText(u)); appendJsonLine(actionsFile, repeatLine(u)); } catch (e) { console.error('[stop-answer] re-send', e.message); continue; }
+    pendingWakes.markDone(`stopans:${mgr}:${u.key}`);
+  }
   if (!list.length) return;
   if (!mayRemind({ lastAt: stopAnswerLastAt })) return;   // one harness check per 30 min: the stops stay listed and ride in the next one
   const first = list.slice(0, STOP_ANSWER_MAX);
