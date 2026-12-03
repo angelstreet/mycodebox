@@ -39,7 +39,7 @@ test('one section per provider, in the known order', () => {
   const html = sheet();
   const order = [...html.matchAll(/<b>(Anthropic|OpenAI|MiniMax)<\/b>/g)].map((m) => m[1]);
   assert.deepEqual(order, ['Anthropic', 'OpenAI', 'MiniMax']);
-  assert.equal((html.match(/<section class="qsprov">/g) || []).length, 3);
+  assert.equal((html.match(/<section class="qsprov"/g) || []).length, 3);
 });
 
 test('the provider list is the one the sheet knows', () => {
@@ -137,7 +137,7 @@ test('no quota at all is an empty sheet, not an error', () => {
 test('an unknown plan still gets its own section', () => {
   const html = quotaSheetHtml({ quota: { plans: [{ plan: 'other', label: 'Other plan', price: '9 EUR/month', windows: [win()] }] }, apiCredit: null, now: NOW });
   assert.match(html, /Other plan/);
-  assert.match(html, /<section class="qsprov">/);
+  assert.match(html, /<section class="qsprov"/);
 });
 
 test('the HTML escapes what the payloads carry', () => {
@@ -155,6 +155,20 @@ test('the names read from the config are marked as values, not as words of the i
   assert.equal((html.match(/data-ui-data/g) || []).length, 4);   // two seats and two orgs
   assert.match(html, /<b data-ui-data>Team joachim<\/b>/);
   assert.match(html, /<b data-ui-data>Example API org one<\/b>/);
+});
+
+test('each provider folds away (owner 2026-12-03)', () => {
+  const html = sheet();
+  // the provider name is the fold control, so it is a button that says whether it is open
+  assert.match(html, /<button class="qsprov-t" aria-expanded="true"><i class="adot claude"><\/i><b>Anthropic<\/b><\/button>/);
+  assert.equal((html.match(/class="qsprov-t"/g) || []).length, 3);
+  assert.equal((html.match(/class="qsb"/g) || []).length, 3);       // the foldable part of each section
+  assert.match(html, /<span class="qschev" aria-hidden="true">▾<\/span>/);
+  // a folded provider is drawn folded, so a refresh keeps it folded
+  const folded = quotaSheetHtml({ quota: quota(), apiCredit: apiCredit(), now: NOW, collapsed: ['openai'] });
+  assert.match(folded, /<section class="qsprov collapsed" data-p="openai">/);
+  assert.match(folded, /<button class="qsprov-t" aria-expanded="false"><i class="adot codex"><\/i><b>OpenAI<\/b><\/button>/);
+  assert.match(folded, /<section class="qsprov" data-p="anthropic">/);   // the others stay open
 });
 
 test('helpers', () => {

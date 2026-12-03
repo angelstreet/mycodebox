@@ -3497,6 +3497,8 @@ Before 2026-12-02 the sheet was one flat list — API credit first, then the Cla
 
 One row grammar for both (name, value, when): the value is the label itself, a percentage for a subscription and a dollar amount for an API spend. There is no bar (owner 2026-12-03: "no need for the bar visualization percentage label is better"): the number is what the eye compares, and the sheet stays short. On a phone the row keeps one line too — the time left is dropped there and the tooltip keeps it.
 
+Each provider folds away (owner 2026-12-03: "each provider collapsible"): the provider name is a `<button class="qsprov-t">` with `aria-expanded`, the whole header row folds it too, and the chevron turns when it is closed. The chip stays visible when folded, so the sheet still answers "how full is this one" at a glance. The folded providers are kept in `quotaFolded` (`public/app.js`), so they stay folded when the sheet refreshes and when it is opened again.
+
 Top to bottom:
 
 - **Header chip** (`apiCreditChips`, `public/anthropic-chips.js`): one group `Claude API 94/945$ - 200/200$` (owner, 2026-11-28: "we take too much spaces"), one value per org (`max`, `team`, then any other org with a reading): spent this month / prepaid credit left, whole dollars with a trailing `$`; once the org reached its monthly limit (API calls stopped until the 1st) spent / limit, red. Without a credit reading spent / limit, or spent alone. Org, cents, limit and credit in each value's title; amber 80 %, red 95 % of the limit or no credit left; `?` when never read.

@@ -120,21 +120,27 @@ const apiGroup = (apiCredit) => {
   return `<div class="qsg">${head}${orgs.map(orgBlock).join('')}${orgs.length > 1 ? `<div class="qsfoot">${usd(total)} spent this month</div>` : ''}${srcLine}</div>`;
 };
 
-// One provider: its subscription, then its API side.
-const providerSection = (g, apiCredit, now) => {
+// One provider: its subscription, then its API side. The header folds the section (owner 2026-12-03: "each provider
+// collapsible"), so the chip alone answers "how full is this one" without opening it.
+const providerSection = (g, apiCredit, now, folded) => {
   const sub = g.plans.map((p) => subscriptionGroup(p, now)).join('');
   const api = g.id === 'anthropic' ? apiGroup(apiCredit) : '';   // the API credit the sheet reads is Anthropic's
   const worst = g.plans.flatMap((p) => (p.accounts?.length ? p.accounts : [{ windows: p.windows }])).flatMap((a) => a.windows || [])
     .reduce((w, x) => Math.max(w, x.usedPercent ?? 0), 0);
   const chip = worst > 0 ? `<span class="qschip ${qLevel(worst)}">${worst >= 100 ? 'full' : `${Math.round(worst)}% used`}</span>` : '';
-  return `<section class="qsprov">
-    <div class="qsprov-h"><i class="adot ${esc(g.dot)}"></i><b>${esc(g.label)}</b><span class="grow"></span>${chip}</div>
-    ${sub}${api}
+  return `<section class="qsprov${folded ? ' collapsed' : ''}" data-p="${esc(g.id)}">
+    <div class="qsprov-h">
+      <button class="qsprov-t" aria-expanded="${folded ? 'false' : 'true'}"><i class="adot ${esc(g.dot)}"></i><b>${esc(g.label)}</b></button>
+      <span class="grow"></span>${chip}<span class="qschev" aria-hidden="true">▾</span>
+    </div>
+    <div class="qsb">${sub}${api}</div>
   </section>`;
 };
 
 // The whole sheet body: one section per provider, each with a Subscription group and (where there is one) an API group.
-export const quotaSheetHtml = ({ quota, apiCredit, now = Date.now() } = {}) => {
+// `collapsed` is the set of provider ids the reader has folded away; the sheet redraws with them still folded.
+export const quotaSheetHtml = ({ quota, apiCredit, now = Date.now(), collapsed = [] } = {}) => {
+  const folded = new Set(collapsed || []);
   const plans = quota?.plans || [];
   const groups = new Map();
   const group = (id, label, dot) => {
@@ -151,5 +157,5 @@ export const quotaSheetHtml = ({ quota, apiCredit, now = Date.now() } = {}) => {
   if (!groups.size) return '<div class="qsempty">no quota reading yet</div>';
   const known = PROVIDERS.map((x) => groups.get(x.id)).filter(Boolean);
   const rest = [...groups.values()].filter((g) => !PROVIDERS.some((x) => x.id === g.id));
-  return [...known, ...rest].map((g) => providerSection(g, apiCredit, now)).join('');
+  return [...known, ...rest].map((g) => providerSection(g, apiCredit, now, folded.has(g.id))).join('');
 };

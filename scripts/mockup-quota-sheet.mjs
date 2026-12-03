@@ -77,6 +77,17 @@ body{ overflow:auto; height:auto; }
   <div class="sheet-body">${body}</div>
   <div class="sheet-foot"><button class="sbtn">refresh</button><span class="grow"></span><button class="sbtn">close</button></div>
 </div></div></div>
+<script>
+// the provider header folds its section, exactly as the dashboard does (public/app.js): the page is static, but it must
+// show the behaviour, not only the picture of it
+document.querySelector('.sheet-body').addEventListener('click', (e) => {
+  const head = e.target.closest('.qsprov-h');
+  if (!head) return;
+  const sec = head.closest('.qsprov');
+  const folded = sec.classList.toggle('collapsed');
+  head.querySelector('.qsprov-t')?.setAttribute('aria-expanded', String(!folded));
+});
+</script>
 </body>
 </html>
 `;
