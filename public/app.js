@@ -2679,7 +2679,6 @@ function buildCell(s) {
       <span class="age"></span>
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
-      <button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button>
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
@@ -3595,7 +3594,7 @@ function renderList() {
     row.className = 'row-item';
     row.dataset.session = s.name;
     row.innerHTML = `
-      <div class="l1"><span class="pr"></span><span class="ag"></span><span class="name">${escapeHtml(displayName(s.name))}</span><button class="rn" aria-label="Rename session" title="Rename">${icon('pencil', 12)}</button><span class="lb"></span><span class="pp hidden">paused</span><span class="tok"></span><span class="stw"></span><button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button></div>
+      <div class="l1"><span class="pr"></span><span class="ag"></span><span class="name">${escapeHtml(displayName(s.name))}</span><button class="rn" aria-label="Rename session" title="Rename">${icon('pencil', 12)}</button><span class="lb"></span><span class="pp hidden">paused</span><span class="tok"></span><span class="stw"></span></div>
       <div class="last"></div>
       <div class="apill hidden"></div>
       <div class="meta"></div>`;
@@ -4015,7 +4014,7 @@ function pushHist(text) {
 }
 
 // ---------- priority + pause + quota (TASK-44 phase 5) ----------
-// Badge (P0 red / P1 amber / P2 grey) and the pause button on a card header or board row.
+// Badge (P0 red / P1 amber / P2 grey) and the paused pill on a card header or board row.
 function syncPill(pp, n) {
   const t = holdPill(n);
   pp.classList.toggle('hidden', !t);
@@ -4026,19 +4025,9 @@ function syncPill(pp, n) {
 function syncPrioPause(el, n) {
   const pr = el.querySelector('.pr'), ph = prioBadgeHtml(n);
   if (pr.dataset.h !== ph) { pr.dataset.h = ph; pr.innerHTML = ph; }
-  const paused = pausedOf(n) || !!heldOf(n);   // held: the button is Resume (releases the hold, sends "continue")
+  const paused = pausedOf(n) || !!heldOf(n);
   el.classList.toggle('paused', paused);
   syncPill(el.querySelector('.pp'), n);
-  const pz = el.querySelector('.pz');
-  const glyph = paused ? 'play' : 'pause';
-  if (pz.dataset.ic !== glyph) {
-    pz.dataset.ic = glyph;
-    pz.innerHTML = icon(glyph, 14);
-    pz.title = paused ? 'Resume (sends "continue")' : 'Pause (Esc, then hold)';
-    pz.setAttribute('aria-label', paused ? 'Resume session' : 'Pause session');
-  }
-  pz.dataset.pause = n;
-  pz.classList.toggle('on', paused);
 }
 async function metaPost(n, body) {
   const r = await fetch(`/api/session-meta/${encodeURIComponent(n)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

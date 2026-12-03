@@ -1793,12 +1793,12 @@ the usual order. `POST /api/session-meta/:session {"priority":"P0"}`. Stored in
 `$GHOSTY_STATE_DIR/sessions.json` keyed by tmux session name; an entry is dropped after the session has
 been gone for more than 7 days. The status payload carries `priority` and `paused`.
 
-**Pause / resume (owner).** The pause button (pause glyph, card header and board row) calls
-`POST /api/session-meta/:session {"paused":true}`: Escape is sent once, then the hold is kept (persisted).
-While held the manager never auto-answers or continues that session, cancels a pending auto answer, and
-does not ping you about it. `{"paused":false}` clears the hold and types `continue` + Enter. Both are
-logged to `stalls.jsonl` as `{type:'pause'|'resume', session, by:'owner'}`. Ghosty never kills, renames or
-starts sessions on its own.
+**Pause / resume (owner).** The pause button was removed from the dashboard (owner 2026-12-03);
+pause and resume now go through `POST /api/session-meta/:session {"paused":true|false}`. `true` sends
+Escape once, then keeps the hold (persisted). While held the manager never auto-answers or continues that
+session, cancels a pending auto answer, and does not ping you about it. `false` clears the hold and types
+`continue` + Enter; the paused pill on the card remains a resume button. Both are logged to `stalls.jsonl`
+as `{type:'pause'|'resume', session, by:'owner'}`. Ghosty never kills, renames or starts sessions on its own.
 
 **Quota.** `quota.js` runs every 60 s, Codex and MiniMax are really asked only every 5 minutes (cached in between) (`GET /api/quota`, also pushed on `/ws/status` as `{type:'quota'}`);
 the quota strip shows one block per plan (`CODEX 0% 5h 32% wk`, `MINIMAX 2% 5h`; an unlimited window is left out unless

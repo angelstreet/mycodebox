@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The pause button is gone from session cards and board rows (2026-12-03)** — the pause glyph was removed as useless; a paused session still shows the paused pill, which resumes it, and pause / resume remain available through the API · area: dashboard
+
 - **The dock token line starts under the message box (2026-12-03)** — the context, session and cache line now aligns with the message box's left border instead of drifting with the row's controls · area: dashboard
 
 - New session shows Claude version numbers and restores up to four Codex choices from the CLI catalogue instead of filtering out listed models · area: dashboard
