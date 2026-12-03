@@ -9,11 +9,13 @@
 // Rules (manager's conditions, 2026-11-25):
 //   - never in the middle of a stop the manager is answering: it fires only when the session is done / idle / waiting with
 //     no draft, and manager-fresh.sh checks that again itself (one try, no 60 min wait);
-//   - at most 2 restarts per UTC day (a failed attempt counts: /exit may already have happened);
+//   - at most N restarts per UTC day (default 6, owner 2026-12-03: 2 was too low for a 110k cap, the manager grows ~100k per
+//     active hour; a failed attempt counts: /exit may already have happened);
+//   - at least contextCapMinGapMin minutes (default 30) between two cap restarts, so a busy hour never restarts in a loop;
 //   - every firing writes one decision line to manager-actions.jsonl.
 //
-// Settings in manager.json: "contextCap" tokens (default 300000; 0 or false = off), "contextCapMaxPerDay" (default 2, never
-// more than 2). Flags, for verifying on a throw-away session: --session <tmux name> --cap <tokens> --dry-run.
+// Settings in manager.json: "contextCap" tokens (default 300000; 0 or false = off), "contextCapMaxPerDay" (default 6, never
+// more than 12), "contextCapMinGapMin" (default 30). Flags, for verifying on a throw-away session: --session <tmux name> --cap <tokens> --dry-run.
 //
 // Context = the last model call of the session's current Claude transcript (input + cache read + cache written), the
 // transcript being ~/.claude/projects/*/<claudeSessionId>.jsonl with the id the dashboard reports for the session.
@@ -26,7 +28,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendJsonLine } from '../jsonl-append.js';
 
 export const DEFAULT_CAP = 300000;
-export const HARD_MAX_PER_DAY = 2;
+export const DEFAULT_MAX_PER_DAY = 6;
+export const HARD_MAX_PER_DAY = 12;               // ceiling the config cannot pass
+export const DEFAULT_MIN_GAP_MIN = 30;
 export const NOT_IDLE_EXIT = 3;                    // manager-fresh.sh: never idle, nothing touched
 const RESTARTABLE = new Set(['done', 'idle', 'waiting']);
 const TAIL_BYTES = 2 * 1024 * 1024;
@@ -34,12 +38,13 @@ const TAIL_BYTES = 2 * 1024 * 1024;
 const k = (n) => `${Math.round(n / 1000)}k`;
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
-// { cap, maxPerDay } from manager.json (already parsed, or null). cap 0 = off.
+// { cap, maxPerDay, minGapMs } from manager.json (already parsed, or null). cap 0 = off.
 export function capConfig(cfg) {
   const raw = cfg?.contextCap;
   const cap = raw === undefined || raw === null || raw === true ? DEFAULT_CAP : raw === false ? 0 : Math.floor(num(raw));
-  const m = Number.isInteger(cfg?.contextCapMaxPerDay) && cfg.contextCapMaxPerDay >= 0 ? cfg.contextCapMaxPerDay : HARD_MAX_PER_DAY;
-  return { cap, maxPerDay: Math.min(HARD_MAX_PER_DAY, m) };
+  const m = Number.isInteger(cfg?.contextCapMaxPerDay) && cfg.contextCapMaxPerDay >= 0 ? cfg.contextCapMaxPerDay : DEFAULT_MAX_PER_DAY;
+  const g = Number.isFinite(cfg?.contextCapMinGapMin) && cfg.contextCapMinGapMin >= 0 ? cfg.contextCapMinGapMin : DEFAULT_MIN_GAP_MIN;
+  return { cap, maxPerDay: Math.min(HARD_MAX_PER_DAY, m), minGapMs: Math.round(g * 60000) };
 }
 
 // Last real model call in transcript text: { ctx, at } or null. Sidechain (subagent) and synthetic records are not the
@@ -75,7 +80,7 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // state = { day, count, lastAt, limitNoted } (count of firings on `day`, UTC). Pure.
 // -> { fire, why } and, when the daily limit stops a needed restart for the first time that day, limit: true.
-export function decide({ cap, maxPerDay, context, session, state = {}, now }) {
+export function decide({ cap, maxPerDay, minGapMs = 0, context, session, state = {}, now }) {
   if (!cap) return { fire: false, why: 'context cap is off' };
   if (!context) return { fire: false, why: 'no model call found in the current transcript' };
   // After a restart the dashboard can still name the old transcript for a moment: its context is the one just dropped.
@@ -83,6 +88,8 @@ export function decide({ cap, maxPerDay, context, session, state = {}, now }) {
   if (context.ctx <= cap) return { fire: false, why: `context ${k(context.ctx)} is under the ${k(cap)} cap` };
   const count = state.day === dayOf(now) ? state.count || 0 : 0;
   if (count >= maxPerDay) return { fire: false, why: `context ${k(context.ctx)} is over the ${k(cap)} cap but ${count} cap restart(s) already today (limit ${maxPerDay})`, limit: !(state.day === dayOf(now) && state.limitNoted) };
+  // Gap since the last CAP restart only (state.capAt): a nightly or watchdog restart does not hold the cap back.
+  if (minGapMs && num(state.capAt) && now - state.capAt < minGapMs) return { fire: false, why: `context ${k(context.ctx)} is over the ${k(cap)} cap but the last cap restart was ${Math.round((now - state.capAt) / 60000)} min ago (gap ${Math.round(minGapMs / 60000)} min): checked again next run` };
   if (!RESTARTABLE.has(session?.state) || session?.draft) return { fire: false, why: `context ${k(context.ctx)} is over the ${k(cap)} cap but the session is ${session?.draft ? 'holding a draft' : session?.state || 'unknown'}: not interrupted, checked again next run` };
   return { fire: true, why: `context ${k(context.ctx)} is over the ${k(cap)} cap`, n: count + 1 };
 }
@@ -139,7 +146,7 @@ export async function run({
   const r = restart(script, { ...env, MANAGER_FRESH_SESSION: session, MANAGER_FRESH_WAIT_TRIES: '1', MANAGER_FRESH_REASON: reason });
   if (r.status === NOT_IDLE_EXIT) { say('the session stopped being idle before the restart: nothing touched, checked again next run'); return { ...d, fire: false }; }
   const ok = r.status === 0;
-  save({ day: dayOf(now), count: d.n, lastAt: now });
+  save({ day: dayOf(now), count: d.n, lastAt: now, capAt: now });
   journal(ok
     ? `context cap: ${d.why}, ${session} restarted fresh through manager-fresh.sh while idle (restart ${d.n} of ${conf.maxPerDay} today)`
     : `context cap: ${d.why}, restart through manager-fresh.sh FAILED (${r.error ? r.error.code || 'spawn error' : `exit ${r.status}`}); it counts as restart ${d.n} of ${conf.maxPerDay} today, manager-watch relaunches a dead manager`);

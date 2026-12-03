@@ -76,3 +76,65 @@ test('manager-fresh kick text names both scripts and the never-idle rule', () =>
   assert.doesNotMatch(src, /Never close a session/);
   assert.match(src, /explicitly asks you to start, start it with cbsession -O: the owner closes it/);
 });
+
+// ---- compact defaults (owner 2026-12-03: manager token bleed; each output stays under 4 KB, --full keeps the old form) ----
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+const runAsync = (args, e) => new Promise((resolve) => {
+  const p = spawn('bash', args, { env: e }); let out = '';
+  p.stdout.on('data', (d) => { out += d; }); p.on('close', (status) => resolve({ status, stdout: out }));
+});
+
+test('status scan default is compact: bugs fold into one line, orphaned rows into one line per task, under 4 KB; --full keeps every line', async () => {
+  const bugs = Array.from({ length: 60 }, (_, i) => ({ id: `bug-${i}`, title: `bug title number ${i} `.padEnd(140, 'x'), session: 's' }));
+  const orphaned = Array.from({ length: 30 }, (_, i) => ({ task: `TASK-${i % 3}`, open: [{ n: 'A1' }, { n: 'A2' }], why: 'no live session' }));
+  const srv = http.createServer((q, r) => {
+    const body = q.url === '/api/bugs' ? { bugs } : q.url === '/api/unfinished' ? { orphaned } : {};
+    r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(body));
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  const e = { ...env, PORT: String(srv.address().port) };
+  try {
+    const c = await runAsync([path.join(SC, 'manager-status-scan.sh')], e);
+    assert.equal(c.status, 0);
+    assert.ok(Buffer.byteLength(c.stdout) < 4096, `compact is ${Buffer.byteLength(c.stdout)} bytes`);
+    const lines = c.stdout.trim().split('\n');
+    assert.deepEqual(lines.slice(0, 4).map((l) => l.split(':')[0]), ['worker-a', 'worker-c', 'worker-d', 'worker-e'], 'blocked sessions first, in full');
+    assert.equal(lines.filter((l) => l.startsWith('open-bugs: 60 unresolved')).length, 1);
+    assert.equal(lines.filter((l) => /^TASK-\d: orphaned-task: 20 row\(s\) open in 10 doc\(s\)/.test(l)).length, 3);
+    assert.ok(lines.every((l) => l.length <= 240));
+    const f = await runAsync([path.join(SC, 'manager-status-scan.sh'), '--full'], e);
+    assert.equal(f.stdout.split('\n').filter((l) => l.includes(': open-bug: ')).length, 60);
+    const small = await runAsync([path.join(SC, 'manager-status-scan.sh')], { ...e, STATUS_SCAN_MAX_BYTES: '400' });
+    assert.ok(Buffer.byteLength(small.stdout) <= 400, small.stdout);
+    assert.match(small.stdout, /\.\.\. \d+ more line\(s\): manager-status-scan\.sh --full\n$/);
+    assert.match(small.stdout, /^worker-a: /, 'the cut keeps the first lines');
+  } finally { srv.close(); }
+});
+
+test('wake summary default is compact: every event counted, "!!" lines kept first, rest folded under 4 KB; --full prints all', () => {
+  const evs = [];
+  for (let i = 0; i < 200; i++) evs.push({ k: `k${i}`, l: { at: '2026-12-03T10:00:00Z', kind: i % 50 === 7 ? 'asks' : i % 2 ? 'lease' : 'bug-drain', session: `s${i}`, title: `title ${i} `.padEnd(300, 'y') } });
+  const f = path.join(home, 'wake-big.jsonl'); fs.writeFileSync(f, evs.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const r = spawnSync('bash', [path.join(SC, 'manager-wake-summary.sh'), f], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Buffer.byteLength(r.stdout) < 4096, `compact is ${Buffer.byteLength(r.stdout)} bytes`);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.filter((l) => /^!! .*\| asks \|/.test(l)).length, 4, 'all 4 asks kept');
+  const fold = lines.at(-1).match(/^ {3}\+(\d+) more: (.*)\(--full lists them\)$/);
+  assert.ok(fold, lines.at(-1));
+  assert.equal(lines.length - 1 + Number(fold[1]), 200, 'shown + folded = every event');
+  assert.match(fold[2], /lease x\d+/); assert.match(fold[2], /bug-drain x\d+/);
+  const full = spawnSync('bash', [path.join(SC, 'manager-wake-summary.sh'), f, '--full'], { env, encoding: 'utf8' });
+  assert.equal(full.stdout.trim().split('\n').length, 200);
+  assert.ok(full.stdout.includes('y'.repeat(250)), '--full never cuts');
+});
+
+test('manager-fresh kick reads only the index, never the two 35-40 KB manual files, and carries the lean output rule', () => {
+  const src = fs.readFileSync(path.join(SC, 'manager-fresh.sh'), 'utf8');
+  const kick = src.match(/^KICK='(.*)'$/m)[1];
+  assert.match(kick, /Read ONLY ~\/vpt-manager\/docs\/tasks\/TASK-44-MANAGER-INDEX\.md/);
+  assert.doesNotMatch(kick, /TASK-44-MANAGER\.md|TASK-44-ai-manager\.md|TASK-44-MANAGER-REF\.md/);
+  assert.match(kick, /cap every Bash/);
+  assert.ok(Buffer.byteLength(kick) < 4500, `kick is ${Buffer.byteLength(kick)} bytes`);
+});

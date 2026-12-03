@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { splitWakes } from '../manager-wakes.js';
 import { costStats, costWindows, costCrossed, costFinding, costLines, percentile, COST_DEFAULTS } from '../manager-cost.js';
-import { capConfig, lastContext, readTail, findTranscript, decide, decisionLine, run, DEFAULT_CAP } from '../scripts/manager-context-cap.js';
+import { capConfig, lastContext, readTail, findTranscript, decide, decisionLine, run, DEFAULT_CAP, HARD_MAX_PER_DAY } from '../scripts/manager-context-cap.js';
 import { run as dailyRun } from '../scripts/daily-checks.js';
 import { managerCommand } from '../launch-config.js';
 import { tmp } from './helpers-tmp.js';
@@ -115,11 +115,14 @@ test('daily report: the Manager cost section is written, its finding wakes the m
 });
 
 // ---- context cap: pure parts -----------------------------------------------------------------------------------------
-test('capConfig: default 300k and 2 a day, off with 0 or false, never more than 2 a day', () => {
-  assert.deepEqual(capConfig(null), { cap: DEFAULT_CAP, maxPerDay: 2 });
-  assert.deepEqual(capConfig({ contextCap: 250000, contextCapMaxPerDay: 1 }), { cap: 250000, maxPerDay: 1 });
+test('capConfig: default 300k, 6 a day, 30 min gap; off with 0 or false; the config raises the day limit up to 12', () => {
+  assert.deepEqual(capConfig(null), { cap: DEFAULT_CAP, maxPerDay: 6, minGapMs: 30 * 60000 });
+  assert.deepEqual(capConfig({ contextCap: 250000, contextCapMaxPerDay: 1, contextCapMinGapMin: 45 }), { cap: 250000, maxPerDay: 1, minGapMs: 45 * 60000 });
   assert.equal(capConfig({ contextCap: 0 }).cap, 0); assert.equal(capConfig({ contextCap: false }).cap, 0); assert.equal(capConfig({ contextCap: 'x' }).cap, 0);
-  assert.equal(capConfig({ contextCapMaxPerDay: 9 }).maxPerDay, 2); assert.equal(capConfig({ contextCapMaxPerDay: 0 }).maxPerDay, 0);
+  assert.equal(capConfig({ contextCapMaxPerDay: 9 }).maxPerDay, 9, 'raised by the config');
+  assert.equal(capConfig({ contextCapMaxPerDay: 50 }).maxPerDay, HARD_MAX_PER_DAY, 'never past the code ceiling');
+  assert.equal(capConfig({ contextCapMaxPerDay: 0 }).maxPerDay, 0); assert.equal(capConfig({ contextCapMaxPerDay: 'x' }).maxPerDay, 6);
+  assert.equal(capConfig({ contextCapMinGapMin: 0 }).minGapMs, 0); assert.equal(capConfig({ contextCapMinGapMin: -5 }).minGapMs, 30 * 60000);
 });
 
 const line = (at, usage, extra = {}) => JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), message: { id: 'x', model: 'm', usage }, ...extra });
@@ -161,6 +164,13 @@ test('decide: fires only over the cap, when idle with no draft, under the daily 
   assert.equal(d({ state: { day: '2026-11-24', count: 2 } }).n, 1, 'a new UTC day starts at 0');
   assert.equal(d({ state: { lastAt: now } }).fire, false, 'the old transcript after a restart');
   assert.equal(d({ maxPerDay: 0 }).fire, false);
+  // min gap between two CAP restarts (a nightly restart stamps lastAt, not capAt, and does not hold the cap back)
+  const gap = 30 * 60000;
+  const soon = d({ minGapMs: gap, state: { day, count: 1, capAt: now - 10 * 60000 } });
+  assert.equal(soon.fire, false); assert.match(soon.why, /last cap restart was 10 min ago \(gap 30 min\)/);
+  assert.equal(d({ minGapMs: gap, state: { day, count: 1, capAt: now - gap } }).fire, true, 'at the gap it fires');
+  assert.equal(d({ minGapMs: 0, state: { day, count: 1, capAt: now - 60000 } }).fire, true, 'gap 0 = off');
+  assert.equal(d({ minGapMs: gap, state: { lastAt: now - 60000 - 2000, capAt: 0 }, context: { ctx: 512000, at: now - 60000 } }).fire, true, 'a nightly restart a minute ago does not hold it');
   assert.deepEqual(decisionLine({ session: 'manager', text: 't', now }), { at: '2026-11-25T12:00:00.000Z', kind: 'decision', session: 'manager', by: 'context-cap', decision: 't' });
 });
 
@@ -191,8 +201,8 @@ test('run: over the cap and idle -> one restart through manager-fresh.sh, one de
   assert.match(e.calls[0].env.MANAGER_FRESH_REASON, /context cap restart: the context reached 512k, over the 300k cap/);
   const a = e.actions();
   assert.equal(a.length, 1); assert.equal(a[0].kind, 'decision'); assert.equal(a[0].by, 'context-cap'); assert.equal(a[0].session, 'manager');
-  assert.match(a[0].decision, /restarted fresh through manager-fresh\.sh while idle \(restart 1 of 2 today\)/);
-  assert.deepEqual(JSON.parse(readFileSync(join(e.stateDir, 'manager-context-cap.json'), 'utf8')), { day: '2026-11-25', count: 1, lastAt: e.now });
+  assert.match(a[0].decision, /restarted fresh through manager-fresh\.sh while idle \(restart 1 of 6 today\)/);
+  assert.deepEqual(JSON.parse(readFileSync(join(e.stateDir, 'manager-context-cap.json'), 'utf8')), { day: '2026-11-25', count: 1, lastAt: e.now, capAt: e.now });
 });
 
 test('run: never while the manager works or holds a draft, never under the cap, never when switched off', async () => {
@@ -204,8 +214,8 @@ test('run: never while the manager works or holds a draft, never under the cap, 
   }
 });
 
-test('run: at most 2 a day; the third is refused with one line that day; the next day starts again', async () => {
-  const e = capEnv();
+test('run: contextCapMaxPerDay 2 = at most 2 a day; the third is refused with one line that day; the next day starts again', async () => {
+  const e = capEnv({ cfg: { contextCapMaxPerDay: 2 } });
   const grow = (at) => writeFileSync(join(e.claudeDir, '-p', `${e.id}.jsonl`), line(at, { input_tokens: 0, cache_read_input_tokens: 512000 }) + '\n');
   await run(e.opts());
   grow(e.now + 3600000 - 1); await run(e.opts({ now: e.now + 3600000 }));
@@ -224,7 +234,7 @@ test('run: a session that stopped being idle (exit 3) costs nothing; a failed re
   assert.equal(r.fire, false); assert.deepEqual(busy.actions(), []); assert.ok(!existsSync(join(busy.stateDir, 'manager-context-cap.json')));
   const failed = capEnv();
   await run(failed.opts({ exit: 1 }));
-  assert.match(failed.actions()[0].decision, /FAILED \(exit 1\); it counts as restart 1 of 2 today/);
+  assert.match(failed.actions()[0].decision, /FAILED \(exit 1\); it counts as restart 1 of 6 today/);
   assert.equal(JSON.parse(readFileSync(join(failed.stateDir, 'manager-context-cap.json'), 'utf8')).count, 1);
 });
 

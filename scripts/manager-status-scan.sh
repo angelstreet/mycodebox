@@ -3,16 +3,23 @@
 # needs-manager, needs-owner, failed (goal not achieved), blocked or ready-for-gate, and "<session>: done-with-leftovers: <first item>" when the last STATUS is done
 # but the closing text lists work the session can do itself (same rules as done-leftovers.js; owner-only items do not count).
 # "<session>: done-without-closing-review" when a done line has no `closing review:` segment (done-check.js closingReviewOf). A session whose last STATUS is one of these is never "idle".
-#   scripts/manager-status-scan.sh [--json]      (exit code 0 always)
+#   scripts/manager-status-scan.sh [--full|--json]      (exit code 0 always)
+# Default = compact (owner 2026-12-03, manager token bleed: the full scan was 8-21 KB on every sweep and stayed in the
+# manager's context): open bugs fold into one count line with the newest 5, orphaned-task rows into one line per task,
+# every line is cut to 200 chars and the whole output to STATUS_SCAN_MAX_BYTES (3800); a cut ends with "... N more
+# line(s): --full". --full prints every line in full (the old output); --json is always full.
 # Also lists `<TASK-NN>: orphaned-task: ...` for task docs with open rows and no live session (GET /api/unfinished).
 # Also lists `<session>: done-bounced: N today by the goal check` (GET /api/goal-check, goal-check.js).
 # Also lists `<session>: no-progress: <evidence>` (GET /api/progress-watch) and `<checkout>: shared-checkout-dirty: <paths>` (GET /api/shared-checkouts) and `<a>+<b>: overlap: <paths>` for two sessions changing the same file (GET /api/overlaps).
 # --json prints [{"session": ..., "status": ...}, ...]. Only reads panes (tmux capture-pane), never types into one.
-JSON=0; [ "$1" = "--json" ] && JSON=1
+JSON=0; FULL=0
+case "$1" in --json) JSON=1;; --full) FULL=1;; esac
 LINES_BACK="${STATUS_SCAN_LINES:-300}"
-python3 - "$JSON" "$LINES_BACK" <<'PY'
+MAX_BYTES="${STATUS_SCAN_MAX_BYTES:-3800}"
+scan() {
+python3 - "$JSON" "$LINES_BACK" "$FULL" <<'PY'
 import json, re, subprocess, sys
-as_json, back = sys.argv[1] == '1', sys.argv[2]
+as_json, back, full = sys.argv[1] == '1', sys.argv[2], sys.argv[3] == '1'
 FLAG = re.compile(r'needs-manager|needs-owner|failed|blocked|ready-for-gate', re.I)
 STATUS = re.compile(r'^\W*STATUS:', re.I)
 def tmux(*a):
@@ -109,12 +116,50 @@ try:
     rq = urllib.request.Request('http://127.0.0.1:%s/api/integration/live' % os.environ.get('PORT', '7777'), headers={'x-ghosty-reporter-token': tok})
     for x in json.load(urllib.request.urlopen(rq, timeout=5)).get('pending', []): hits.append({'session': x['id'], 'status': 'deployed-not-live: ' + x.get('text', '')[:200]})
 except Exception: pass
+def compact(hits):
+    # one line per orphaned task (rows summed), one count line for the open bugs (newest 5 by list order), lines cut to 200
+    out, tasks, bugs = [], {}, []
+    for h in hits:
+        st = h['status']
+        if st.startswith('open-bug: '): bugs.append(h); continue
+        if st.startswith('orphaned-task: '):
+            m = re.match(r'orphaned-task: rows (\S+) open, (.*)$', st)
+            t = tasks.get(h['session'])
+            if t is None:
+                t = tasks[h['session']] = {'session': h['session'], 'docs': 0, 'rows': 0, 'why': (m.group(2) if m else st)[:90]}
+                out.append(t)
+            t['docs'] += 1; t['rows'] += len(m.group(1).split(',')) if m else 0
+            continue
+        out.append(h)
+    lines = []
+    for h in out:
+        if 'docs' in h: lines.append('%s: orphaned-task: %d row(s) open in %d doc(s), %s (scripts/resume-task %s)' % (h['session'], h['rows'], h['docs'], h['why'], h['session']))
+        else: lines.append(f"{h['session']}: {h['status']}")
+    if bugs:
+        newest = '; '.join('%s %s' % (b['session'], b['status'][len('open-bug: '):][:50]) for b in bugs[-5:])
+        lines.append('open-bugs: %d unresolved (GET /api/bugs); newest: %s' % (len(bugs), newest))
+    return [l if len(l) <= 200 else l[:197] + '...' for l in lines]
 if as_json: print(json.dumps(hits))
-else:
+elif full:
     for h in hits: print(f"{h['session']}: {h['status']}")
+else:
+    for l in compact(hits): print(l)
 PY
 # open owner asks with no alert in the push feed (manager-ask-scan.sh); not in --json output
 [ "$JSON" = 0 ] && "$(dirname "$0")/manager-ask-scan.sh"
 # open owner asks older than GHOSTY_ASK_STALE_H (default 48 h): re-verify, then resolve or narrow (manager-ask.js --stale)
 [ "$JSON" = 0 ] && node "$(dirname "$0")/manager-ask.js" --stale
+}
+if [ "$JSON" = 1 ] || [ "$FULL" = 1 ]; then scan; exit 0; fi
+# compact: cut the whole output at a line boundary under MAX_BYTES, then say how much was left out
+scan 2>&1 | python3 -c '
+import sys
+cap, used, kept, rest = int(sys.argv[1]), 0, [], 0
+for l in sys.stdin.read().splitlines():
+    l = l if len(l) <= 240 else l[:237] + "..."
+    if rest or used + len(l.encode()) + 1 > cap - 60: rest += 1; continue
+    kept.append(l); used += len(l.encode()) + 1
+if kept: print("\n".join(kept))
+if rest: print("... %d more line(s): manager-status-scan.sh --full" % rest)
+' "$MAX_BYTES"
 exit 0

@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager re-reads far less on every call (2026-12-03)** — a fresh manager reads a 7 KB index (hard floors, STATUS words, standing owner rules, which manual section to open per event kind) instead of the 75 KB manual, about 26k fewer tokens on every later call; its status scan and wake summary are compact by default (under 4 KB, `--full` for the old form; the scan was 8 to 21 KB per sweep); the context-cap restart allows 6 a day by default (`contextCapMaxPerDay`, up to 12) with a 30 min gap between cap restarts · area: manager harness
+
 - **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
 
 - **The pause button is gone from session cards and board rows (2026-12-03)** — the pause glyph was removed as useless; a paused session still shows the paused pill, which resumes it, and pause / resume remain available through the API · area: dashboard
