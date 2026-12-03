@@ -1,6 +1,6 @@
 # Unified Claude Code seats: implementation status
 
-The shipped implementation in [the plan](tasks/TASK-unified-claude-code-plan.md) has one registry of eight target
+The shipped implementation in [the plan](tasks/TASK-284-unified-claude-code-plan.md) has one registry of eight target
 seats, a safe move route with a durable journal, and provider capability reporting. The code default remains off;
 the live registry currently enables the feature. A live `/api/providers` check on 2026-12-03 found six locally
 selectable seats and two gaps. “Ready” below means the local login/key/bridge check passes; it is not proof of a real
@@ -26,6 +26,16 @@ provider response or full acceptance.
 - This change adds key-backed Anthropic-compatible endpoint launches for MiniMax Coding Plan, and gives both Anthropic
   API seats explicit per-session API-key executors. The MiniMax key is read from its protected key file inside the child
   shell; the key is not embedded in tmux command text or settings JSON. The seat stays off by default.
+- MiniMax subscription (2026-12-03): `minimax:main` now defaults to executor `anthropic-compatible-login` with
+  `credentialRef: "mcode-login:en"`. The MiniMax subscription is the `mcode` CLI login (OAuth, audience
+  `agent-backend`), and its backend `https://agent.minimax.io/mavis/api/v1/llm` speaks the Anthropic Messages API with
+  that bearer token, so no separate API key is needed. The session's settings file sets
+  `apiKeyHelper` to `scripts/mcode-token.js`, which prints mcode's current token (read-only on mcode's store) and, when
+  it has expired, runs one tiny `mcode exec` so mcode refreshes its own login. Claude Code re-runs the helper every
+  5 minutes (`CLAUDE_CODE_API_KEY_HELPER_TTL_MS`) and on a 401. Checked: with the helper set, only the helper token is
+  sent (the default account's Claude login is not), and a live Claude Code run on `MiniMax-M4` read and wrote a file.
+  Models: `MiniMax-M4`, `MiniMax-M3`, `MiniMax-M3.1-Flash`. The key-file executor (`anthropic-compatible-key`) remains
+  for a MiniMax platform API key, set explicitly in the registry.
 
 State: `$GHOSTY_STATE_DIR/unified-sessions.json` (registry) and `$GHOSTY_STATE_DIR/unified-moves.json` (journal). Both
 are absent by default; a missing registry means `enabled: false`.
@@ -48,16 +58,16 @@ live-probed.
 | `claude:seat-b` | native (account `team1`) | subscription | `ready` (team1 is logged in) |
 | `claude:seat-c` | native (account `team2`) | subscription | `ready` (team2 is logged in) |
 | `anthropic-api:seat-a` | gateway (`anthropic-api-key`) | metered | `ready` on live registry; key file present; live response not acceptance-tested |
-| `anthropic-api:seat-b` | gateway (`anthropic-api-key`) | metered | `blocked` on live registry: seat disabled; default `api2` file absent; a previously tried alternate key was not accepted for billing |
-| `minimax:main` | gateway (`anthropic-compatible-key`) | subscription | `blocked` on live registry before this change: legacy; MiniMax key file absent |
+| `anthropic-api:seat-b` | gateway (`anthropic-api-key`) | metered | live registry points it at `anthropic-key:angelstreet` (a second org, separate from seat A); wired and selectable, but that org has no credit, so a request answers "Credit balance is too low" until it is funded |
+| `minimax:main` | gateway (`anthropic-compatible-login`) | subscription | `ready` while `mcode` is signed in; live Claude Code response and file round trip on `MiniMax-M4` (2026-12-03) |
 | `codex:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
 | `opencode-go:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
 
 A seat whose `enabled` is false stays disabled; `moveOptions` lists it with its reason rather than hiding it. A metered
 target needs `allowMetered: true` and a dashboard-origin request. The API seats use independent key references
-(`api1` and `api2`) and Claude Code's API-key helper. MiniMax uses its documented Anthropic-compatible endpoint at
-`https://api.minimax.io/anthropic`, bearer-token auth from `~/.config/anthropic/minimax.key`, and the documented
-`MiniMax-M4[1m]` model. Its default remains disabled until its credential is installed and live acceptance passes.
+(`api1` and `api2` by default; the live registry uses `individual` and `angelstreet`) and Claude Code's API-key helper.
+MiniMax uses the subscription login described above (`mcode-login:en`); its default seat is disabled until the registry
+turns it on.
 Codex and OpenCode Go use their bridge-owned credentials; each is a different provider seat/model selection.
 
 ## Move semantics (native, proven path)
@@ -83,15 +93,14 @@ Write `$GHOSTY_STATE_DIR/unified-sessions.json`, for example:
 ```
 
 Credential references look like `anthropic-key:api1` (a file at `~/.config/anthropic/api1.key`) or `env:NAME`. The
-default API B reference is `anthropic-key:api2`; MiniMax uses `anthropic-key:minimax`. Store each key in its own protected
+default API B reference is `anthropic-key:api2`; MiniMax uses `mcode-login:en` (the `mcode` CLI login, no key file). Store each key in its own protected
 file. A raw credential value in the config is dropped and reported as a warning. Keep API seats disabled unless the
 owner has authorized their metered use.
 
 ## Not done here (concrete blockers, no seat silently omitted)
 
-- **Two of eight seats remain unavailable on the live box**: API B is off; its default `api2` file is absent and a
-  previously tried alternate key was not accepted for billing. MiniMax's `minimax` credential file is absent. These
-  account/credential steps require owner authorization; no new provider call or account funding was attempted.
+- **API B has no credit**: it is wired to the angelstreet org key (owner 2026-12-03: "we dont need credit to integrate
+  our existing 2 api key"); a live response needs that org funded. MiniMax runs on the subscription login.
 - **Live provider acceptance remains open for all eight seats.** Local readiness is not a real response, tool call,
   file operation, billing verification or account-isolation test. Do not send live requests until the owner authorizes
   the provider usage; a separate tester must run Section 8 on the deployed revision.

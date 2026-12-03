@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
+
 - **The pause button is gone from session cards and board rows (2026-12-03)** — the pause glyph was removed as useless; a paused session still shows the paused pill, which resumes it, and pause / resume remain available through the API · area: dashboard
 
 - **The dock token line starts under the message box (2026-12-03)** — the context, session and cache line now aligns with the message box's left border instead of drifting with the row's controls · area: dashboard

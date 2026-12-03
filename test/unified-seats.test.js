@@ -37,8 +37,8 @@ test('default registry carries the eight target seats, feature off, no credentia
   assert.equal(r.seats.find((s) => s.id === 'claude:seat-a').available, true);
   assert.equal(r.seats.find((s) => s.id === 'claude:seat-c').capability, 'blocked', 'team2 has no login');
   assert.equal(r.seats.find((s) => s.id === 'anthropic-api:seat-a').capability, 'blocked');
-  assert.equal(r.seats.find((s) => s.id === 'minimax:main').executor, 'anthropic-compatible-key');
-  assert.equal(r.seats.find((s) => s.id === 'minimax:main').capability, 'blocked', 'MiniMax key is absent');
+  assert.equal(r.seats.find((s) => s.id === 'minimax:main').executor, 'anthropic-compatible-login');
+  assert.equal(r.seats.find((s) => s.id === 'minimax:main').capability, 'blocked', 'MiniMax CLI login is absent');
   assert.equal(r.seats.length, 8);
 });
 
@@ -217,8 +217,34 @@ test('the two Anthropic API seats resolve separate key references', () => {
   assert.match(b.reason, /No key file/);
 });
 
-test('MiniMax uses its Anthropic-compatible endpoint only when its own key is present', () => {
+test('MiniMax runs on its subscription login through an apiKeyHelper, never a resolved token', () => {
   const config = { enabled: true, seats: { 'minimax:main': { enabled: true } } };
+  const down = buildRegistry({ config, credentialPresent: () => false });
+  const blocked = down.seats.find((s) => s.id === 'minimax:main');
+  assert.equal(blocked.executor, 'anthropic-compatible-login');
+  assert.equal(blocked.credentialRef, 'mcode-login:en');
+  assert.equal(blocked.available, false);
+  assert.match(blocked.reason, /mcode login/);
+
+  let asked = null;
+  const up = buildRegistry({ config, credentialPresent: (ref) => { asked = ref; return true; } });
+  assert.equal(asked, 'mcode-login:en');
+  const seat = up.seats.find((s) => s.id === 'minimax:main');
+  assert.equal(seat.available, true);
+  assert.equal(seat.billing, 'subscription');
+  const launch = resolveLaunch(up, 'minimax:main', { resolveSecret: () => { throw new Error('a login seat must not resolve a secret'); } });
+  assert.equal(launch.env.ANTHROPIC_BASE_URL, 'https://agent.minimax.io/mavis/api/v1/llm');
+  assert.equal(launch.env.ANTHROPIC_AUTH_TOKEN, undefined);
+  assert.equal(launch.env.ANTHROPIC_MODEL, 'MiniMax-M4');
+  assert.ok(launch.clear.includes('ANTHROPIC_AUTH_TOKEN'));
+  assert.equal(validateMove(up, { from: 'claude:seat-a', to: 'minimax:main' }).ok, true);
+
+  const wrongRef = buildRegistry({ config: { enabled: true, seats: { 'minimax:main': { enabled: true, credentialRef: 'anthropic-key:minimax' } } }, credentialPresent: () => true });
+  assert.match(wrongRef.seats.find((s) => s.id === 'minimax:main').reason, /mcode-login/);
+});
+
+test('a MiniMax API key still works through the compatible-key executor when configured', () => {
+  const config = { enabled: true, seats: { 'minimax:main': { enabled: true, executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:minimax', baseUrl: 'https://api.minimax.io/anthropic', models: ['MiniMax-M4[1m]'] } } };
   const down = buildRegistry({ config, credentialPresent: () => false });
   const blocked = down.seats.find((s) => s.id === 'minimax:main');
   assert.equal(blocked.executor, 'anthropic-compatible-key');
@@ -239,7 +265,7 @@ test('MiniMax uses its Anthropic-compatible endpoint only when its own key is pr
 });
 
 test('key-backed executors refuse environment references the launch path cannot safely transfer', () => {
-  const config = { enabled: true, seats: { 'minimax:main': { enabled: true, credentialRef: 'env:MINIMAX_KEY' } } };
+  const config = { enabled: true, seats: { 'minimax:main': { enabled: true, executor: 'anthropic-compatible-key', credentialRef: 'env:MINIMAX_KEY' } } };
   const r = buildRegistry({ config, credentialPresent: () => true });
   const seat = r.seats.find((s) => s.id === 'minimax:main');
   assert.equal(seat.available, false);
@@ -271,4 +297,16 @@ test('gateway commands include the selected model and effort without embedding p
   assert.doesNotMatch(minimax, /CLAUDE_CONFIG_DIR=/);
   execFileSync('/bin/bash', ['-c', minimax]);
   assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n'), ['synthetic-minimax-key', 'https://api.minimax.io/anthropic', 'MiniMax-M4[1m]', '--model', 'MiniMax-M4[1m]', '--effort', 'low']);
+});
+
+test('a subscription-login launch passes the apiKeyHelper settings file and no token', () => {
+  const dir = tmp('unified-login-command-');
+  const runner = join(dir, 'claude-stub');
+  const output = join(dir, 'output.txt');
+  const settingsFile = join(dir, 'settings.json');
+  writeFileSync(runner, `#!/bin/sh\nprintf '%s\\n' "\${ANTHROPIC_AUTH_TOKEN:-none}" "$ANTHROPIC_BASE_URL" "$CLAUDE_CODE_API_KEY_HELPER_TTL_MS" "$@" > ${JSON.stringify(output)}\n`, { mode: 0o700 });
+  assert.throws(() => buildGatewayLaunchCommand({ executor: 'anthropic-compatible-login', baseUrl: 'https://x.test/llm', model: 'MiniMax-M4', claudeCommand: runner }), /settings file/);
+  const cmd = buildGatewayLaunchCommand({ executor: 'anthropic-compatible-login', baseUrl: 'https://x.test/llm', model: 'MiniMax-M4', claudeCommand: runner, settingsFile });
+  execFileSync('/bin/bash', ['-c', cmd], { env: { ...process.env, ANTHROPIC_AUTH_TOKEN: 'inherited-must-be-cleared' } });
+  assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n'), ['none', 'https://x.test/llm', '300000', '--settings', settingsFile, '--model', 'MiniMax-M4']);
 });

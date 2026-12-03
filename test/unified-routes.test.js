@@ -75,7 +75,7 @@ test('feature off: /api/providers is safe and the eight seats are listed with ho
   const b = JSON.stringify(p.body);
   assert.ok(!/sk-ant|apiKey|ANTHROPIC_AUTH_TOKEN|token/i.test(b), 'no credential value or token field');
   assert.equal(p.body.capability.find((x) => x.seat === 'minimax:main').capability, 'blocked');
-  assert.equal(p.body.seats.find((x) => x.id === 'minimax:main').executor, 'anthropic-compatible-key');
+  assert.equal(p.body.seats.find((x) => x.id === 'minimax:main').executor, 'anthropic-compatible-login');
   assert.equal(p.body.capability.find((x) => x.seat === 'anthropic-api:seat-a').capability, 'blocked');
   assert.equal(typeof p.body.proxy?.healthy, 'boolean', 'the bridge health is reported');
 });
