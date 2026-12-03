@@ -258,6 +258,14 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   not end states. Finish the work, or stop with `STATUS: waiting: <system wait id>`, `blocked: <reason + what you tried>` or `needs-owner:` for a
   hard-floor item. The done-check sends a session that ends on "not fully confirmed", `partial` or a done line with leftovers back to finish (max 3 pushes a day, then the manager is told).
 - **Pages for the owner** (owner 2026-11-28): a page, mockup or report goes out with `page publish <file.html|file.md|folder>` (stable `/p/<slug>/` URL, list at `/p/`), never a claude.ai Artifact or Claude Doc: those are private to one of three Claude accounts ([REFERENCE](docs/REFERENCE.md), "Shared pages").
+- **HTML and web links open in the browser (owner 2026-12-03):** every clicked HTTP/HTTPS content link opens in the
+  user's normal browser in a new tab, never in a second mycodebox app window or an embedded codebox viewer. This
+  includes HTML attachments (`.html` / `.htm`), mockups, reports, “open page”, published `/p/<slug>/` pages, and links
+  served by mycodebox itself; a same-origin URL is not an exception. Browser UI uses native links with
+  `target="_blank" rel="noopener"`; the desktop wrapper sends these links to `shell.openExternal` and denies the
+  Electron window request. Only the dashboard's own navigation and setup stay in the app. Preserve this rule when
+  changing link routing, previews or the desktop wrapper; run `npm test -- test/desktop-links.test.js` for routing
+  changes. A server deployment does not update an installed desktop app: verify the packaged app version separately.
 - UI icons come from `public/icons.js`; add an icon there instead of pasting emoji or one-off SVG.
 - Match the surrounding code: terse comments that explain why, no new dependencies without a reason.
 
