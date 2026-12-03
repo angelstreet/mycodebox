@@ -95,6 +95,26 @@ Direct access binds to a literal Tailscale IP and optionally serves native TLS o
 The source default `127.0.0.1` listens on loopback; explicit listener overrides must preserve private access.
 PWA, push and microphone features need trusted HTTPS; clicking through a self-signed warning is not a reliable substitute.
 
+### Links the owner reads are tailnet links (owner 2026-12-03)
+
+The owner reads a session's text on their phone. On a phone, `http://127.0.0.1:7777/?usage-page=1` is the phone
+itself, so a dashboard link written as a loopback URL is dead where it is read. Every URL in a text the owner reads
+(the closing text, the `Verification:` rows, the `evidence:`, a task document, a push body) is therefore the tailnet
+base URL: `https://<machine>.<tailnet>.ts.net`, the `PUBLIC_URL` of the service env (`tailscale serve status` prints
+it). The name is never written in this repository: it is deployment data.
+
+The dashboard rewrites a loopback **dashboard** URL on its own, so an old text still opens a working link:
+
+| where | what happens | code |
+|---|---|---|
+| a URL in a card (the terminal) | the link opens at the origin the reader is on (the tailnet base URL), and the tooltip shows it | `public/term-links.js` → `public/dash-links.js` |
+| a markdown link (`[label](url)`) in a rendered surface | the `href` is rewritten the same way | `public/md.js` → `public/dash-links.js` |
+| the body of a push (the owner's phone) | the text is rewritten to `PUBLIC_URL` before it is sent | `push.js` → `public/dash-links.js` |
+
+Only the dashboard's own port is rewritten (`DASH_PORT`, the server's `PORT`, 7777 by default): another local service
+(Langfuse on 8099, a dev server) keeps its address. Without a reader origin (no `PUBLIC_URL`, no browser origin)
+nothing is rewritten. Tests: `test/dash-links.test.js`, `test/term-links.test.js`, `test/push.test.js`.
+
 ## Run the service
 
 Use [INSTALL](INSTALL.md#persistent-service-configuration), including the explicit launch-command overrides.

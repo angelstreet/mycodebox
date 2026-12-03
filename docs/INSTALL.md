@@ -128,6 +128,12 @@ Open the HTTPS URL printed by Serve on the connected client, normally `https://<
 
 Set `PUBLIC_URL` to that exact HTTPS origin in the service environment, then use the guarded restart procedure. Check that the page, live cards and sends work: the proxy must preserve Host and support WebSocket upgrades because the app checks browser Origin against Host. Local reporter calls still use `http://127.0.0.1:7777` and their token.
 
+That HTTPS origin is also the URL every text the owner reads must carry: an agent's closing text, its `evidence:`
+line, a task document or a push body name the dashboard with the tailnet URL, never with `http://127.0.0.1:7777`
+(dead on the owner's phone, where `127.0.0.1` is the phone). Read the value with `tailscale serve status` or
+`grep PUBLIC_URL .env`; the dashboard rewrites a loopback dashboard link when it is clicked or pushed
+([REFERENCE](REFERENCE.md#links-the-owner-reads-are-tailnet-links-owner-2026-12-03)).
+
 **Which browser counts as the owner:** answers and approvals count from another device through Serve, or from a device you approved
 when it connects directly: list it in `$GHOSTY_STATE_DIR/owner-devices.json` as `{"<its address>": "<name>"}` (re-read on use, no
 restart). Without the file no direct connection counts; the journal's `[owner-screen]` line names the refused address. A browser on the

@@ -178,3 +178,31 @@ test('alert(): no ntfy call without a topic, web push still recorded', async () 
   assert.equal(called, 0);
   assert.equal(push.feedSince(0).length, 1);
 });
+
+// The owner reads the push on their phone, where 127.0.0.1 is the phone itself: a dashboard link written as a
+// loopback URL is rewritten to the tailnet base URL before it leaves (owner 2026-12-03).
+test('the body of an alert carries the tailnet URL, not the loopback one', async () => {
+  const push = createPush({ stateDir: tmp(), log: quiet });
+  const { alert } = createAlerts({ push, publicUrl: 'https://box.example.ts.net', log: quiet });
+  alert('sess:done', { title: 'sess is done', body: 'evidence: live on http://127.0.0.1:7777/?usage-page=1, tests pass' });
+  const item = push.feedSince(0).at(-1);
+  assert.match(item.body, /https:\/\/box\.example\.ts\.net\/\?usage-page=1/);
+  assert.ok(!item.body.includes('127.0.0.1'), item.body);
+});
+
+test('without a public URL the body is left as it is', async () => {
+  const push = createPush({ stateDir: tmp(), log: quiet });
+  const { alert } = createAlerts({ push, log: quiet });
+  alert('sess:done', { title: 'sess is done', body: 'evidence: live on http://127.0.0.1:7777/?usage-page=1' });
+  const item = push.feedSince(0).at(-1);
+  assert.match(item.body, /http:\/\/127\.0\.0\.1:7777\/\?usage-page=1/);
+});
+
+test('another local service in the body keeps its address', async () => {
+  const push = createPush({ stateDir: tmp(), log: quiet });
+  const { alert } = createAlerts({ push, publicUrl: 'https://box.example.ts.net', log: quiet });
+  alert('sess:done', { title: 'sess is done', body: 'langfuse http://127.0.0.1:8099/l and the page http://127.0.0.1:7777/?usage-page=1' });
+  const item = push.feedSince(0).at(-1);
+  assert.match(item.body, /http:\/\/127\.0\.0\.1:8099\/l/);
+  assert.match(item.body, /https:\/\/box\.example\.ts\.net\/\?usage-page=1/);
+});

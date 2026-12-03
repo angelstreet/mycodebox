@@ -3,6 +3,7 @@
 // urlChains() follows those wraps; the terminal turns each segment into a link to the whole URL.
 import { fileUrl, mediaSpansIn } from './media-links.js';
 import { filePathSpans } from './file-links.js';
+import { dashboardUrl, readerOrigin } from './dash-links.js';
 
 const URL_AT = /https?:\/\/[^\s│┃|<>"'`]+/g;
 const TRAIL = /[.,;:!?)\]}>]+$/;
@@ -64,7 +65,9 @@ export function urlChains(lines, row, cols) {
 }
 
 // xterm link provider over a Terminal's active buffer. open(url) is called on click.
-export function registerUrlLinks(term, open) {
+// A dashboard URL written as a loopback URL (http://127.0.0.1:7777/?usage-page=1) opens at the origin the reader
+// is on: the owner reads the card on their phone, where 127.0.0.1 is the phone itself (dash-links.js).
+export function registerUrlLinks(term, open, origin = readerOrigin()) {
   term.registerLinkProvider({
     provideLinks(y, cb) {   // y is 1-based buffer row
       const buf = term.buffer.active;
@@ -74,9 +77,10 @@ export function registerUrlLinks(term, open) {
       const out = [];
       for (let r = 0; r <= Math.min(y - first, lines.length - 1); r++) {
         for (const c of urlChains(lines, r, term.cols)) {
+          const url = dashboardUrl(c.url, origin);
           for (const s of [...c.segs, ...(c.label ? [c.label] : [])]) {
             if (s.row + first !== y - 1) continue;
-            out.push({ text: c.url, range: { start: { x: s.x1 + 1, y }, end: { x: s.x2, y } }, activate: (_e, t) => open(t) });
+            out.push({ text: url, range: { start: { x: s.x1 + 1, y }, end: { x: s.x2, y } }, activate: () => open(url) });
           }
         }
       }

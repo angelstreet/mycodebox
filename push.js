@@ -10,6 +10,7 @@ import { generateKeyPairSync, createPrivateKey, createSign, createPublicKey, ver
 import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { eventSessions } from './check-guard.js';
+import { dashboardText, DASH_PORT } from './public/dash-links.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const FEED_MAX = 50;
@@ -208,7 +209,7 @@ export function digestLine(item) {
 // Optional onFired(event) is called once per actually-fired alert (debounced calls do not call it), for both tiers, when the
 // alert happens (a digest item is "fired" when queued). `event` = { at, key, title, body (<=300 chars), url, priority }.
 // tiering = { config: () => tierConfig, managerSessions: () => [names], file?: path } turns the two tiers on; without it every alert is an interrupt.
-export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh', publicUrl = '', fetchImpl = fetch, now = Date.now, defaultDebounceMs = 60000, log = console, onFired = null, tiering = null, hidden = () => false } = {}) {
+export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh', publicUrl = '', dashPort = DASH_PORT, fetchImpl = fetch, now = Date.now, defaultDebounceMs = 60000, log = console, onFired = null, tiering = null, hidden = () => false } = {}) {
   const last = new Map();
   const ascii = (s) => String(s).replace(/[^\x20-\x7e]/g, '').slice(0, 200);
   let pending = [];                 // digest items, newest key wins
@@ -247,7 +248,9 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
     const recent = [...(last.get(key) || [])].filter(([, at]) => t - at < debounceMs);
     if (recent.some(([w]) => what === undefined || w === said)) return false;
     last.set(key, new Map([...recent, [said, t]]));
-    const text = String(body || title).slice(0, 500);
+    // a dashboard link written as a loopback URL is dead on the owner's phone: it is rewritten to the tailnet
+    // base URL (publicUrl) before it leaves (public/dash-links.js).
+    const text = dashboardText(String(body || title), publicUrl, dashPort).slice(0, 500);
     const which = tiering ? defaultTier(key, { tier, priority, title, body, pct }, cfg()) : 'interrupt';
     const notice = { key, url, tag, ...(meta?.session ? { session: meta.session } : {}) };
     if (hidden(notice)) keep({ title, body: text, url, tag, priority, session: sessionOf(notice) });
@@ -270,9 +273,10 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
   function queueDigest(key, { title, body = '', url = '/', meta = null } = {}) {
     const t = now();
     const notice = { key, url, ...(meta?.session ? { session: meta.session } : {}) };
-    if (hidden(notice)) { keep({ title: String(title || ''), body: String(body || title || '').slice(0, 500), url, session: sessionOf(notice) }); return true; }
+    const text = dashboardText(String(body || title || ''), publicUrl, dashPort).slice(0, 500);
+    if (hidden(notice)) { keep({ title: String(title || ''), body: text, url, session: sessionOf(notice) }); return true; }
     pending = pending.filter((p) => p.key !== key);
-    pending.push({ key, at: t, title: String(title || ''), body: String(body || title || '').slice(0, 500), url, ...(meta || {}) });
+    pending.push({ key, at: t, title: String(title || ''), body: text, url, ...(meta || {}) });
     saveDigest();
     return true;
   }

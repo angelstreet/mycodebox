@@ -6,23 +6,28 @@
 //
 // Style: drop the output in <div class="mdbody">…</div> for the readable-prose look
 // (paragraph spacing, code-block pill, inline-code tint).
+//
+// A link to the dashboard written as a loopback URL (http://127.0.0.1:7777/?usage-page=1) opens at the origin the
+// reader is on: the owner reads a card or a task document on their phone, where 127.0.0.1 is the phone itself
+// (dash-links.js).
+import { dashboardUrl, readerOrigin } from './dash-links.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 
-function mdInline(t) {
+function mdInline(t, origin) {
   return esc(t)
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:]|$)/g, '$1<i>$2</i>')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, label, href) => `<a href="${dashboardUrl(href, origin)}" target="_blank" rel="noopener">${label}</a>`);
 }
 
-export function renderMd(src) {
+export function renderMd(src, origin = readerOrigin()) {
   const lines = String(src).replace(/\t/g, '    ').split('\n');
   const out = [];
   let i = 0, para = [];
-  const flush = () => { if (para.length) { out.push(`<p>${mdInline(para.join(' '))}</p>`); para = []; } };
+  const flush = () => { if (para.length) { out.push(`<p>${mdInline(para.join(' '), origin)}</p>`); para = []; } };
   const row = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
   while (i < lines.length) {
     const l = lines[i];
@@ -33,19 +38,19 @@ export function renderMd(src) {
     }
     if (!l.trim()) { flush(); i++; continue; }
     const h = /^(#{1,6})\s+(.*)$/.exec(l);
-    if (h) { flush(); out.push(`<div class="mdh h${Math.min(h[1].length, 4)}">${mdInline(h[2])}</div>`); i++; continue; }
+    if (h) { flush(); out.push(`<div class="mdh h${Math.min(h[1].length, 4)}">${mdInline(h[2], origin)}</div>`); i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { flush(); out.push('<hr>'); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
       flush(); const head = row(l); i += 2; const body = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body.push(row(lines[i++]));
-      out.push(`<div class="mdt"><table><thead><tr>${head.map((c) => `<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${
-        body.map((r) => `<tr>${r.map((c) => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      out.push(`<div class="mdt"><table><thead><tr>${head.map((c) => `<th>${mdInline(c, origin)}</th>`).join('')}</tr></thead><tbody>${
+        body.map((r) => `<tr>${r.map((c) => `<td>${mdInline(c, origin)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
       continue;
     }
     if (/^\s*>\s?/.test(l)) {
       flush(); const q = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
-      out.push(`<blockquote>${mdInline(q.join(' '))}</blockquote>`); continue;
+      out.push(`<blockquote>${mdInline(q.join(' '), origin)}</blockquote>`); continue;
     }
     const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(l);
     if (li) {
@@ -57,7 +62,7 @@ export function renderMd(src) {
         else if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1].t += ' ' + lines[i].trim(); i++; }
         else break;
       }
-      out.push(items.map((it) => `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t)}</li>`).join(''));
+      out.push(items.map((it) => `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t, origin)}</li>`).join(''));
       continue;
     }
     para.push(l);
