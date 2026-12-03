@@ -2214,6 +2214,14 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 Parsing and activity detection live in `server.js`; `public/state.js` defines display labels and precedence.
 These are heuristics, supplemented by reporter facts, not proof that a task succeeded. Preserve tests when changing them.
 
+**The lane truth beside a claim (2026-12-03, suggestion 1).** A card shows the session's own last sentence, so a session that
+ended on `STATUS: waiting: integration int-…` kept that sentence for ever: the lane's state was never asked. The status payload
+now carries `waitLane` `{id, state, branch, sha, at}` when the session's claim (its reported wait, its stop's closing text or its
+last done line) names an integration the lane knows, and the board row and the Needs you detail say what became of it
+(" · merged at 14:03 UTC", " · came back"). A queued or running request adds nothing: the claim is still true. Code:
+`public/lane-note.js`, `public/app.js` (`rowLast`), `public/needs-detail.js`, `server.js` (`waitLaneOf`), `integration-lane.js`
+(`brief`). Test: `test/lane-note.test.js`.
+
 ## Files
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.

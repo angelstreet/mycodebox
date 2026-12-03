@@ -3528,6 +3528,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return out;
     },
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
+    // A light view of one request: no clone, no steps, no tail. The board asks for it per waiting session (2026-12-03, suggestion 1).
+    brief: (id) => { const r = reqs.get(id); return r ? { id: r.id, state: r.state, branch: r.branch || null, sha: r.sha || null, at: r.endedAt || r.updatedAt || null } : null; },
     // every request stamped with this task, newest first (tester-worker.js openParts)
     ofTask: (task) => [...reqs.values()].filter((x) => task && x.task === task).sort((a, b) => b.seq - a.seq).map(view),
     // every request's repo, state and times (GET /api/integration/stats): no tails, no views

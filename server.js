@@ -205,6 +205,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { waitLaneOf } from './public/lane-note.js';
 import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
@@ -2676,6 +2677,9 @@ function activityText(pane) {
 const captureMeta = new Map();
 const paneUnchanged = (name, snap, p, now) => paneReusable(captureMeta.get(name), snap, p, now);
 
+// The lane state of the integration a session's claim names (2026-12-03, suggestion 1): the board shows the truth beside the claim,
+// so a card that says "waiting for integration int-…" also says whether that request merged, deployed or came back.
+
 async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
@@ -2841,8 +2845,13 @@ async function pollOnce() {
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
     const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
+    // the lane state of the integration this session names (2026-12-03, suggestion 1): the card shows the truth beside the claim.
+    // The claim is the reported wait, the stop's own closing text or the last done line: a session that ended on "waiting for
+    // integration int-…" keeps that sentence, and the board says next to it whether that request merged, deployed or came back.
+    const waitLane = waitLaneOf([waitReason, stallNow?.closing, stallNow?.excerpt, doneText], (id) => integrationLane.brief(id));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(waitLane ? { waitLane } : {}),
       ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
