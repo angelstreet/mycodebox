@@ -10,6 +10,21 @@ export const WAIT_RE = /Do you want to |Would you like to (?:proceed|allow|run)|
 // Spinner / progress markers (NOT "Thinking On", which is MiniMax's status bar).
 export const WORK_RE = /esc to interrupt|esc interrupt\b|ctrl\+c to interrupt|Working \(|Thinking[….]|…\s*\(\d+(?:m \d+)?s\b|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S/;
 export const WORKING_HOLD_MS = 4000;   // a pane that changed this recently still reads as working
+export const WORKING_GAP_MS = 60000;   // a pane quiet for less than this is still the same working turn
+
+// When the working turn's timer starts (server.js pollOnce). A busy pane flickers between working and done every
+// few seconds (a repaint, a long tool call), and the timer used to restart on every flicker: a session working
+// for half an hour then read "14s" (owner 2026-12-03). A quiet gap longer than gapMs ends the turn's timer; the
+// turn that follows starts its own.
+// { state, now, workingSince, lastWorkAt, gapMs } -> the new workingSince (null = no turn running).
+export function nextWorkingSince({ state, now, workingSince, lastWorkAt = 0, gapMs = WORKING_GAP_MS }) {
+  if (state === 'working') {
+    if (!workingSince) return now;
+    return workingSince;
+  }
+  if (now - lastWorkAt > gapMs) return null;   // the turn is over
+  return workingSince;                          // a short quiet gap is the same turn
+}
 
 const TRIM_RE = /^[\s│┃|╭╰─╮╯>❯›]+|[\s│┃|╮╯]+$/g;
 // A reply that quotes a prompt ('If it still shows "Press Enter to continue", ...') asks nothing: a match that starts inside quotes or

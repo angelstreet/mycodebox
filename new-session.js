@@ -17,7 +17,7 @@ export function pickableProject(path, home) {
 
 const MODEL_RE = /^[\w.\-[\]/]{1,64}$/;
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
-export const MINIMAX_MODELS = ['MiniMax-M3'];
+export const MINIMAX_MODELS = ['MiniMax-M3', 'MiniMax-M3.1-Flash'];   // M3.1-Flash is mcode's own default model (2026-12-03)
 export const OPENROUTER_FREE_MODELS = ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free'];
 export const OPENROUTER_PAID_MODELS = ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'];
 export const OPENROUTER_MODELS = [...OPENROUTER_FREE_MODELS, ...OPENROUTER_PAID_MODELS];

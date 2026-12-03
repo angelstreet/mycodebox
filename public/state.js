@@ -135,3 +135,14 @@ export function fmtAge(sec) {
   if (d) return `${d}d ${h}h ${String(m).padStart(2, '0')}m`;
   return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
 }
+
+// The same age for the narrow left list, where the header's "3h 05m" does not fit the 38 px column
+// (owner 2026-12-03: the list showed "14s" where the card said "27m"). Below an hour both read the same
+// ("42s", "27m"); from an hour on the list drops the unit words: "3h05", "2d04h".
+export function fmtAgeShort(sec) {
+  const t = Math.max(0, Math.floor(sec)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
+  if (t < 60) return `${t}s`;
+  if (t < 3600) return `${m}m`;
+  if (t < 86400) return `${h}h${String(m).padStart(2, '0')}`;
+  return `${d}d${String(h).padStart(2, '0')}h`;
+}
