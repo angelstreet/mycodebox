@@ -1056,8 +1056,8 @@ function paintTerm(session, force) {
   const grid = `${term.cols}x${term.rows}`;
   const painted = entry.painted && entry.painted.grid === grid && (entry.painted.n < 60 || !atBottom) ? entry.painted : null;
   const plan = force ? { mode: 'full' } : planPaint(painted && painted.text, text, term.rows);
-  if (plan.mode === 'skip') return;
-  if (plan.mode === 'inplace' || plan.mode === 'append') { term.write(plan.data); entry.painted = { grid, text, n: painted.n + 1 }; return; }
+  if (plan.mode === 'skip') { if (plan.text != null && painted) painted.text = plan.text; return; }
+  if (plan.mode === 'inplace' || plan.mode === 'append') { term.write(plan.data); entry.painted = { grid, text: plan.text != null ? plan.text : text, n: painted.n + 1 }; return; }
   // A full repaint (a history line changed) while the reader is scrolling: wait until the wheel / finger has been still for a moment.
   if (!force && !atBottom && Date.now() - (entry.scrollAt || 0) < 1200) {
     clearTimeout(entry.deferTimer);
