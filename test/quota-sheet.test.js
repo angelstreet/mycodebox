@@ -43,9 +43,10 @@ test('keeps table data and provider names regular weight', () => {
   assert.doesNotMatch(html, /<th[^>]*class="qst-account"[^>]*>\s*<b[^>]*>RunPod/);
 });
 
-test('keeps percentage and bar together with reset beneath', () => {
+test('keeps percentage and reset together without a visualization bar', () => {
   const html = quotaSheetHtml({ quota, now: NOW });
-  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-bar"><i style="width:42%"><\/i><\/span><\/div><span class="qst-reset"[^>]*>resets/);
+  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-reset"[^>]*>resets [^<]+<\/span><\/div>/);
+  assert.doesNotMatch(html, /class="qst-bar"/);
   assert.match(html, /class="qst-quota na">—<\/td>/);
 });
 
