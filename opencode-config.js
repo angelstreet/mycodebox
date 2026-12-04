@@ -8,6 +8,11 @@
 // Run as a script it prints that config (scripts/opencode-agent).
 import { fileURLToPath } from 'node:url';
 
+// Rules OpenCode loads into its system prompt on every turn, in any repo (owner 2026-12-04: a simple question came back
+// as a wall of bullets). A cbsession prompt is read once and fades; a dashboard session gets no cbsession prompt at all,
+// and OPENCODE_DISABLE_CLAUDE_CODE keeps it from reading CLAUDE.md. Absolute path: the session runs in another repo.
+export const OPENCODE_INSTRUCTIONS = fileURLToPath(new URL('./opencode-instructions.md', import.meta.url));
+
 export const OPENCODE_PROVIDER = 'opencode-go';
 // Nemotron is not on the Go plan: it runs on OpenCode's own free tier (provider 'opencode'), a second, whitelisted provider.
 export const OPENCODE_FREE_PROVIDER = 'opencode';
@@ -78,6 +83,7 @@ export const opencodeConfig = (models = OPENCODE_MODELS, { whitelist = true } = 
   small_model: opencodeModel(models[0]),
   share: 'disabled',
   autoupdate: false,
+  instructions: [OPENCODE_INSTRUCTIONS],
   permission: 'allow', // All tools, including external directories and future permission types.
   // The whitelist is the limit on what a dashboard session may call. A shell session of the owner's own
   // (`cbsession -p opencode`) picks its model itself: `node opencode-config.js --no-whitelist` leaves it open.
