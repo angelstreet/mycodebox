@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Switch account — mycodebox mockup</title>
+<style>
+:root{color-scheme:dark;--bg:#191919;--bg-2:#1f1f1f;--bg-3:#2b2b2a;--line:#3a3a38;--ink:#e8e6e1;--dim:#9a978f;--ok:#6ed1a0;--warn:#f5b942;--crit:#ef6a52}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 14px 48px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,sans-serif}
+main{max-width:900px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+.lead{color:var(--dim);margin:0 0 20px;font-size:13.5px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+@media(max-width:820px){.cols{grid-template-columns:1fr}}
+.panel h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 8px;font-weight:600}
+.sheet{background:var(--bg-2);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.sheet-title{padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:14.5px;display:flex;gap:8px;align-items:baseline}
+.sheet-title small{color:var(--dim);font-weight:400;font-size:12px}
+.sheet-body{padding:10px 12px 12px;max-height:none}
+.sheet-foot{padding:10px 12px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+.grp{margin:0 0 12px}
+.grp-h{font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim);padding:8px 2px 5px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.row{padding:8px 2px;border-bottom:1px solid rgba(58,58,56,.55)}
+.row:last-child{border-bottom:0}
+.id{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.id b{font-size:14.5px;font-weight:600}
+.id small{color:var(--dim);font-size:12.5px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+.dot.on{background:var(--ok)}
+.dot.out{background:var(--crit)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0 7px}
+.chip{font-size:11.5px;color:var(--dim);background:var(--bg-3);border-radius:999px;padding:2px 8px;font-variant-numeric:tabular-nums}
+.chip.warn{color:var(--warn)}
+.chip.crit{color:var(--crit)}
+.chip.ok{color:var(--ok)}
+.act{display:flex;gap:8px;align-items:center}
+select.model{flex:1;min-width:0;background:var(--bg-3);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 8px;font:inherit;font-size:13px}
+button.btn{background:var(--bg-3);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+button.btn.primary{background:#2f6f4f;border-color:#3d8a63;color:#eafff3}
+button.btn[disabled]{opacity:.45;cursor:default}
+.row.old .act{justify-content:flex-end}
+.sub{color:var(--dim);font-size:12.5px;margin-top:2px}
+.toast{margin-top:10px;background:rgba(239,106,82,.12);border:1px solid rgba(239,106,82,.45);color:#f6b3a3;border-radius:10px;padding:9px 11px;font-size:12.5px}
+.fb{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+.fb span{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.fb span.on{background:var(--bg-3);color:var(--ink);border-color:#4a4a47}
+.now{font-size:11.5px;color:var(--ok);border:1px solid rgba(110,209,160,.4);border-radius:999px;padding:2px 8px}
+.notes{margin:22px 0 0;padding:16px 18px;background:var(--bg-2);border:1px solid var(--line);border-radius:12px}
+.notes h3{font-size:13px;margin:0 0 8px}
+.notes ol{margin:0;padding-left:18px;color:var(--dim);font-size:13.5px}
+.notes li{margin:4px 0}
+.notes b{color:var(--ink);font-weight:600}
+</style>
+<main>
+<h1>Switch account</h1>
+<p class="lead">Mockup. Nothing is built yet. Names follow the Usage sheet.</p>
+
+<div class="cols">
+
+<section class="panel">
+<h2>Today</h2>
+<div class="sheet">
+  <div class="sheet-title">Seat for example-session</div>
+  <div class="sheet-body">
+    <div class="row old">
+      <div class="id"><b>Claude subscription A</b></div>
+      <div class="sub">claude · native · subscription</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>Claude subscription B</b></div>
+      <div class="sub">claude · native · subscription</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>Claude subscription C</b></div>
+      <div class="sub">claude · native · subscription</div>
+      <div class="act"><span class="chip">current</span></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>Anthropic API A</b></div>
+      <div class="sub">anthropic-api · gateway · metered</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>Anthropic API B</b></div>
+      <div class="sub">anthropic-api · gateway · metered</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>MiniMax subscription</b></div>
+      <div class="sub">minimax · gateway · subscription</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>Codex</b></div>
+      <div class="sub">codex · gateway · subscription</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>OpenCode Go</b></div>
+      <div class="sub">opencode-go · gateway · subscription</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+    <div class="row old">
+      <div class="id"><b>OpenRouter</b></div>
+      <div class="sub">openrouter · gateway · metered</div>
+      <div class="act"><button class="btn primary">Move here</button></div>
+    </div>
+  </div>
+  <div class="sheet-foot">Moving parks the session and resumes it there.</div>
+</div>
+<div class="toast">Can't move example-session: verification failed: the target agent is not attached with the expected account</div>
+</section>
+
+<section class="panel">
+<h2>Proposed</h2>
+<div class="sheet">
+  <div class="sheet-title">Switch account <small>example-session</small></div>
+  <div class="sheet-body">
+    <div class="fb"><span class="on">All</span><span>Anthropic</span><span>OpenAI</span><span>MiniMax</span><span>OpenCode</span><span>OpenRouter</span></div>
+
+    <div class="grp">
+      <div class="grp-h">Subscriptions</div>
+
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">Anthropic</div>
+      <div class="row">
+        <div class="id"><i class="dot out"></i><b>Claude Max</b><small>owner@example.com</small></div>
+        <div class="chips"><span class="chip crit">5h 100%</span><span class="chip crit">week 100%</span></div>
+        <div class="act">
+          <select class="model"><option>Opus 5.5</option><option>Sonnet 5.5</option><option>Haiku 5.5</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="id"><i class="dot on"></i><b>Claude Team1</b><small>team1@example.com</small></div>
+        <div class="chips"><span class="chip crit">5h 100%</span><span class="chip warn">week 49%</span></div>
+        <div class="act">
+          <select class="model"><option>Opus 5.5</option><option>Sonnet 5.5</option><option>Haiku 5.5</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="id"><i class="dot"></i><b>Claude Team2</b><small>team2@example.com</small><span class="now">current</span></div>
+        <div class="chips"><span class="chip ok">5h 0%</span><span class="chip crit">week 100%</span></div>
+        <div class="act">
+          <select class="model"><option>Opus 5.5</option><option>Sonnet 5.5</option><option>Haiku 5.5</option></select>
+          <button class="btn" disabled>current</button>
+        </div>
+      </div>
+
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">OpenAI</div>
+      <div class="row">
+        <div class="id"><i class="dot out"></i><b>Codex</b><small>ChatGPT Plus</small></div>
+        <div class="chips"><span class="chip crit">5h 100%</span><span class="chip warn">week 60%</span></div>
+        <div class="act">
+          <select class="model"><option>gpt-6-sol</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">MiniMax</div>
+      <div class="row">
+        <div class="id"><i class="dot"></i><b>MiniMax</b><small>Token Plan</small></div>
+        <div class="chips"><span class="chip warn">5h 53%</span></div>
+        <div class="act">
+          <select class="model"><option>MiniMax-M4</option><option>MiniMax-M3</option><option>MiniMax-M3.1-Flash</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">OpenCode</div>
+      <div class="row">
+        <div class="id"><i class="dot on"></i><b>OpenCode</b><small>Go</small></div>
+        <div class="chips"><span class="chip ok">5h 0%</span><span class="chip warn">week 80%</span><span class="chip warn">month 40%</span></div>
+        <div class="act">
+          <select class="model"><option>opencode-go/deepseek-v4.1-flash</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-h">Pay as you go</div>
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">Anthropic</div>
+      <div class="row">
+        <div class="id"><b>API org one</b></div>
+        <div class="chips"><span class="chip ok">$987.66 left</span></div>
+        <div class="act">
+          <select class="model"><option>claude-sonnet-4-6</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="id"><b>API org two</b></div>
+        <div class="chips"><span class="chip warn">$190.00 left</span></div>
+        <div class="act">
+          <select class="model"><option>claude-sonnet-4-6</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+      <div class="grp-h" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px">OpenRouter</div>
+      <div class="row">
+        <div class="id"><b>OpenRouter</b></div>
+        <div class="chips"><span class="chip warn">$7.50 credit</span></div>
+        <div class="act">
+          <select class="model"><option>deepseek-v4.1-flash</option><option>glm-5.3-flash</option><option>kimi-k2.6</option></select>
+          <button class="btn primary">Move here</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="sheet-foot">Moving parks the session and resumes it there.</div>
+</div>
+</section>
+
+</div>
+
+<div class="notes">
+<h3>What the new sheet changes</h3>
+<ol>
+  <li><b>Same names as Usage.</b> Claude Max, Claude Team1, Claude Team2, ChatGPT Plus, Token Plan, Go, and the two API orgs.</li>
+  <li><b>One row holds three choices:</b> provider, account, model. The model travels with the move.</li>
+  <li><b>Quota on every row</b>, so you pick the account that has room.</li>
+  <li><b>No more false failures.</b> A move that worked is booked as done.</li>
+</ol>
+</div>
+</main>
+</html>
