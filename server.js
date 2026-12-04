@@ -4885,6 +4885,7 @@ async function handleHttp(req, res) {
     try { return json(res, 200, await setSessionMeta(decodeURIComponent(p.slice('/api/session-meta/'.length)), await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'GET' && p === '/api/token-days') { await usage.get(); return json(res, 200, usage.tokenDays() || {}); }   // 4 numbers, ~100 bytes: the sidebar footer polls it each minute
   if (req.method === 'GET' && p === '/api/usage') {
     const minimax = minimaxMeter.snapshot();
     const advisories = await advisoryLastFired();

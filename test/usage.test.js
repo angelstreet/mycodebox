@@ -179,6 +179,17 @@ test('summary: totals by day and outlier rule (>3x project median per active hou
   assert.equal(buildSummary([mk('c', t, 10), mk('a', t, 1)], NOW).outliers.length, 0);   // < 3 sessions: no outliers
 });
 
+test('summary: the hourly buckets of each UTC day (the sidebar footer cuts every day at the same hour)', () => {
+  const mk = (ts, input) => ({ id: `x:${ts}:${input}`, agent: 'claude', trace: 't', label: 'x', project: 'p', model: 'm', ts,
+    usage: { input, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }, cost: { total: 1 } });
+  const s = buildSummary([mk(Date.parse('2026-10-03T05:10:00Z'), 10), mk(Date.parse('2026-10-03T05:50:00Z'), 5),
+    mk(Date.parse('2026-10-02T23:00:00Z'), 7)], NOW, 14);
+  assert.equal(s.perHour['2026-10-03T05'].total, 15);   // the two records of that hour add up
+  assert.equal(s.perHour['2026-10-02T23'].total, 7);
+  assert.equal(s.perDay['2026-10-03'].total, 15);       // the hours of a day add up to its total
+  assert.equal(Object.keys(s.perHour).length, 2);
+});
+
 test('minimax runtime sqlite: rows become generations, subagent sessions roll up to the root', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const lf = await mockLangfuse();
