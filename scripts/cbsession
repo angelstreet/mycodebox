@@ -68,6 +68,7 @@ if [ -n "$SEAT" ]; then
   [[ $SEAT =~ ^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$ ]] || { echo "cbsession: -S SEAT must look like provider:name" >&2; exit 2; }
   [ "$BILL" = sub ] || { echo "cbsession: -b does not combine with a seat (-S $SEAT): the seat carries its own billing" >&2; exit 2; }
   REQPROV=$PROV; PROV=claude
+  [ "$REQPROV" = minimax ] && [ -z "$MODEL" ] && MODEL=MiniMax-M3   # the documented MiniMax default; else the seat's first model (M4) starts
 fi
 if [ -n "$REOPENS" ]; then   # checked before the worktree: a wrong id must not quietly become a new task
   node --input-type=module -e '
