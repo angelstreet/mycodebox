@@ -177,13 +177,14 @@ export async function askCheap(step, prompt, { env = process.env, timeoutMs = 60
       const args = ['exec', '--cwd', dir, '--output-format', 'stream-json', '--permission', 'smart', '--max-steps', '1',
         '--model', step.model.includes('/') ? step.model : `minimax/${step.model}`, '--timeout', `${Math.max(1, Math.ceil(timeoutMs / 1000))}s`];
       const cfg = minimaxConfigCopy(dir, env);
-      if (cfg) args.unshift('--config', cfg);   // the owner's config asks for a working window the headless run refuses (see the helper)
+      if (cfg) args.splice(1, 0, '--config', cfg);   // an exec option: before `exec` the CLI stops on "unknown option '--config'" (measured 2026-12-04)   // the owner's config asks for a working window the headless run refuses (see the helper)
       if (step.promptMode !== false) args.push('--prompt-mode', 'work');   // an unknown flag is not fatal: the run fails and the chain moves on
       if (prompt.startsWith('-')) args.push('--');
       args.push(prompt);
       const r = await capture(env.MCODE_BIN || 'mcode', args, { cwd: dir, env: { PATH: pathEnv(env), HOME: env.HOME || '', ...pickAll(env, /^(?:MINIMAX_|MCODE_)/) }, stdin: null, timeoutMs });
       const p = parseExecOutput(r.out);
-      return p.text ? { text: p.text } : { error: p.error || `mcode exit ${r.code}` };
+      const errLine = String(r.err || '').split('\n').map((l) => l.trim()).find(Boolean);
+      return p.text ? { text: p.text } : { error: (r.error || (p.error === 'no answer from mcode' && errLine ? errLine.slice(0, 200) : p.error) || `mcode exit ${r.code}`) };
     }
     if (step.name === 'opencode') {
       const e = { PATH: env.PATH || '', HOME: env.HOME || '', ...pickNoSecret(env, /^(?:XDG_|OPENCODE_)[A-Z_]*$/) };
