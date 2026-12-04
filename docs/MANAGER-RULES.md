@@ -14,10 +14,17 @@ session decides only the four judgement kinds, with the event and the session's 
 - What acts: every `rule` route does its action. Every `ai` route is one short `claude -p` call (Haiku for `ask-route`,
   Sonnet for the four judgement kinds), with an hourly cap. `manager` routes (no rule matched) are never dropped: they stay in
   the feed and go to the owner in a batched digest notice.
-- Safety that stays: never close or accept a session the owner started, never delete a session.
+- Safety that stays: code never accepts, closes or deletes any session and never approves a merge, deploy or permission prompt
+  (those rule actions and every `diff-review` verdict go to the digest); a question in a session the manager did not start (the
+  owner's own chat) is never answered by the judge.
 - Every decision is logged for the owner's later evaluation: drop, rule action, judgement and digest each write one line to
   `manager-actions.jsonl` with `by: "rules"` or `by: "judge"`, the rule id or kind, the event, the action taken, the reason
-  and the tokens used. `jq -c 'select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them.
+  and the tokens used: fields `by`, `route` (drop | rule | ai | manager | digest), `rule` or `judge` (the kind), `event`
+  {at,key,kind,title}, `action`, `reason`, `decision` (one readable line), and for a judgement `model`, `verdict`, `message`,
+  `tokens`, `costUsd`. `jq -c 'select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them.
+- Switches in `manager.json` (read on every event, no restart): `rulesAct` (on/off; default off in code), `rulesActRules`
+  (default `["*"]`: every rule and kind acts), `rulesJudgePerHour` (the cap, default 12 calls in any 60 min; over it the event goes
+  to the digest), `rulesDigestHours` (owner digest at most every 3 h). Switch the executor off: set `rulesAct` to `false`.
 - The 7-day replay (rules against what the manager did) is the evaluation report, written below once measured, not a gate.
 - To bring the AI manager back: `scripts/manager-pause.sh off`, then `scripts/manager-fresh.sh --now`; switch the executor
   off first if the two should not both act.
@@ -29,11 +36,14 @@ session decides only the four judgement kinds, with the event and the session's 
   that needs no model.
 - `manager-judgement.js` — `buildPrompt(kind, event, facts)` (at most 6,000 characters: instructions, the trimmed event, the trimmed
   facts, nothing else), `modelFor(kind)` (Haiku for `ask-route`, Sonnet for the four kinds; `MANAGER_JUDGE_MODEL=haiku` trials all on
-  Haiku first), `parseVerdict`, `runJudgement({ kind, event, facts, exec })`. The one-shot call is `claude -p` with no tools; `exec`
-  is injected, so nothing runs until a caller supplies it (no caller does yet).
+  Haiku first), `parseVerdict`, `runJudgement({ kind, event, facts, exec })`. The one-shot call is `claude -p` with no tools, no saved
+  session, no MCP servers and no settings; `exec` is injected (the executor supplies the real one).
+- `manager-rules-exec.js` — the executor: `handle(rec)` per new feed line (manager-events.js `onRecord`), `digestTick()` every 5 min.
+  Facts it supplies: `sessionGone` (tmux), `managerStarted`, `ownerChat` (a Mac chat, or a session neither the manager nor an
+  agent started). Sends use the dashboard's `/api/send` with `by: "manager-rules"`. Test: `test/manager-rules-exec.test.js`.
 - `scripts/manager-rules-replay.js` — the replay CLI (coverage of a past day, see "Replay a past day"). Test: `test/manager-rules-replay.test.js`.
-- Shadow: with `MANAGER_RULES_SHADOW=1` the dashboard adds `rules: { route, rule|kind }` to each line of `manager-events.jsonl`
-  (computed from the line alone; nothing acts on it). Off by default, so the paused manager is not touched.
+- Shadow: with `MANAGER_RULES_SHADOW=1` or `rulesAct` on, the dashboard adds `rules: { route, rule|kind }` to each line of
+  `manager-events.jsonl` (computed from the line alone; the executor decides again with the facts).
 
 ## The rules (first table)
 
@@ -69,4 +79,4 @@ gap is `minimax-poll`, `shared-checkout-dirty`, `deploy` and `orphaned-task` lin
 Replayed on the live `manager-events.jsonl` (383 lines, facts absent, so only the line decides): 63 % need no model (230 drop,
 12 rule), 10 % go to a judgement session (27 `ask-route`, 11 of the four kinds), 27 % match nothing and stay with the manager.
 Facts the feed does not carry (done-check state, triage results, permission prompts, CI state) are for the callers to supply when the
-engine is wired to act. The 80-90 % token saving is still a guess: the engine does not act yet, so nothing is measured.
+engine is wired to act. The executor now supplies session facts; the token saving is measured from the `tokens` field of the `by: "judge"` lines.

@@ -532,6 +532,21 @@ in `manager.json` and sets the dashboard pause. While it is set `manager-watch.s
 events stay queued. Resume: `manager-pause.sh off`, then `manager-fresh.sh --now`. The dashboard pause alone is not enough: it does
 not stop the watchdog or the nightly restart.
 
+**Rules executor (owner 2026-12-04, `manager-rules-exec.js`).** While `manager.json` `rulesAct` is `true`, every new line of
+`manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat) and
+acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). `drop`: logged only. `rule`: a send goes through the
+dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the event in the owner
+digest (the alert itself already reached the owner); accept-close, approve and start-session are never done by code and go to the
+digest. `ai`: one `claude -p` call (Haiku `ask-route`, Sonnet otherwise; no tools, no saved session, no settings, run from
+`<state>/rules-judge/`); an answer is typed to the session (one per session per 10 min), `needs-owner`, a `diff-review` and a
+`done-return` accept go to the digest. `manager` (no rule matched): digest, the line stays in the feed. The digest is one owner alert
+(`manager-rules:digest`) at most every `rulesDigestHours` (default 3), pending items in `<state>/rules-digest.json`. Settings:
+`rulesAct` (default false), `rulesActRules` (default `["*"]`, else rule ids / judgement kinds that may act), `rulesJudgePerHour`
+(default 12; over it the event goes to the digest). Every decision is one `manager-actions.jsonl` line: `by` (`rules` | `judge`),
+`route`, `rule` or `judge`, `event` {at,key,kind,title}, `action`, `reason`, `decision`, and for a judgement `model`, `verdict`,
+`message`, `tokens`, `costUsd`. With `rulesAct` on, the feed lines also carry the shadow field `rules` (as `MANAGER_RULES_SHADOW=1`).
+Off: set `rulesAct` to `false` in `manager.json` (read on every event, no restart).
+
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,
 queue nothing and record nothing as sent, so a later tick tries again. This adds the unreadable pane to the hold above, and keeps a check from

@@ -51,7 +51,8 @@ export function parseVerdict(kind, reply) {
 }
 
 // The argv of the one-shot call: tool-restricted read-only, same convention as scripts/mm-manager.sh (variadic --disallowedTools last).
-export const claudeArgs = (kind, prompt, env = process.env) => ['-p', prompt, '--model', modelFor(kind, env), '--output-format', 'json', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task'];
+// No saved session, no MCP servers, no settings (so no plugin hooks report it as a session): the call is the prompt and nothing else.
+export const claudeArgs = (kind, prompt, env = process.env) => ['-p', prompt, '--model', modelFor(kind, env), '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task'];
 
 // run({ kind, event, facts, exec }) -> { kind, model, promptChars, ...verdict, costUsd? }. exec(args) -> stdout (injected; default none: dry run).
 export async function runJudgement({ kind, event, facts, exec = null, env = process.env } = {}) {
