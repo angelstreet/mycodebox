@@ -144,27 +144,30 @@ files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`.
    knows every path in the tree, so a check that a path in `MAP.md` still exists is nearly free.
 8. **Doc edges are capped** at 25 files per document, and the routes cap the file text at 200 KB.
 
-### B. What is already red on `main`
+### B. What was already red on `main`
 
-The changed-only selection on this machine reports 37 failing tests. **One of them was caused by this work**
-and is fixed; the rest were reproduced on a pristine `origin/main` checkout. They fall into three groups.
+The changed-only selection on this machine reported 37 failing tests. **One was caused by this work**; the rest
+were reproduced on a pristine `origin/main` checkout. They fall into three groups.
 
-**1. Mine — fixed in the same branch**
+**1. Fixed in the same branch (they were real)**
 
-| Failure | Cause | Status |
+| Failure | What it says | Why it was real |
 |---|---|---|
-| `test/health-watch.test.js` — "every temp folder of test/ and scripts/ is made with the shared mark" | the new test made its folder with `mkdtempSync` instead of `makeTmp` (`scripts/tmp-mark.js`) | **fixed** — the cleanup would never have removed the folder |
+| `test/health-watch.test.js` — "every temp folder of test/ and scripts/ is made with the shared mark" | the new test made its folder with `mkdtempSync` instead of `makeTmp` (`scripts/tmp-mark.js`) | the cleanup would never have removed the folder |
+| `test/test-run.test.js` — "select: every browser file of this repo is reached by some test" | `test/browser/dropdown_overlay.py` was named by **no** test, so the changed-only selector could not map a change in it | the browser check of the dropdown rule could never be selected; the node test now names it, as the sibling pairs do |
+| `test/idle-waiting-status.test.js` — "server.js promotes a recent idle pane ending on a waiting STATUS to done" | the test grepped `server.js` for a source pattern that the code no longer has | the rule still holds (the code now takes the codex slice into account); only the assertion was brittle |
+| `test/opencode.test.js` — "an upload reaches an OpenCode session as a plain path…" | the test grepped `server.js` for `agent === 'opencode' ? mentionAsPath(prompt) : prompt` | the rule still holds (openrouter got it too); only the assertion was brittle |
 
-**2. Real issues in the repo, red on `main` (worth their own worktrees)**
+**2. Still red on `main` (three assertions in `test/test-run.test.js`)**
 
-| Failure | What it says | Why it is a real gap |
-|---|---|---|
-| `test/test-run.test.js` — "select: every browser file of this repo is reached by some test" | `test/browser/dropdown_overlay.py` is reached by **no** test: nothing names it, so the changed-only selection cannot map it and the suite falls back to everything | a browser test that the selector cannot follow |
-| `test/test-run.test.js` — "npm test runs the plugin tests when a plugin file changes…" | the plugin-test count in the run summary does not match what the test expects | the summary and the check disagree |
-| `test/test-run.test.js` — "TEST_ALSO: the named test files run besides the changed-only pick…" | the `TEST_ALSO` files do not run beside the changed-only pick | the pick and the extra files disagree |
-| `test/test-run.test.js` — "plugins: a left process that holds the output pipe…" | the plugin runner does not cut a deaf child as the test expects | the runner waits too long |
-| `test/idle-waiting-status.test.js` — "server.js promotes a recent idle pane ending on a waiting STATUS to done" | the test greps `server.js` for a source pattern (`else if (recent && hasTurnMarker(...)) { state = 'done';`) that the code no longer has | a stale assertion on source text, like the one fixed above |
-| `test/opencode.test.js` — "an upload reaches an OpenCode session as a plain path…" | the test greps `server.js` for `agent === 'opencode' ? mentionAsPath(prompt) : prompt`, which the code no longer has | same class: the code moved, the assertion did not |
+| Failure | What it tests |
+|---|---|
+| "plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly" | the plugin-test runner cuts a process that ignores the kill signal |
+| "npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run" | the plugin tests appear in the run summary |
+| "TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends" | the extra files run and the summary says so |
+
+All three spawn real processes and read the run summary, so they may be platform-sensitive; they need a
+decision on the box, where the runner really runs.
 
 **3. Artefacts of running a Linux suite on this Mac — not product bugs**
 
@@ -178,8 +181,9 @@ and is fixed; the rest were reproduced on a pristine `origin/main` checkout. The
 | `test/launch-config.test.js` | `/var` is a symlink to `/private/var`: the test compares a resolved path with the unresolved one |
 | `test/file-view.test.js` (2 assertions) | same `/private/var` cause, plus the macOS temp folder is not under `/tmp`: `realpath` moves the path out of `home` and `placeError` refuses it |
 
-So: one real bug of my own (fixed), six real issues already red on `main` (group 2 — each wants its own
-worktree), and the rest are the suite meeting a Mac. **None of the failures is caused by the Map.**
+So: **four real problems were found and fixed** (one of them mine, three already red on `main`), **three
+remain red on `main`** and want a decision on the box, and the rest are the suite meeting a Mac. **None of
+the failures is caused by the Map.**
 
 ### C. The rules this feature has to keep
 
