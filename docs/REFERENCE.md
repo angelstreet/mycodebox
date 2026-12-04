@@ -3980,7 +3980,7 @@ Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames
 
 Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else is fixing it).
 
-Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal by `test/status-honesty.test.js`):
+Goal first, verification last (owner 2026-11-11; `docs/goals/README.md`, kept equal by `test/status-honesty.test.js`):
 
 **Goal first, verification last (owner 2026-11-11).** A task opens and closes with the same list.
 
@@ -4560,7 +4560,7 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   tolerated: guard messages ask an idle session for `STATUS: acknowledged`. An unknown word is sent back once naming the seven (done-check (I), same
   `blockedCheck` switch, dry by default: `unknownStatusWordOf`). In the state-from-facts work an own job or own worker alive computes `running`; a lane
   request, lease ticket or named time computes `waiting`.
-- **Goal first, verification last + time box (owner, 2026-11-11, fourth follow-up)**: [docs/GOAL-RULE.md](GOAL-RULE.md), verbatim in AGENTS.md, the cbsession
+- **Goal first, verification last + time box (owner, 2026-11-11, fourth follow-up)**: [docs/goals/README.md](goals/README.md), verbatim in AGENTS.md, the cbsession
   preamble, the MAC-HOOK snippet and above. `scripts/cbsession` takes `-D "<line>"` (repeatable) and `-T "<box>"`, else reads the brief's `Done when:` numbered
   lines and `Time box:` line (default 30 min for a docs* name / docs/ branch, 2 h for a bug* / fix* name or branch, 6 h for a feature), writes them into the prompt, and the server stores them with the
   goal in `goals.json` (`parts`, `timeBoxMs`, outside the worktree). A handover / `-f` prompt with no checkable Done-when line is REFUSED (exit 2). A `-t`

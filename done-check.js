@@ -689,7 +689,7 @@ export function createDoneCheck({
           catch (e) { sendFailed('done-while', s.name, e); }
         }
       }
-      // (K) goal first, verification last (owner 2026-11-11, docs/GOAL-RULE.md): a done line needs a `Verification:` block with one row per stored Done-when line,
+      // (K) goal first, verification last (owner 2026-11-11, docs/goals/README.md): a done line needs a `Verification:` block with one row per stored Done-when line,
       // same count and numbering, every row pass. A done line that only refuses is live whatever `doneCheck` says is dry; the rows are journalled.
       const verified = new Set(), verifyBounced = new Set();
       st.toldVerify ||= {};
