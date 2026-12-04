@@ -66,6 +66,9 @@ keep_feedback_drafts() {
 export PATH="$HOME/.local/bin:$PATH"
 CMD=$(node "$SCRIPT_DIR/manager-command.js")
 NOW=0; if [ "${1:-}" = "--now" ]; then NOW=1; fi
+# Owner pause (scripts/manager-pause.sh, bug-b3fc3c48): the nightly timer and the watchdog never start a paused manager.
+# Exit 0 so the timer unit does not read as failed; MANAGER_FRESH_FORCE=1 starts it anyway.
+if [ "${MANAGER_FRESH_FORCE:-0}" != 1 ] && jq -e .ownerPaused "${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/manager.json" >/dev/null 2>&1; then echo "manager-fresh: the owner paused the manager (scripts/manager-pause.sh off to resume); not started"; exit 0; fi
 # An unreachable dashboard (empty body) or a half-written one must not crash this with a traceback: report
 # "unknown" and let the caller decide. "unknown" matches no restartable state, so the wait ends in "not restarted".
 state() { curl -s -m 5 "$BASE/api/sessions" | python3 -c "

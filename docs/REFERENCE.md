@@ -526,6 +526,12 @@ the same reason at most once in 6 h (`manager-fresh.<session>.failed`). When Esc
 how many and where their copies are. Both use `/api/alert` with the reporter token; a notice that cannot be sent is only logged. Parking
 treats a pane that closed together with its agent (the agent was the pane's only command) as parked.
 
+**Owner pause (2026-12-04).** `scripts/manager-pause.sh on [reason]|off|status` writes or removes `ownerPaused` (`at`, `by`, `reason`)
+in `manager.json` and sets the dashboard pause. While it is set `manager-watch.sh` relaunches and nudges nothing, `manager-fresh.sh`
+(nightly timer, watchdog, `--now`) starts nothing unless `MANAGER_FRESH_FORCE=1`, and `manager-wait.sh` holds without delivering, so
+events stay queued. Resume: `manager-pause.sh off`, then `manager-fresh.sh --now`. The dashboard pause alone is not enough: it does
+not stop the watchdog or the nightly restart.
+
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,
 queue nothing and record nothing as sent, so a later tick tries again. This adds the unreadable pane to the hold above, and keeps a check from

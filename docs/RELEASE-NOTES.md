@@ -14,6 +14,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Owner pause of the manager survives exit, watchdog and nightly restart (2026-12-04)** — `scripts/manager-pause.sh on|off|status` writes `ownerPaused` to manager.json; the watchdog does nothing, the fresh start refuses unless `MANAGER_FRESH_FORCE=1`, the wait holds without delivering. Before, a paused manager came back by itself. Code: scripts/manager-pause.sh, manager-watch.sh, manager-fresh.sh, manager-wait.sh; test: temp state dir (on/watch/fresh/wait/off); doc: docs/REFERENCE.md · area: manager
 - **The Rules page is the Harness now, and the harness is in the map (2026-12-04)** — the More-menu entry reads
   **Harness** and shows the same three documents (AGENTS.md, the STATUS words, the contract), read-only; the route
   `/api/harness` answers it and `/api/rules` still answers the same. The harness is also a node of the [Map](MAP-VIEW.md):
