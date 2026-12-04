@@ -250,7 +250,8 @@ otherwise). It queues a new request with the same branch, session and deploy sco
 lane processes it, the approval is dropped (`approvalStale`) like any other. A plain repeat of the request keeps it; a repeat with
 a claim of its own or another deploy scope does not.
 It stands where `--approved-by manager` stands for the approval floors (infra paths, cloud branch, fingerprint floor, which still
-needs its retest report), and **waives less**: the UI review still runs.
+needs its retest report), and **waives less**: the UI review still runs. It is the only approval for a destructive migration and
+for a critical path (below).
 
 *Who the route lets through:* a same-origin browser request with no token of any kind. Refused (403): every bearer client
 (managers included), the reporter token, a request with no browser signal, another origin, a headless browser, a process in a
@@ -260,6 +261,29 @@ run.
 Typing `--approved-by owner` records `<session> citing owner`, never `owner`. **Limit:** the server has no login, so, as for every
 owner-only control, a program on another tailnet machine that forges browser headers cannot be told from the owner's browser.
 The rule in [CONTRACT](../CONTRACT.md#who-may-do-what-one-rule-text) forbids it; the journal and the manager notice show each use.
+
+## Critical paths: the owner's approval only (owner 2026-12-04)
+
+A repo can name the files whose fault stops its product for everyone in `scripts/review/critical_paths.txt` (VirtualPyTest: the
+FFmpeg capture `run_ffmpeg.sh`, the host update `update_core.sh`, and the script-run path: executors, detached runs, timeouts,
+the host and server script routes). A request that changes one of them is held as `needs_approval` (`criticalPaths: [files]`,
+reason `needs owner approval: touches critical paths ...`) until the owner taps **approve** on the dashboard for that exact commit
+(owner approval above). Nothing else opens it: not `--approved-by manager`, not an agent's own merge (the free path for
+infra paths), not the AI approver. The check runs before the AI read, so no model is paid for a commit only the owner opens.
+
+- **The list is read from the target ref**, never from the branch: a branch that empties the list in its own diff is still held.
+  A change to the list applies to the merges after it lands. No list on the target: no gate.
+- **Format:** the fingerprint list's (`merge-policy.js` `parseCriticalPaths`): one path per line, `dir/` for a folder, `*` for one
+  path segment and `**` for any depth, `#` comments. Docs (`isDocFile`) never count.
+- **Told once:** the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`, dashboard + push, high priority); the
+  manager gets the ask for information and no reminders (it cannot approve it).
+- **The session** reads `Only the owner approves a change to critical files ...` and does not request again: the owner's tap
+  queues it. A new commit needs a new tap.
+- **Not held:** a revert (`integrate revert`): undoing a bad critical change never waits.
+- **Off for a repo:** `criticalGate: false` in its lane config.
+
+To widen or narrow the gate, change the list in the repo; the lane needs no change. Code: `criticalAsk` in
+`integration-lane.js`, `criticalTouched` in `merge-policy.js`. Test: `test/lane-critical-paths.test.js`.
 
 ## Migrations merge by effect (Q199, owner 2026-10-20; additive migrations are free, owner 2026-10-21)
 
