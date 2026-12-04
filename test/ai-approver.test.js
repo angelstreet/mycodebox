@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER } from '../ai-approver.js';
+import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER, withBinDir } from '../ai-approver.js';
 import { approvalNextText } from '../integration-notify.js';
 
 test('chain order: default Opus, Codex, MiniMax, OpenCode DeepSeek; manager.json may reorder or drop, unknown names ignored', () => {
@@ -21,4 +21,14 @@ test('the returned-request text: an infra hold the AI approver covers says wait,
   const t = approvalNextText({ branch: 'b', repo: 'mycodebox', branchSha: 'a'.repeat(40), outcome: 'needs_approval', infraPaths: ['merge-policy.js'], aiApprover: true });
   assert.match(t, /STATUS: waiting: approval of b/); assert.match(t, /do not end needs-manager/);
   assert.match(approvalNextText({ branch: 'b', outcome: 'needs_approval', infraPaths: ['x'] }), /STATUS: needs-manager/);
+});
+
+test('withBinDir: the runtimes\' ~/.local/bin goes on a service PATH that lacks it, once', () => {
+  const svc = { HOME: '/home/u', PATH: '/usr/local/bin:/usr/bin:/bin' };
+  assert.equal(withBinDir(svc).PATH, '/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin');
+  assert.equal(svc.PATH, '/usr/local/bin:/usr/bin:/bin');   // the caller's env is not changed
+  const has = { HOME: '/home/u', PATH: '/usr/bin:/home/u/.local/bin' };
+  assert.equal(withBinDir(has), has);
+  assert.equal(withBinDir({ HOME: '/h', MYCODEBOX_BIN_DIR: '/opt/b', PATH: '/bin' }).PATH, '/opt/b:/bin');
+  assert.equal(withBinDir({ HOME: '/h' }).PATH, '/h/.local/bin');
 });
