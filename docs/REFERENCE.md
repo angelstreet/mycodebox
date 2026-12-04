@@ -4103,6 +4103,11 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   Opus's proposal. It posts `POST /api/suggestions/owner {session, n, answer}`: owner browser only (403 for `by` other than the owner or a
   request with no browser origin), recorded `by: owner, via: dashboard`. A yes starts a new round in the session and tells it; with no pane
   (Mac row, closed session) the manager gets `suggestions-owner-yes:<s>` to pass it on.
+- **The offer carries its items (owner 2026-12-04):** the ask "improvement suggestions above, nothing built - should I do 1, 2, 3?" points at
+  text the owner has to scroll up to find. The numbered items travel with the ask now: the answer popup's question area and the Needs you
+  list show each one (`public/suggestion-offer.js`), and the push body names them too. The items the triage parked with the owner are the
+  ones shown (`pendingOf`, the `parked` state of `hold`); the answer buttons name those numbers, so a tap never approves an item the owner
+  was not shown.
 - **Triaging state:** while the Opus call runs, the status row's `suggestions.state` is `triaging`: the session shows as working, is not
   the owner's turn and gets no answer buttons (a live prompt in the pane still wins). An Opus failure turns it back to `open`.
 - **The round's list is sent with the approval (2026-11-30):** an approval records the next round's "Done when" lines, one per

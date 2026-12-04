@@ -14,6 +14,7 @@ import { renderMd } from './md.js';
 import { copyPromptButtonHtml } from './copy-prompt.js';
 import { deriveButtons, lastQuestion, listQuestions, displayQuestion, reflowPane, parseManagerItems, extractRecommendation } from './buttons.js';
 import { reconcileQueue, markAnswered, mapAiToButton, shouldHighlight, jevLine, whyModel, detailsText, multiFormModel, multiSendText, multiComplete, topicLabel, confirmText } from './ask-model.js';
+import { offerItems, offerQuestion, offerText, OFFER_HEAD } from './suggestion-offer.js';
 
 const MIN_KEY = 'ghosty.askPopup.minimized';
 const WHY_KEY = 'ghosty.askPopup.whyOpen';
@@ -100,7 +101,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   function view(item) {
     const st = state.status[item.name];
     if (!st) return null;
-    const owed = st.suggestions?.state === 'open';   // open suggestions: no AI pick, the answer is the owner's own
+    const owed = st.suggestions?.state === 'open' || st.suggestions?.state === 'parked';   // open suggestions: no AI pick, the answer is the owner's own
     const d = deriveButtons({ state: st.state, stall: st.stall, triage: owed || st.ownerAsk ? null : st.triage, suggestions: st.suggestions, ownerAsk: st.ownerAsk });
     const ai = owed || st.ownerAsk ? null : st.triage?.ai || null;   // an AI pick answers the technical line, not these choices
     let aiId = ai?.proposed_reply ? mapAiToButton(d.buttons, d.kind, ai.proposed_reply) : null;
@@ -134,11 +135,14 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const closing = String(st.stall?.closing || st.stall?.excerpt || st.stall?.question || '');
     const items = form || questionsView || plain ? [] : parseManagerItems(closing);
     const recommendation = form || questionsView || plain ? null : extractRecommendation(closing);
-    const question = plain ? plain.split('\n').join('\n\n') : (form || questionsView || items.length) ? '' : baseQ;
+    // A session that offers improvement suggestions shows the numbered items with the ask (owner 2026-12-04): the bare ask
+    // ("improvement suggestions above") pointed at text the owner had to scroll up to find.
+    const offer = offerItems(st);
+    const question = plain ? plain.split('\n').join('\n\n') : (form || questionsView || items.length) ? '' : offerQuestion(st, baseQ);
     // The Details pane is the tail of the stop's closing text. Reflow it (pane-wrapped at 25-60 cols
     // and indented) before display so it fills the popup width instead of a narrow column.
     const details = [st.lastTurn?.line, reflowPane(detailsText(st.stall, expanded ? 6000 : 1800))].filter(Boolean).join('\n');   // the metered STATUS line leads the details
-    return { item, kind: form ? 'multi' : d.kind, form, suggestion: form ? null : d.suggestion, buttons: form ? btnsView.filter((b) => b.reply) : btnsView, aiId, sugConf: sugId ? Number(ai?.confidence) : null, aiConf: aiId ? Number(ai.confidence) : null, jev: st.stall?.jev || null, details, items, question, plain: !!plain, questions: questionsView, decisionCount: decisions.length, prio: st.priority || item.priority || 'P2', why: whyModel(st), forbidden: (typeof st.stall?.forbidden === 'string' && st.stall.forbidden) || (typeof ai?.forbidden === 'string' && ai.forbidden) || '', recommendation };
+    return { item, kind: form ? 'multi' : d.kind, form, suggestion: form ? null : d.suggestion, buttons: form ? btnsView.filter((b) => b.reply) : btnsView, aiId, sugConf: sugId ? Number(ai?.confidence) : null, aiConf: aiId ? Number(ai.confidence) : null, jev: st.stall?.jev || null, details, items, question, offer, plain: !!plain, questions: questionsView, decisionCount: decisions.length, prio: st.priority || item.priority || 'P2', why: whyModel(st), forbidden: (typeof st.stall?.forbidden === 'string' && st.stall.forbidden) || (typeof ai?.forbidden === 'string' && ai.forbidden) || '', recommendation };
   }
 
   function metaText(v) {
@@ -316,7 +320,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const wasHidden = el.classList.contains('hidden');
     el.classList.toggle('hidden', minimised);
     el.classList.toggle('ap-big', expanded);
-    const sig = JSON.stringify([item.key, state.rename?.[item.name] || '', idx, q.items.length, v.question, v.questions, v.prio, v.details, detOpen, expanded, [...exOpen].join(','), v.form && [JSON.stringify(picks.get(item.key) || {}), [...fqOpen].join(','), v.form.questions.map((fq) => [fq.n, fq.label, fq.aiPick, fq.options.map((o) => [o.n, o.short, o.recommended])])], v.suggestion, v.buttons.map((b) => [b.id, b.label, b.hl, b.sug, b.confirm, b.muted, b.rec, b.desc]), metaText(v), v.items && v.items.map((it) => [it.letter, it.severity, it.title, (it.body || '').slice(0, 80)]), v.recommendation && [v.recommendation.n, v.recommendation.text.slice(0, 120)], v.why && { ai: { present: v.why.ai.present, conf: v.why.ai.conf, reasoning: v.why.ai.reasoning, source: v.why.ai.source, missing: v.why.ai.missing }, jev: { present: v.why.jev.present, choice: v.why.jev.choice, probs: v.why.jev.probs, source: v.why.jev.source, missing: v.why.jev.missing } }]);
+    const sig = JSON.stringify([item.key, state.rename?.[item.name] || '', idx, q.items.length, v.question, v.questions, v.offer && v.offer.map((i) => [i.n, i.text]), v.prio, v.details, detOpen, expanded, [...exOpen].join(','), v.form && [JSON.stringify(picks.get(item.key) || {}), [...fqOpen].join(','), v.form.questions.map((fq) => [fq.n, fq.label, fq.aiPick, fq.options.map((o) => [o.n, o.short, o.recommended])])], v.suggestion, v.buttons.map((b) => [b.id, b.label, b.hl, b.sug, b.confirm, b.muted, b.rec, b.desc]), metaText(v), v.items && v.items.map((it) => [it.letter, it.severity, it.title, (it.body || '').slice(0, 80)]), v.recommendation && [v.recommendation.n, v.recommendation.text.slice(0, 120)], v.why && { ai: { present: v.why.ai.present, conf: v.why.ai.conf, reasoning: v.why.ai.reasoning, source: v.why.ai.source, missing: v.why.ai.missing }, jev: { present: v.why.jev.present, choice: v.why.jev.choice, probs: v.why.jev.probs, source: v.why.jev.source, missing: v.why.jev.missing } }]);
     if (sig !== renderedKey || force) {
       renderedKey = sig;
       const opts = v.buttons.filter((b) => !b.reply);
@@ -326,9 +330,14 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
       else if (v.kind === 'yesno') btns = opts.map((b) => btnHtml(b, b.label)).join('') + (reply ? btnHtml(reply, 'Other / Reply\u2026') : '');
       else btns = opts.map((b, i) => btnHtml(b, v.kind === 'menu' ? stripNum(b.label) : b.label, i + 1)).join('') + (reply ? btnHtml(reply, 'Other / Reply\u2026') : '');
       const qSource = v.questions ? v.questions.join('\n\n') : v.question;
-      const qBlock = v.form ? formHtml(v) : v.questions
+      // The offer of improvement suggestions: the ask, then every suggestion with its number (owner 2026-12-04). The numbers are
+      // written here, not left to the markdown list, so the owner sees which is 1, 2, 3 and can answer with them.
+      const offerBlock = v.offer && v.offer.length
+        ? `<div class="ap-q mdbody">${copyPromptButtonHtml({ text: offerText(v.offer), label: 'Copy suggestions' })}<div>${esc(OFFER_HEAD)}</div>${v.offer.map((i) => `<div class="ap-q-row"><span class="ap-q-n">${esc(i.n)}.</span><span class="ap-q-t">${esc(i.text)}</span></div>`).join('')}</div>`
+        : '';
+      const qBlock = v.form ? formHtml(v) : offerBlock || (v.questions
         ? `<div class="ap-qs mdbody">${copyPromptButtonHtml({ text: qSource, label: 'Copy questions' })}${v.questions.map((qq, i) => `<div class="ap-q-row"><span class="ap-q-n">${i + 1}.</span><span class="ap-q-t">${renderMd(qq)}</span></div>`).join('')}<div class="ap-qs-note">${v.questions.length} decisions — Reply… to answer all</div></div>`
-        : `<div class="ap-q mdbody${v.plain ? ' plain' : ''}">${copyPromptButtonHtml({ text: qSource, label: 'Copy question' })}${renderMd(v.question)}</div>`;
+        : `<div class="ap-q mdbody${v.plain ? ' plain' : ''}">${copyPromptButtonHtml({ text: qSource, label: 'Copy question' })}${renderMd(v.question)}</div>`);
       const topicBadge = v.buttons.some((b) => b.confirm) ? `<span class="ap-topic" title="Sensitive topic: nothing is suggested and every answer asks you to confirm">${esc(topicLabel(v.forbidden))}</span>` : '';
       const detBtn = v.details ? `<button type="button" class="ap-det" data-act="details" aria-expanded="${detOpen}">Details <span class="ap-toggle">${detOpen ? '▾' : '▸'}</span></button>` : '';
       const detBlock = (detBtn || topicBadge ? `<div class="ap-subrow">${detBtn}${topicBadge}</div>` : '') + (v.details && detOpen ? `<pre class="ap-det-t">${esc(v.details)}</pre>` : '');
