@@ -140,6 +140,6 @@ test('AGENTS.md: a cosmetic change needs no temporary dashboard, no deployed scr
 
 test('the AGENTS.md sheet stays small: the generic rules live in docs, the sheet keeps their short form (owner 2026-12-04)', () => {
   const size = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
-  // half of the VirtualPyTest sheet (20,517 B) is 10,258 B: this sheet must stay under it
-  assert.ok(size < 10500, `AGENTS.md is ${size} bytes; the generic rules belong in docs/REFERENCE.md, not in every session's context (half of the VirtualPyTest sheet is 10,258 B)`);
+  // half of the VirtualPyTest sheet (15,507 B on 2026-12-04) is 7,753 B: this sheet must stay under it
+  assert.ok(size < 7753, `AGENTS.md is ${size} bytes; the generic rules belong in docs/REFERENCE.md, not in every session's context (half of the VirtualPyTest sheet is 7,753 B)`);
 });
