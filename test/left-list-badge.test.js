@@ -14,6 +14,14 @@ test('a session shows the model it runs', () => {
   assert.equal(listBadgeLabel('Sonnet 5.5', 'claude'), 'Sonnet 5.5');
   assert.equal(listBadgeLabel('minimax/MiniMax-M3', 'claude'), 'MiniMax-M3', 'the vendor prefix is dropped');
   assert.equal(listBadgeLabel('claude-sonnet-4-6', 'claude'), 'sonnet-4-6', 'the vendor prefix is dropped');
+  assert.equal(listBadgeLabel('MiniMax-M3[1m]', 'claude'), 'MiniMax-M3', 'the seat context tag is not part of the name');
+});
+
+test('a pane guess that is not a model never reaches the badge (owner 2026-12-04, regression)', () => {
+  // The server used to read a vendor id out of a URL or a device path and the list showed its last segment.
+  assert.equal(listBadgeLabel('api/v1/llm', 'claude'), 'claude', 'a URL path is not a model');
+  assert.equal(listBadgeLabel('io/mavis/api/v1/llm', 'claude'), 'claude');
+  assert.equal(listBadgeLabel('vpt-nipogi/DEVICE7', 'claude'), 'claude', 'a device path is not a model');
 });
 
 test('a session on its own CLI shows its model too', () => {
@@ -41,6 +49,7 @@ test('a long model id is cut, never spills on the age', () => {
 
 test('the badge colour follows the model, not the CLI (owner 2026-12-03: MiniMax is purple)', () => {
   assert.equal(modelProvider('MiniMax-M3'), 'minimax');
+  assert.equal(modelProvider('MiniMax-M3[1m]'), 'minimax', 'the seat context tag keeps the MiniMax colour');
   assert.equal(modelProvider('M3'), 'minimax');
   assert.equal(modelProvider('minimax/MiniMax-M3'), 'minimax');
   assert.equal(modelProvider('gpt-6.1-sol'), 'codex');

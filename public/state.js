@@ -121,10 +121,18 @@ function pathLikeModel(v) {
   if (v.startsWith('/') || v.startsWith('./') || v.startsWith('../') || v.startsWith('~')) return true;
   return PATH_SEGMENTS.test(v.split('/')[0]);
 }
+// A value with a slash is a model only when its first segment is a vendor we know (the mirror of isProviderModel in
+// api-extras.js). Without it a stale pane guess such as "api/v1/llm" or "vpt-nipogi/DEVICE7" showed up as "LLM" /
+// "DEVICE7" in the list (owner 2026-12-04, regression).
+const MODEL_PROVIDERS = new Set(['openrouter', 'opencode', 'opencode-go', 'minimax', 'anthropic', 'openai', 'google', 'nvidia',
+  'z-ai', 'moonshotai', 'deepseek', 'mistralai', 'meta-llama', 'qwen', 'x-ai', 'cohere', 'together', 'groq', 'fireworks',
+  'cerebras', 'gemini', 'perplexity', 'amazon', 'microsoft', 'liquid', 'nousresearch', 'bytedance', 'baidu', 'alibaba']);
 export function listBadgeLabel(model, agentLabel, max = 12) {
   const m = String(model || '').trim();
   if (!m || pathLikeModel(m)) return agentLabel || '';
-  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m.replace(/^claude-/, '');   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
+  if (m.includes('/') && !MODEL_PROVIDERS.has(m.split('/')[0].toLowerCase())) return agentLabel || '';
+  // A seat model's context tag is not part of the name: "MiniMax-M3[1m]" reads as "MiniMax-M3" in the list.
+  const bare = (m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m.replace(/^claude-/, '')).replace(/\[[\w.]+\]$/, '');   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
   // A bare MiniMax id says nothing on its own: the mcode footer reads "✦ M3" and the badge said just "M3" (owner 2026-12-03).
   const label = /^m\d/i.test(bare) ? `minimax-${bare}` : bare;
   return label.length > max ? `${label.slice(0, max - 1)}…` : label;

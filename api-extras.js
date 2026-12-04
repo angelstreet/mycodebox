@@ -247,7 +247,7 @@ export function footerInfo(lines) {
   else if (mcode) strict = mcode[1];
   else if (gpt) strict = gpt[1];
   else if (fam) strict = fam[1];
-  else if (vendor && /\d/.test(vendor[1]) && !isPathLikeModel(vendor[1])) strict = vendor[1];   // a vendor id with a version in it ("opencode/glm-5.3")
+  else if (vendor && isProviderModel(vendor[1])) strict = vendor[1];   // a vendor id with a version in it ("opencode/glm-5.3")
   return { contextLeft, model, strict };
 }
 
@@ -258,6 +258,17 @@ export function isPathLikeModel(s) {
   if (!v) return true;
   if (v.startsWith('/') || v.startsWith('./') || v.startsWith('../') || v.startsWith('~')) return true;
   return PATH_SEGMENTS.test(v.split('/')[0]);
+}
+
+// A vendor id in a pane is a model only when its first segment is a model provider we know. Without that rule the footer
+// regex took any "word/word with a digit" for a model and the list badge kept the last segment: a pane printing
+// "https://.../mavis/api/v1/llm" showed "LLM" and "vpt-nipogi/DEVICE7" showed "DEVICE7" (owner 2026-12-04, regression).
+const MODEL_PROVIDERS = new Set(['openrouter', 'opencode', 'opencode-go', 'minimax', 'anthropic', 'openai', 'google', 'nvidia',
+  'z-ai', 'moonshotai', 'deepseek', 'mistralai', 'meta-llama', 'qwen', 'x-ai', 'cohere', 'together', 'groq', 'fireworks',
+  'cerebras', 'gemini', 'perplexity', 'amazon', 'microsoft', 'liquid', 'nousresearch', 'bytedance', 'baidu', 'alibaba']);
+function isProviderModel(v) {
+  const s = String(v || '').trim();
+  return MODEL_PROVIDERS.has(s.split('/')[0].toLowerCase()) && /\d/.test(s) && !isPathLikeModel(s);
 }
 
 // The model an agent was started with: Claude Code takes "--model x", the other CLIs "-m x". Null when it was started
@@ -273,7 +284,10 @@ export function modelOfArgs(argline) {
     const v = m[1] !== undefined ? m[1] : toks[i + 1];
     if (!v || v.startsWith('-')) return null;
     const clean = v.replace(/^["']|["']$/g, '');
-    if (!/^[A-Za-z0-9][\w.:+@/-]*$/.test(clean)) return null;
+    // A seat model can carry a context tag: "MiniMax-M3[1m]" (the [1m] makes Claude Code use the real 1M window). The
+    // brackets used to fail this check, so the launched model was dropped and the badge fell back to a pane guess (owner
+    // 2026-12-04: two new sessions showed "LLM" and "DEVICE7").
+    if (!/^[A-Za-z0-9][\w.:+@/\[\]-]*$/.test(clean)) return null;
     // A plain family word ("sonnet") is a model only where a launch flag sits: further down the command line it is a
     // word of the prompt, not the model of the session.
     if (/^[A-Za-z]+$/.test(clean) && i > 3) return null;

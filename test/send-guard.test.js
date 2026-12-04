@@ -349,10 +349,23 @@ test('footerInfo: the strict model is never a path', () => {
   assert.equal(footerInfo(['  home/someone/2024']).strict, null, 'a project path is not a model');
 });
 
+test('footerInfo: a vendor id needs a known provider, not any word/word (owner 2026-12-04)', () => {
+  // A pane prints its own environment: the old vendor rule read "api/v1/llm" out of this URL and the list badge
+  // showed "LLM"; a VirtualPyTest device line "vpt-nipogi/DEVICE7" showed "DEVICE7".
+  assert.equal(footerInfo(['export ANTHROPIC_BASE_URL=https://agent.minimax.io/mavis/api/v1/llm ANTHROPIC_MODEL=MiniMax-M3[1m]']).strict, null);
+  assert.equal(footerInfo(['vpt-nipogi/DEVICE7 plays']).strict, null, 'a device path is not a model');
+  assert.equal(footerInfo(['  openrouter/auto']).strict, null, 'a vendor id without a version stays a loose guess');
+  assert.equal(footerInfo(['  openrouter/nvidia/nemotron-3.5-super-vl:free']).strict, 'openrouter/nvidia/nemotron-3.5-super-vl:free');
+  assert.equal(footerInfo(['  opencode/deepseek-v4.1-flash-free']).strict, 'opencode/deepseek-v4.1-flash-free');
+});
+
 test('modelOfArgs: reads the model flag an agent was started with', () => {
   assert.equal(modelOfArgs('/home/u/.local/bin/claude --dangerously-skip-permissions --model sonnet some prompt'), 'sonnet');
   assert.equal(modelOfArgs('claude --model MiniMax-M3 --effort high'), 'MiniMax-M3');
   assert.equal(modelOfArgs('claude --model=claude-sonnet-4-6'), 'claude-sonnet-4-6');
+  // A seat model carries its context tag on the launch flag: the brackets used to drop it and the badge fell back to a
+  // pane guess ("LLM", "DEVICE7"; owner 2026-12-04).
+  assert.equal(modelOfArgs('claude --dangerously-skip-permissions -n vpt-mf1-stream --settings /state/x.json --model MiniMax-M3[1m] prompt'), 'MiniMax-M3[1m]');
   assert.equal(modelOfArgs("opencode -m 'openrouter/deepseek/deepseek-v4.1-flash' --prompt x"), 'openrouter/deepseek/deepseek-v4.1-flash');
   assert.equal(modelOfArgs('codex -m gpt-6.1-sol'), 'gpt-6.1-sol');
   assert.equal(modelOfArgs('claude --dangerously-skip-permissions'), null);
@@ -367,6 +380,7 @@ test('modelOfArgs: a prompt that mentions a model flag is not a launch flag', ()
 
 test('sessionModelOf: the model in use, from the launch flag first', () => {
   assert.equal(sessionModelOf({ args: 'claude --model MiniMax-M3', footerModel: 'Sonnet 5.5' }), 'MiniMax-M3', 'the launched model wins over the footer');
+  assert.equal(sessionModelOf({ args: 'claude --model MiniMax-M3[1m]', footerModel: null }), 'MiniMax-M3[1m]', 'the [1m] seat tag is part of the launch id');
   assert.equal(sessionModelOf({ args: 'claude --model sonnet', footerModel: 'Sonnet 5.5' }), 'Sonnet 5.5', 'the footer names a family model in full');
   assert.equal(sessionModelOf({ args: 'claude --model sonnet' }), 'Sonnet');
   assert.equal(sessionModelOf({ args: 'opencode -m openrouter/deepseek/deepseek-v4.1-flash' }), 'openrouter/deepseek/deepseek-v4.1-flash');
