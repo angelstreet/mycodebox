@@ -5,6 +5,25 @@
 const DAY_MS = 86400000;
 const num = (x) => (Number.isFinite(x) ? x : 0);
 
+// The provider is the API that served the call, read from the model name, NOT the CLI that ran the session:
+// mycodebox runs unified Claude Code seats, so one seat serves several providers at once (a Claude Code seat
+// pointed at MiniMax bills MiniMax, not Anthropic). Owner 2026-12-04: "the page wrongly shows Anthropic / OpenCode
+// / Manager; it should show MiniMax, OpenRouter and Codex". The names are the seats of the New session dialog:
+// Claude (Claude Max), Codex (ChatGPT Plus), MiniMax, OpenCode (Go) and OpenRouter.
+export const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode', openrouter: 'OpenRouter', other: 'Other' };
+export function providerOfModel(m) {
+  const s = String(m || '').trim().toLowerCase();
+  if (!s) return 'other';
+  if (s.startsWith('openrouter/')) return 'openrouter';            // the OpenCode CLI on the OpenRouter config
+  if (s.startsWith('opencode-go/') || s.startsWith('opencode/')) return 'opencode';
+  if (s.startsWith('minimax/') || s.startsWith('minimax') || /^m\d/.test(s)) return 'minimax';
+  if (s.startsWith('claude')) return 'claude';
+  if (s.startsWith('gpt') || s.startsWith('codex') || /^o\d/.test(s)) return 'codex';
+  if (s.includes('/')) return 'openrouter';                         // a namespaced model (nvidia/…, qwen/…) comes from OpenRouter
+  return 'other';
+}
+export const providerLabel = (k) => PROVIDER_LABEL[k] || k;
+
 // "12.3M", "845k", "312"
 export function fmtTok(n) {
   n = num(n);

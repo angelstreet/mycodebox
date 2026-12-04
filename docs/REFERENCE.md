@@ -2307,6 +2307,16 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   plots are 150 px tall (120 px on a narrow screen) and start at the same height — no row of text pushes one of them down; the
   helper note under the speed chart is gone; the speed chart's **legend** carries the numbers of the selected day
   (`tokens per /s`, the calls, the output tokens and the average of every series, `.uv-legend-num`).
+- **The providers are the APIs that served the calls** (owner 2026-12-04: "why do i see Anthropic OpenCode Manager this is wrong
+  should see minimax openrouter codex"): the provider is read from the **model name**, not from the CLI that ran the session —
+  mycodebox runs **unified Claude Code seats**, so one seat serves several providers at once (a Claude Code seat pointed at
+  MiniMax bills MiniMax). The names are the seats of the New session dialog: **Claude** (Claude Max), **Codex** (ChatGPT Plus),
+  **MiniMax**, **OpenCode** (Go), **OpenRouter** and **Other** — "Anthropic" and "Manager" are gone. The volume chart rolls
+  `perDayModel` up by provider, the speed chart rolls the day's `byModel` up the same way, and the providers table reads `perModel`
+  (or the filtered rows). Code: `public/usage.js` (`providerOfModel`, `providerLabel`, `PROVIDER_LABEL`).
+- **The "older usage code" note is gone** (owner 2026-12-04: "remove that sentence"): the page no longer shows the row about the
+  tailer running older usage code (`public/usage-view.js`: `staleWriterHtml` is gone). `/api/usage` still answers `writer.behind`
+  for anything else that reads it.
 - **The usage payload is cached** (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"):
   the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the hash of the
   summary's content (the write time apart: the tailer rewrites the file every minute even when the numbers did not move), the live

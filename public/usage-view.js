@@ -7,7 +7,7 @@
 //
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel } from './usage.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -17,15 +17,16 @@ export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i
 
 // The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
 const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
-const PROVIDER = { claude: 'Anthropic', codex: 'OpenAI', minimax: 'MiniMax', opencode: 'OpenCode', manager: 'Manager', other: '' };
 // The chart palette: five slots checked for colour-blind separation on the dark surface (the two warm hues
 // of the old palette were hard to tell apart once the bars sat side by side), plus a grey for the rest.
 const PAL = ['#c678dd', '#00a888', '#d28e05', '#338ced', '#eb6263'];
 const OTHER_C = '#8a8d96';
 export const OTHERS = '\u0000others';
-// The providers in a fixed order, so a provider keeps its color when the range or the split changes.
-const PROVIDER_KEYS = ['claude', 'codex', 'minimax', 'opencode', 'manager', 'other'];
-const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencode: PAL[3], manager: PAL[4], other: OTHER_C };
+// The providers in a fixed order, so a provider keeps its color when the range or the split changes. A provider is
+// the API that served the call (usage.js `providerOfModel`), not the CLI that ran it: one Claude Code seat serves
+// Anthropic, MiniMax, OpenRouter and OpenAI models at once.
+const PROVIDER_KEYS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter', 'other'];
+const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencode: PAL[3], openrouter: PAL[4], other: OTHER_C };
 
 // A speed is a rate, not a count: it is never shortened ("2k" would read as a token count).
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
@@ -85,13 +86,14 @@ function groupRows(rows, key) {
   })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || byTok(x, y));
 }
 
-// The provider of a model: the tailer's own mapping (perModel carries the agent it recorded); the name
-// guess is the fallback for a model the summary does not know. An agent we do not name is "Other".
-const providerKey = (u, m) => {
-  const k = u?.perModel?.[m]?.agent || modelAgent(m);
-  return PROVIDER_KEYS.includes(k) ? k : 'other';
+// The provider of a model: the API that served it (the model name says which), not the CLI that ran it.
+// A model we cannot place is "Other".
+const providerKey = (m) => providerOfModel(m);
+// The provider of a session row: the providers of the models it used. One provider, or "Other" when it used several.
+const providerOfRow = (r) => {
+  const ps = new Set((r.models || []).map(providerOfModel));
+  return ps.size === 1 ? [...ps][0] : 'other';
 };
-const providerLabel = (k) => (k === 'other' ? 'Other' : (PROVIDER[k] || k));
 
 // day -> key -> {total, cost}, for the chosen split. perDayModel is tailer-owned; project/agent come from the session rows.
 // The provider split is the model split rolled up by provider (owner 2026-12-03: volume and speed per provider/model).
@@ -103,7 +105,7 @@ function dimData(u, dim, rows) {
     const out = {};
     for (const [d, models] of Object.entries(src)) {
       for (const [m, e] of Object.entries(models || {})) {
-        const v = ((out[d] ||= {})[providerKey(u, m)] ||= { total: 0, cost: 0 });
+        const v = ((out[d] ||= {})[providerKey(m)] ||= { total: 0, cost: 0 });
         v.total += num(e.total);
         v.cost += num(e.cost);
       }
@@ -281,14 +283,14 @@ export function agentsHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(a.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(a.cache_creation))}</div>
       <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0)}</div>
-      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(PROVIDER[m.agent || modelAgent(m.name)] || '')}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m))}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
+      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m))}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
   return `${sectionStart('models', 'Per Models', 'by agent, then model', isOpen)}${head}${body}${sectionEnd()}`;
 }
 
-// ---------- providers: roll up per-model usage by provider (Anthropic / OpenAI / MiniMax / other) ----------
+// ---------- providers: roll up per-model usage by the provider that served it (Claude / Codex / MiniMax / OpenCode / OpenRouter) ----------
 
 export function providersHtml(u, tab, rows, ui) {
   const isOpen = (ui.open?.has('providers') ?? true);
@@ -305,15 +307,15 @@ export function providersHtml(u, tab, rows, ui) {
   };
   if (isFiltered(ui)) {
     // a filter narrows the whole page: roll the (already filtered) session rows up by provider
-    for (const r of rows || []) add(r.agent || 'other', { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced }, r.models || []);
+    for (const r of rows || []) add(providerOfRow(r), { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced }, r.models || []);
   } else {
-    for (const m of topEntries(src?.perModel)) add(m.agent || modelAgent(m.name), m, [m.name]);
+    for (const m of topEntries(src?.perModel)) add(providerKey(m.name), m, [m.name]);
   }
   const list = [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
   const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">models</span><span class="uv-c">API-equiv.</span></div>`;
   const body = list.map((p) => {
     const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
-    const label = p.name === 'other' ? 'Other' : (PROVIDER[p.name] || p.name);
+    const label = providerLabel(p.name);
     return `<div class="uv-tr"><div class="uv-td uv-name"><b>${esc(label)}</b><span class="dim">${p.models} model${p.models > 1 ? 's' : ''}</span></div>
       <div class="uv-td uv-c" data-l="tokens"><b class="tk">${esc(fmtTok(p.total))}</b></div>
       <div class="uv-td uv-c dim" data-l="in">${esc(fmtTok(p.input))}</div>
@@ -436,8 +438,10 @@ export function speedTimeHtml(u, tab, ui) {
   const perDay = speedByDay(u);
   if (!perDay) return `<section class="uv-sec"><h2>Token speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
-  const block = (d) => (perDay[d] || {})[dim === 'model' ? 'byModel' : 'byAgent'] || {};
-  const group = (k) => (dim === 'provider' && !PROVIDER_KEYS.includes(k) ? 'other' : k);   // an agent we do not name is "Other"
+  const block = (d) => (perDay[d] || {}).byModel || {};
+  // The provider split groups the day's models by the API that served them (the model name says which); the model
+  // split keeps every model apart.
+  const group = (m) => (dim === 'provider' ? providerOfModel(m) : m);
   // The numbers of one day, per group: the calls, the tokens and the generation time pooled, so a group that
   // holds several agents keeps one honest speed (its tokens over its time), like the tailer's own overall.
   const cache = new Map();
@@ -498,7 +502,7 @@ export function trendHtml(u) {
     return { m, agent, series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
   }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
 
-  const body = rows.map((r) => `<div class="uv-trow"><i class="adot ${esc(r.agent)}"></i><div class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(PROVIDER[r.agent] || '')}</span></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0')}<div class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="${r.delta == null ? 'dim' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</span></div></div>`).join('') || '<div class="uv-note dim">no usage</div>';
+  const body = rows.map((r) => `<div class="uv-trow"><i class="adot ${esc(r.agent)}"></i><div class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0')}<div class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="${r.delta == null ? 'dim' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</span></div></div>`).join('') || '<div class="uv-note dim">no usage</div>';
 
   return `<section class="uv-sec"><h2>Trending <span class="dim">tokens &middot; last 7 days vs the 7 before</span></h2>${body}</section>`;
 }
@@ -697,15 +701,5 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
     + sessionHistHtml(rows, ui)
     + quotaHtml(quota, jev, ui);
 
-  return `<div class="uv-root">${head}${staleWriterHtml(usage)}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
-}
-
-// The tailer that wrote this summary runs older usage code than the live checkout (/api/usage `writer.behind`, usage/code-version.js):
-// its numbers may be wrong until it restarts (token audit 2026-11-28: merged loop fixes stayed dormant for hours).
-export function staleWriterHtml(u) {
-  const w = u?.writer;
-  if (!w || w.behind !== true) return '';
-  const t = Date.parse(w.startedAt);
-  const since = Number.isFinite(t) ? ` (started ${esc(new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }))})` : '';
-  return `<div class="uv-note uv-stale" role="status">These numbers come from older usage code: the usage tailer${since} has not restarted since its code changed. The next server deploy restarts it.</div>`;
+  return `<div class="uv-root">${head}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
 }

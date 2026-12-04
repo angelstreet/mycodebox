@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writerStamp, createBehindCheck, WRITER_PATHS } from '../usage/code-version.js';
-import { staleWriterHtml } from '../public/usage-view.js';
+import { pageHtml } from '../public/usage-view.js';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40);
 const fail = (code) => Object.assign(new Error('exit'), { code });
@@ -33,7 +33,8 @@ test('behind: cached per sha within the ttl', async () => {
   t = 40e3; await behind(A); assert.ok(n > after);
 });
 
-test('usage page: a warning row only when the tailer runs older usage code', () => {
-  assert.match(staleWriterHtml({ writer: { behind: true, startedAt: '2026-11-28T08:45:00Z' } }), /older usage code.*started \d\d:\d\d/);
-  for (const u of [null, {}, { writer: { behind: false } }, { writer: { behind: null } }]) assert.equal(staleWriterHtml(u), '');
+test('usage page: no "older usage code" warning row (owner 2026-12-04: remove that sentence)', () => {
+  const h = pageHtml({ usage: { today: { total: { cost: 1 } }, writer: { behind: true, startedAt: '2026-11-28T08:45:00Z' } }, tab: 'today' });
+  assert.doesNotMatch(h, /older usage code/);
+  assert.doesNotMatch(h, /has not restarted/);
 });
