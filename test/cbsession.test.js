@@ -281,3 +281,26 @@ test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat n
   assert.equal(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-seat4.launch.sh'), 'utf8'), /mcode -m '?minimax\/MiniMax-M3'?/);
 });
+
+// sug9224: -p minimax without -m must start MiniMax-M3 with its real 1M window, not the seat's first model (M4, which
+// compacts at the 524288 default). The seat code alone was tested before, so the cbsession default could regress unseen.
+test('cbsession -p minimax without -m resolves to MiniMax-M3[1m] with a 1000000 compact window', () => {
+  const h = tmp('cbs-m3def-');
+  const w = path.join(h, 'work'); fs.mkdirSync(w);
+  const state = path.join(h, 'state'); fs.mkdirSync(state);
+  const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });
+  fs.writeFileSync(path.join(authDir, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
+  fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true } } }));
+  const go = (...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state } });
+  const r = go('-x', '-n', 'cb-m3def', '-d', w, '-p', 'minimax', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  const l = fs.readFileSync(path.join(h, 'handovers', 'cb-m3def.launch.sh'), 'utf8');
+  assert.match(l, /--model 'MiniMax-M3\[1m\]'/);
+  assert.match(l, /ANTHROPIC_MODEL='MiniMax-M3\[1m\]'/);
+  assert.match(l, /CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000(\s|$)/);
+  assert.doesNotMatch(l, /MiniMax-M4|AUTO_COMPACT_WINDOW=524288/);
+  // an explicit untagged M4 keeps the 524288 default: only a tagged model gets 1M
+  const r4 = go('-x', '-n', 'cb-m4', '-d', w, '-p', 'minimax', '-m', 'MiniMax-M4', '-t', 'x');
+  assert.equal(r4.status, 0, r4.stderr);
+  assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-m4.launch.sh'), 'utf8'), /CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288/);
+});
