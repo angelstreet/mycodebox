@@ -18,7 +18,7 @@ import { readRequests, createRequestWriter, compactRequests } from './integratio
 import { startDetached, waitDetached } from './lane-detached-run.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
+import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
@@ -305,7 +305,10 @@ export function validateConfig(raw) {
       if (!SCOPES.has(defaultScope)) { bad(`deploy.defaultScope must be one of ${[...SCOPES].join(', ')}`); continue; }
       deploy = { env: c.deploy.env, defaultScope };
     }
-    const conventions = Array.isArray(c.conventions) ? c.conventions.filter((x) => typeof x === 'string' && x) : ['VERSION.txt'];
+    // A convention file is a real path the lane restamps (VERSION.txt): it takes no pattern, because the restamp rule reads
+    // one file by name. A pattern here is dropped, so the file behaves like any other conflict and nothing is skipped silently
+    // (owner 2026-12-04, TASK-288). A pattern belongs to a regenerate or union group.
+    const conventions = (Array.isArray(c.conventions) ? c.conventions : ['VERSION.txt']).filter((x) => typeof x === 'string' && x && !x.includes('*'));
     // Shared files that every merge edits collide on: `unionFiles` keeps both sides' added lines, `regenerate` takes the
     // target's file and lets the repo's own generator rewrite it. Absent = today (only VERSION.txt resolves).
     const safePath = (x) => typeof x === 'string' && !!x.trim() && !path.isAbsolute(x) && !x.split('/').includes('..') && !/[\0\n\r]/.test(x);
@@ -1211,10 +1214,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   }
 
   // Which resolver owns a conflicting file: a repo-configured union file, a regenerate group, or none. A configured path
-  // matches the full repo path or a bare basename (like isConvention). Regenerate entries sharing a command run once.
+  // matches the full repo path, a bare basename or a pattern (`docs/agent/*/README.md`, the generated folder readmes).
+  // Regenerate entries sharing a command run once.
   // -> { union, regenerate: [{ cmd, files }], other }
   const classify = (c, files) => {
-    const hit = (list, f) => list.some((x) => f === x || path.basename(f) === x);
+    const hit = (list, f) => matchesAny(list, f);
     const union = [], groups = new Map(), other = [];
     for (const f of files) {
       const g = (c.regenerate || []).find((e) => hit(e.files, f));
@@ -1308,6 +1312,12 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       if (res.code !== 0 || res.timedOut) return { ok: false, tail: res.timedOut ? `${g.cmd} timed out` : `${g.cmd} failed (exit ${res.code})\n${tailOf(res.out, 20, 2000)}` };
       const after = (await git(['status', '--porcelain', '-z'], { cwd: wt })).out.split('\0').filter(Boolean);
       const extra = after.filter((l) => !before.has(l) && !/^[RC]/.test(l)).map((l) => l.slice(3));   // what the generator wrote: a new or changed path
+      // A regenerate group may only cover files the generator writes: a conflicting file it did not rewrite keeps the target's
+      // version and the branch's edit would be lost under a merge that claims the file was resolved. The request comes back
+      // instead (owner 2026-12-04, TASK-288: a pattern covers a generated set, never a file the generator does not own).
+      const written = new Set(extra);
+      const unowned = g.files.filter((f) => !written.has(f));
+      if (unowned.length) return { ok: false, tail: `the generator ${g.cmd} did not rewrite ${unowned.join(', ')}: a regenerate group may only cover files the generator writes` };
       const add = [...new Set([...g.files.filter((f) => fs.existsSync(path.join(wt, f))), ...extra])];
       if (add.length && (await git(['add', '--', ...add], { cwd: wt })).code !== 0) return { ok: false, tail: `could not stage the output of ${g.cmd}` };
     }
