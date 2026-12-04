@@ -80,7 +80,16 @@ export async function askStep(step, prompt, { env = process.env, timeoutMs = 180
   } catch (e) { return { ok: false, error: e?.message || String(e) }; }
 }
 
+// The runtimes' bin dir on PATH: the CLIs (claude, codex, mcode, opencode) live in ~/.local/bin, which the systemd service's PATH does
+// not have (live drill 2026-12-04: every reviewer failed "cannot run claude: ENOENT" and the request went to the owner unread).
+export function withBinDir(env = process.env, { home = env.HOME || os.homedir() } = {}) {
+  const bin = env.MYCODEBOX_BIN_DIR || (home ? path.join(home, '.local', 'bin') : '');
+  const parts = String(env.PATH || '').split(':').filter(Boolean);
+  return !bin || parts.includes(bin) ? env : { ...env, PATH: [bin, ...parts].join(':') };
+}
+
 // -> [{ name, model, ask(prompt) -> { ok, text } | { ok: false, error } }] in the configured order
 export function createApproverChain({ names = AI_APPROVER_ORDER, env = process.env, timeoutMs = 180_000 } = {}) {
-  return chainNames(names).map((n) => { const s = AI_APPROVER_STEPS[n]; return { name: s.name, model: s.model, ask: (prompt) => askStep(s, prompt, { env, timeoutMs }) }; });
+  const runEnv = withBinDir(env);
+  return chainNames(names).map((n) => { const s = AI_APPROVER_STEPS[n]; return { name: s.name, model: s.model, ask: (prompt) => askStep(s, prompt, { env: runEnv, timeoutMs }) }; });
 }
