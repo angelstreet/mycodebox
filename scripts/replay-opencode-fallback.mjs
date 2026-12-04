@@ -14,10 +14,10 @@ const MIN = 0.85;   // manager.json aiMinConfidence default
 const since = Date.now() - hours * 3600e3;
 const stops = readFileSync(file, 'utf8').split('\n').flatMap((l) => { try { const o = l ? JSON.parse(l) : null; return o?.type === 'stall' && Date.parse(o.at) >= since && o.excerpt ? [o] : []; } catch { return []; } })
   .filter((o) => o.source === 'ambiguous' || (o.source === 'rule' && (o.case === 'needs_manager' || o.case === 'owner_decision')));
-const d = createFallbackDecider({ provider: 'opencode', ...(model ? { model } : {}) });
+const mk = () => createFallbackDecider({ provider: 'opencode', ...(model ? { model } : {}) });   // a fresh decider per stop: the 3-failures pause must not skew the replay
 const rows = [];
 for (const s of stops) {
-  const r = await d.choice(jevRequestBody({ excerpt: s.excerpt, suggestion: s.suggestion }, { usage: FALLBACK_USAGE }));
+  const r = await mk().choice(jevRequestBody({ excerpt: s.excerpt, suggestion: s.suggestion }, { usage: FALLBACK_USAGE }));
   const a = r.answers?.choice;
   rows.push({ source: s.source, ruleCase: s.case, parsed: !!a, error: r.error || null, validation: r.validation || null, case: a?.decision?.case || null, confidence: a?.confidence ?? null, ms: r.ms, tries: r.tries });
 }

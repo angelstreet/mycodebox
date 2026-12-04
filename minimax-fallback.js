@@ -25,7 +25,7 @@ export const FALLBACK_TIMEOUT_MS = 40000;   // MiniMax M3 thinks first: 6 to 19 
 export const FALLBACK_MODES = ['minimax', 'claude', 'opencode', 'off'];   // 'claude': a small Claude model on the plan through headless `claude -p` (owner switch, default stays minimax)
 export const OPENCODE_SOURCE = 'opencode-fallback';
 export const OPENCODE_FALLBACK_MODEL = 'opencode/nemotron-3.5-lightning-free';   // OpenCode's free tier: no cost, ~1 s per answer (2026-12-03). The Go plan models stop at its 5 h limit and the other free models refuse or hang.
-export const OPENCODE_FALLBACK_TIMEOUT_MS = 30000;   // `opencode run` does not exit on a provider error (it retries): the hard timeout is the only end
+export const OPENCODE_FALLBACK_TIMEOUT_MS = 45000;   // `opencode run` does not exit on a provider error (it retries): the hard timeout is the only end
 export const CLAUDE_FALLBACK_MODEL = 'claude-haiku-5-5';
 export const CLAUDE_FALLBACK_TIMEOUT_MS = 45000;   // `claude -p` start-up plus a short answer: the 20 s MiniMax limit timed out 10% of calls
 const MAX_CONFIDENCE = 0.95;   // a self-reported confidence from a cheaper path never reaches certainty
@@ -73,7 +73,7 @@ export function createFallbackDecider(opts = {}) {
   const childEnv = () => {
     const e = { PATH: [nodeDir && path.isAbsolute(nodeDir) ? nodeDir : null, env.PATH].filter(Boolean).join(path.delimiter), HOME: env.HOME || '' };
     for (const [k, v] of Object.entries(env)) if (oc ? /^(?:XDG_|OPENCODE_)[A-Z_]*$/.test(k) && !/KEY|TOKEN|SECRET|PASSWORD/.test(k) : claude ? /^CLAUDE_CONFIG_DIR$/.test(k) : /^(?:MINIMAX_|MCODE_)/.test(k)) e[k] = v;
-    if (oc) e.OPENCODE_CONFIG_CONTENT = JSON.stringify({ permission: { '*': 'deny' }, share: 'disabled', autoupdate: false });   // no tool may run, nothing is shared
+    if (oc) e.OPENCODE_CONFIG_CONTENT = JSON.stringify({ permission: { bash: 'deny', edit: 'deny', webfetch: 'deny', task: 'deny' }, share: 'disabled', autoupdate: false });   // no command, no write, no network, no sub-agent; nothing is shared. Do NOT deny read / glob / grep / list or '*': `opencode run` then hangs silently (measured 2026-12-03); the cwd is empty and a tool part in the output is an error anyway
     return e;
   };
   let fails = 0, downUntil = 0;   // 3 failures in a row: not tried again for 10 minutes
