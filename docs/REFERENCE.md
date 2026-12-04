@@ -4832,9 +4832,11 @@ A session ended `closing review: docs updated (...) · bugs: none` after three f
 owner had to ask. Done-check (O) (`evidenceGapOf`, `done-check.js`) now reads the session's merged lane requests (`integrationLane.mergedFor(session)`:
 id, repo, branch, files of the merge, commit subjects; last 12 h) and sends a done line back once (per distinct gap, not per rewritten line) when:
 
-- **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) or `mycodebox` (`docs/RELEASE-NOTES.md`) changed code (anything but `docs/`, `*.md`,
+- **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) changed code (anything but `docs/`, `*.md`,
   `VERSION.txt`, lockfile) and no integration of that repo touched its release-note file, unless the closing review's `docs` says
-  `release note none needed: <reason>`. The words "release note updated" without a diff do not pass.
+  `release note none needed: <reason>`. The words "release note updated" without a diff do not pass. mycodebox owes no release note
+  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): `docs/RELEASE-NOTES.md` is kept
+  as history and is no longer written (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
 - **Bug record**: an integration's branch or commit subject says fix / bug / hotfix / regression (or the task goal does), and the `bugs:` field names no `bug-<hex>` id,
   is not `fixed — <what was broken>` (a bug inside the session's own task, which `found-bug` never files; manager 2026-11-26) and is not `none` with a reason after it.
   Only this round's merges are read for this (2026-11-29, the stored goal's `since`, as in [Proof by risk](#proof-by-risk-owner-2026-11-25)); with no `since`, all of them. The release-note part still reads all of them.
