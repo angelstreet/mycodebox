@@ -48,9 +48,24 @@ test('the four judgement kinds, and unknown events stay with the manager', () =>
   assert.equal(d({ kind: 'integration', state: 'held' }).kind, 'diff-review');
   assert.equal(d({ kind: 's:needs-manager', title: 'map first?' }).kind, 'technical-answer');
   assert.equal(d({ kind: 'needs-manager', body: 'which approach, design or scope?' }).kind, 'design-scope');
-  assert.deepEqual(JUDGEMENT_KINDS.slice().sort(), ['design-scope', 'diff-review', 'done-return', 'technical-answer']);
+  assert.deepEqual(JUDGEMENT_KINDS.slice().sort(), ['design-scope', 'diff-review', 'done-return', 'over-cap', 'technical-answer']);
   assert.equal(d({ kind: 'something-new' }).route, 'manager');
   assert.equal(d({}).route, 'manager');
+});
+
+test('a session over the context cap goes to the judge (owner 2026-12-04)', () => {
+  const r = d({ kind: 'over-cap', session: 'intwait', title: 'intwait: over the context cap (62k tokens)' });
+  assert.equal(r.route, 'ai');
+  assert.equal(r.kind, 'over-cap');
+  assert.equal(d({ kind: 'over-cap' }, { sessionGone: true }).route, 'drop', 'a session that is gone is never judged');
+  const p = buildPrompt('over-cap', { kind: 'over-cap', title: 'intwait: over the context cap (62k tokens)' }, { lastTurn: 'I read the whole repo again' });
+  for (const v of ['waste', 'guidance', 'handover', 'owner']) assert.ok(p.includes(v), v);
+  assert.ok(p.includes('I read the whole repo again'), 'the judge sees what the session did');
+  assert.equal(modelFor('over-cap', {}), 'opus');
+  assert.equal(modelFor('over-cap', { MANAGER_JUDGE_MODEL_OVER_CAP: 'sonnet' }), 'sonnet', 'one kind can be moved to another model');
+  assert.equal(modelFor('over-cap', { MANAGER_JUDGE_MODEL: 'haiku' }), 'haiku', 'the global override still wins over the kind');
+  assert.deepEqual(parseVerdict('over-cap', '{"verdict":"handover","message":"m","reason":"r"}').verdict, 'handover');
+  assert.match(parseVerdict('over-cap', '{"verdict":"other"}').error, /bad-verdict/);
 });
 
 test('coverage counts what needs no model', () => {

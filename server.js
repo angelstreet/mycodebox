@@ -180,7 +180,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { silentStop } from './silent-stop.js';
-import { liveState, nextWorkingSince } from './pane-state.js';
+import { liveState, nextWorkingSince, dialogRows } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
@@ -307,6 +307,7 @@ import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createMinimaxConfig, contextWindowConfig } from './minimax-config.js';
 import { createTokenBudget, budgetConfig } from './token-budget.js';
+import { createOverCap, capConfig } from './over-cap.js';
 import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
@@ -1092,7 +1093,7 @@ const rulesExec = createRulesExecutor({
     const r = await fetch(`http://127.0.0.1:${PORT}/api/send/${encodeURIComponent(session)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: text, when: 'idle', by: RULES_SENDER }) });
     if (!r.ok) throw new Error(`send ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
   },
-  ownerNotice: ({ title, body }) => alert('manager-rules:digest', { title, body, url: '/', priority: 'default' }, 0),
+  ownerNotice: ({ title, body, key, url }) => alert(key || 'manager-rules:digest', { title, body, url: url || '/', priority: 'default' }, 0),
   // On the usable Claude accounts in turn, like the triage calls: the service's default login can be at its weekly limit (every
   // judgement failed with 429 on 2026-12-04 while team1 had room). A limit reply moves to the next account and marks this one.
   exec: async (args) => {
@@ -1107,11 +1108,30 @@ const rulesExec = createRulesExecutor({
   facts: async (rec) => {
     const raw = String(rec.key || '');
     const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
-    if (!name || !RULES_SESSION_KIND.test(String(rec.kind || ''))) return {};
+    const overCapKind = String(rec.kind || '') === 'over-cap';
+    if (!name || (!overCapKind && !RULES_SESSION_KIND.test(String(rec.kind || '')))) return {};
     const remoteOne = name.startsWith('mac:');
     let mine = false, starter = null;
     try { mine = !!managerOwned(name); starter = starterOf(name); } catch { /* unknown: treated as the owner's */ }
-    return { sessionGone: remoteOne ? false : !(await sessionExists(name)), managerStarted: mine, ownerChat: remoteOne || (!mine && !starter) };
+    const f = { sessionGone: remoteOne ? false : !(await sessionExists(name)), managerStarted: mine, ownerChat: remoteOne || (!mine && !starter) };
+    if (overCapKind) {
+      // What the judge needs to tell waste from guidance from a handover: the task and what the session did with it.
+      // `ownerChat` is left out on purpose: who started the session is not what the class depends on, and saying it would
+      // nudge the judge towards "owner" on every session of the owner's.
+      delete f.ownerChat;
+      const d = reporter.detail(name);
+      f.lastPrompt = d?.lastPrompt?.text ? String(d.lastPrompt.text).slice(0, 1500) : '';
+      f.lastTurn = d?.lastTurn?.text ? String(d.lastTurn.text).slice(0, 2500) : '';
+      if (!f.lastTurn) {
+        // A MiniMax or Codex session reports no turn: the pane shows the conversation.
+        try {
+          const lines = plainLines(await capturePaneShared(name));
+          const agent = (latest || lastPolled)?.status?.[name]?.agent;
+          f.lastTurn = dialogRows(lines, agent).slice(-40).join('\n').slice(0, 2500);
+        } catch { /* no pane: the judge gets the numbers only */ }
+      }
+    }
+    return f;
   },
   digestStore: { load: () => JSON.parse(readFileSync(rulesDigestFile, 'utf8')), save: (d) => writeFileSync(rulesDigestFile, JSON.stringify(d)) },
 });
@@ -5778,7 +5798,18 @@ server.listen(PORT, HOST, async () => {
     stateOf: (n) => (latest || lastPolled)?.status?.[n]?.state || null,   // a session the board says is done is not parked
     log: (m) => console.error(m),
   });
-  const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
+  // A session over its context cap (owner 2026-12-04, over-cap.js): the watcher only detects and records one event per
+  // session; the rules engine judges it (Opus by default) and acts on the class the judge names. The owner is asked only
+  // when the judge says only the owner can decide. Settings: manager.json `overCap` { context: 50000, step: 25000, ... }.
+  const overCap = createOverCap({
+    stateDir: STATE_DIR,
+    cfg: () => capConfig(readManagerConfig()?.overCap),
+    readRows: () => budgetRows(join(STATE_DIR, 'usage-ledger.jsonl')),
+    record: (e) => managerEvents.record(e),
+    isLive: (n) => !!(latest || lastPolled)?.status?.[n],
+    log: (m) => console.error(m),
+  });
+  const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); overCap.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
   usageTick();
   setInterval(usageTick, 30000);
   // token audit 2026-11-28: after a self-deploy's safe-restart waiter exits, check every unit running the changed code restarted

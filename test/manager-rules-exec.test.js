@@ -117,6 +117,45 @@ test('tokensOf sums every token field', () => {
   assert.equal(tokensOf(usage), 1115); assert.equal(tokensOf(null), null);
 });
 
+test('over-cap: the judge names the class and the code acts on it (owner 2026-12-04)', async () => {
+  const cap = { kind: 'over-cap', session: 'intwait', title: 'intwait: over the context cap (62k tokens)', body: 'its last call carried 62k context tokens' };
+  const waste = mk({ verdicts: [{ verdict: 'waste', reason: 'it re-reads everything' }] });
+  await waste.ex.handle({ key: 'intwait:over-cap', ...cap });
+  assert.equal(waste.calls.length, 1);
+  assert.equal(waste.sends.length, 1); assert.equal(waste.sends[0].s, 'intwait');
+  assert.match(waste.sends[0].text, /over the cap/);
+  assert.match(waste.sends[0].text, /short steps/);
+  assert.equal(waste.notices.length, 0, 'the owner is not asked for a waste');
+  assert.equal(waste.actions.at(-1).verdict, 'waste');
+
+  const guidance = mk({ verdicts: [{ verdict: 'guidance', message: 'read only the two failing files, not the suite', reason: 'drifting' }] });
+  await guidance.ex.handle({ key: 'intwait:over-cap', ...cap });
+  assert.match(guidance.sends[0].text, /read only the two failing files/);
+
+  const handover = mk({ verdicts: [{ verdict: 'handover', reason: 'too scattered' }] });
+  await handover.ex.handle({ key: 'intwait:over-cap', ...cap });
+  assert.match(handover.sends[0].text, /handover note/);
+  assert.match(handover.sends[0].text, /fresh session/);
+});
+
+test('over-cap: the owner verdict asks the owner once and touches nothing', async () => {
+  const cap = { kind: 'over-cap', session: 'intwait', title: 'intwait: over the context cap (62k tokens)', body: 'its last call carried 62k context tokens' };
+  const m = mk({ verdicts: [{ verdict: 'owner', message: 'the budget for this repo is the owner\'s call', reason: 'money' }] });
+  await m.ex.handle({ key: 'intwait:over-cap', ...cap });
+  assert.equal(m.sends.length, 0, 'the session is left alone');
+  assert.equal(m.notices.length, 1);
+  assert.match(m.notices[0].body, /budget for this repo/);
+  assert.match(m.notices[0].title, /intwait/);
+  assert.match(m.actions.at(-1).action, /owner/);
+  assert.equal(m.ex.pending().length, 1, 'and it is in the digest');
+  // the same session again: no second notice for 6 h
+  const m2 = mk({ verdicts: [{ verdict: 'owner', message: 'again' }, { verdict: 'owner', message: 'again' }] });
+  await m2.ex.handle({ key: 'intwait:over-cap', ...cap });
+  m2.tick(6 * 3600e3 + 1000);
+  await m2.ex.handle({ key: 'intwait:over-cap', ...cap });
+  assert.equal(m2.notices.length, 2, 'a second notice after the cooldown');
+});
+
 test('manager-events: onRecord fires for written lines only; shadow can be a function', async () => {
   const lines = [], seen = [];
   const fs = { mkdir: async () => {}, stat: async () => { throw new Error('x'); }, rename: async () => {}, appendFile: async (_f, l) => lines.push(JSON.parse(l)), readFile: async () => '', writeFile: async () => {} };

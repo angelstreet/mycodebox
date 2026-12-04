@@ -2240,6 +2240,21 @@ The budget never forces a park. The watcher runs on the usage tick (30 s). manag
 default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
 to 2026-12-03. Tests: `test/token-budget.test.js`.
 
+**The over-cap watcher (`over-cap.js`).** A session whose *context* passed the cap line: the context of its newest call (what the
+model re-reads on every turn), not its spend (the token budget above owns the spend). Over the line, the watcher writes ONE
+`<session>:over-cap` manager event (priority low) per session — one judgement per session per `cooldownMin` (90), and only again
+once the context grew by `step` more tokens (25k); the state is in `<state>/over-cap.json`, so a restart does not fire a wave of
+judge calls. The watcher never acts on a session itself. The decision is the rules engine's: `manager-rules.js` routes an
+`over-cap` line to the `over-cap` judgement kind (`manager-judgement.js`, Opus by default, one short `claude -p` with the event and
+the session's prompt and last turn as its only context), and `manager-rules-exec.js` acts on the class the judge names: `waste`
+(the session is told to save its state and work in short steps), `guidance` (the judge's own instruction is sent to the session),
+`handover` (the session is told to write its handover note and stop; a fresh session continues), `owner` (nothing is sent to the
+session; the owner gets one notice with the question the judge wrote, at most one per session per 6 h, plus the digest). The
+owner is asked only for that one class. Settings: manager.json `overCap`: `{ context: 50000, step: 25000, cooldownMin: 90,
+windowH: 24, activeMin: 10, agents: [], mode: "live" }`; the judge is bounded by the rules executor's `rulesJudgePerHour` (12) and
+can be switched off alone with `rulesActRules`. Tests: `test/over-cap.test.js`, `test/manager-rules.test.js`,
+`test/manager-rules-exec.test.js`.
+
 **The cached share next to the counted volume (`usage/waste.js`, `public/usage-view.js`).** The dashboard counts every token the
 model read, cached or not, because that is the volume the plan burns (`session-usage.js`). A cached read is far cheaper, so the
 Waste tab's "By account" rows now say how much of the counted context was a cached read: the bar keeps counting the volume, and

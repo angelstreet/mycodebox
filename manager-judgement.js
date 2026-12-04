@@ -1,4 +1,4 @@
-// Fresh, short judgement sessions for the manager's four kinds of judgement call (see manager-rules.js).
+// Fresh, short judgement sessions for the manager's judgement calls (see manager-rules.js).
 // Instead of one long conversation re-read on every wake, each call is a one-shot `claude -p` whose ONLY context is the
 // event and the session's facts, each trimmed, with no tools. Pure builders + an injectable runner: no network in tests.
 export const MAX_PROMPT_CHARS = 6000;   // the whole prompt; a long conversation is ~100k tokens, this is ~1.5k
@@ -6,18 +6,25 @@ const FACT_CHARS = 1200;                // per fact value
 const EVENT_CHARS = 800;
 
 // model: Haiku first for the cheap checks; Sonnet where a wrong call costs a bad merge or a wrong design.
-// MANAGER_JUDGE_MODEL overrides every kind (e.g. 'haiku' to trial all of them on Haiku first).
+// MANAGER_JUDGE_MODEL overrides every kind (e.g. 'haiku' to trial all of them on Haiku first);
+// MANAGER_JUDGE_MODEL_<KIND> overrides one kind only (e.g. MANAGER_JUDGE_MODEL_OVER_CAP=sonnet).
 export const KIND_SPEC = {
   'ask-route':        { model: 'haiku',  verdicts: ['owner', 'manager'], task: 'Decide who answers this session question: "owner" (a person-only choice, money, credentials, deleting data, publishing) or "manager" (a technical call).' },
   'diff-review':      { model: 'sonnet', verdicts: ['approve', 'reject', 'needs-owner'], task: 'Read the diff summary and decide whether the held merge or deploy may be approved. Reject on a permissions change, secrets, deletions of shared data or tests removed.' },
   'technical-answer': { model: 'sonnet', verdicts: ['answer', 'not-approved', 'needs-owner'], task: 'The session needs a technical answer. Give a short, concrete reply the session can act on.' },
   'done-return':      { model: 'sonnet', verdicts: ['accept', 'send-back'], task: 'The done check passed, but check whether the evidence proves the claim. Send back, naming the missing proof, when it does not.' },
   'design-scope':     { model: 'sonnet', verdicts: ['go', 'no-build-yet', 'needs-owner'], task: 'A design or scope call. Recommend one option; do not list all of them.' },
+  // The session is over its context cap (over-cap.js): the judge names the class, the code does the action.
+  'over-cap': {
+    model: 'opus', verdicts: ['waste', 'guidance', 'handover', 'owner'], factChars: 2500, maxChars: 12000,
+    task: 'A session is over its context cap: its last call carried a large context, so every turn re-reads it. Say which class it is now. "waste": it burns tokens without progress (it must save its state and work in short steps). "guidance": it is stuck or drifting (write the ONE concrete instruction it must follow next). "handover": the work must move to a fresh session (too long, too scattered, or in a dead end). "owner": only the owner may decide (money, credentials, customers, publishing, deleting shared data, a person-only choice). The message is what the manager sends to the session: an instruction, not a question; for "owner" it is the question for the owner.',
+  },
 };
 
 export const modelFor = (kind, env = process.env) => {
   if (!KIND_SPEC[kind]) throw new Error(`unknown judgement kind: ${kind}`);
-  return String(env.MANAGER_JUDGE_MODEL || '').trim() || KIND_SPEC[kind].model;
+  const one = String(env[`MANAGER_JUDGE_MODEL_${kind.toUpperCase().replace(/-/g, '_')}`] || '').trim();
+  return one || String(env.MANAGER_JUDGE_MODEL || '').trim() || KIND_SPEC[kind].model;
 };
 
 const clip = (v, n) => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > n ? `${s.slice(0, n)}…[+${s.length - n}]` : s; };
@@ -27,7 +34,8 @@ const pick = (rec) => Object.fromEntries(['kind', 'state', 'session', 'title', '
 export function buildPrompt(kind, event = {}, facts = {}) {
   const spec = KIND_SPEC[kind];
   if (!spec) throw new Error(`unknown judgement kind: ${kind}`);
-  const f = Object.fromEntries(Object.entries(facts || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, clip(v, FACT_CHARS)]));
+  const factChars = spec.factChars || FACT_CHARS;
+  const f = Object.fromEntries(Object.entries(facts || {}).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, clip(v, factChars)]));
   const p = [
     'You are one independent decision of the ghosty manager. You have no memory of earlier decisions; everything you may use is below.',
     spec.task,
@@ -35,7 +43,8 @@ export function buildPrompt(kind, event = {}, facts = {}) {
     'EVENT:', JSON.stringify(pick(event)),
     'FACTS:', JSON.stringify(f),
   ].join('\n');
-  return p.length > MAX_PROMPT_CHARS ? `${p.slice(0, MAX_PROMPT_CHARS)}\n[truncated]` : p;
+  const max = spec.maxChars || MAX_PROMPT_CHARS;
+  return p.length > max ? `${p.slice(0, max)}\n[truncated]` : p;
 }
 
 // -> { verdict, message, reason } or { error }. Takes the first JSON object of the reply; a verdict outside the kind's list is an error.

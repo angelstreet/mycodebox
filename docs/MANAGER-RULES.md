@@ -36,12 +36,16 @@ session decides only the four judgement kinds, with the event and the session's 
   or `manager` (no rule matched: the manager sees it as before, never silently dropped). Pure. `coverage(items)` counts the share
   that needs no model.
 - `manager-judgement.js` — `buildPrompt(kind, event, facts)` (at most 6,000 characters: instructions, the trimmed event, the trimmed
-  facts, nothing else), `modelFor(kind)` (Haiku for `ask-route`, Sonnet for the four kinds; `MANAGER_JUDGE_MODEL=haiku` trials all on
-  Haiku first), `parseVerdict`, `runJudgement({ kind, event, facts, exec })`. The one-shot call is `claude -p` with no tools, no saved
-  session, no MCP servers and no settings; `exec` is injected (the executor supplies the real one).
+  facts, nothing else; 12,000 for `over-cap`, which needs the session's prompt and last turn), `modelFor(kind)` (Haiku for
+  `ask-route`, Sonnet for four kinds, Opus for `over-cap`; `MANAGER_JUDGE_MODEL=haiku` trials all on Haiku first,
+  `MANAGER_JUDGE_MODEL_OVER_CAP=sonnet` moves one kind), `parseVerdict`, `runJudgement({ kind, event, facts, exec })`. The one-shot
+  call is `claude -p` with no tools, no saved session, no MCP servers and no settings; `exec` is injected (the executor supplies the
+  real one).
 - `manager-rules-exec.js` — the executor: `handle(rec)` per new feed line (manager-events.js `onRecord`), `digestTick()` every 5 min.
   Facts it supplies: `sessionGone` (tmux), `managerStarted`, `ownerChat` (a Mac chat, or a session neither the manager nor an
-  agent started). Sends use the dashboard's `/api/send` with `by: "manager-rules"`. Test: `test/manager-rules-exec.test.js`.
+  agent started), and for an `over-cap` line the session's last prompt and last turn (what the judge needs). Sends use the
+  dashboard's `/api/send` with `by: "manager-rules"`. Test: `test/manager-rules-exec.test.js`.
+- `over-cap.js` — the watcher that writes the `over-cap` lines (it detects and records; it never acts). Test: `test/over-cap.test.js`.
 - `scripts/manager-rules-replay.js` — the replay CLI (coverage of a past day, see "Replay a past day"). Test: `test/manager-rules-replay.test.js`.
 - Shadow: with `MANAGER_RULES_SHADOW=1` or `rulesAct` on, the dashboard adds `rules: { route, rule|kind }` to each line of
   `manager-events.jsonl` (computed from the line alone; the executor decides again with the facts).
@@ -61,12 +65,38 @@ session decides only the four judgement kinds, with the event and the session's 
 | `ci-fixer`, `ci-owned` | main red with / without an owner of the fix | start the fixer template / drop |
 | `timebox` | time-box line | timer message to the session |
 | `done-accept-close`, `done-keep-open`, `done-owner-closes`, `done-check-failed` | done check passed, nothing open, manager started it / a suggestion or owner question is open / owner started it / check failed | accept and close / keep open / drop |
+| `over-cap` | a session over its context cap (`over-cap.js`) | judge (`over-cap`): waste / guidance / handover / owner |
 
 ## The judgement kinds
 
 `diff-review` (held merge or deploy), `technical-answer` (a needs-manager stop), `done-return` (check passed but the evidence may not
-prove the claim), `design-scope` (a needs-manager stop that asks for a design or scope call). Plus the tiny Haiku check `ask-route`
+prove the claim), `design-scope` (a needs-manager stop that asks for a design or scope call), `over-cap` (a session over its context
+cap: the judge names the class — waste, guidance, handover, owner — and the code acts on it). Plus the tiny Haiku check `ask-route`
 for an unclear ask (owner or manager).
+
+## A session over its context cap (owner 2026-12-04)
+
+The problem: nothing watched a session's *context*. A session at 50k tokens re-reads those 50k on every turn, so it burns tokens
+without doing more work, and nobody said anything until the spend was visible (the token budget, `token-budget.js`, watches the
+spend, much later).
+
+What runs: `over-cap.js` on the usage tick (30 s). Over the cap line (the context of the session's newest call, 50k by default) it
+writes ONE `<session>:over-cap` event. One judgement per session per 90 min, and only again once the context grew by 25k more;
+the state is in `<state>/over-cap.json`, so a restart does not fire a wave of judge calls. The watcher never acts on a session.
+
+What decides: the `over-cap` judgement kind (Opus by default, one short `claude -p` whose only context is the event, the session's
+last prompt and its last turn). The judge names one class, and `manager-rules-exec.js` does the action:
+
+| Class | What the code does | The owner |
+|---|---|---|
+| `waste` | the session is told to save its state and work in short steps | nothing |
+| `guidance` | the judge's own instruction (one concrete next step) is sent to the session | nothing |
+| `handover` | the session is told to write its handover note and stop; a fresh session continues from it | nothing |
+| `owner` | nothing is sent to the session; the judge writes the question for the owner | one notice (per session per 6 h) + the digest |
+
+So a session over the cap costs one short model call and no owner time, unless only the owner can decide. The owner may raise the
+line (`manager.json` `overCap`: `{ context: 80000 }`), switch the watcher off (`overCap: { mode: "off" }`), or switch the kind off
+alone (`rulesActRules`). The judge is bounded by `rulesJudgePerHour` (12/h, shared with the other kinds).
 
 ## Replay a past day
 
