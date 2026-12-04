@@ -1094,7 +1094,9 @@ slot), never slides up the answer popup and is never read aloud by the voice mod
 visible on the dashboard (the card is red, the NEEDS YOU strip lists it) and the manager still gets the
 event, so the ask is never lost; the card's "asks you" chip opens the card instead of the popup. A mixed
 ask (a deploy and a token) keeps its topics and stays loud. Rule: `silent-stop.js` (`credentialAsk`,
-`noTokensLeft`, `silentStop`) with the credentials vocabulary of `stall.js` (`CREDENTIAL_RE`); the status
+`noTokensLeft`, `silentStop`) with the credentials vocabulary of `stall.js` (`CREDENTIAL_RE`) and the
+Claude limit wordings of `claude-accounts.js` (`isLimitText`: "Claude usage limit reached", "5-hour
+limit reached", "You've hit your weekly limit"), so a session stopped on its limit is quiet too; the status
 row carries `silent: true` (`server.js`), the notice carries `silent` (`push.js`
 `createAlerts().alert()`), the popup queue skips it (`public/ask-model.js` `buildQueue`), the voice queue
 skips it (`voice.js` `stopItem`). Tests: `test/silent-stop.test.js`.
