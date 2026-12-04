@@ -19,5 +19,6 @@ test('endsOnStatus: waiting and running count as a closing STATUS, unlike endsHa
 
 test('server.js promotes a recent idle pane ending on a waiting STATUS to done (old ones stay idle)', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(src, /else if \(recent && hasTurnMarker\(plain, end\) && endsOnStatus\(plain\)\) \{ state = 'done';/);
+  // the codex slice came later: endsOnStatus() reads the pane before the last line for a codex pane
+  assert.match(src, /else if \(recent && hasTurnMarker\(plain, end\) && endsOnStatus\(.*\) \{ state = 'done';/);
 });

@@ -1,4 +1,6 @@
 // Every list opens as an overlay under its field (owner 2026-12-03): no native select popup that the browser opens up or down by itself.
+// The browser check of the same rule: test/browser/dropdown_overlay.py (it must name this file, or the
+// changed-only selector cannot map a change in it to this test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
