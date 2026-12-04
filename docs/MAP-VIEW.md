@@ -1,0 +1,234 @@
+# The Map view: how it is built, what it shows, what is left
+
+The **Map** entry of the More menu draws this repository: the routines that run, the skills the agent owns, the
+files, the tests, the docs and the sessions running right now — with the edges between them.
+
+This page explains what it is for, how it is put together, what it shows today, what is still missing and
+what is worth doing next. The code side of it lives in `brain.js`, `public/map-view.js` and two routes in
+`server.js`; the code map of the repository itself is [MAP.md](MAP.md), and the route reference is
+[REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link).
+
+## Why it exists
+
+Two questions, one answer:
+
+1. **The owner asked for a picture.** Not a 3D scene, not an animation: a graphic view of the files, the
+   skills and the routines, and of how they link to each other (a skill against the files it owns, a routine
+   against the script it runs, a session against the work it does).
+2. **A map that cannot go stale.** The signpost of this repository is the "Code ownership map" table of
+   [MAP.md](MAP.md), but a table written by hand drifts: files move, are renamed, or are simply never
+   claimed. The MAPS guide this idea came from keeps its map honest with a nightly check. Here the map is
+   **generated from the tree itself**, so the drift is visible instead of silent.
+
+The rule the whole thing follows: **every edge is read from a real file, never typed in by hand.** A systemd
+`ExecStart` says a timer runs a script; an `import` says a file uses another; a test says which module it
+covers; a doc says which file it documents. Nothing about the links is an opinion, so the map cannot lie
+about the code.
+
+## The repo and the dashboard it draws (the context)
+
+**mycodebox** is a mobile-first control room for AI coding sessions running as tmux panes on one host. Node
+20+, ES modules, **one** runtime dependency (`ws`), **no build step**: `server.js` serves `public/` as it is.
+Access is Tailscale-only; there is no login, the tailnet is the gate.
+
+The parts a map has to make sense of:
+
+| Part | Where | What it is |
+|---|---|---|
+| The server | `server.js` (~200 KB), `api-extras.js`, `*-routes.js` | HTTP + WebSocket routes, tmux capture and send, the static file server |
+| The AI manager | `manager.js`, `router.js`, `stall.js`, `triage.js`, `jev-breaker.js` | classifies a stopped session, proposes an answer, decides merges and deploys, and writes the decision journal |
+| The V2 task engine | `orchestration/` | an opt-in task engine: worktrees, a goal loop, a scheduler, a lease authority, a verifier, a scorecard |
+| The dashboard | `public/` | the browser app: the session grid, the reader, the send dock, and one sheet per feature (Leases, Integration, History, Usage, Voice, Rules, Decisions) |
+| The routines | `systemd/` | the timers and services that run on the box: the daily checks, the health watchdog, the manager watch and the nightly fresh start, the disk cleanup and sweep, the bug drain, the RTSP nightly run |
+| The ops scripts | `scripts/` | what the timers and the owner run by hand: `daily-checks.js`, `manager-fresh.sh`, `health-watch.js`, `cbsession`, `integrate`, `vpt-lease`, the guards |
+| The agent skills | `claude-plugin/ghosty-reporter/` | the reporter plugin the agents install: its hooks report a turn to the dashboard |
+| The signposts | `docs/` | `README.md` (index), `MAP.md` (code map), `REFERENCE.md` (route and behaviour reference), `CONTRACT.md` (agent contract), `USAGE.md` (the owner guide) |
+| The tests | `test/` | one file per concern, and a browser suite under `test/browser/` |
+
+Two facts explain most of the shape of the map: **the dashboard is phone-first** (a grid of session cards,
+sheets that open from the More menu), and **the signpost is already in the repository** — the areas of the
+map are read from `MAP.md`, not invented.
+
+## How it is built
+
+```text
+the checkout on the box
+  -> brain.js  buildBrain({root})        the repo map: nodes + links, read out of the tree
+                mergeSessions(map, ...)   the live layer: the sessions running right now
+  -> server.js GET /api/map               one JSON answer, cached 60 s (~120 KB gzipped)
+  -> public/map-view.js                   the matrix, the chain, the relations, the search
+  -> the More menu > Map                  the sheet the owner opens
+```
+
+### `brain.js` — the builder
+
+Pure over the checkout, so a test asserts on it without a server running (`buildBrain({root})` returns
+`{nodes, links, areas, stats}`).
+
+- **The walk.** Every tracked file, minus the dependency trees, the build output, the private keys
+  (`certs/`), the test fixtures and the design images. Pictures and binaries are not in the map.
+- **The kind.** Where a file lives decides what it is: `systemd/*.timer|*.service` → *routine*, a plugin
+  directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*, the
+  server-side modules → *core*, `*.md` → *doc*. The **root** node is the repository itself.
+- **The areas.** The "Code ownership map" table of `MAP.md`, first column = the concern, second = the
+  entry points, third = the tests. A directory entry point (`scripts/`) claims every file under it. Only
+  that one table is read: `MAP.md` holds other tables whose columns are not areas.
+- **The edges.** `runs` (a systemd `ExecStart`, a timer → its service → the script), `ships` (a plugin → its
+  files), `imports` (a source file → what it imports), `covers` (a test → the module it imports, or the one
+  its name says), `documents` (a doc → the files it names), `works in` (a session → this checkout).
+- **The live layer.** `mergeSessions(map, sessions)` adds the sessions running right now. A session is not a
+  file, so it cannot be read out of the tree: what is linked honestly is the script whose name the session
+  carries (`mm-manager` → `scripts/mm-manager.sh`) and the checkout it works in. A session that matches no
+  script still shows up — it is a session, and the owner should see it.
+
+### The routes
+
+| Route | What it answers |
+|---|---|
+| `GET /api/map` | the whole map: `{nodes, links, areas, stats}`. Cached 60 s, rebuilt after that |
+| `GET /api/map/file?path=<repo-relative>` | one file's text, for the card's **open** button. Read-only: `.env`, `certs/` and any path outside the checkout are refused |
+
+The map **stores nothing**: it reads the tree and answers. The dashboard rule "show, don't store" holds —
+if the map died, nothing would be lost, because every fact still sits in a file the owner owns.
+
+### `public/map-view.js` — the picture
+
+- **The matrix.** One row per area, one column per kind (Routines · Skills · Scripts · Core · Views · Tests ·
+  Docs · Running). A cell holds up to six dots (one per file) and the count, so a big cell reads as "many"
+  instead of noise. Search filters the rows; the kind chips dim the columns you do not care about.
+- **The chain.** The selected node in the middle, what leads into it on the left, what it leads to on the
+  right, every edge labelled. It is plain SVG: the sheet scales it, so the type is drawn small to read at
+  its real size, and on a phone the picture scrolls sideways in its own box.
+- **The relations.** The same thing in words, capped at 12 per side with the rest counted, and an **open**
+  button that reads the file through the read-only route.
+
+No canvas, no animation, no d3, no new dependency, no build step: the same rules as the rest of the app.
+
+## What it shows today
+
+From the live box (main, `ebb9f007c9af`):
+
+| | |
+|---|---|
+| Nodes | **1 333** — 667 tests, 294 core modules, 151 scripts, 101 docs, 84 views, 22 routines, 12 sessions, 1 skill, 1 root |
+| Links | **5 874** — 2 746 imports, 1 979 test→module, 1 101 doc→file, 31 runs, 12 works-in, 5 ships |
+| Areas | **99** from the ownership table of `MAP.md` |
+| Files the signpost does not claim | **573** — they show under their own folder, marked *not in MAP.md* |
+
+Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
+`scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files
+(`manager.js`, `stall.js`, `integration-lane.js`, `owner-asks.js` among them) and is **documented by** 41
+files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`.
+
+## What is left (the honest list)
+
+### A. The map's own gaps
+
+1. **573 files are not in the signpost.** The ownership table claims the entry points of each concern, not
+   every helper. The matrix shows exactly which ones, per folder — that is the work list for the next
+   `MAP.md` pass.
+2. **The area names are sentences.** "Cloud sessions (Claude Code on Anthropic VMs): `scripts/cloud-setup.sh`
+   (npm ci, Node 24)" is a useful sentence and a useless row label; the map shows a truncated version.
+3. **"Views" is a location, not a role.** Eleven files in `public/` are imported *by the server*
+   (`manager.js` imports `public/policy.js`, `public/ask-model.js`, `public/buttons.js`,
+   `public/platforms.js`; `handoffs.js` imports `public/platforms.js`; …). They are shared logic, not
+   screens, and the column hides that.
+4. **A doc edge is not an ownership edge.** "This doc mentions that file" is true; "this doc owns that
+   file" is not the same thing, and nothing in the tree says which.
+5. **The session layer is thin.** It links a session to the script it runs and to the checkout. It does not
+   link a session to its branch, its worktree, its task or its lease — the data exists in the status payload,
+   the map does not use it yet.
+6. **The V2 task engine is invisible.** `orchestration/` shows up as core modules, but the tasks, their
+   events and their leases (the live state of the engine) are not in the map.
+7. **No nightly check yet.** The guide's "a small check runs every night" is the missing piece: the map
+   knows every path in the tree, so a check that a path in `MAP.md` still exists is nearly free.
+8. **Doc edges are capped** at 25 files per document, and the routes cap the file text at 200 KB.
+
+### B. What is already red on `main`
+
+The changed-only selection on this machine reports 37 failing tests. **One of them was caused by this work**
+and is fixed; the rest were reproduced on a pristine `origin/main` checkout. They fall into three groups.
+
+**1. Mine — fixed in the same branch**
+
+| Failure | Cause | Status |
+|---|---|---|
+| `test/health-watch.test.js` — "every temp folder of test/ and scripts/ is made with the shared mark" | the new test made its folder with `mkdtempSync` instead of `makeTmp` (`scripts/tmp-mark.js`) | **fixed** — the cleanup would never have removed the folder |
+
+**2. Real issues in the repo, red on `main` (worth their own worktrees)**
+
+| Failure | What it says | Why it is a real gap |
+|---|---|---|
+| `test/test-run.test.js` — "select: every browser file of this repo is reached by some test" | `test/browser/dropdown_overlay.py` is reached by **no** test: nothing names it, so the changed-only selection cannot map it and the suite falls back to everything | a browser test that the selector cannot follow |
+| `test/test-run.test.js` — "npm test runs the plugin tests when a plugin file changes…" | the plugin-test count in the run summary does not match what the test expects | the summary and the check disagree |
+| `test/test-run.test.js` — "TEST_ALSO: the named test files run besides the changed-only pick…" | the `TEST_ALSO` files do not run beside the changed-only pick | the pick and the extra files disagree |
+| `test/test-run.test.js` — "plugins: a left process that holds the output pipe…" | the plugin runner does not cut a deaf child as the test expects | the runner waits too long |
+| `test/idle-waiting-status.test.js` — "server.js promotes a recent idle pane ending on a waiting STATUS to done" | the test greps `server.js` for a source pattern (`else if (recent && hasTurnMarker(...)) { state = 'done';`) that the code no longer has | a stale assertion on source text, like the one fixed above |
+| `test/opencode.test.js` — "an upload reaches an OpenCode session as a plain path…" | the test greps `server.js` for `agent === 'opencode' ? mentionAsPath(prompt) : prompt`, which the code no longer has | same class: the code moved, the assertion did not |
+
+**3. Artefacts of running a Linux suite on this Mac — not product bugs**
+
+| Failure | What the error says |
+|---|---|
+| `test/owner-words-gate.test.js`, `test/v2-server-wiring.test.js`, `test/viewer-snapshot-server.test.js`, `test/unified-routes.test.js`, `test/v2-r3-wire-verify.test.js`, `test/server-reply.test.js`, `test/send-confirm-wire.test.js`, `test/send-journal.test.js`, `test/disk-full-send.test.js`, `test/disk-guard-server.test.js`, `test/alt-scroll-server.test.js`, `test/new-session-seat-server.test.js` | `tmux: not found`, or the server is really started (10 whole files) |
+| `test/safe-restart.test.js` (12 assertions) | the restart guard reads `/proc/uptime`, which does not exist on macOS |
+| `test/transcript-watch.test.js` | real `inotify` |
+| `test/ask-reply.test.js`, `test/send-journal.test.js` (the event filter) | `awk: unknown option -W` — BSD awk, not GNU awk |
+| `test/found-bugs-enforce.test.js` | `${MODEL,,}` is a bash 4 substitution; this Mac has bash 3.2 |
+| `test/launch-config.test.js` | `/var` is a symlink to `/private/var`: the test compares a resolved path with the unresolved one |
+| `test/file-view.test.js` (2 assertions) | same `/private/var` cause, plus the macOS temp folder is not under `/tmp`: `realpath` moves the path out of `home` and `placeError` refuses it |
+
+So: one real bug of my own (fixed), six real issues already red on `main` (group 2 — each wants its own
+worktree), and the rest are the suite meeting a Mac. **None of the failures is caused by the Map.**
+
+### C. The rules this feature has to keep
+
+- **No build step, no new dependency.** The map is plain files and plain SVG.
+- **Read, never write.** The dashboard shows; the tree owns the truth.
+- **One home per fact.** The areas come from `MAP.md`, so no second place claims them.
+- **Nothing secret.** `.env` and `certs/` are not in the map and the file route refuses them.
+- **The icons live in `public/icons.js`**, the tests live in `test/brain.test.js`, and the docs that own the
+  behaviour are [REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link) and
+  [USAGE.md](USAGE.md#the-more-menu).
+
+## What is worth doing next (ranked)
+
+1. **The nightly map check.** The map already knows every path in the tree; a check that each path claimed by
+   `MAP.md` still exists, that every changed file still has an area, and that the ownership table names no
+   file that is gone would close the guide's "a generated map, checked every night". It belongs in the
+   existing daily-check runner (`scripts/daily-checks.js`), which already reports findings and wakes the
+   manager.
+2. **Claim the 573.** The matrix lists them per folder; adding them to `MAP.md` is the next signpost pass,
+   and it is the work that makes the map complete rather than merely informative.
+3. **Bring the live state in.** The leases, the deploy queue, the V2 tasks and their events, and the
+   sessions' branch and worktree: the status payload already carries them. That turns the map from "what the
+   code is" into "what the box is doing".
+4. **Let the owner mark the owning doc.** A one-line annotation (`owner: docs/REFERENCE.md` in the file's
+   header) would turn "documented by 29 files" into "owned by REFERENCE.md", and would let the map answer
+   "where does this belong?" instead of only "who talks about it?".
+5. **A "what touches this file?" answer for the agents.** The map is already a JSON graph; a small tool
+   (a session asks: which modules, tests, docs and routines touch this file?) would give the agents the
+   two-hop answer the guide promises, without them grepping the tree.
+6. **Filters worth having.** Filter the matrix by area (click a row to keep only its files), and a
+   "changed in the last week" view — the guide's timeline, in one column.
+7. **Split the columns honestly.** Rename *Views* to *public/\** or move the eleven server-imported files
+   into *Core*, so the column names say what the files do rather than where they sit.
+
+## How to read the code
+
+```text
+brain.js                      the builder: buildBrain (the repo) + mergeSessions (the live layer)
+public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mountMap
+server.js                     GET /api/map, GET /api/map/file?path=, brainMap() with the 60 s cache
+public/index.html             the More menu entry (#mapBtn)
+public/app.js                 openMap(): fetch, sheet, the "open" action
+public/icons.js               the "map" glyph
+public/style.css              the .map-* styles
+test/brain.test.js            15 tests: the fixture, the real repository, the view
+docs/MAP.md                   the ownership table the areas are read from
+docs/REFERENCE.md             the route and behaviour reference
+docs/USAGE.md                 the owner guide (the More menu)
+```
+
+Run it: `node server.js` and open the More menu → **Map**. Rebuild the map alone:
+`node -e "import('./brain.js').then(m => console.log(m.buildBrain({root: process.cwd()}).stats))"`.
