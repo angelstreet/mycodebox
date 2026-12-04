@@ -12,6 +12,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A reused session name no longer shows the old session's tokens (owner 2026-12-04)** — a session created a minute ago showed 69.1M tok, the tokens of yesterday's session of the same name; the token chip now counts only conversations still active since the current tmux session was created (a resumed conversation still counts whole) · area: usage
+
 - **Fewer manager wakes that decide nothing (2026-12-03)** — merged / deployed / marked-landed lines are no longer typed into the manager's own box; the harness check is sent at most once per 30 min; approved suggestions of a big-context (over 80k) or review / design session start a new small session instead of re-opening the old one; a worker named manager-<task> is no longer counted as a manager in the wakes log · area: manager
 
 - **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
