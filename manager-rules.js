@@ -29,7 +29,8 @@ export const LIMIT_RE = /\b(?:credits?|billing|payment|invoice|budget|spend(?:in
 export const DESIGN_RE = /\b(?:design|architecture|scope|trade-?off|should we|which approach|option [a-d1-4]\b|no build yet|replay first)\b/i;
 
 // Kinds the wake policy already marks `ignore` (scripts/manager-event-policy.json) plus pure notices: ghosty tells the sessions itself.
-const NOISE_KINDS = new Set(['told', 'daily', 'overlap', 'lease', 'jev', 'handoff', 'external-result', 'speed-review']);
+// external-result is NOT a notice: ghosty does not relay it to the Mac / cloud session (the manager did; replay 2026-12-04), see rule external-result.
+const NOISE_KINDS = new Set(['told', 'daily', 'overlap', 'lease', 'jev', 'handoff', 'speed-review']);
 const NOISE_PREFIXES = ['session-closed:', 'share:', 'token-budget-'];
 
 const drop = (rule, why) => ({ route: 'drop', rule, why });
@@ -53,6 +54,8 @@ export function decideEvent(rec = {}, facts = {}) {
   // 2. Passing an answer on (8 %): the dashboard sends it, the lane already reports merges.
   if (kind === 'owner-answer' && f.ownerAnswer?.session) return rule('relay-owner-answer', { type: 'send', to: f.ownerAnswer.session, what: 'owner-answer' }, 'owner answers go straight to the session that asked');
   if (kind === 'integration' && /merged/i.test(`${rec.state || ''} ${text(rec)}`)) return drop('merge-notice', 'the lane reports merges to the session');
+  // a Mac / cloud session's lane result: nobody relays it but the manager; the owner gets it (external-result.js also pushes after 10 min unacknowledged)
+  if (kind === 'external-result') return rule('external-result', { type: 'owner', reason: 'external-result' }, 'a Mac or cloud lane result only the owner can pass on');
 
   // 3. Moving suggestions (8 %): Opus triage already decided.
   if (kind === 'suggestion-triaged' && f.triage) {
