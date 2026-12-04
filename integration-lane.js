@@ -742,11 +742,23 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // (its author re-requested). The approval it carried (a manager's or the owner's, bound to its commit) goes with it: the lane
   // checks it against the branch tip as for any request (approvalStale).
   const redSince = (r) => Date.parse(r.mainRed?.since || r.mainRed?.at || r.endedAt || '') || 0;
-  function retryMainRed(repo, tip) {
+  const retrying = new Set();
+  async function retryMainRed(repo, tip) {
     for (const r of [...reqs.values()]) {
       if (r.repo !== repo || r.state !== 'returned' || r.outcome !== 'main_red' || r.retriedAs || !r.mainRed || !tip || r.mainRed.targetSha === tip) continue;
       if ([...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
       if (now() - redSince(r) > MAIN_RED_MAX_MS) continue;   // stopMainRed tells the session
+      if (retrying.has(r.id)) continue;
+      // A branch that is already in the target is not queued again (owner 2026-12-04: the lane queued a fully merged branch twice and each
+      // time the session had to answer a no-op notice).
+      const c0 = repoCfg(r.repo);
+      if (c0 && r.branchSha) {
+        retrying.add(r.id);
+        try {
+          if ((await G(r, c0, ['merge-base', '--is-ancestor', r.branchSha, tip])).code === 0) { r.retriedAs = 'already-in-target'; persist(r); log('main red: not queued again, already in the target', r.id); continue; }
+        } catch (e) { log('main red ancestor check failed', r.id, e?.message); } finally { retrying.delete(r.id); }
+        if (r.retriedAs || [...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
+      }
       const n = (r.mainRedRetry || 0) + 1;
       try {
         const again = `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n})`;
@@ -796,7 +808,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
   // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
   // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
   // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
@@ -2332,7 +2344,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const c = repoCfg(repo);
       if (!c) continue;
       const tip = await remoteTip(open.find((r) => r.repo === repo), c).catch(() => null);
-      if (tip) retryMainRed(repo, tip);
+      if (tip) await retryMainRed(repo, tip).catch((e) => log("main red retry", e?.message));
     }
   }
   // The chain ran out of time with main still red: the return is restated so its session is woken with what to do now.
@@ -3743,6 +3755,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const tips = await remoteTips(o, c);
       if (!tips) throw coded('E_STATE', 'the branch tip cannot be read from the remote: nothing was approved, try again');
       if (tips.branch !== sha) throw coded('E_STATE', `approval void: ${o.branch} moved to ${tips.branch.slice(0, 12)} since it was held at ${sha.slice(0, 12)}; it needs a new request`);
+      if (tips.target && (await G(o, c, ['merge-base', '--is-ancestor', sha, tips.target])).code === 0) throw coded('E_STATE', `${o.branch} at ${sha.slice(0, 12)} is already in ${c.target}: nothing to approve or queue`);
       held();   // again, with no await up to the enqueue: a second tap or a new request may have arrived
       const out = this.enqueue({ repo: o.repo, branch: o.branch, session: o.session, claimant: null, forSession: o.forSession, external: o.origin === 'external' ? o.externalLabel : null,
         worktree: o.worktree, deploy: o.deployExplicit ? o.deployScope : null, note: o.note, task: o.task, sha, by: 'owner' }, { sha, request: o.id, identity });
