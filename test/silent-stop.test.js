@@ -35,6 +35,23 @@ test('a session with no tokens left is silent, a money ask is not', () => {
   assert.equal(silentStop("You've hit your usage limit"), true);
 });
 
+test('every wording Claude Code prints for a limit stop is silent (the harness reads them itself)', () => {
+  assert.equal(noTokensLeft('Claude usage limit reached. Your limit will reset at 5pm'), true);
+  assert.equal(noTokensLeft('5-hour limit reached · resets 3pm'), true);
+  assert.equal(noTokensLeft('Weekly limit reached'), true);
+  assert.equal(noTokensLeft("You've hit your weekly limit · resets Nov 21, 2pm (UTC)"), true);
+  assert.equal(noTokensLeft("You're out of extra usage credits"), true);
+  assert.equal(silentStop('Claude usage limit reached'), true);
+  assert.equal(noTokensLeft('the deploy needs a rebuild'), false, 'a rebuild is not a token');
+});
+
+test('another provider says it the same way', () => {
+  assert.equal(noTokensLeft('API Error: 429 insufficient_quota'), true);
+  assert.equal(noTokensLeft("You've exceeded your current quota"), true);
+  assert.equal(noTokensLeft('your quota is exhausted'), true);
+  assert.equal(noTokensLeft('add 10 credits to the OpenAI account'), false, 'buying tokens is the owner decision');
+});
+
 test('a silent alert is recorded, never sent, never digested, and the manager event still fires', async () => {
   const push = createPush({ stateDir: tmp(), log: quiet, hidden: (item) => !!item?.silent });
   const fired = [];

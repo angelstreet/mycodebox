@@ -15,6 +15,7 @@
 // question or the error line), not the whole closing text.
 
 import { forbiddenTopics, CREDENTIAL_RE } from './stall.js';
+import { isLimitText } from './claude-accounts.js';
 
 // The ask names nothing but credentials: every restricted topic of the text is one the owner holds.
 // A mixed ask (a deploy and a token) keeps its topics, so it is not silent: only a pure token ask is.
@@ -26,9 +27,15 @@ export function credentialAsk(text) {
 
 // The session has no tokens left: a usage, quota or rate limit. Not a money ask ("add credit" is money,
 // the owner decides it).
-const NO_TOKENS_RE = /\busage limit\b|\bhit your (?:usage )?limit\b|\b(?:usage|token|api|rate)\s*quota\b|\bquota (?:exceeded|reached)\b|\bno tokens? left\b|\bout of tokens\b|\brate[ _-]?limit\b|\bcredit balance is too low\b|\bcredits? (?:are |is )?(?:exhausted|used up)\b/i;
+//
+// The Claude forms are read with the harness's own detector (claude-accounts.js isLimitText), not with a
+// second list here: it knows the wording Claude Code prints ("Claude usage limit reached", "5-hour limit
+// reached", "You've hit your weekly limit", "You're out of extra usage credits") and the harness already
+// treats such a stop as automatic (park, another account), never as an owner answer. One list, no drift.
+const NO_TOKENS_RE = /\busage limit\b|\b(?:usage|token|api|rate)\s*quota\b|\binsufficient[_ ]?quota\b|\bexceeded (?:your |the )?(?:current |usage )?quota\b|\bquota (?:exceeded|reached)\b|\bquota (?:is |was )?(?:exhausted|used up)\b|\bno tokens? left\b|\bout of tokens\b|\brate[ _-]?limit\b|\bcredit balance is too low\b|\bcredits? (?:are |is )?(?:exhausted|used up)\b/i;
 export function noTokensLeft(text) {
-  return NO_TOKENS_RE.test(String(text || ''));
+  const t = String(text || '');
+  return NO_TOKENS_RE.test(t) || isLimitText(t);
 }
 
 // The rule: the stop is silent.
