@@ -146,8 +146,8 @@ files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`.
 
 ### B. What was already red on `main`
 
-The changed-only selection on this machine reported 37 failing tests. **One was caused by this work**; the rest
-were reproduced on a pristine `origin/main` checkout. They fall into three groups.
+The changed-only selection on this machine reported 37 failing tests. All but one were reproduced on a
+pristine `origin/main` checkout; the one that was not was mine. They fall into three groups.
 
 **1. Fixed in the same branch (they were real)**
 
