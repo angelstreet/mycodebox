@@ -38,3 +38,14 @@ test('no reading shows ?, labels are escaped, no accounts shows nothing', () => 
 test('the top bar draws the account entries from app.js', () => {
   assert.match(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /p\.accounts\?\.length\) return claudeAccountChips\(p\.accounts/);
 });
+
+// The colour code of the strip belongs to the value, never to the provider name (owner 2026-12-04: "the provider
+// stay grey, only full goes red"). A used-up Claude account used to turn its name red while every other provider
+// stayed grey; the names now all read the same grey and only "full" is red.
+test('the provider name stays grey: only the value carries the colour code', () => {
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.quota b\{[^}]*color:var\(--ink-3\)/);             // every provider name: the same grey
+  assert.doesNotMatch(css, /\.quota \.qa\.on b\{[^}]*color:/);           // the account in use keeps it as well
+  assert.doesNotMatch(css, /\.quota \.qa\.out b\{/);                     // a used-up account does not turn red
+  assert.match(css, /\.quota \.qi\.crit\{[^}]*color:var\(--waiting\)/);  // "full" is the red one
+});

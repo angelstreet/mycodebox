@@ -7,6 +7,8 @@ import { DEFAULT_ID, ID_RE, hasLogin, nextReset } from './claude-accounts.js';
 export const RETRY_MS = 5 * 60e3;
 export const START_MS = 30e3;   // allow the new pane to replace the old capture and receive its delayed continue
 export const CONTINUE_MS = 15e3;
+export const RESET_GRACE_MS = 2 * 60e3;   // a stop whose reset passed this long ago must not wait on a stale "used up" mark
+export const STUCK_MS = 10 * 60e3;        // a swapped session still showing the limit stop this long after its continue is swapped again
 
 export function createClaudeRotation({ file = null, accounts, swap, sendContinue, isPaused = () => false, notice = () => {}, record = async () => {}, refresh = () => accounts.refresh(), now = Date.now,
   schedule = (fn, ms) => setTimeout(fn, ms).unref(), log = console.error }) {
@@ -45,7 +47,13 @@ export function createClaudeRotation({ file = null, accounts, swap, sendContinue
     if (stop?.done && (!stop.continued || now() < stop.retryAt)) return { action: 'starting' };
     if (!limitStop || row.agent !== 'claude') { if (stops.delete(name)) save(); return { action: 'none' }; }
     const from = row.claudeAccount || DEFAULT_ID;
-    if (stop?.from === from && stop.done) return { action: 'handled' };
+    if (stop?.from === from && stop.done) {
+      // The swap and the continue went out, yet the pane still shows the stop: the session sat idle (owner 2026-12-04, ~3 h after a reset).
+      // Start a fresh episode, at most one every STUCK_MS.
+      if (!stop.continued || now() < (stop.continueAt || 0) + STUCK_MS) return { action: 'handled' };
+      stops.delete(name); save();
+      stop = undefined;
+    }
     running.add(name);
     try {
       if (!stop || stop.from !== from) {
@@ -57,11 +65,18 @@ export function createClaudeRotation({ file = null, accounts, swap, sendContinue
         save();
       }
       await refresh();
+      // The reset named by the stop has passed: a mark that outlived it is stale, so drop it once and re-read.
+      if (stop.reset != null && now() >= stop.reset + RESET_GRACE_MS && !stop.cleared && accounts.clearMark) {
+        stop.cleared = true;
+        try { if (await accounts.clearMark(from)) await refresh(); } catch (e) { log('[claude-accounts] clear stale mark', e.message); }
+        save();
+      }
       const view = accounts.view(), label = (id) => accounts.byId(id)?.label || id;
       // Prefer another account; if its own window reset first, restart the stopped conversation on that account.
       const free = view.accounts.filter((a) => !a.exhausted && hasLogin(a));
       const to = (free.find((a) => a.id !== from) || free.find((a) => a.id === from))?.id;
       const reset = nextReset(view.accounts.filter(hasLogin), now());
+      if (reset != null && stop.reset !== reset) { stop.reset = reset; stop.cleared = false; save(); }
       const off = paused ? 'paused' : !view.autoSwapSessions ? 'automatic switch is off' : null;
       if (!to || off) {
         const key = off || `none:${reset}`;

@@ -88,6 +88,7 @@ export function buildQueue(statuses, prios, sessions, asks = []) {
   for (const s of sessions) {
     const st = statuses[s.name];
     if (!isOwnersTurn(st)) continue;
+    if (st?.silent) continue;   // a token ask is quiet (owner 2026-12-04): the answer popup never slides up for it
     const real = stallId(st);
     const id = real || weakId(s.name, st);
     out.push({ name: s.name, id, weak: !real, key: `${s.name}\x1f${id}`, priority: st?.priority || prios?.[s.name] || 'P2' });

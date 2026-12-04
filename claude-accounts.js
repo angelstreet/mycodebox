@@ -390,6 +390,8 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       await refresh();
       return { id, configDir: dir, linked };
     },
+    // The watchdog's lever: the stop's reset time has passed but the account still reads as used up (a stale mark or reading).
+    async clearMark(id) { const c = load(); if (!c.marks[id]) return false; delete c.marks[id]; await save(); await refresh(); return true; },
     async remove(id) {
       const c = load();
       if (id === DEFAULT_ID) throw httpErr(400, 'the default account cannot be removed');

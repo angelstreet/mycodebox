@@ -36,7 +36,7 @@ async function boot({ tamper = false, lane = {} } = {}) {
 function client() {
   const home = tmp('cs-home-'), cfg = join(home, 'cfg'), bin = join(home, 'bin');
   mkdirSync(cfg); mkdirSync(bin); writeFileSync(join(cfg, 'token'), TOKEN, { mode: 0o600 });
-  return { home, cfg, bin, env: (url) => ({ HOME: home, MYCODEBOX_URL: url, GHOSTY_URL: url, MYCODEBOX_CONFIG_DIR: cfg, MYCODEBOX_BIN_DIR: bin, GHOSTY_STATE_DIR: join(home, 'st') }) };
+  return { home, cfg, bin, env: (url) => ({ HOME: home, MYCODEBOX_URL: url, GHOSTY_URL: url, MYCODEBOX_CONFIG_DIR: cfg, MYCODEBOX_BIN_DIR: bin, GHOSTY_STATE_DIR: join(home, 'st'), MYCODEBOX_SESSION: 'cs-test' }) };
 }
 
 test('both scripts carry the same CLIENT_SCRIPTS_VERSION and the server reads it', () => {

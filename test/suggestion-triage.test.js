@@ -19,8 +19,8 @@ const LIST = [
   '4. buy a paid Sentry plan to catch these errors',
   '5. publish a blog post about the catch-up fix',
   '6. delete the old lease history files to save space',
-  'Recommendation: 1. Should I do them?', '',
-  `STATUS: needs-manager: ${ASK_WORDS} — should I do 1?`,
+  'Recommendation: 1 2 3 4 5 6. Should I do them?', '',
+  `STATUS: needs-manager: ${ASK_WORDS} — should I do 1 2 3 4 5 6?`,
 ].join('\n');
 // What Opus would answer: it says YES to the floor items on purpose: with no second model to confirm, a keyword-flagged YES stays with the owner.
 // Item 2 is a new feature: OWNER (owner rule 2026-11-30).
@@ -66,6 +66,23 @@ test('a worthy suggestion is answered yes without the owner, and the verdict is 
   assert.equal(r.sent.length, 1);
   assert.match(r.sent[0].text, /YES, build now: 1\. add a unit test/);
   assert.match(r.sent[0].text, /NO, do not build: 3\./);
+});
+
+// Owner 2026-12-04: only the suggestions the session itself recommends are proposed and shown; an idea it does not recommend is not even
+// mentioned: no item, no triage row, no owner row, no token spent on it.
+test('an idea the session does not recommend is never proposed: no item, no triage row, no owner row', async () => {
+  const r = rig();
+  const list = ['Suggestions:', 'Worth doing:', '1. add a unit test for two catch-ups at once (the race was only covered by hand)',
+    '2. rename journal rows to shorter words', 'Smaller:', '3. publish a blog post about the catch-up fix',
+    'Recommendation: 1 3. Should I do them?', '', `STATUS: needs-manager: ${ASK_WORDS} — should I do 1 3?`].join('\n');
+  r.ledger.observe('s1', list);
+  assert.deepEqual(r.ledger.get('s1').items.map((i) => i.n), [1, 3], 'item 2 is not recommended: it is not an item');
+  assert.deepEqual(r.ledger.openOf('s1').map((i) => i.n), [1, 3]);
+  assert.deepEqual(r.ledger.chipItems().map((i) => i.n), [1, 3], 'not shown either');
+  await r.tri.triage('s1');
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.prompts[0], /1\. \[worth\] add a unit test/);
+  assert.doesNotMatch(r.prompts[0], /rename journal rows/, 'it costs no token');
 });
 
 test('a new-feature suggestion reaches the owner as a table row, and the session does not wait on it', async () => {
@@ -315,8 +332,9 @@ test('coc-daily-20261127 transcript: only item 1 stays open and reaches the owne
   let t = t0;
   for (const turn of [COC.first, COC.t0849, COC.t0853, COC.t0904, COC.t0908]) r.ledger.observe('coc', turn, { at: (t += 60000) });
   const items = r.ledger.get('coc').items;
-  assert.equal(items.length, 5, items.map((i) => `${i.n}. ${i.text.slice(0, 50)}`).join('\n'));   // no new item from "none left except 1", "the same item as N" or a reworded built line
-  assert.deepEqual(items.map((i) => `${i.n}:${i.answer || 'open'}`), ['1:open', '2:built', '3:built', '4:built', '5:built']);
+  // the session recommended 1 2 3 in its first list: items 4 and 5 were never recommended, so they are never items (owner 2026-12-04)
+  assert.equal(items.length, 3, items.map((i) => `${i.n}. ${i.text.slice(0, 50)}`).join('\n'));   // no new item from "none left except 1", "the same item as N" or a reworded built line
+  assert.deepEqual(items.map((i) => `${i.n}:${i.answer || 'open'}`), ['1:open', '2:built', '3:built']);
   await r.tri.triage('coc');
   assert.equal(r.prompts.length, 1);
   assert.doesNotMatch(r.prompts[0], /^\d+\. .*(?:none left except|same item as)/m);

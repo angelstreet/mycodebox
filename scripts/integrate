@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=26  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=27  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -121,7 +121,7 @@ report() {
   case "$_state" in
     returned|returned_after_deploy|merged_ci_red|deploy_failed)
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
-      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = main_red_stopped ]; then printf 'Main stayed red for 24 h: nothing to fix on your branch. Run integrate request again once main is green; no rebase or force-push needed.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
+      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = main_red_stopped ]; then printf 'Main stayed red for 24 h: nothing to fix on your branch. Run integrate request again once main is green; no rebase or force-push needed.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself. This is a decision, not a fix: end the turn with STATUS: needs-manager: <what the manager must approve>.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"
@@ -251,7 +251,7 @@ case "$cmd" in
     if [ -n "$EXT" ]; then
       external_note "$ID" "$EXT"
     elif [ -n "$_aa" ]; then
-      printf 'Integration %s queued, but it returns for a manager approval (line above): do not end on STATUS: waiting: integration %s; keep working on anything else, then end STATUS: needs-manager naming %s.\n' "$ID" "$ID" "$ID"
+      printf 'Integration %s queued, but it returns for a manager approval (line above): do not end on STATUS: waiting: integration %s; keep working on anything else, then end STATUS: needs-manager naming %s. This is a decision, not a fix: do not go looking for another fix for this branch.\n' "$ID" "$ID" "$ID"
     else
       printf 'Integration %s queued. Keep working on anything that does not depend on it; end the turn with STATUS: waiting: integration %s only when nothing else is left. The lane wakes you: never poll integrate status (one integrate wait %s in the background if you must block).\n' "$ID" "$ID" "$ID"
     fi ;;

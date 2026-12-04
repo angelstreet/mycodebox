@@ -338,3 +338,20 @@ for (const [name, mainBreaks, branchBreaks, mainRed] of [
     await lane.idle(); lane.stop();
   });
 }
+
+test('main red: a returned branch that is already in the target is not queued again (no no-op request, no notice)', async () => {
+  const w = makeWorld({ base: { 'broken': 'main is red\n' } });
+  w.branch('feat', { 'new.js': 'x\n' });
+  const lane = mk(w, SHELL, { mainRedPollMs: 3600e3 });
+  const r = await go(lane, { branch: 'feat', session: 's1' });
+  assert.equal(r.outcome, 'main_red', r.reason);
+  lane.stop();
+  // the branch reaches main outside the lane (a hand merge), together with the fix
+  git(w.dev, 'rm', '-q', 'broken');
+  git(w.dev, 'merge', '-q', '--no-edit', r.branchSha ? r.branchSha : 'feat');
+  git(w.dev, 'push', '-q', 'origin', 'HEAD:main');
+  const before = lane.list({ limit: 500 }).length;
+  await lane.checkMainRed();
+  assert.equal(lane.get(r.id).retriedAs, 'already-in-target');
+  assert.equal(lane.list({ limit: 500 }).length, before, 'no new request was queued');
+});
