@@ -169,11 +169,28 @@ export function bodyLines(plain) {
   return plain.slice(0, noticeEnd(plain, end));
 }
 
+// A prompt row ("❯ ...") and the rows the terminal wrapped under it: the prompt's own text, never the agent's words.
+const PROMPT_ROW = /^\s*[❯›]\s+\S/;
+const PROMPT_MENU = /^\s*[❯›]\s+(?:\d+[.)]|\*)\s/;   // a menu cursor, an MCP form's required field: not a prompt
+// The agent's own rows: its reply bullet, a tool call or its output, a turn marker, a thinking line.
+const AGENT_ROW = /^\s*(?:[⏺●•]\s+\S|⎿)|^\s*[✻✶✳✢✽]\s+\S+ for \d|^\s*\S+ for \d+s \(ctrl\+o/;
+
+// Where a prompt block ends: the blank line under it, or the agent's first own row (2026-12-04: the harness's reflection
+// question was read as the agent's own suggestion list -- its "Worth doing: ..." line became an item, the ledger lost the
+// recorded "no suggestions" and the session was sent to the Opus triage. A prompt is not the agent's words).
+function promptBlockEnd(body, start) {
+  for (let j = start + 1; j < body.length; j++) {
+    if (!body[j].trim()) return j - 1;
+    if (AGENT_ROW.test(body[j])) return j - 1;
+  }
+  return body.length - 1;
+}
+
 // The agent's closing text: last `n` meaningful lines of the body, chrome and timers dropped,
-// stopping at the previous user prompt line.
+// stopping at the previous user prompt line. The prompt's own wrapped text goes with it: it is not the agent's words.
 export function closingLines(plain, n = 16) {
   const body = bodyLines(plain);
-  const out = [];
+  const out = [];   // { text, at }
   for (let i = body.length - 1; i >= 0 && out.length < n; i--) {
     const l = body[i];
     if (!l.trim() || NOISE.test(l) || RULE_LINE.test(l)) continue;
@@ -182,10 +199,17 @@ export function closingLines(plain, n = 16) {
       if (!/^[…─━]+$/.test(l.trim())) body[i - 1] = body[i - 1].replace(/\s+$/, '') + l.trim();
       continue;
     }
-    if (/^\s*[❯›]\s+\S/.test(l) && !/^\s*[❯›]\s+(?:\d+[.)]|\*)\s/.test(l)) break;   // the owner's previous prompt (not a menu cursor, not an MCP form's required field "❯ * ...")
-    out.unshift(l.replace(/^\s*[⏺●•]\s+/, '').replace(/\s+$/, ''));
+    if (PROMPT_ROW.test(l) && !PROMPT_MENU.test(l)) {
+      // the owner's previous prompt (not a menu cursor, not an MCP form's required field "❯ * ..."): the rows the terminal
+      // wrapped under it belong to the prompt, not to the agent
+      const end = promptBlockEnd(body, i);
+      const cut = out.findIndex((o) => o.at > end);   // the prompt's own rows come first in the collected text
+      if (cut === -1) out.length = 0; else if (cut > 0) out.splice(0, cut);
+      break;
+    }
+    out.unshift({ text: l.replace(/^\s*[⏺●•]\s+/, '').replace(/\s+$/, ''), at: i });
   }
-  return out;
+  return out.map((o) => o.text);
 }
 
 // Claude Code tool-call lines ("Bash(...)", "Read(...)", "mcp__x__y(...)") and their "⎿" output lines are
