@@ -184,16 +184,18 @@ test('the footer numbers (owner 2026-12-04): every day cut at the same clock tim
   const dayOf = (n) => new Date(NOW - n * 86400000).toISOString().slice(0, 10);
   const base = [100, 200, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50];
   for (let d = 0; d < base.length; d++) for (let h = 0; h < 24; h++) hours[`${dayOf(d)}T${String(h).padStart(2, '0')}`] = { total: base[d] };
-  const t = tokenDays({ perHour: hours }, NOW);   // 12:00:00Z: the hours 00..11, nothing of the current hour yet
+  const t = tokenDays({ perHour: hours }, NOW);   // 12:00:00Z
   assert.equal(t.sameTime, true);
-  assert.equal(t.today, 1200);                    // a partial today, not a whole day
-  assert.equal(t.yesterday, 2400);                // yesterday at the same hour, not yesterday's whole day
-  assert.equal(t.week, 12 * (100 + 200 + 50 * 5));
-  assert.equal(t.lastWeek, 12 * (50 * 7));
-  // half an hour later: today's current hour counts as it is, yesterday's pro rata
+  assert.equal(t.today, 1300);                    // the hours 00..11 + the current hour whole (it holds only what happened so far)
+  assert.equal(t.yesterday, 2400);                // yesterday at the same hour: the hours 00..11, the current hour pro rata (none of it yet)
+  assert.equal(t.week, 1300 + 2400 + 5 * (12 * 50));
+  assert.equal(t.lastWeek, 7 * (12 * 50));
+  // half an hour later: today does not move (its current hour counts whole), yesterday catches up to the same clock time
   const half = tokenDays({ perHour: hours }, NOW + 30 * 60000);
-  assert.equal(half.today, 1250);
+  assert.equal(half.today, 1300);
   assert.equal(half.yesterday, 2500);
+  // today's figure is the day-to-date: the same number the usage page shows, not a share of the current hour
+  assert.equal(tokenDays({ perHour: hours, perDay: { [dayOf(0)]: { total: 1300 } } }, NOW).today, 1300);
 });
 
 test('the footer numbers without the tailer hourly buckets: the plain day totals (today is a partial day)', () => {
