@@ -641,7 +641,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   managerSessions = null,
   // Hold expiry (owner 2026-12-04): () => boolean|Promise<boolean>, false when no manager can answer an approval ask now (paused,
   // no live session). Unwired = a manager is assumed available, so nothing expires. `ownerItem` tells the owner (dashboard + push).
-  managerAvailable = null, ownerItem = null, holdExpireMs = 30 * 60e3,
+  managerAvailable = null, ownerItem = null, holdExpireMs = 30 * 60e3,   // number or () => number (manager.json holdExpireMinutes)
   sandboxBin = 'bwrap',
   testAfterDelayMs = 15_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy): 60 s cost every
   // request 60 s of pure waiting (2026-12-03: the run itself is minutes; the burst is already formed by the batch merge)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
@@ -915,7 +915,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const n = r.realert?.n || 0;
     if (!asked || t - asked > REALERT_WITHIN_MS) return;
     // a hold nobody can approve must not wait forever: past holdExpireMs with the manager paused or gone it becomes the owner's
-    if (t - asked >= holdExpireMs && managerAvailable && !r.ownerEscalated && await Promise.resolve(managerAvailable()).then((v) => v === false, () => false)) {
+    if (t - asked >= (Number(typeof holdExpireMs === 'function' ? holdExpireMs() : holdExpireMs) || 30 * 60e3) && managerAvailable && !r.ownerEscalated && await Promise.resolve(managerAvailable()).then((v) => v === false, () => false)) {
       const stop = await realertStop(r).catch(() => undefined);
       if (stop === undefined || !unanswered(r)) return;
       if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return; }
