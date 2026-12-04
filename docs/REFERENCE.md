@@ -2432,6 +2432,18 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
 
+## The harness page (the Harness entry of the More menu)
+
+The entry used to read **Rules**; it reads **Harness** now, because that is what the three documents are: the
+rules of this repository, seen as one thing. It shows them read-only, exactly as before.
+
+| Piece | Rule |
+|---|---|
+| Route | `GET /api/harness` → `{files: [{name, text}]}`: `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md`, in that order. `GET /api/rules` is the old name and answers the same, so nothing breaks |
+| UI | `public/app.js` (`openHarness`), the button `#harnessBtn` in `public/index.html`; the sheet title is "Harness" |
+| Read-only | the page never writes; the three documents are read from the checkout on every open |
+| In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`), so the chain of the harness shows what it holds together |
+
 ## The map: files, skills, routines and how they link
 
 The **Map** entry of the More menu draws the repository: the routines that run on a timer, the skills the agent

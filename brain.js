@@ -11,9 +11,9 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, basename, extname } from 'node:path';
 
-export const KINDS = ['routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session', 'root'];
-export const LAYERS = ['routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs', 'runtime'];
-export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents', 'works in'];
+export const KINDS = ['harness', 'routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session', 'root'];
+export const LAYERS = ['harness', 'routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs', 'runtime'];
+export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents', 'works in', 'governs'];
 
 // Directories that never belong in the map: dependencies, build output, the private keys, the test
 // fixtures (sample data, not code) and the design images.
@@ -24,10 +24,14 @@ const KEEP_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.md', '.json', '.sh', '
 
 // The layer a node is drawn in. One band per layer, so the picture reads top to bottom: what runs, what the
 // agent owns, what the code does, and what proves it.
-const LAYER_OF = { routine: 'routines', skill: 'skills', script: 'scripts', module: 'core', view: 'views', test: 'tests', doc: 'docs', session: 'runtime', root: 'core' };
+const LAYER_OF = { harness: 'harness', routine: 'routines', skill: 'skills', script: 'scripts', module: 'core', view: 'views', test: 'tests', doc: 'docs', session: 'runtime', root: 'core' };
 const KIND_OF_DIR = { scripts: 'script', public: 'view', test: 'test', docs: 'doc', orchestration: 'module', usage: 'module', systemd: 'routine', 'claude-plugin': 'module' };
 
 export const ROOT_ID = 'mycodebox';
+// The harness: the documents that say how an agent works here. They govern the repository, so they are a
+// node of their own in the map, not three anonymous documents. The list lives in harness.js, with the page.
+export { HARNESS_ID, HARNESS_LABEL, HARNESS_NOTE, HARNESS_FILES, HARNESS_AREA } from './harness.js';
+import { HARNESS_ID, HARNESS_LABEL, HARNESS_NOTE, HARNESS_FILES, HARNESS_AREA } from './harness.js';
 
 const CODE_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g;
 const TOKEN_RE = /[\w@./-]*[\w-]+\.[A-Za-z0-9]{1,5}/g;
@@ -305,6 +309,19 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
   try { mapMd = readFileSync(join(root, 'docs/MAP.md'), 'utf8'); } catch { /* no signpost: everything is unmapped */ }
   const { areas, areaOf } = parseAreas(mapMd, files);
 
+  // One owner per file. The "Documentation links" row of the ownership table claims everything under
+  // docs/, so it would take the harness documents too. The harness keeps its own three documents:
+  // they are the rules, not anonymous documentation. The area holds exactly those three; the page
+  // code and the test the table row names belong to their own concerns.
+  const harnessDocs = HARNESS_FILES.map((f) => f.rel).filter((rel) => files.includes(rel));
+  let harnessArea = areas.find((a) => a.name === HARNESS_AREA);
+  if (!harnessArea) { harnessArea = { name: HARNESS_AREA, label: shortLabel(HARNESS_AREA), files: [] }; areas.push(harnessArea); }
+  harnessArea.files = harnessDocs.slice();
+  for (const rel of harnessDocs) {
+    areaOf.set(rel, HARNESS_AREA);
+    for (const a of areas) if (a !== harnessArea) a.files = a.files.filter((x) => x !== rel);
+  }
+
   // The skills: an agent capability package. Today that is the reporter plugin (and any other plugin dir).
   const skillDirs = new Map();
   for (const f of files) {
@@ -369,6 +386,11 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
 
   // 3. the root of the map: the repository itself, the one thing every file belongs to
   addNode(ROOT_ID, 'root', { path: null, label: 'mycodebox', area: 'the repository', note: 'this checkout' });
+
+  // 3b. the harness: the documents that govern how an agent works here, and the checkout they govern
+  addNode(HARNESS_ID, 'harness', { path: null, label: HARNESS_LABEL, area: HARNESS_AREA, note: HARNESS_NOTE });
+  addLink(HARNESS_ID, ROOT_ID, 'governs');
+  for (const f of HARNESS_FILES) if (files.includes(f.rel)) addLink(HARNESS_ID, f.rel, 'governs');
 
   // 4. the skills: a plugin directory and the files it ships
   for (const [dir, owned] of skillDirs) {

@@ -55,6 +55,7 @@
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
 //   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/harness            → the harness documents, read-only: AGENTS.md, the STATUS table and the contract (the Harness entry of the More menu; /api/rules is the old name)
 //   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s)
 //   GET  /api/map/file?path=     → one file of the map, read-only (the card's "open" action; repo files only, never .env or certs)
 //   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
@@ -216,6 +217,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { buildBrain, mergeSessions } from './brain.js';
+import { harnessDocs } from './harness.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
@@ -4200,12 +4202,10 @@ async function handleHttp(req, res) {
       return json(res, 404, { ok: false, error: 'not found' });
     }
   }
-  if (req.method === 'GET' && p === '/api/rules') {   // the harness rules, read-only: AGENTS.md and the two docs it points to (the Rules entry of the More menu)
-    const root = dirname(fileURLToPath(import.meta.url)), files = [];
-    for (const [name, rel] of [['AGENTS.md', 'AGENTS.md'], ['STATUS-TABLE.md', 'docs/STATUS-TABLE.md'], ['CONTRACT.md', 'docs/CONTRACT.md']]) {
-      try { files.push({ name, text: (await readFile(join(root, rel), 'utf8')).slice(0, 200000) }); } catch { /* a missing doc is just not listed */ }
-    }
-    return json(res, 200, { files });
+  if (req.method === 'GET' && (p === '/api/harness' || p === '/api/rules')) {   // the harness documents, read-only: AGENTS.md and the two docs it points to (the Harness entry of the More menu; /api/rules is the old name)
+    const root = dirname(fileURLToPath(import.meta.url));
+    const files = await harnessDocs(root, (f) => readFile(f, 'utf8'));
+    return json(res, 200, { files: files.map((f) => ({ name: f.name, text: f.text.slice(0, 200000) })) });
   }
   if (req.method === 'GET' && p.startsWith('/api/timeline/')) {   // one session: owner prompts, STATUS lines (its own file) and the manager's events about it
     const session = decodeURIComponent(p.slice('/api/timeline/'.length));
