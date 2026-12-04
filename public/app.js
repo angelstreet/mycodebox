@@ -6408,24 +6408,25 @@ function alertsHtml() {
   }).join('') || '<div class="sheet-empty">no alerts yet</div>';
 }
 
-// ----- Rules (⋮ menu): the harness rules, read-only: AGENTS.md, the STATUS table and the contract (GET /api/rules) -----
-function openRules() {
-  openSheet('Rules', ({ body, foot }) => {
+// ----- Harness (⋮ menu): the harness documents, read-only: AGENTS.md, the STATUS table and the contract
+// (GET /api/harness; /api/rules is the same answer under the old name) -----
+function openHarness() {
+  openSheet('Harness', ({ body, foot }) => {
     body.closest('.sheet').classList.add('uv-sheet');
     body.innerHTML = '<div class="sheet-empty">loading…</div>';
-    getJson('/api/rules', 15000).then((j) => {
+    getJson('/api/harness', 15000).then((j) => {
       const files = j.files || [];
-      if (!files.length) { body.innerHTML = '<div class="sheet-empty">no rules files found on the server</div>'; return; }
+      if (!files.length) { body.innerHTML = '<div class="sheet-empty">no harness files found on the server</div>'; return; }
       const draw = (i) => {
         body.innerHTML = `<div class="mdbar">${files.map((f, k) => `<button class="sbtn${k === i ? ' on' : ''}" data-rf="${k}">${escapeHtml(f.name)}</button>`).join('')}</div><div class="mdbody">${renderMd(files[i].text)}</div>`;
         body.scrollTop = 0;
       };
       body.onclick = (e) => { const b = e.target.closest('[data-rf]'); if (b) draw(+b.dataset.rf); };
       draw(0);
-    }).catch(() => { body.innerHTML = '<div class="sheet-empty">rules unavailable</div>'; });
+    }).catch(() => { body.innerHTML = '<div class="sheet-empty">harness unavailable</div>'; });
   });
 }
-$('#rulesBtn').onclick = openRules;
+$('#harnessBtn').onclick = openHarness;
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
 function openMap() {

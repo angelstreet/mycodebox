@@ -12,6 +12,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Rules page is the Harness now, and the harness is in the map (2026-12-04)** — the More-menu entry reads
+  **Harness** and shows the same three documents (AGENTS.md, the STATUS words, the contract), read-only; the route
+  `/api/harness` answers it and `/api/rules` still answers the same. The harness is also a node of the [Map](MAP-VIEW.md):
+  it governs those three documents and the checkout itself. Code: `harness.js` (the one home of the list), `brain.js`, `public/map-view.js`, `server.js`,
+  `public/app.js`; test: `test/harness.test.js`, `test/brain.test.js`; doc: `docs/MAP-VIEW.md` · area: dashboard
+
 - **Fewer manager wakes that decide nothing (2026-12-03)** — merged / deployed / marked-landed lines are no longer typed into the manager's own box; the harness check is sent at most once per 30 min; approved suggestions of a big-context (over 80k) or review / design session start a new small session instead of re-opening the old one; a worker named manager-<task> is no longer counted as a manager in the wakes log · area: manager
 
 - **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
