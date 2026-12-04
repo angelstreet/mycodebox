@@ -21,7 +21,7 @@ session decides only the four judgement kinds, with the event and the session's 
   `manager-actions.jsonl` with `by: "rules"` or `by: "judge"`, the rule id or kind, the event, the action taken, the reason
   and the tokens used: fields `by`, `route` (drop | rule | ai | manager | digest), `rule` or `judge` (the kind), `event`
   {at,key,kind,title}, `action`, `reason`, `decision` (one readable line), and for a judgement `model`, `verdict`, `message`,
-  `tokens`, `costUsd`. `jq -c 'select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them.
+  `tokens`, `costUsd`. `jq -cR 'fromjson? | select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them (`-R` + `fromjson?` skips two old October lines that are not valid JSON).
 - Switches in `manager.json` (read on every event, no restart): `rulesAct` (on/off; default off in code), `rulesActRules`
   (default `["*"]`: every rule and kind acts), `rulesJudgePerHour` (the cap, default 12 calls in any 60 min; over it the event goes
   to the digest), `rulesDigestHours` (owner digest at most every 3 h). Switch the executor off: set `rulesAct` to `false`.
@@ -52,6 +52,7 @@ session decides only the four judgement kinds, with the event and the session's 
 | `handled`, `already-handled`, `session-gone`, `owner-in-chat`, `timed-wait`, `notice` | the wake would find nothing (line already delivered, session gone, owner is in that chat, timed wait, `lease` / `told` / `daily` / `overlap` / `session-closed:*` / `share:*` / `token-budget-*` notices) | drop |
 | `relay-owner-answer` | `owner-answer` with the asking session | send to that session |
 | `merge-notice` | integration line says merged | drop (the lane tells the session) |
+| `external-result` | a Mac or cloud lane result (`external-result.js` does not relay it to the session) | owner (in the executor's digest) |
 | `route-suggestion` | Opus triage result | send to the builder (yes) or back to the session |
 | `ask-person-only`, `ask-owner-chat`, `ask-limit` | a person-only ask, a question in the owner's chat, credit / quota / billing words | owner |
 | `permission-allowlist` / `permission-owner` | permission prompt: own worktree and no deletions / anything else | approve / owner |
@@ -76,7 +77,47 @@ gap is `minimax-poll`, `shared-checkout-dirty`, `deploy` and `orphaned-task` lin
 
 ## Measured and not measured
 
-Replayed on the live `manager-events.jsonl` (383 lines, facts absent, so only the line decides): 63 % need no model (230 drop,
-12 rule), 10 % go to a judgement session (27 `ask-route`, 11 of the four kinds), 27 % match nothing and stay with the manager.
-Facts the feed does not carry (done-check state, triage results, permission prompts, CI state) are for the callers to supply when the
-engine is wired to act. The executor now supplies session facts; the token saving is measured from the `tokens` field of the `by: "judge"` lines.
+### 7-day replay: rules against what the AI manager did (evaluation, 2026-12-04)
+
+`node scripts/manager-rules-agreement.js --days 7 --md` (test: `test/manager-rules-agreement.test.js`). Each feed line goes
+through `decideEvent` on the line alone; the result is compared with the AI manager's own line in `manager-actions.jsonl`
+(not `by: rules / judge / harness`) on the same session within 60 minutes, sorted into none / owner / accept / approve / send /
+other. A line with no session matches only a manager line naming two of its own distinctive words; a manager line about another
+`int-` id does not match. The feed only reaches back 5.6 days (`manager-events.jsonl.1` starts 2026-11-28 18:44 UTC), so
+"7 days" is that window. Heuristic by nature: the manager writes free text, so every disagreement is listed for a person to check
+in [MANAGER-RULES-DISAGREEMENTS.md](MANAGER-RULES-DISAGREEMENTS.md).
+
+Window: 2026-11-28T18:44:08.000Z to 2026-12-04T10:01:22.000Z, 9720 feed lines.
+
+| Rule id | Events | Agree | Agreement | Manager did (class: count) |
+|---|---:|---:|---:|---|
+| `notice` | 4815 | 4718 | 98 % | none: 4718, other: 26, send: 22, approve: 20, owner: 17, accept: 12 |
+| `handled` | 411 | 404 | 98.3 % | none: 404, other: 7 |
+| `health-alert` | 121 | 114 | 94.2 % | none: 114, other: 6, approve: 1 |
+| `external-result` | 91 | 84 | 92.3 % | none: 84, send: 5, other: 2 |
+| `ask-limit` | 11 | 11 | 100 % | none: 11 |
+
+| Judgement kind (no agreement %, the manager judged too) | Events | Manager did |
+|---|---:|---|
+| `technical-answer` | 490 | approve: 71, owner: 39, accept: 129, send: 81, other: 53, none: 117 |
+| `ask-route` | 327 | none: 161, send: 45, owner: 70, accept: 25, other: 17, approve: 9 |
+| `diff-review` | 21 | accept: 4, none: 16, other: 1 |
+| `design-scope` | 16 | send: 2, owner: 3, none: 5, other: 2, accept: 4 |
+
+No rule matched (digest now): 3417 events; the manager: accept: 90, none: 3097, send: 78, other: 105, owner: 32, approve: 15.
+
+What the disagreements say:
+
+- `external-result`: **the manager was right, the rule was fixed.** It was a dropped notice; `external-result.js` does not
+  relay a Mac or cloud lane result to the session, the manager did (5 sends). It is now its own rule, routed to the owner
+  digest (the executor never types into a session on a guess). After the fix: 92.3 %; the 7 left are the 5 relays plus 2 other.
+- `health-alert` (7): the manager reacted inside its own work ("no new Codex work" on a quota line). **The rule is fine**: the
+  alert has already reached the owner, and with the AI manager paused there is no manager work to steer.
+- `notice` (97) and `handled` (7): matching artefacts, not decisions about the event. Lease lines with no session pick up the
+  next hourly sweep or deploy line that names the same host; `handled` integration lines pick up an unrelated line on the
+  same session ("APK scan gate merged"). None shows the manager answering the event itself.
+- Judgement kinds have no agreement %: the manager judged them too, so the table only shows what it did. They are measured live
+  from the `by: "judge"` lines (verdict, `tokens`, `costUsd`). Trial calls: Haiku `ask-route` 16,677 tokens, $0.0014; Sonnet
+  `technical-answer` 15,866 tokens, $0.025.
+- No rule matched: 3,417 events, the manager did nothing on 3,097 (91 %). They now go to the owner digest, never dropped.
+- Not in the replay: the executor's session facts (`ownerChat`, `managerStarted`, `sessionGone`); the live log has them.
