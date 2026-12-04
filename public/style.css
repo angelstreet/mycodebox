@@ -1943,6 +1943,7 @@ svg.ico{ display:inline-block; vertical-align:-0.18em; flex-shrink:0; }
 .state .sticon, .chip .sticon{ color:var(--deploy); }
 
 /* Jev row inside Overview */
+.adot.full{ background:var(--waiting); }
 .adot.jev{ background:#9ab1ff; }
 .urow.jev .jcost{ color:var(--accent); }
 .jfchip{ font-size:10.5px; padding:1px 7px; border-radius:999px; border:1px solid; font-weight:600; }

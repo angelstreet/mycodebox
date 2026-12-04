@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 import { promises as fsp } from 'node:fs';
 
-import { CONTEXT_ADVISORY, SUBAGENT_ADVISORY, MANAGER_RESTART_ADVISORY, ADVISORY_KINDS } from './advisory-kinds.js';
+import { CONTEXT_ADVISORY, SUBAGENT_ADVISORY, MANAGER_RESTART_ADVISORY, HEAVY_ADVISORY, ADVISORY_KINDS } from './advisory-kinds.js';
 
 export const KIND = CONTEXT_ADVISORY;
 export const COOLDOWN_MS = 24 * 3600e3;
@@ -19,6 +19,16 @@ export const SUB_KIND = SUBAGENT_ADVISORY;
 export const MGR_KIND = MANAGER_RESTART_ADVISORY;
 export const HANDOVER_FILE = '~/vpt-manager/docs/manager-handover.log';
 export function advisoryEvent(f, startedBy = 'unknown', at = new Date().toISOString()) {
+  if (f.kind === 'heavy-session') {
+    const who = startedBy === 'manager' ? 'started by the manager' : startedBy === 'owner' ? 'started by the owner' : 'starter unknown';
+    return {
+      at, key: `${f.session}:${HEAVY_ADVISORY}`, priority: 'low', session: f.session,
+      title: `${f.session}: warning, heavy session (${f.detail}; ${who})`,
+      body: `Warning only, nothing is changed or restarted. ${f.detail}. The owner or the manager decides: let it finish, ask it to hand over and restart fresh, or leave it. Finding ${f.id}, cost $${f.cost ?? '?'} in the window.`,
+      url: `/?s=${encodeURIComponent(f.session)}`,
+      advisory: { findingId: f.id, kind: f.kind, volume: f.value, lastContext: f.lastCtx, startedBy, account: f.account || null, agent: f.agent || null },
+    };
+  }
   if (f.kind === 'subagent-heavy') {
     const who = startedBy === 'manager' ? 'started by the manager' : 'not started by the manager';
     return {
@@ -67,11 +77,20 @@ export function lastFired(rows) {
   }
   return { kinds, since };
 }
+// The finding kinds that become advisories, and the ONE dedupe key + stored-state cleanup for all of them (each new kind was a place to get it wrong).
+export const FINDING_KINDS = Object.freeze(['high-avg-context', 'subagent-heavy', 'heavy-session']);
+export const isAdvisoryFinding = (f) => !!f && FINDING_KINDS.includes(f.kind);
 export const sentKey = (f) => (f.kind === 'high-avg-context' ? f.id : `${f.kind}:${f.id}`);
+// Drop stored entries that are not a finite time or are older than 4 cooldowns; returns the number removed.
+export function pruneSent(sent, now, cooldownMs = COOLDOWN_MS) {
+  let n = 0;
+  for (const [id, at] of Object.entries(sent)) if (!Number.isFinite(at) || now - at > 4 * cooldownMs) { delete sent[id]; n++; }
+  return n;
+}
 export function dueFindings(findings, sent, now, { cooldownMs = COOLDOWN_MS, isLive = () => true } = {}) {
   const out = [], ids = new Set();
   for (const f of findings || []) {
-    if (!f || (f.kind !== 'high-avg-context' && f.kind !== 'subagent-heavy') || !f.id || !f.session || ids.has(sentKey(f))) continue;
+    if (!isAdvisoryFinding(f) || !f.id || !f.session || ids.has(sentKey(f))) continue;
     if (!isLive(f.session)) continue;
     const prev = sent[sentKey(f)];
     if (Number.isFinite(prev) && now - prev < cooldownMs) continue;
@@ -102,8 +121,8 @@ export function createContextAdvisory({ stateDir, getSummary, record, startedBy 
         await record(advisoryEvent(f, by, new Date(t).toISOString()));
         sent[sentKey(f)] = t; n++;
       }
-      for (const [id, at] of Object.entries(sent)) if (!Number.isFinite(at) || t - at > 4 * cooldownMs) delete sent[id];
-      if (n) { await fs.mkdir(stateDir, { recursive: true }); await fs.writeFile(file, JSON.stringify(sent)); }
+      const pruned = pruneSent(sent, t, cooldownMs);
+      if (n || pruned) { await fs.mkdir(stateDir, { recursive: true }); await fs.writeFile(file, JSON.stringify(sent)); }
       return n;
     } catch (e) { log.error?.('[context-advisory]', e.message); return 0; }
     finally { busy = false; }

@@ -15,7 +15,7 @@ test('chip lists open items; answering removes them for good, built and duplicat
   let l = createSuggestions({ stateDir: dir });
   l.observe('s1', ['Leftovers: none', '', 'Suggestions:', 'Worth doing:', '1. add a unit test for two catch-ups at once (the race was only covered by hand)',
     '2. rework the whole lease view as a new product page (a big redesign, value unclear)', 'Smaller:', '3. rename journal rows to shorter words',
-    'Recommendation: 1. Should I do them?', '', 'STATUS: needs-manager: improvement suggestions above, nothing built - should I do 1?'].join('\n'));
+    'Recommendation: 1 2 3. Should I do them?', '', 'STATUS: needs-manager: improvement suggestions above, nothing built - should I do 1 2 3?'].join('\n'));
   const items = () => l.chipItems().map((i) => i.n);
   assert.deepEqual(items(), [1, 2, 3]);
   l.answer('s1', { 1: 'no' });

@@ -60,7 +60,7 @@ test('harness texts: a manager-started session is told needs-manager, never to w
   assert.match(reflectionQuestion({ manager: true }), /MANAGER answers yes or no/);
   const open = openSuggestionsMessage([{ n: 1, text: 'x' }], { manager: true });
   assert.match(open, /no yes or no from the manager/); assert.doesNotMatch(open, /needs-owner|Only the owner/);
-  assert.match(openSuggestionsMessage([{ n: 1, text: 'x' }]), /Only the owner answers/);
+  assert.match(openSuggestionsMessage([{ n: 1, text: 'x' }]), /Opus triages first.*only the owner answers/);
   assert.equal(isReflectionAsk('STATUS: needs-manager: improvement suggestions above, nothing built — should I do 1?'), true);
   // done-check and the rest go through one choke point
   const done = forManagerSession(leftoversMessage(['a']));

@@ -2,7 +2,7 @@
 // anything else -> full repaint. A tiny screen emulator proves the in-place result equals the full repaint.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planPaint } from '../public/term-paint.js';
+import { planPaint, holdRunningLine } from '../public/term-paint.js';
 
 // Minimal terminal: rows x cols screen + scrollback, handles \x1b[H \x1b[2J \x1b[3J \x1b[K \x1b[J, \r, \n (convertEol), SGR ignored, no wrap.
 function term(rows) {
@@ -103,6 +103,20 @@ test('planPaint: a changed history line or a shrunk history is still a full repa
   const a = lines(100), b = lines(101); b[50] = 'rewritten';
   assert.equal(planPaint(text(a), text(b), 24).mode, 'full');
   assert.equal(planPaint(text(lines(100)), text(lines(90)), 24).mode, 'full');
+});
+
+test('a running command stays visible through a transient empty capture, then clears on completion', () => {
+  const running = ['Scanning and pairing now.', '1 command · Bash', 'Running example · 31s', '', '❯ next'].join('\n');
+  const missing = ['Scanning and pairing now.', '1 command · Bash', '', '', '❯ next'].join('\n');
+  assert.equal(holdRunningLine(running, missing, 1000), running);
+  assert.equal(holdRunningLine(running, missing, 6000), missing, 'a command that really ended must clear');
+  assert.equal(holdRunningLine(running, missing.replace('Scanning', 'Finished'), 1000), missing.replace('Scanning', 'Finished'), 'new output must not be hidden');
+  assert.equal(holdRunningLine(running, missing.replace('1 command', '2 commands'), 1000), missing.replace('1 command', '2 commands'), 'a changed tool group must not keep an old command');
+  assert.equal(holdRunningLine(running, missing.replace('❯ next', '❯ another'), 1000), missing.replace('❯ next', '❯ another'), 'a new turn must not keep the old command');
+  const footer = running + '\ncontext 10k/1M';
+  assert.equal(holdRunningLine(footer, missing + '\ncontext 11k/1M', 1000), running + '\ncontext 11k/1M', 'a ticking footer does not erase the running line');
+  const history = ['Running older · 1s', ...running.split('\n')].join('\n');
+  assert.equal(holdRunningLine(history, ['Running older · 1s', ...missing.split('\n')].join('\n'), 1000, 5), history, 'keep the newest running line, not one from history');
 });
 
 test('a bottom row that blanks and refills never forces a full repaint (card flashed every tick)', () => {
