@@ -51,8 +51,9 @@ test('buildPrompt: the conflicting regions and a little context, never the whole
   const p = parseConflicts(text);
   const prompt = buildPrompt({ file: 'src/app.js', lines, blocks: p.blocks, subjects: ['feat: one', 'fix: two'] });
   assert.match(prompt, /FILE: src\/app\.js/);
-  assert.match(prompt, /<<<OURS \(the branch being merged\)>>>/);
-  assert.match(prompt, /<<<THEIRS \(the target branch\)>>>/);
+  // the lane merges the branch INTO the target: HEAD is the target, so ours = the target and theirs = the branch
+  assert.match(prompt, /<<<OURS \(the target branch\)>>>/);
+  assert.match(prompt, /<<<THEIRS \(the branch being merged\)>>>/);
   assert.match(prompt, /<<<RESOLVED 1>>>/, 'the answer format is in the prompt');
   assert.match(prompt, /feat: one/);
   assert.ok(prompt.length < 2000, `the prompt is small: ${prompt.length} chars`);

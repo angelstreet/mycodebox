@@ -176,15 +176,17 @@ export async function askCheap(step, prompt, { env = process.env, timeoutMs = 60
     if (step.name === 'minimax') {
       const args = ['exec', '--cwd', dir, '--output-format', 'stream-json', '--permission', 'smart', '--max-steps', '1',
         '--model', step.model.includes('/') ? step.model : `minimax/${step.model}`, '--timeout', `${Math.max(1, Math.ceil(timeoutMs / 1000))}s`];
+      const cfg = minimaxConfigCopy(dir, env);
+      if (cfg) args.unshift('--config', cfg);   // the owner's config asks for a working window the headless run refuses (see the helper)
       if (step.promptMode !== false) args.push('--prompt-mode', 'work');   // an unknown flag is not fatal: the run fails and the chain moves on
       if (prompt.startsWith('-')) args.push('--');
       args.push(prompt);
-      const r = await capture(env.MCODE_BIN || 'mcode', args, { cwd: dir, env: { PATH: env.PATH || '', HOME: env.HOME || '', ...pick(env, /^(?:MINIMAX_|MCODE_)/) }, stdin: null, timeoutMs });
+      const r = await capture(env.MCODE_BIN || 'mcode', args, { cwd: dir, env: { PATH: pathEnv(env), HOME: env.HOME || '', ...pickAll(env, /^(?:MINIMAX_|MCODE_)/) }, stdin: null, timeoutMs });
       const p = parseExecOutput(r.out);
       return p.text ? { text: p.text } : { error: p.error || `mcode exit ${r.code}` };
     }
     if (step.name === 'opencode') {
-      const e = { PATH: env.PATH || '', HOME: env.HOME || '', ...pick(env, /^(?:XDG_|OPENCODE_)[A-Z_]*$/) };
+      const e = { PATH: env.PATH || '', HOME: env.HOME || '', ...pickNoSecret(env, /^(?:XDG_|OPENCODE_)[A-Z_]*$/) };
       e.OPENCODE_CONFIG_CONTENT = JSON.stringify({ permission: { bash: 'deny', edit: 'deny', webfetch: 'deny', task: 'deny' }, share: 'disabled', autoupdate: false });
       const r = await capture(env.OPENCODE_BIN || 'opencode', ['run', '--pure', '--format', 'json', '-m', step.model, '--dir', dir], { cwd: dir, env: e, stdin: prompt, timeoutMs });
       const p = parseOpencodeOutput(r.out, r.err);
@@ -196,7 +198,7 @@ export async function askCheap(step, prompt, { env = process.env, timeoutMs = 60
     const accts = usableAccounts(stateDir);
     const r = await onAccounts(accts, async (e) => {
       const c = await capture(env.CLAUDE_BIN || 'claude', ['-p', '--model', step.model, '--tools', '', '--no-session-persistence', '--disable-slash-commands',
-        '--strict-mcp-config', '--setting-sources', '', '--output-format', 'text'], { cwd: dir, env: { PATH: e.PATH || '', HOME: e.HOME || '', ...pick(e, /^CLAUDE_CONFIG_DIR$/) }, stdin: prompt, timeoutMs });
+        '--strict-mcp-config', '--setting-sources', '', '--output-format', 'text'], { cwd: dir, env: { PATH: e.PATH || '', HOME: e.HOME || '', ...pickAll(e, /^CLAUDE_CONFIG_DIR$/) }, stdin: prompt, timeoutMs });
       if (c.error) return { ok: false, error: c.error };
       const text = String(c.out || '').trim();
       if (!text) return { ok: false, error: String(c.err || '').trim().split('\n').pop() || `claude exit ${c.code}` };
@@ -206,7 +208,31 @@ export async function askCheap(step, prompt, { env = process.env, timeoutMs = 60
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-const pick = (env, re) => Object.fromEntries(Object.entries(env).filter(([k, v]) => re.test(k) && !/KEY|TOKEN|SECRET|PASSWORD/.test(k)));
+// The PATH a child gets: the MiniMax runtime's own node directory first (the mcode next to it is the one that works).
+const pathEnv = (env) => {
+  const nodeDir = env.MCODE_NODE_DIR || '';
+  return [nodeDir && path.isAbsolute(nodeDir) ? nodeDir : null, env.PATH].filter(Boolean).join(path.delimiter);
+};
+
+// The MiniMax runtime's config with the owner's working-window line dropped, as a copy: the headless run refuses a window the
+// model does not offer ("Invalid model context_limit", measured 2026-12-04 on this box: the config asks for 200k, the model's
+// catalog offers 512k and 1M). The owner's config is never touched: the copy lives in the temp dir of the call and goes with it.
+// -> the path of the copy | null (no config, or no such line: the runtime's own config is used)
+export function minimaxConfigCopy(dir, env = process.env) {
+  const file = env.MINIMAX_CONFIG_FILE || path.join(os.homedir(), '.minimax', 'config.yaml');
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const lines = text.split('\n');
+  if (!lines.some((l) => /^defaultModelContextWindow:/.test(l))) return null;
+  const out = path.join(dir, 'mcode-config.yaml');
+  try { fs.writeFileSync(out, lines.filter((l) => !/^defaultModelContextWindow:/.test(l)).join('\n')); } catch { return null; }
+  return out;
+}
+
+// The variables a child runtime gets. The minimax one keeps its key (the CLI authenticates with it: dropping it makes every call fail);
+// the opencode one drops the secret-looking names (its auth lives in its own config file).
+const pickAll = (env, re) => Object.fromEntries(Object.entries(env).filter(([k]) => re.test(k)));
+const pickNoSecret = (env, re) => Object.fromEntries(Object.entries(env).filter(([k]) => re.test(k) && !/KEY|TOKEN|SECRET|PASSWORD/.test(k)));
 
 // The chain of cheap models. -> [{ name, model, ask(prompt) -> { text } | { error } }]
 export function createCheapChain({ env = process.env, timeoutMs = 60_000, chain = CHEAP_CHAIN } = {}) {

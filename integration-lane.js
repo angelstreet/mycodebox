@@ -32,6 +32,10 @@ import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from
 import { isFrontendFile } from './proof-risk.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
+
+// A test run never calls a model: it would cost tokens and make the suite slow and flaky. The node test runner sets
+// NODE_TEST_CONTEXT in the child that runs the file; the file name covers a test run started without the runner.
+const inTest = () => !!process.env.NODE_TEST_CONTEXT || /[\\/][^\\/]*\.test\.[cm]?js$/.test(String(process.argv[1] || ''));
 // A request is settled when it is final AND the lane has no work left for it: a request that is deployed but whose test
 // after the deploy has not run yet is not settled (owner 2026-12-02: `integrate wait` returned at the deploy, so the
 // session read the status again for the result of that test).
@@ -805,7 +809,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const cheapSteps = () => {
     // A test run never calls a model: it would cost tokens and make the suite slow and flaky. A test injects its own chain with
     // the conflictSteps option; without one, a conflict is a conflict (the request comes back to the session that asked for it).
-    if (!cheapChain) cheapChain = process.env.NODE_TEST_CONTEXT ? [] : createCheapChain({ timeoutMs: Number(process.env.LANE_CONFLICT_TIMEOUT_MS || 60_000) });
+    if (!cheapChain) cheapChain = inTest() ? [] : createCheapChain({ timeoutMs: Number(process.env.LANE_CONFLICT_TIMEOUT_MS || 60_000) });
     return cheapChain;
   };
   // ---- docs side lane (manager 2026-11-29: docs-only VPT requests waited 46 to 91 min behind code turns for 1 min of work) ----
@@ -822,7 +826,20 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
+  // owner 2026-12-04: an agent's own request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges
+  // without a manager. The owner is told once, as information, when the merge lands: nothing waits on this item.
+  const tellSelfApproved = (r) => {
+    if (!r.selfApproved || r.selfApproved.told) return;
+    r.selfApproved.told = true;
+    persist(r);
+    try {
+      managerItem({ key: `lane:self-approved:${r.id}:${String(r.branchSha || '').slice(0, 12)}`,
+        title: `${r.repo}: ${r.branch} merged without a manager (touches ${r.selfApproved.kinds.join(', ')})`,
+        body: `Integration ${r.id} merged ${String(r.branchSha || '').slice(0, 12)} without a manager approval (owner 2026-12-04: the agent integrates itself).\nIt touches: ${r.selfApproved.paths.join(', ')}\nNothing waits on this item: it is here so the owner sees it.`,
+        priority: 'default', url: '/?integration=1' });
+    } catch (e) { log('manager item failed', e?.message); }
+  };
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); tellSelfApproved(r); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
   // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
   // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
   // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
@@ -1484,7 +1501,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   const resolverOn = (r) => {
     if (isCloudRequest(r)) return false;
     if (conflictSteps) { try { return (conflictSteps() || []).length > 0; } catch { return false; } }
-    return !process.env.NODE_TEST_CONTEXT;
+    return !inTest();
   };
   // The merge floor, with the approvable kinds (CI/deploy/infra, lane-control, guard/auth) cleared for an agent's own request
   // (owner 2026-12-04: "agent dont require manager to integrate"): the agent merges, or the conflict goes to the cheap resolver, or
@@ -1528,7 +1545,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (ownerOk) journalDestructive(r, c, e, destructive);
       // suggestion 3: the migration files this merge brings, which the lane never applies (reported after the push)
       if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
-      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null, sensitive: e?.facts?.sensitive || [] } };
+      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
@@ -1537,14 +1554,6 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
-    // The owner is told once, as information, that an agent merged a change touching an approvable path. Nothing waits on this item.
-    if (r.selfApproved && !r.selfApproved.told) {
-      r.selfApproved.told = true;
-      persist(r);
-      try { managerItem({ key: `lane:self-approved:${r.id}:${String(r.branchSha || '').slice(0, 12)}`, title: `${r.repo}: ${r.branch} merged without a manager (touches ${r.selfApproved.kinds.join(', ')})`,
-        body: `Integration ${r.id} merged ${String(r.branchSha || '').slice(0, 12)} without a manager approval (owner 2026-12-04: the agent integrates itself).\nIt touches: ${r.selfApproved.paths.join(', ')}\nNothing waits on this item: it is here so the owner sees it.`,
-        priority: 'default', url: '/?integration=1' }); } catch (e) { log('manager item failed', e?.message); }
-    }
   }
 
   // The lane's merge of branchSha onto the target checked out in wt (convention, union and regenerate files resolved).
@@ -1592,34 +1601,42 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // owner 2026-12-04: a conflict a cheap model can resolve does not cost a session round trip (a full session ping-pong costs ~150k
     // cached tokens). Only the conflicting regions go into the prompt, and the answer is verified by script before it is staged.
     // A failure is today's behaviour: the request returns to the session that asked for it.
-    if (resolve !== false) {
+    if (resolve !== false && resolverOn(r)) {
       // The lane resolves what it owns first (convention, union, regenerate, list files): the model only ever sees what is left.
       const own = new Set();
       const abort = async (info, tail) => { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: tail || files.join('\n'), info: { conflicts: files, ...info } }; };
-      if (conv.length) {
-        if (!(await resolveConventions(r, c, wt, conv))) return abort({ conflicts: conv }, 'could not resolve a convention file');
-        conv.forEach((f) => own.add(f));
+      // the files still in conflict: the lane's own resolutions above may already have staged some of them, and a file that is
+      // staged has no conflict stages left (so resolving it again would fail on a missing stage).
+      const unmerged = async () => { const u = await git(['diff', '--name-only', '--diff-filter=U'], { cwd: wt }); return String(u.out || '').split('\n').map((s) => s.trim()).filter(Boolean); };
+      let left = await unmerged();
+      const convLeft = conv.filter((f) => left.includes(f));
+      if (convLeft.length) {
+        if (!(await resolveConventions(r, c, wt, convLeft))) return abort({ conflicts: convLeft }, 'could not resolve a convention file');
+        convLeft.forEach((f) => own.add(f));
+        left = left.filter((f) => !own.has(f));
       }
-      if (groups.union.length) {
-        const un = await resolveUnion(wt, groups.union);
-        if (!un.ok) return abort({ releaseNote: un.tail, conflicts: groups.union }, un.tail);
-        groups.union.forEach((f) => own.add(f));
+      const unionLeft = groups.union.filter((f) => left.includes(f));
+      if (unionLeft.length) {
+        const un = await resolveUnion(wt, unionLeft);
+        if (!un.ok) return abort({ releaseNote: un.tail, conflicts: unionLeft }, un.tail);
+        unionLeft.forEach((f) => own.add(f));
+        left = left.filter((f) => !own.has(f));
       }
-      if (groups.regenerate.length) {
-        const reg = await resolveRegenerate(c, wt, groups.regenerate);
-        if (!reg.ok) return abort({ error: true, regenerate: groups.regenerate.flatMap((g) => g.files) }, reg.tail);
-        groups.regenerate.flatMap((g) => g.files).forEach((f) => own.add(f));
+      const regGroups = groups.regenerate.filter((g) => g.files.some((f) => left.includes(f)));
+      if (regGroups.length) {
+        const reg = await resolveRegenerate(c, wt, regGroups);
+        if (!reg.ok) return abort({ error: true, regenerate: regGroups.flatMap((g) => g.files) }, reg.tail);
+        regGroups.flatMap((g) => g.files).forEach((f) => own.add(f));
+        left = left.filter((f) => !own.has(f));
       }
       for (const [f, text] of lists) {
-        if (!files.includes(f)) continue;
+        if (!left.includes(f)) continue;
         fs.writeFileSync(path.join(wt, f), text);
         if ((await git(['add', '--', f], { cwd: wt })).code !== 0) return abort({ error: true }, `could not stage ${f}`);
         own.add(f);
       }
-      const left = files.filter((f) => !own.has(f));
-      const ownLabels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
-        groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`,
-        lists.size && `${[...lists.keys()].filter((f) => own.has(f)).join(', ')} (union list)`].filter(Boolean);
+      left = left.filter((f) => !own.has(f));
+      const ownLabels = [own.size && `${[...own].join(', ')} (resolved by the lane)`].filter(Boolean);
       const solved = await cheapResolve(r, c, wt, left, branchSha);
       if (solved.ok) {
         const note = `${msg}; conflict resolved by the cheap resolver (${solved.model})${ownLabels.length ? `; ${ownLabels.join(', ')}` : ''}`;
@@ -1710,6 +1727,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (m.info?.releaseNote) return new Ret(m.info.releaseNote, m.tail, { conflicts: files });
     if (m.info?.convention) return new Ret(`could not restore ${m.info.convention.join(', ')} to the target's version`, m.tail, { conflicts: m.info.convention });
     if (m.info?.regenerate) return new Ret(`could not regenerate ${m.info.regenerate.join(', ')}`, m.tail, { conflicts: m.info.regenerate });
+    // owner 2026-12-04: the cheap resolver had its chance and could not settle it: the session is the one who fixes it.
+    if (m.info?.resolver) return new Ret(`the conflict could not be resolved automatically (${m.info.resolver}): ${files.join(', ')}`, m.tail, { conflicts: files });
     if (m.info?.error) return new Ret(r.revertOf ? 'revert failed' : 'merge failed', m.tail);
     return new Ret(`merge conflict outside convention files: ${files.join(', ')}`, m.tail, { conflicts: files });
   }

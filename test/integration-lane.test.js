@@ -821,7 +821,7 @@ test('a conflict no cheap model can resolve comes back to the session that asked
   const { lane } = mk(w, { lane: { conflictSteps: () => [{ name: 'test-model', model: 'test/model', ask: async () => ({ text: 'I am afraid I cannot do that' }) }] } });
   const r = await go(lane, { branch: 'feat', session: 's1' });
   assert.equal(r.state, 'returned', JSON.stringify(r));
-  assert.match(r.reason, /merge conflict outside convention files: src\.js/);
+  assert.match(r.reason, /the conflict could not be resolved automatically .*src\.js/);
   assert.deepEqual(r.conflicts, ['src.js']);
   assert.equal(w.main(), before, 'nothing was merged');
 });
