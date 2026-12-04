@@ -231,7 +231,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
-import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -2565,9 +2565,7 @@ async function unifiedVerify(name, target) {
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  return { ok: false, reason: sawProcess
-    ? 'the target agent started but was not confirmed on the expected account/model within 15 s (it may still be booting); the conversation may have switched anyway: check the seat list'
-    : 'no target agent attached within 15 s; the conversation may have switched anyway: check the seat list' };
+  return { ok: false, reason: verifyTimeoutReason(sawProcess) };
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;
