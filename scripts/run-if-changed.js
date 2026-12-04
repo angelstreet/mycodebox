@@ -5,6 +5,7 @@
 // the command always runs: a missing base never skips a check. Renames list both paths (--no-renames): moving code to
 // a *.md path still runs the command. Exit: the command's exit, 0 when skipped.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { isEntry } from './is-entry.js';
 
 // Glob subset: `**` any path, `*` within one segment, `?` one char. A pattern without `/` matches the basename.
 export function globRe(glob) {
@@ -48,4 +49,4 @@ function main() {
   process.exit(r.status ?? 1);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();

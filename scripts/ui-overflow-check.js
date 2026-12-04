@@ -15,6 +15,7 @@ import { join, dirname } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const loadMap = () => JSON.parse(readFileSync(join(ROOT, 'scripts/ui-pages.json'), 'utf8'));
@@ -133,4 +134,4 @@ async function main() {
 }
 function execTmuxKill(wrapper) { spawn(wrapper, ['kill-server'], { stdio: 'ignore' }); }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) main().then((c) => process.exit(c), (e) => { console.error(e.message); emit({ summary: `ui-overflow check crashed: ${e.message.slice(0, 160)}`, report: '', findings: [] }); process.exit(2); });
+if (isEntry(import.meta.url, process.argv[1])) main().then((c) => process.exit(c), (e) => { console.error(e.message); emit({ summary: `ui-overflow check crashed: ${e.message.slice(0, 160)}`, report: '', findings: [] }); process.exit(2); });

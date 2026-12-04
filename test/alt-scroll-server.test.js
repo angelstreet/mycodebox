@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('altscroll-'));
@@ -26,9 +27,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let child = null;
 
 // mouse: the TUI with SGR mouse tracking; keys: the same TUI told to switch tracking off (sends ?1000l after start); log: a shell with scrollback
-execFileSync(TMUX, ['new-session', '-d', '-s', 'mouse', '-x', '80', '-y', '20', `STRAY_LOG=${STRAY} ${process.execPath} ${TUI}`]);
-execFileSync(TMUX, ['new-session', '-d', '-s', 'keys', '-x', '80', '-y', '20', `NO_MOUSE=1 STRAY_LOG=${STRAY} ${process.execPath} ${TUI}`]);
-execFileSync(TMUX, ['new-session', '-d', '-s', 'log', '-x', '80', '-y', '20', 'seq 1 500; sleep 3000']);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'mouse', '-x', '80', '-y', '20', `STRAY_LOG=${STRAY} ${process.execPath} ${TUI}`]);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'keys', '-x', '80', '-y', '20', `NO_MOUSE=1 STRAY_LOG=${STRAY} ${process.execPath} ${TUI}`]);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'log', '-x', '80', '-y', '20', 'seq 1 500; sleep 3000']);
 
 after(() => {
   try { child?.kill('SIGKILL'); } catch { /* gone */ }
@@ -62,7 +63,7 @@ async function boot() {
   };
 }
 
-test('scroll: wheel notches to a mouse-tracking fullscreen app, PageUp to one without, refusal with scrollback; nothing typed', async () => {
+test('scroll: wheel notches to a mouse-tracking fullscreen app, PageUp to one without, refusal with scrollback; nothing typed', { skip: !hasTmux && 'no tmux' }, async () => {
   const scroll = await boot();
   assert.equal(status('mouse'), 'off=0');
   let r = await scroll('mouse', { dir: 'up', n: 4 });

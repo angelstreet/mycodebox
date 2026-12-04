@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n') : []).flatMap((l) => { try { return l.startsWith('{') ? [JSON.parse(l)] : []; } catch { return []; } });
@@ -89,4 +90,4 @@ function main(argv) {
   rmSync(tmp, { recursive: true, force: true });
   return lostReal.length ? 1 : 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));   // not exit(): it cuts piped output (bug-923421c6)
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));   // not exit(): it cuts piped output (bug-923421c6)

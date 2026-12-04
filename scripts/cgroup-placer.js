@@ -12,6 +12,7 @@
 //   scripts/cgroup-placer.js --dry-run  (print one pass of decisions, move nothing)
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { isEntry } from './is-entry.js';
 
 const CG = '/sys/fs/cgroup';
 // The cgroup of the tmux server's unit (every pane lives in it). Read from the tmux server's own cgroup, so a unit rename or a boot race between
@@ -212,7 +213,7 @@ export function pass(dry = false) {
   }
   return moves.length;
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   if (process.argv.includes('--dry-run')) { pass(true); process.exit(0); }
   console.log(`[placer] core=${[...CORE].join(',')} source=${sourceOf(tmuxServers())} lane=${LANE_SOURCE}`);
   const tick = () => { try { const n = pass(); if (n) console.log(`[placer] placed ${n}`); } catch (e) { console.error(`[placer] ${e.message}`); } };

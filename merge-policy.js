@@ -187,7 +187,7 @@ export const LANE_CONTROL_REPOS = ['mycodebox', 'ghosty-sessions'];
 const LANE_CONTROL_FILES = {
   'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js'],
   'guard-auth': ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
-    'scripts/send-keys-guard.js', 'scripts/kill-search-guard.js',
+    'scripts/send-keys-guard.js', 'scripts/kill-search-guard.js', 'scripts/is-entry.js',
     'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'],
 };
 export function laneControlPath(f, names = []) {

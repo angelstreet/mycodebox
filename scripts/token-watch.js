@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { readLedgerTail } from '../usage-window.js';
 import { ctxOf } from '../usage/waste.js';
+import { isEntry } from './is-entry.js';
 
 const H = 3600000;
 // The audit's 48 h figures (2026-11-26 00:00 to 2026-11-28 00:14 UTC), as per-hour or share baselines.
@@ -105,4 +105,4 @@ async function main() {
   process.stdout.write(args.includes('--json') ? JSON.stringify(entry, null, 1) + '\n' : report(entry, prev) + '\n');
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e); process.exit(1); });
+if (isEntry(import.meta.url, process.argv[1])) main().catch((e) => { console.error(e); process.exit(1); });

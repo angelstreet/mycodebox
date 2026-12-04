@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createIngester, defaults, OPENCODE_SQL, OPENCODE_TOOL_SQL, normalizeMinimaxModel } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
 const servers = [];
@@ -37,7 +38,7 @@ function minimaxDb(path, rows) {
   db.close();
 }
 
-test('minimax: model from the launch (prefix stripped), default only when unknown, source marked', async () => {
+test('minimax: model from the launch (prefix stripped), default only when unknown, source marked', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg, stateDir } = await setup();
   cfg.minimaxDb = join(dir, 'mm.sqlite');
   minimaxDb(cfg.minimaxDb, [['s1', NOW - 60000, 10, 5, 100, 0], ['s2', NOW - 50000, 10, 5, 100, 0]]);
@@ -50,7 +51,7 @@ test('minimax: model from the launch (prefix stripped), default only when unknow
   assert.equal(normalizeMinimaxModel('minimax/X'), 'X');
 });
 
-test('no session-history file: behaviour unchanged (default model, cwd-name label)', async () => {
+test('no session-history file: behaviour unchanged (default model, cwd-name label)', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg } = await setup();
   cfg.minimaxDb = join(dir, 'mm.sqlite');
   minimaxDb(cfg.minimaxDb, [['s1', NOW - 60000, 10, 5, 100, 0]]);
@@ -71,7 +72,7 @@ function ocDb(path, msgs) {
 const asst = (provider, cost, extra = {}) => ({ role: 'assistant', path: { cwd: '/work/oc-repo' }, cost, tokens: { total: 0, input: 100, output: 20, reasoning: 5, cache: { write: 7, read: 900 } },
   modelID: 'some-model', providerID: provider, time: { created: 1, completed: 2 }, ...extra });
 
-test('opencode: assistant rows ingested incrementally, cost only when metered and > 0', async () => {
+test('opencode: assistant rows ingested incrementally, cost only when metered and > 0', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg, stateDir } = await setup();
   cfg.opencodeDb = join(dir, 'opencode.db');
   ocDb(cfg.opencodeDb, [
@@ -99,7 +100,7 @@ test('opencode: assistant rows ingested incrementally, cost only when metered an
   assert.equal(await ing.tick(), 1);
 });
 
-test('opencode: a message still streaming holds the cursor, then is ingested once complete', async () => {
+test('opencode: a message still streaming holds the cursor, then is ingested once complete', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg } = await setup();
   cfg.opencodeDb = join(dir, 'opencode.db');
   ocDb(cfg.opencodeDb, [{ id: 'a', t: NOW - 1000, data: asst('openrouter', 0, { time: { created: 1 } }) }]);
@@ -109,7 +110,7 @@ test('opencode: a message still streaming holds the cursor, then is ingested onc
   assert.equal(await ing.tick(), 1);
 });
 
-test('opencode SQL reads only the message table', () => {
+test('opencode SQL reads only the message table', { skip: !hasTmux && 'no tmux' }, () => {
   const tables = [...OPENCODE_SQL.matchAll(/\b(?:FROM|JOIN)\s+(\w+)/gi)].map((m) => m[1]);
   assert.deepEqual(tables, ['message']);
   assert.ok(!/\bdata\s*(,|FROM)|SELECT\s+\*/i.test(OPENCODE_SQL.replace(/json_extract\(data[^)]*\)/g, '')), 'raw data column is never selected');
@@ -121,7 +122,7 @@ test('opencode SQL reads only the message table', () => {
   assert.ok(!/account|credential/i.test(OPENCODE_TOOL_SQL));
 });
 
-test('label: short-lived session keeps its own name from session-history (claude, tmux gone)', async () => {
+test('label: short-lived session keeps its own name from session-history (claude, tmux gone)', { skip: !hasTmux && 'no tmux' }, async () => {
   const { cfg, stateDir } = await setup();
   await fs.mkdir(join(cfg.claudeDir, 'p'), { recursive: true });
   const line = JSON.stringify({ type: 'assistant', sessionId: 'sess-1', cwd: '/work/short', timestamp: new Date(NOW - 7200000).toISOString(),
@@ -133,7 +134,7 @@ test('label: short-lived session keeps its own name from session-history (claude
   assert.equal((await ledger(cfg))[0].label, 'quick-fix');
 });
 
-test('history written AFTER the ingester was created is still used (read-only mode refreshes from the file)', async () => {
+test('history written AFTER the ingester was created is still used (read-only mode refreshes from the file)', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg, stateDir } = await setup();
   cfg.minimaxDb = join(dir, 'mm.sqlite');
   minimaxDb(cfg.minimaxDb, [['s1', NOW - 60000, 10, 5, 100, 0]]);
@@ -147,7 +148,7 @@ test('history written AFTER the ingester was created is still used (read-only mo
 
 // Round 6b: the restart compaction kept only rows inside backfillDays, so the History view would lose every session
 // older than 14 days. Older rows are kept (deduped by id, last wins).
-test('init compaction keeps ledger rows older than the backfill window, deduped by id', async () => {
+test('init compaction keeps ledger rows older than the backfill window, deduped by id', { skip: !hasTmux && 'no tmux' }, async () => {
   const { cfg } = await setup();
   const u = { input: 1, output: 1, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 };
   const old = (id, out, days) => ({ id, agent: 'claude', session: 's-old', label: 'old-session', cwd: '/w/old', ts: NOW - days * 86400000, model: 'm', usage: { ...u, output: out }, cost: null, trace: 't-old' });
@@ -165,7 +166,7 @@ test('init compaction keeps ledger rows older than the backfill window, deduped 
   assert.ok(!ing.ledger.has('o1'), 'old rows are kept on disk, not loaded into the live window');
 });
 
-test('label: a live Claude session is labelled with its own tmux session (from ~/.claude/sessions), not the nearest pane in the same folder; a wrong sticky label is corrected', async () => {
+test('label: a live Claude session is labelled with its own tmux session (from ~/.claude/sessions), not the nearest pane in the same folder; a wrong sticky label is corrected', { skip: !hasTmux && 'no tmux' }, async () => {
   const { dir, cfg, stateDir } = await setup();
   cfg.claudeSessionsDir = join(dir, 'sessions');
   await fs.mkdir(join(cfg.claudeDir, 'p'), { recursive: true }); await fs.mkdir(cfg.claudeSessionsDir, { recursive: true });
@@ -190,7 +191,7 @@ test('label: a live Claude session is labelled with its own tmux session (from ~
   assert.equal(rows[rows.length - 1].label, 'manager');
 });
 
-test('token speed: a tailer restart between a Claude call start and its answer keeps the start (marks saved in the offsets file)', async () => {
+test('token speed: a tailer restart between a Claude call start and its answer keeps the start (marks saved in the offsets file)', { skip: !hasTmux && 'no tmux' }, async () => {
   const { cfg } = await setup();
   await fs.mkdir(join(cfg.claudeDir, 'p'), { recursive: true });
   const f = join(cfg.claudeDir, 'p', 'sess-r.jsonl');
@@ -207,7 +208,7 @@ test('token speed: a tailer restart between a Claude call start and its answer k
   assert.equal(row.gen_ms, 8000);
 });
 
-test('token speed: manager rows (judge via commitRows) get their timing from the logged call time', async () => {
+test('token speed: manager rows (judge via commitRows) get their timing from the logged call time', { skip: !hasTmux && 'no tmux' }, async () => {
   const { cfg } = await setup();
   const ing = createIngester(cfg, hooks); await ing.init(false);
   await ing.commitRows([{ id: 'manager:judge:x1', agent: 'manager', session: 'manager', label: 'manager', ts: NOW, model: 'minimax/MiniMax-M3', name: 'manager.judge',

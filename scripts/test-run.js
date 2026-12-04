@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, ope
 import os from 'node:os';
 import path from 'node:path';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 export const BIG_RUN = 40;
 // How many test files run at once. Node's default is cores - 1 (5 on the codebox): two big runs started 10 files and their servers
@@ -445,4 +446,4 @@ async function main() {
   return cut.aborted ? code || 1 : code;   // a cut run never passed
 }
 // exitCode, not exit(): our own writes to a pipe must drain too
-if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = await main();
+if (isEntry(import.meta.url, process.argv[1])) process.exitCode = await main();

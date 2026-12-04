@@ -6,12 +6,12 @@
 // - judge    LLM connection `openrouter` (key from OPENROUTER_API_KEY in --env-file or the environment; never printed),
 //            the evaluator `ai_proposal_judge`, and the evaluation rule that runs it on new manager.ai-review generations.
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { REVIEWER_SYSTEM } from '../triage.js';
 import { PROMPT_NAME, PROMPT_LABEL } from '../prompts.js';
 import { DATASET } from '../usage/lfeval.js';
 import { lfRequest } from '../usage/lf-common.js';
 import { checkOpenRouterModel } from '../openrouter-guard.js';
+import { isEntry } from './is-entry.js';
 
 export const JUDGE_NAME = 'ai_proposal_judge';
 // Judge model for the Langfuse evaluator seed (the live judge in usage/judge.js rides the VPT server's
@@ -109,4 +109,4 @@ async function main() {
   if (!only || only === 'judge') lines.push(...await ensureJudge(cfg, { apiKey: env.OPENROUTER_API_KEY, sampling: Number(arg('--sampling', 0.5)), dryRun: process.argv.includes('--dry-run') }));
   console.log(lines.join('\n'));
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e.message); process.exit(1); });
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) main().catch((e) => { console.error(e.message); process.exit(1); });

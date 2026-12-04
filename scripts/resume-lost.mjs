@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { findClaudeSessionId } from '../crash-resume.js';
 import { liveRegistry } from '../unified-launch.js';
 import { detectSeat, lastTranscriptModel, seatResumeCommand } from '../resume-seat.js';
+import { BYPASS } from '../launch-config.js';
 
 const HOME = '/home/jndoye';
 const ST = `${HOME}/.local/state/ghosty`;
@@ -82,7 +83,7 @@ for (const name of lost) {
     const file = `${HOME}/.claude/projects/${cwd.replace(/[^A-Za-z0-9]/g, '-')}/${r.sessionId}.jsonl`;
     const tail = await fs.readTail(file, 200000).catch(() => '');
     const sd = detectSeat({ name, events: hist, moves, seats: reg.seats, transcriptModel: lastTranscriptModel(tail) });
-    const claudeBin = `${HOME}/.local/bin/claude --dangerously-skip-permissions -n ${q(name)}`;
+    const claudeBin = `${HOME}/.local/bin/claude ${BYPASS.claude} -n ${q(name)}`;
     if (sd) {
       // a seat session resumed plain comes back on the Anthropic API ("issue with the selected model"): same launch as cbsession
       const seat = reg.seats.find((x) => x.id === sd.seat);
@@ -91,7 +92,7 @@ for (const name of lost) {
       note = `${r.sessionId} on seat ${sd.seat} (${sd.via})`;
     } else {
       const model = s.model && /^(haiku|sonnet|opus|fable)$/.test(s.model) ? ` --model ${s.model}` : '';
-      cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN ${HOME}/.local/bin/claude --dangerously-skip-permissions --remote-control ${q(name)} -n ${q(name)}${model} --resume ${r.sessionId}`;
+      cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN ${HOME}/.local/bin/claude ${BYPASS.claude} --remote-control ${q(name)} -n ${q(name)}${model} --resume ${r.sessionId}`;
       note = r.sessionId;
     }
   } else if (provider === 'minimax') {
@@ -99,7 +100,7 @@ for (const name of lost) {
   } else if (provider === 'codex') {
     const id = codexRollout(cwd, s.ts);
     if (!id) { out.push({ name, skip: `no codex conversation in ${cwd} started within 3 min of ${iso(s.ts)}` }); continue; }
-    cmd = `${HOME}/.local/bin/codex resume --dangerously-bypass-approvals-and-sandbox${s.model ? ` -m ${q(s.model)}` : ''} ${id}`;
+    cmd = `${HOME}/.local/bin/codex resume ${BYPASS.codex}${s.model ? ` -m ${q(s.model)}` : ''} ${id}`;
     note = id;
   } else if (provider === 'opencode') {
     const id = opencodeSession(cwd, s.ts);

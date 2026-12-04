@@ -11,6 +11,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isEntry } from './is-entry.js';
 
 export const DEFAULT_FILE = join(dirname(fileURLToPath(import.meta.url)), 'manager-event-policy.json');
 export const VALUES = ['pass', 'ignore', 'urgent'];
@@ -105,4 +106,4 @@ function main(argv) {
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));

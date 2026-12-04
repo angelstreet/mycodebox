@@ -18,6 +18,7 @@ import { createGitRunner } from '../orchestration/integration-controller.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('v2-wiring-'));
@@ -30,7 +31,7 @@ const GIT_ENV = { PATH: process.env.PATH, HOME: TMP, LANG: 'C', GIT_CONFIG_NOSYS
 const sh = (cwd, ...a) => execFileSync('git', a, { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const children = new Set();
 // A private tmux server with one idle session, so the dashboard's session poll has something to list.
-execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'wiring-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
+if (hasTmux) execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'wiring-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 after(async () => {
@@ -124,7 +125,7 @@ const create = async (s, w, over = {}) => {
 };
 async function term(s) { s.child.kill('SIGTERM'); return s.exited; }
 
-test('wiring: a task created via the API executes to accepted in a worktree under the work root; main is unchanged', { timeout: 60_000 }, async () => {
+test('wiring: a task created via the API executes to accepted in a worktree under the work root; main is unchanged', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const s = await boot(w);
   try {
@@ -163,7 +164,7 @@ test('wiring: a task created via the API executes to accepted in a worktree unde
   } finally { await term(s); }
 });
 
-test('wiring: a change outside the path allowlist stops at awaiting_approval bound to the head SHA; wrong SHA refused, approve proceeds, deny ends it', { timeout: 90_000 }, async () => {
+test('wiring: a change outside the path allowlist stops at awaiting_approval bound to the head SHA; wrong SHA refused, approve proceeds, deny ends it', { timeout: 90_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const s = await boot(w);
   try {
@@ -189,7 +190,7 @@ test('wiring: a change outside the path allowlist stops at awaiting_approval bou
   } finally { await term(s); }
 });
 
-test('wiring: delivery pushes only the task-owned branch; the merge waits for an SHA-bound owner approval and is never executed here', { timeout: 60_000 }, async () => {
+test('wiring: delivery pushes only the task-owned branch; the merge waits for an SHA-bound owner approval and is never executed here', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const s = await boot(w);
   try {
@@ -218,7 +219,7 @@ test('wiring: delivery pushes only the task-owned branch; the merge waits for an
   } finally { await term(s); }
 });
 
-test('wiring: cancel via the API stops a running task', { timeout: 60_000 }, async () => {
+test('wiring: cancel via the API stops a running task', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const s = await boot(w);
   try {
@@ -231,7 +232,7 @@ test('wiring: cancel via the API stops a running task', { timeout: 60_000 }, asy
   } finally { await term(s); }
 });
 
-test('wiring: a scoring proposal task (informational) is approved from the API', { timeout: 60_000 }, async () => {
+test('wiring: a scoring proposal task (informational) is approved from the API', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const store = createTaskStore({ dir: path.join(w.state, 'v2') });
   const [rec] = await recordProposals([{ proposal_id: 'p-fixture-1', kind: 'router_weights', title: 'Try other router weights', rationale: 'fixture', change: { weights: {} },
@@ -246,7 +247,7 @@ test('wiring: a scoring proposal task (informational) is approved from the API',
   } finally { await term(s); }
 });
 
-test('wiring: a killed server is recovered by the next one under the lease; a second live server runs no loop and its writes fail closed', { timeout: 180_000 }, async () => {
+test('wiring: a killed server is recovered by the next one under the lease; a second live server runs no loop and its writes fail closed', { timeout: 180_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const a = await boot(w);
   const id = await create(a, w, { goal: 'Create src/hello.txt [fake:crash]' });
@@ -282,7 +283,7 @@ test('wiring: a killed server is recovered by the next one under the lease; a se
   }
 });
 
-test('wiring: SIGTERM releases the controller lease: a new instance takes over at once', { timeout: 60_000 }, async () => {
+test('wiring: SIGTERM releases the controller lease: a new instance takes over at once', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const a = await boot(w);
   assert.equal(a.status.state, 'running');
@@ -297,7 +298,7 @@ test('wiring: SIGTERM releases the controller lease: a new instance takes over a
   } finally { await term(b); }
 });
 
-test('wiring: GHOSTY_V2 unset -> /api/v2/* 404 and no v2 state; V2 on without a work root -> no loop, writes refused', { timeout: 60_000 }, async () => {
+test('wiring: GHOSTY_V2 unset -> /api/v2/* 404 and no v2 state; V2 on without a work root -> no loop, writes refused', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const off = await boot(w, { v2: false });
   try {
@@ -317,7 +318,7 @@ test('wiring: GHOSTY_V2 unset -> /api/v2/* 404 and no v2 state; V2 on without a 
   try { assert.match(inside.status.reason, /must not overlap the state dir/); } finally { await term(inside); }
 });
 
-test('integrate hook: an unreachable remote is a note (no effect recorded, bounded owner request); repo hooks never run on the push', { timeout: 30_000 }, async () => {
+test('integrate hook: an unreachable remote is a note (no effect recorded, bounded owner request); repo hooks never run on the push', { timeout: 30_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const git = createGitRunner({ env: GIT_ENV });
   const POL = () => ({ ok: true, policy: { project_id: 'p', protected_branches: ['main'] } });
@@ -348,7 +349,7 @@ test('integrate hook: an unreachable remote is a note (no effect recorded, bound
   assert.equal(effects.length, before, 'no effect recorded for an unreachable remote');
 });
 
-test('session history: dashboard create/kill, host tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000 }, async () => {
+test('session history: dashboard create/kill, host tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   const s = await boot(w);
   const histFile = path.join(w.state, 'session-history.jsonl');
@@ -417,7 +418,7 @@ test('session history: dashboard create/kill, host tick start, v2 runs, cbsessio
   } finally { try { s.child.kill('SIGKILL'); } catch { /* gone */ } }
 });
 
-test('session history: v2 instances left open by a previous process are ended at v2 start', { timeout: 60_000 }, async () => {
+test('session history: v2 instances left open by a previous process are ended at v2 start', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
   const w = world();
   fs.writeFileSync(path.join(w.state, 'session-history.jsonl'), JSON.stringify({ schema_version: 1, kind: 'session.started', name: 'old.run1', provider: 'fake', model: null, cwd: '/x', started_by: 'v2', prompt_ref: null, handover_ref: null, ts: 1000 }) + '\n');
   const s = await boot(w);

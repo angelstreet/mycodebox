@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SUITE_ID, SUITE_VERSION, policyFor, noopFiles } from '../test/fixtures/v2-bench/tasks.js';
 import { parseArgs, planRuns, runLimitsFor, checkRunLimitsFit, spendOfRecords, recordBilling, writeReport, createSuiteLedger, refuseOutDir, notRunOutcome, classify, summarize, entryOf, MANIFEST_SCHEMA, NO_PROGRESS, DEFAULTS, validateOptions } from './v2-bench.js';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STOP_STATES = ['accepted', 'failed_unrecoverable', 'cancelled'];
@@ -373,4 +374,4 @@ async function main() {
   process.exitCode = manifest.runs.every((r) => r.outcome_correct) ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) main();
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) main();

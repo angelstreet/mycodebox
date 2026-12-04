@@ -17,9 +17,9 @@ import { appendFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { homedir, cpus, loadavg, tmpdir } from 'node:os';
 import { join, basename, resolve, dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { TMP_MARK } from './tmp-mark.js';
 import { maskSecrets, maskedJson } from '../mask-keys.js';
+import { isEntry } from './is-entry.js';
 
 export const DEFAULT_CONFIG = {
   diskPct: 85,            // trip when / is at least this full
@@ -1340,6 +1340,6 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   return { status: remaining.length ? 'problem' : 'fixed', issues, remaining, events, freedKB, reportPath };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   run().catch((e) => { console.error('health-watch failed:', e); process.exit(1); });
 }

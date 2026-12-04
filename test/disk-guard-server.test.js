@@ -15,6 +15,7 @@ import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('diskguard-'));
@@ -27,7 +28,7 @@ const children = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A private tmux server with one idle session: the dashboard's poll has something to list.
-execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'disk-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
+if (hasTmux) execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'disk-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
 
 after(async () => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
@@ -83,7 +84,7 @@ const worstOf = (disks, holdPct, warnPct) => {
   return worst;
 };
 
-test('the disk endpoint: the banner reading and the thresholds', async () => {
+test('the disk endpoint: the banner reading and the thresholds', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({});
   const r = await s.api('GET', '/api/disk');
   assert.equal(r.status, 200);
@@ -108,7 +109,7 @@ test('the disk endpoint: the banner reading and the thresholds', async () => {
   assert.equal(r.body.blocked, level === 'hold', 'only the hold refuses new work');
 });
 
-test('the disk endpoint: a disk at the warn threshold shows the banner and still lets work start', async () => {
+test('the disk endpoint: a disk at the warn threshold shows the banner and still lets work start', { skip: !hasTmux && 'no tmux' }, async () => {
   // The policy warns from 0 % and holds at 100 %: the disk is at warn *by configuration*, whatever this host's
   // free space happens to be.
   const s = await boot({ diskGuard: { holdPct: 100, warnPct: 0 } });
@@ -122,7 +123,7 @@ test('the disk endpoint: a disk at the warn threshold shows the banner and still
   assert.equal(start.status, 200, 'new work still starts while the disk warns');
 });
 
-test('the disk endpoint: with the policy off nothing is refused, whatever the disk shows', async () => {
+test('the disk endpoint: with the policy off nothing is refused, whatever the disk shows', { skip: !hasTmux && 'no tmux' }, async () => {
   // The policy would hold every volume (holdPct 0), but the owner turned it off: no reason code, nothing refused.
   const s = await boot({ diskGuard: { enabled: false, holdPct: 0 } });
   const d = await s.api('GET', '/api/disk');
@@ -134,7 +135,7 @@ test('the disk endpoint: with the policy off nothing is refused, whatever the di
   assert.equal(start.status, 200, 'the switch is what lifts the refusal');
 });
 
-test('the hold: new sessions and resumes are refused with 409 disk_low, running work is not', async () => {
+test('the hold: new sessions and resumes are refused with 409 disk_low, running work is not', { skip: !hasTmux && 'no tmux' }, async () => {
   // holdPct 0: every volume counts as full, whatever the machine really looks like.
   const s = await boot({ diskGuard: { holdPct: 0 } });
 
@@ -160,7 +161,7 @@ test('the hold: new sessions and resumes are refused with 409 disk_low, running 
   assert.notEqual(send.body?.reason, 'disk_low');
 });
 
-test('the owner override: new work starts again while the banner stays', async () => {
+test('the owner override: new work starts again while the banner stays', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ diskGuard: { holdPct: 0, override: true } });
   const d = await s.api('GET', '/api/disk');
   assert.equal(d.body.level, 'hold');

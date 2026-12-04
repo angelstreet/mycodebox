@@ -132,7 +132,7 @@ test('main red, live default: `npm ci && npm test` with no baseTest re-runs the 
   const w = makeWorld({ base: {
     'package.json': JSON.stringify({ ...pkg, scripts: { test: 'node scripts/test-run.js' } }),
     'package-lock.json': JSON.stringify({ name: pkg.name, version: pkg.version, lockfileVersion: 3, requires: true, packages: { '': { name: pkg.name, version: pkg.version } } }),
-    'scripts/test-run.js': own('scripts/test-run.js'), 'scripts/test-blocking-stdio.js': own('scripts/test-blocking-stdio.js'), 'scripts/tmp-mark.js': own('scripts/tmp-mark.js'),
+    'scripts/test-run.js': own('scripts/test-run.js'), 'scripts/test-blocking-stdio.js': own('scripts/test-blocking-stdio.js'), 'scripts/tmp-mark.js': own('scripts/tmp-mark.js'), 'scripts/is-entry.js': own('scripts/is-entry.js'),
     'test/health-watch.test.js': GREEN, 'VERSION.txt': '1\n' } });
   w.moveMain({ 'test/health-watch.test.js': RED }, 'main goes red');
   w.branch('feat', { 'test/own.test.js': GREEN });   // any added test also runs health-watch.test.js, as in the real incident

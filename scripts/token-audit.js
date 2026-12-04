@@ -4,9 +4,9 @@
 //   node scripts/token-audit.js --window FROM,TO [--window FROM,TO ...] [--ledger FILE]   (ISO times, UTC; default: last 48 h)
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { ledgerLines } from '../usage/ingest.js';
 import { buildWaste, ctxOf } from '../usage/waste.js';
+import { isEntry } from './is-entry.js';
 
 const H = 3600000;
 const sum = (rows, f) => rows.reduce((n, r) => n + f(r), 0);
@@ -83,7 +83,7 @@ export function parseWindow(text) {
   return [from, to];
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const argv = process.argv.slice(2), windows = [];
   let ledger = path.join(process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), '.local/state/ghosty'), 'usage-ledger.jsonl');
   for (let i = 0; i < argv.length; i += 2) {

@@ -12,6 +12,7 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(tmp('send-confirm-'));
@@ -34,7 +35,7 @@ process.stdin.on('data', (d) => {
 });
 process.stdout.write('\\x1b[?2004h'); draw();
 `);
-for (const mode of ['shows', 'hides']) execFileSync(TMUX, ['new-session', '-d', '-s', mode, '-x', '300', '-y', '20', `${process.execPath} ${FAKE} ${mode}`]);
+if (hasTmux) for (const mode of ['shows', 'hides']) execFileSync(TMUX, ['new-session', '-d', '-s', mode, '-x', '300', '-y', '20', `${process.execPath} ${FAKE} ${mode}`]);
 let child = null;
 
 after(() => {
@@ -45,7 +46,7 @@ after(() => {
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('server: a long send is submitted:true only when the box was seen holding it before the Enter', async () => {
+test('server: a long send is submitted:true only when the box was seen holding it before the Enter', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort();
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state); fs.mkdirSync(home);

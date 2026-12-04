@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isEntry } from './is-entry.js';
 
 const REGION = process.env.MCODE_TOKEN_REGION || 'en';
 const AUTH_FILE = process.env.MCODE_AUTH_FILE || join(homedir(), '.minimax', 'auth', 'prod', REGION, 'mcode-public', 'auth.json');
@@ -39,9 +40,10 @@ function main() {
   if (!usable(t)) { refresh(); t = readToken(); }
   if (!usable(t, Date.now(), 1)) {
     process.stderr.write('MiniMax login missing or expired and mcode could not refresh it: run `mcode login`.\n');
-    process.exit(1);
+    process.exitCode = 1;   // not exit(): a forced exit cuts a piped stdout short
+    return;
   }
   process.stdout.write(`${t.token}\n`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();

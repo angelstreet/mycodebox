@@ -4,6 +4,7 @@
 // Fails open when the lease registry cannot be read.
 import { execFileSync } from 'node:child_process';
 import { restartBlocker } from '../routine-restart.js';
+import { isEntry } from './is-entry.js';
 
 const sessionName = () => {
   const a = process.env.VPT_LEASE_AGENT;
@@ -19,7 +20,7 @@ export function guard(command, { leases, session } = {}) {
   return restartBlocker({ text: command, leases: leases ?? liveLeases(), session: session ?? sessionName() });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   let raw = '';
   process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
     let cmd = '';

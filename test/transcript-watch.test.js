@@ -12,6 +12,10 @@ test('an append to a viewed session file is announced within 200 ms (real inotif
   let resolve; const seen = new Promise((r) => { resolve = r; });
   const w = createTranscriptWatch({ findFile: async (sid) => (sid === 'abc' ? file : null), onChange: (s) => resolve(s) });
   await w.sync(new Map([['sess', 'abc']]));
+  // The watcher is armed a moment after it is registered: inotify is armed at once, but macOS FSEvents is not, and an
+  // append written before the watch is live is never seen. The settle is before the write, so the 200 ms budget below
+  // still measures what the reader promises: how long after the write the ask follows.
+  await new Promise((r) => setTimeout(r, 100));
   const t0 = Date.now();
   appendFileSync(file, '{"type":"assistant"}\n');
   const s = await Promise.race([seen, new Promise((r) => setTimeout(() => r('timeout'), 2000))]);

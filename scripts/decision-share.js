@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { effectiveRegrets, regretAppliesTo } from '../regret.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isEntry } from './is-entry.js';
 
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 
@@ -275,6 +276,6 @@ function main() {
 }
 
 // Only run when invoked directly (so the test file can import without side effects).
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();
 
 export { main as run };

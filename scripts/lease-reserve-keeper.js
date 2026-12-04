@@ -7,6 +7,7 @@
 //        lease-reserve-keeper.js stop --state FILE        (SIGTERM to the keeper: it releases, runs --on-end, exits)
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { isEntry } from './is-entry.js';
 
 const MIN = 60 * 1000;
 
@@ -81,4 +82,4 @@ async function main() {
   await keep(o, deps);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();

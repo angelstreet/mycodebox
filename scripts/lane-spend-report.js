@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { aggregate, windowStart } from '../minimax-meter.js';
 import { createLedgerTailReader } from '../usage-window.js';
 import { laneAggregate, laneSpend, mergeSessions } from '../usage/lane-spend.js';
+import { isEntry } from './is-entry.js';
 
 const H = 3600000;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -124,4 +125,4 @@ export function main(argv) {
   return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) process.exitCode = main(process.argv.slice(2));
+if (isEntry(import.meta.url, process.argv[1])) process.exitCode = main(process.argv.slice(2));

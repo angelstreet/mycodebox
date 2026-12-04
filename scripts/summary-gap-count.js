@@ -6,8 +6,8 @@
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { pathToFileURL } from 'node:url';
 import { summaryGapOf } from '../done-check.js';
+import { isEntry } from './is-entry.js';
 
 export const DEFAULT_SINCE = '2026-11-29T22:25:31Z';
 // the temp folders testers start drill sessions in: /tmp/tester-*, /tmp/zz-*, /tmp/uif-probe
@@ -69,7 +69,7 @@ export function collect(root, sinceMs) {
   return walk(root).flatMap((f) => { try { return statSync(f).mtimeMs < sinceMs ? [] : rowsOf(readFileSync(f, 'utf8'), sinceMs); } catch { return []; } });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
   const since = arg('--since', DEFAULT_SINCE), sinceMs = Date.parse(since);
   if (!Number.isFinite(sinceMs)) { console.error(`summary-gap-count: not a time: ${since}`); process.exit(2); }

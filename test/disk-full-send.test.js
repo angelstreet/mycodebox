@@ -13,6 +13,7 @@ import { isDiskFull, failureOf } from '../disk-error.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('diskfull-'));
@@ -23,7 +24,7 @@ const TMUX = path.join(TMP, 'tmux-wrapper.sh');
 const TMUX_FULL = path.join(TMP, 'tmux-full');
 const FLAG = path.join(TMP, 'disk-full');
 fs.writeFileSync(TMUX, `#!/bin/sh\nif [ "$1" = set-buffer ] && [ -e ${TMUX_FULL} ]; then echo 'write failed: No space left on device' >&2; exit 1; fi\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });
-execFileSync(TMUX, ['new-session', '-d', '-s', 'box', '-x', '80', '-y', '20', 'cat']);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'box', '-x', '80', '-y', '20', 'cat']);
 let child = null;
 
 after(() => {
@@ -35,7 +36,7 @@ after(() => {
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('isDiskFull / failureOf: by code or by a child process message; other errors keep their status and words', async () => {
+test('isDiskFull / failureOf: by code or by a child process message; other errors keep their status and words', { skip: !hasTmux && 'no tmux' }, async () => {
   assert.ok(isDiskFull({ code: 'ENOSPC' }));
   assert.ok(isDiskFull({ stderr: 'fatal: No space left on device' }));
   assert.ok(!isDiskFull(new Error('no such session')));
@@ -44,7 +45,7 @@ test('isDiskFull / failureOf: by code or by a child process message; other error
   assert.deepEqual(await failureOf(Object.assign(new Error('no such session'), { status: 404 }), '/x'), { status: 404, body: { ok: false, error: 'no such session' } });
 });
 
-test('server: upload and send answer 507 disk_full; a typed message with an unsaved record is still "sent"', async () => {
+test('server: upload and send answer 507 disk_full; a typed message with an unsaved record is still "sent"', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort();
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(home, { recursive: true });

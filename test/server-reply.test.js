@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('srvreply-'));
@@ -39,8 +40,8 @@ fs.writeFileSync(TURN, [
 ].join('\n'));
 const PLAIN = path.join(TMP, 'plain.txt');
 fs.writeFileSync(PLAIN, '⏺ Nothing to summarise here.\n\n  STATUS: waiting: integration int-1\n');
-execFileSync(TMUX, ['new-session', '-d', '-s', 'withsum', '-x', '120', '-y', '30', `cat ${TURN}; sleep 3000`]);
-execFileSync(TMUX, ['new-session', '-d', '-s', 'nosum', '-x', '120', '-y', '30', `cat ${PLAIN}; sleep 3000`]);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'withsum', '-x', '120', '-y', '30', `cat ${TURN}; sleep 3000`]);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'nosum', '-x', '120', '-y', '30', `cat ${PLAIN}; sleep 3000`]);
 
 after(() => {
   try { child?.kill('SIGKILL'); } catch { /* gone */ }
@@ -50,7 +51,7 @@ after(() => {
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('/api/reply: summary lines and STATUS of the last turn; null summary when the turn has none', async () => {
+test('/api/reply: summary lines and STATUS of the last turn; null summary when the turn has none', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort();
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(home, { recursive: true });

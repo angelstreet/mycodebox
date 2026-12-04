@@ -230,7 +230,7 @@ test('docs class: intake takes the project\'s docs checks; the docs check passes
   // the real scripts, end to end in a scratch repo with the env the verifier sets
   const repo = mkRepo(POLICY);
   fs.mkdirSync(path.join(repo, 'scripts'));
-  for (const f of ['docs-check.js', 'run-if-changed.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(repo, 'scripts', f));
+  for (const f of ['docs-check.js', 'run-if-changed.js', 'is-entry.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(repo, 'scripts', f));
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ type: 'module' }));
   sh(repo, 'add', '.'); sh(repo, 'commit', '-qm', 'scripts');
   const baseSha = sh(repo, 'rev-parse', 'HEAD');
@@ -288,6 +288,7 @@ test('run-if-changed: moving code to a *.md path still runs the command (renames
   const repo = mkRepo(POLICY);
   fs.mkdirSync(path.join(repo, 'scripts'));
   fs.copyFileSync(path.join(ROOT, 'scripts', 'run-if-changed.js'), path.join(repo, 'scripts', 'run-if-changed.js'));
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'is-entry.js'), path.join(repo, 'scripts', 'is-entry.js'));
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ type: 'module' }));
   sh(repo, 'add', '.'); sh(repo, 'commit', '-qm', 'scripts');
   const baseSha = sh(repo, 'rev-parse', 'HEAD');

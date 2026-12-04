@@ -8,6 +8,7 @@ import { loginOf, reap, parseArgs, checkSeed, checkScreen, start, PREFIX } from 
 import { testPaceMs } from '../done-check.js';
 import { typedDraft } from '../send-journal.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
 
@@ -48,7 +49,7 @@ test('reap removes only the dirs of dead runs', () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('running it: SIGTERM removes the server, the tmux server and the files', async () => {
+test('running it: SIGTERM removes the server, the tmux server and the files', { skip: !hasTmux && 'no tmux' }, async () => {
   const child = spawn(process.execPath, ['scripts/test-dashboard.js', '--no-model'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   child.stdout.on('data', (b) => { out += b; }); child.stderr.on('data', (b) => { err += b; });
@@ -64,14 +65,14 @@ test('running it: SIGTERM removes the server, the tmux server and the files', as
   assert.throws(() => execFileSync('tmux', ['-L', basename(dir), 'ls'], { stdio: 'pipe' }));
 });
 
-test('with a command: it gets the dashboard, its exit code comes back and nothing else is printed after it', () => {
+test('with a command: it gets the dashboard, its exit code comes back and nothing else is printed after it', { skip: !hasTmux && 'no tmux' }, () => {
   const r = spawnSync(process.execPath, ['scripts/test-dashboard.js', '--no-model', '--', 'sh', '-c', 'curl -sf "$TEST_DASHBOARD_URL/api/health" >/dev/null && echo "$TEST_DASHBOARD_STATE"; exit 3'], { encoding: 'utf8', timeout: 90000 });
   assert.equal(r.status, 3, r.stderr);
   assert.doesNotMatch(r.stderr, /test server stopped|Error/);
   assert.equal(existsSync(dirname(r.stdout.trim())), false);
 });
 
-test('a seed is loaded before the server starts, and its manager.json turns on only what it names', async () => {
+test('a seed is loaded before the server starts, and its manager.json turns on only what it names', { skip: !hasTmux && 'no tmux' }, async () => {
   const seed = makeTmp('testdash-seed-');
   writeFileSync(join(seed, 'suggestions.json'), JSON.stringify({ since: 1, backlog: [], s: { 'mac:zz-seed-aaaaaa': { items: [{ n: 1, text: 'fake seeded item', answer: 'yes', by: 'owner', answeredAt: 1 }] } } }));
   writeFileSync(join(seed, 'manager.json'), JSON.stringify({ ownerStopProceed: 'off', aiTriage: 'dry' }));
@@ -100,7 +101,7 @@ test('a seed that is missing, a file, linked or overlapping a live state dir is 
   rmSync(root, { recursive: true, force: true });
 });
 
-test('--idle-host is passed to the test server, and only when asked', async () => {
+test('--idle-host is passed to the test server, and only when asked', { skip: !hasTmux && 'no tmux' }, async () => {
   for (const idleHost of [false, true]) {
     const d = await start({ model: false, idleHost });
     try { assert.equal(readFileSync(`/proc/${d.server.pid}/environ`, 'utf8').split('\0').includes('GHOSTY_TEST_IDLE_HOST=1'), idleHost); }
@@ -108,7 +109,7 @@ test('--idle-host is passed to the test server, and only when asked', async () =
   }
 });
 
-test('the stand-in shows typed text inside its input box, where the draft checks read it, and a sent message leaves it empty', async () => {
+test('the stand-in shows typed text inside its input box, where the draft checks read it, and a sent message leaves it empty', { skip: !hasTmux && 'no tmux' }, async () => {
   const d = await start({ model: false });
   try {
     const tmux = (...a) => execFileSync(d.tmux, a, { encoding: 'utf8' });
@@ -147,7 +148,7 @@ const until = async (ok, what, ms = 60_000) => {
   throw new Error(`timed out: ${what}`);
 };
 
-test('stand-in screens: a permission menu, a plan prompt and a confirm stop refuse an agent; a turn ends with the chosen question', { timeout: 150_000 }, async () => {
+test('stand-in screens: a permission menu, a plan prompt and a confirm stop refuse an agent; a turn ends with the chosen question', { timeout: 150_000, skip: !hasTmux && 'no tmux' }, async () => {
   const question = 'which of the two layouts should I keep?';
   const d = await start({ model: false, env: { TICK_MS: '500', STALL_SETTLE_MS: '1000' }, screens: { menu: 'menu', plan: 'plan', confirm: 'confirm', ask: `ask ${question}` } });
   try {
@@ -173,7 +174,7 @@ test('stand-in screens: a permission menu, a plan prompt and a confirm stop refu
   } finally { d.stop(); }
 });
 
-test('doneCheckSec: the done check messages a session within seconds', { timeout: 100_000 }, async () => {
+test('doneCheckSec: the done check messages a session within seconds', { timeout: 100_000, skip: !hasTmux && 'no tmux' }, async () => {
   const d = await start({ model: false, idleHost: true, doneCheckSec: 3, env: { TICK_MS: '500', STALL_SETTLE_MS: '1000' }, screens: { box: 'end Shipped it.\n\nSTATUS: done — shipped' } });
   try {
     // the usual first run is after 4 minutes

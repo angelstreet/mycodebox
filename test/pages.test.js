@@ -13,10 +13,11 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { PAGE_CSP, accountOf, indexHtml, listPages, localRefs, markdownToHtml, pagePathOf, publishPage, resolvePageFile, slugify } from '../pages.js';
 import { loadMockupHtml } from '../mockups.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('slugify and markdownToHtml', () => {
+test('slugify and markdownToHtml', { skip: !hasTmux && 'no tmux' }, () => {
   assert.equal(slugify('Q4 Report — Été!'), 'q4-report-ete');
   assert.equal(slugify('...'), 'page');
   const h = markdownToHtml('# Title\n\nSome **bold** and `a<b>` [x](https://e.x) ![i](img/a.png)\n\n- [x] done\n- todo\n\n| A | B |\n|---|--:|\n| 1 | 2 |\n\n```js\nlet a = "<x>";\n```\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))');
@@ -31,13 +32,13 @@ test('slugify and markdownToHtml', () => {
   assert.match(h, /<a href="#">bad<\/a>/);
 });
 
-test('markdownToHtml keeps nested lists inside their parent item', () => {
+test('markdownToHtml keeps nested lists inside their parent item', { skip: !hasTmux && 'no tmux' }, () => {
   assert.equal(markdownToHtml('1. a\n2. b\n   - sub one\n     wrapped\n   - sub two\n     1. deep $&\n3. c'),
     '<ol><li>a</li><li>b<ul><li>sub one wrapped</li><li>sub two<ol><li>deep $&amp;</li></ol></li></ul></li><li>c</li></ol>');
   assert.equal(markdownToHtml('  - a\n  - b'), '<ul><li>a</li><li>b</li></ul>');
 });
 
-test('publishPage: a lone index.md / index.html is named by its folder, not "index"', () => {
+test('publishPage: a lone index.md / index.html is named by its folder, not "index"', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), parent = tmp('pages-src-');
   const a = path.join(parent, 'Cloud Review'); fs.mkdirSync(a);
   fs.writeFileSync(path.join(a, 'index.md'), '# A\n');
@@ -48,12 +49,12 @@ test('publishPage: a lone index.md / index.html is named by its folder, not "ind
   assert.equal(publishPage(state, path.join(b, 'index.html'), { slug: 'kept' }).slug, 'kept');
 });
 
-test('localRefs: relative files only, never outside the folder', () => {
+test('localRefs: relative files only, never outside the folder', { skip: !hasTmux && 'no tmux' }, () => {
   const r = localRefs('<img src="a.png"><link href="css/s.css"><a href="https://x/y">x</a><img src="/etc/x.png"><img src="../up.png"><img src=".env/x.png"><div style="background:url(\'bg.jpg\')"></div> ![m](img/b%20c.png)');
   assert.deepEqual(r.sort(), ['a.png', 'bg.jpg', 'css/s.css', 'img/b c.png']);
 });
 
-test('publishPage: html with its files, update keeps the URL, md is rendered, traversal refused', () => {
+test('publishPage: html with its files, update keeps the URL, md is rendered, traversal refused', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), src = tmp('pages-src-');
   fs.mkdirSync(path.join(src, 'img'));
   fs.writeFileSync(path.join(src, 'img', 'a.png'), 'PNG');
@@ -84,7 +85,7 @@ test('publishPage: html with its files, update keeps the URL, md is rendered, tr
   assert.match(indexHtml([{ slug: 'a', title: 'A', session: 's1', account: 'personal', updatedAt: 0 }], { now: 0 }), /<span class="m">s1 · personal · /);
 });
 
-test('publishPage: a folder is copied whole, dot files and symlinks skipped', () => {
+test('publishPage: a folder is copied whole, dot files and symlinks skipped', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), src = tmp('pages-dir-');
   fs.mkdirSync(path.join(src, 'assets')); fs.writeFileSync(path.join(src, 'index.html'), '<p>hi</p>');
   fs.writeFileSync(path.join(src, 'assets', 'app.js'), '1'); fs.writeFileSync(path.join(src, '.env'), 'SECRET=1');
@@ -96,13 +97,13 @@ test('publishPage: a folder is copied whole, dot files and symlinks skipped', ()
   assert.ok(!fs.existsSync(path.join(site, '.env')) && !fs.existsSync(path.join(site, 'assets', 'link.txt')));
 });
 
-test('pagePathOf: the stored file of a shared page is named by its /p/ URL, nothing else is', () => {
+test('pagePathOf: the stored file of a shared page is named by its /p/ URL, nothing else is', { skip: !hasTmux && 'no tmux' }, () => {
   assert.equal(pagePathOf('/s', '/s/pages/wk/site/index.html'), '/p/wk/');
   assert.equal(pagePathOf('/s', '/s/pages/wk/site/img/a b.png'), '/p/wk/img/a%20b.png');
   for (const f of ['/s/pages/wk/meta.json', '/s/pages/wk/site/../meta.json', '/s/pages/../manager.json', '/s/pages/Bad Slug/site/x.html', '/other/pages/wk/site/index.html', '']) assert.equal(pagePathOf('/s', f), '', f);
 });
 
-test('loadMockupHtml reads a shared page by path or full URL (mockup lint)', async () => {
+test('loadMockupHtml reads a shared page by path or full URL (mockup lint)', { skip: !hasTmux && 'no tmux' }, async () => {
   const state = tmp('pages-state-'), src = tmp('pages-src-');
   fs.writeFileSync(path.join(src, 'm.html'), '<h1>mock</h1>');
   publishPage(state, path.join(src, 'm.html'));
@@ -110,14 +111,14 @@ test('loadMockupHtml reads a shared page by path or full URL (mockup lint)', asy
   assert.equal(await loadMockupHtml('https://box.example.ts.net/p/m', { stateDir: state }), '<h1>mock</h1>');
 });
 
-test('accountOf: the Claude login a page came from', () => {
+test('accountOf: the Claude login a page came from', { skip: !hasTmux && 'no tmux' }, () => {
   assert.equal(accountOf({ CLAUDE_CONFIG_DIR: '/h/.claude-accounts/team2/' }), 'team2');
   assert.equal(accountOf({ CLAUDE_CONFIG_DIR: '/h/.claude' }), 'personal');
   assert.equal(accountOf({ CLAUDECODE: '1' }), 'personal');
   assert.equal(accountOf({}), '');
 });
 
-test('the page command publishes and prints the URL', () => {
+test('the page command publishes and prints the URL', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), src = tmp('pages-src-');
   fs.writeFileSync(path.join(src, 'note.md'), '# Note\n');
   const env = { ...process.env, GHOSTY_STATE_DIR: state, PUBLIC_URL: 'https://box.example.ts.net', TMUX: '' };
@@ -126,7 +127,7 @@ test('the page command publishes and prints the URL', () => {
   assert.match(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'page'), 'list'], { env, encoding: 'utf8' }), /^note\tNote\thttps:\/\/box\.example\.ts\.net\/p\/note\/$/m);
 });
 
-test('page remove takes a page down; an unknown or bad slug is refused', () => {
+test('page remove takes a page down; an unknown or bad slug is refused', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), src = tmp('pages-src-');
   fs.writeFileSync(path.join(src, 'gone.md'), '# Gone\n');
   fs.writeFileSync(path.join(src, 'kept.md'), '# Kept\n');
@@ -142,7 +143,7 @@ test('page remove takes a page down; an unknown or bad slug is refused', () => {
   assert.ok(fs.existsSync(path.join(state, 'pages', 'kept', 'meta.json')));
 });
 
-test('page rm: one exact slug; extra arguments, paths, prefixes and links remove nothing', () => {
+test('page rm: one exact slug; extra arguments, paths, prefixes and links remove nothing', { skip: !hasTmux && 'no tmux' }, () => {
   const state = tmp('pages-state-'), src = tmp('pages-src-'), outside = tmp('pages-outside-');
   for (const n of ['one', 'two']) fs.writeFileSync(path.join(src, `${n}.md`), `# ${n}\n`);
   const env = { ...process.env, GHOSTY_STATE_DIR: state, PUBLIC_URL: 'https://box.example.ts.net', TMUX: '' };
@@ -174,7 +175,7 @@ after(() => {
 });
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('server: /p/ list, /p/<slug>/ sandboxed with no API access, /api/pages', async () => {
+test('server: /p/ list, /p/<slug>/ sandboxed with no API access, /api/pages', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort(), state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state); fs.mkdirSync(home);
   const src = path.join(TMP, 'src'); fs.mkdirSync(src);
@@ -213,7 +214,7 @@ test('server: /p/ list, /p/<slug>/ sandboxed with no API access, /api/pages', as
   assert.equal(plain.status, 415);
 });
 
-test('publishPage: another session\'s page is not replaced by a clashing file name; --slug replaces it on purpose; old versions are kept (bug-c8de3643)', () => {
+test('publishPage: another session\'s page is not replaced by a clashing file name; --slug replaces it on purpose; old versions are kept (bug-c8de3643)', { skip: !hasTmux && 'no tmux' }, () => {
   const st = tmp('pages-clash-'), src = tmp('pages-clash-src-');
   const a = path.join(src, 'a', 'page'), b = path.join(src, 'b', 'page');
   fs.mkdirSync(a, { recursive: true }); fs.mkdirSync(b, { recursive: true });

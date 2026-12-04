@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { isEntry } from './is-entry.js';
 
 export const DEFAULT_SINCE = '2026-11-30T18:17:51Z';   // the restart that loaded the matching
 
@@ -38,7 +38,7 @@ export function report(c) {
   ].join('\n');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   const i = process.argv.indexOf('--since');
   const since = i > 0 ? process.argv[i + 1] : DEFAULT_SINCE, sinceMs = Date.parse(since);
   if (!Number.isFinite(sinceMs)) { console.error(`landed-match-count: not a time: ${since}`); process.exit(2); }

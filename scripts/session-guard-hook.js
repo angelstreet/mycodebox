@@ -31,6 +31,7 @@ import { restartBlocker } from '../routine-restart.js';
 import { liveCheckoutSwitch, liveCheckoutPath, liveCheckoutWrite as writeInLive } from './live-checkout-guard.js';
 import { agentPaneTyping } from './send-keys-guard.js';
 import { killFromSearch } from './kill-search-guard.js';
+import { isEntry } from './is-entry.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 
@@ -238,7 +239,7 @@ const sessionName = () => {
 };
 const liveLeases = () => { try { return JSON.parse(execFileSync('vpt-lease', ['list', '--json'], { encoding: 'utf8', timeout: 10000 })).leases; } catch { return null; } };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   let raw = '';
   process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
     let cmd = '', background = false, cwd = '', paths = [], tool = '';

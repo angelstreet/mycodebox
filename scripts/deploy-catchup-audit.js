@@ -10,6 +10,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { gitContains } from '../catchup-supersede.js';
 import { defaultRegistry, isCatchUp } from '../deploy-runner.js';
+import { isEntry } from './is-entry.js';
 
 const FIN = new Set(['done', 'failed']);
 const num = (d) => Number(d.finished || d.created || 0);
@@ -83,4 +84,4 @@ async function main() {
   for (const r of rows) console.log(`${r.state.toUpperCase().padEnd(10)} ${r.env} ${r.host} missing ${r.ref} (skipped by ${r.owedBy}) | ${r.via} | ${r.note}`);
   if (rows.some((r) => r.state === 'behind')) process.exitCode = 1;
 }
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();

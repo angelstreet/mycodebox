@@ -52,6 +52,7 @@ import { createAdapter as fakeAdapter } from '../orchestration/adapters/fake.js'
 import { SUITE_ID, SUITE_VERSION, TASKS, policyFor, noopFiles } from '../test/fixtures/v2-bench/tasks.js';
 import { EXPECTED_OUTCOMES, NOT_RUN_OUTCOMES } from '../orchestration/scorecard.js';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MANIFEST_SCHEMA = 'mycodebox.v2.bench-run/1';
@@ -590,4 +591,4 @@ async function main() {
   process.exitCode = manifest.runs.every((r) => r.outcome_correct) ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) main();
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) main();
