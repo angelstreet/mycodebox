@@ -12,7 +12,7 @@ import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
 import { closeBgAtNewlines } from '/term-sgr.js';
-import { planPaint } from '/term-paint.js';
+import { planPaint, holdRunningLine } from '/term-paint.js';
 import { stripResizeHint, stripDiffPanel, tintOwnerPrompts } from '/pane-hints.js';
 import { aiSenderOf, senderLabel, foldsPrompt } from '/prompt-sig.js';
 import { MEDIA_LINE, mediaPathsIn, mediaRowHtml } from '/media-links.js';
@@ -1087,7 +1087,9 @@ function paintTerm(session, force) {
   const atBottom = !kept && buf.viewportY >= buf.baseY;
   const fromBottom = kept || buf.baseY - buf.viewportY;
   const ai = sendersOf(session);
-  const text = closeBgAtNewlines(tintOwnerPrompts(stripResizeHint(stripDiffPanel(entry.lastPane)), (t) => !!aiSenderOf(t, ai)).replace(/\n+$/, ''));
+  const rawText = closeBgAtNewlines(tintOwnerPrompts(stripResizeHint(stripDiffPanel(entry.lastPane)), (t) => !!aiSenderOf(t, ai)).replace(/\n+$/, ''));
+  if (stripAnsi(rawText).split('\n').slice(-term.rows).some((line) => /^\s*Running .+ · \d+s/.test(line))) entry.runningAt = Date.now();
+  const text = holdRunningLine(entry.painted?.text, rawText, Date.now() - (entry.runningAt || 0), term.rows);
   // Only rows of the visible screen changed (the usual tick of a live session): overwrite them in place, no clear, no blink, scroll untouched.
   // A resize, a changed history line or a changed line count is a full repaint; so is every 60th paint, as a cheap guard against drift.
   // The drift guard (a full repaint every 60th paint) waits while the reader is scrolled up: it is exactly the jump they would see.
