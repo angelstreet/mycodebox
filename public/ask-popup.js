@@ -229,9 +229,17 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const inner = n
       ? `<button class="${cls}" data-btn="${esc(b.id)}"><span class="n">${n}</span><span class="t">${esc(label)}${rec}</span>${star}${chev}</button>`
       : `<button class="${cls}" data-btn="${esc(b.id)}"><span class="t">${esc(label)}${rec}</span>${star}${chev}</button>`;
-    if (!hasDesc) return inner;
-    const open = exOpen.has(`${curKey}|${b.id}`);
-    return `<div class="ap-opt ${b.id === 'yes' || b.id === 'no' ? 'yn' : ''}">${inner}${open ? `<div class="ap-desc">${esc(b.desc)}</div>` : ''}</div>`;
+    return inner;   // the description is NOT inside the button column: descLineHtml() shows one full-width line under the row
+  }
+
+  // One consequence line under the buttons: the option the owner opened with its chevron, else the highlighted /
+  // suggested one. Buttons stay label-only and the same height (owner 2026-12-04: a 7-line column under "No" was bad).
+  function descLineHtml(opts) {
+    const withDesc = opts.filter((b) => b.desc);
+    if (!withDesc.length) return '';
+    const b = withDesc.find((x) => exOpen.has(`${curKey}|${x.id}`)) || withDesc.find((x) => x.hl || x.sug);
+    if (!b) return '';
+    return `<div class="ap-desc" title="${esc(b.desc)}"><b>${esc(String(b.label).replace(/^\d+ \u00b7 /, ''))}:</b> ${esc(b.desc)}</div>`;
   }
 
   // A manager question (ledger ask): read-only card. The owner answers by telling the manager.
@@ -378,6 +386,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
         ${audioChipHtml({ text: `${state.rename?.[item.name] || item.name} asks: ${v.question}${v.suggestion ? `. Claude suggests: ${truncText(v.suggestion.text, 90)}.` : ''}${detOpen && v.details ? ` Details: ${truncText(v.details, 200)}.` : ''}`.replace(/\s+/g, ' ').trim(), label: 'Read this stall aloud' })}
         ${detBlock}
         <div class="ap-btns ${esc(v.kind)}">${btns}</div>
+        ${v.form ? '' : descLineHtml(opts)}
         ${v.suggestion ? `<div class="ap-sug"><span class="ap-sug-t">Claude suggests: ${esc(truncText(v.suggestion.text, 90))}</span><button type="button" class="ap-use" data-act="sug" title="Send Claude's suggestion">use</button></div>` : ''}
         <button type="button" class="ap-meta" data-act="why" aria-expanded="${whyOpen ? 'true' : 'false'}" title="Why these buttons?">${esc(metaText(v))} <span class="ap-toggle">${whyOpen ? '▾' : '▸'}</span></button>
         ${whyOpen ? whyHtml(v) : ''}`;
@@ -446,7 +455,9 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (exT) {
       e.stopPropagation();
       const k = `${curKey}|${exT.dataset.ex}`;
-      if (exOpen.has(k)) exOpen.delete(k); else exOpen.add(k);
+      const was = exOpen.has(k);
+      for (const x of [...exOpen]) if (x.startsWith(`${curKey}|`)) exOpen.delete(x);   // one line at a time
+      if (!was) exOpen.add(k);
       return render(true);
     }
     const t = e.target.closest('button'); if (!t) return;
