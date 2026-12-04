@@ -2550,11 +2550,13 @@ async function unifiedStart(name, target) {
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
+  let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
   for (let i = 0; i < 30; i++) {
     // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
     // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
     // reported as failed while the session already ran on the target account).
     const id = await sessionExists(name) ? await unifiedIdentity(name) : null;
+    if (id?.processId) sawProcess = true;
     if (id?.processId
       && (!target?.account || id.account === target.account)
       && (!target?.model || unifiedArg(id.args, '--model') === target.model)
@@ -2563,7 +2565,9 @@ async function unifiedVerify(name, target) {
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  return { ok: false, reason: 'the target agent is not attached with the expected account' };
+  return { ok: false, reason: sawProcess
+    ? 'the target agent started but was not confirmed on the expected account/model within 15 s (it may still be booting); the conversation may have switched anyway: check the seat list'
+    : 'no target agent attached within 15 s; the conversation may have switched anyway: check the seat list' };
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;

@@ -246,6 +246,24 @@ export function createMoveTransaction({
     async recover() {
       const out = { committed: [], rolledBack: [], failed: [], untouched: [] };
       for (const [session, rec] of Object.entries(store.sessions)) {
+        if (rec.state === 'failed' && rec.errorCode === 'verify-failed' && !rec.verified) {
+          // A confirmation that timed out while the target was still booting: the agent may be attached now. Reconcile
+          // only when the source is gone and the target verifies; never launch anything.
+          await withLock(session, async () => {
+            try {
+              const processes = (await effects.snapshot(session))?.processes || [];
+              if (processes.some((p) => sameProcess(p, rec.source)) || !processes.some((p) => sameProcess(p, rec.target))) return;
+              const v = await effects.verify(session, rec.plan?.target || rec.request, rec.target?.processId);
+              if (v?.ok !== true) return;
+              rec.verified = { at: now(), recovered: true, ...v };
+              rec.resultRevision = rec.revision;
+              delete rec.error; delete rec.errorCode;
+              setState(rec, 'committed', 'reconciled after restart: target is attached');
+              out.committed.push({ session, id: rec.id });
+            } catch (e) { log(`[move] reconcile ${session}: ${errOf(e)}`); }
+          });
+          continue;
+        }
         if (TERMINAL.has(rec.state)) continue;
         await withLock(session, async () => {
           const snap = await effects.snapshot(session);
