@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createContextAdvisory, advisoryEvent, dueFindings, COOLDOWN_MS } from '../context-advisory.js';
+import { createContextAdvisory, advisoryEvent, dueFindings, pruneSent, sentKey, isAdvisoryFinding, FINDING_KINDS, COOLDOWN_MS } from '../context-advisory.js';
 import { createManagerEvents } from '../manager-events.js';
 import { buildWaste } from '../usage/waste.js';
 
@@ -141,4 +141,15 @@ test('heavy-session finding becomes a warn-only heavy-advisory event, once per c
   assert.equal(await ca.tick(), 1);
   assert.equal(await ca.tick(), 0);
   assert.equal(sentEvents[0].key, 'w9:heavy-advisory');
+});
+
+test('one shared key + cleanup for every finding kind: pruneSent drops stale and non-finite entries of all three kinds', () => {
+  assert.deepEqual([...FINDING_KINDS], ['high-avg-context', 'subagent-heavy', 'heavy-session']);
+  for (const kind of FINDING_KINDS) assert.ok(isAdvisoryFinding({ kind }));
+  assert.ok(!isAdvisoryFinding({ kind: 'cache-churn' }) && !isAdvisoryFinding(null));
+  const keys = FINDING_KINDS.map((kind) => sentKey({ kind, id: 'T1' }));
+  assert.equal(new Set(keys).size, 3, 'three kinds, three distinct keys for one trace');
+  const sent = { [keys[0]]: NOW, [keys[1]]: NOW - 5 * COOLDOWN_MS, [keys[2]]: NOW - 5 * COOLDOWN_MS, bad: 'x', fresh: NOW - COOLDOWN_MS };
+  assert.equal(pruneSent(sent, NOW), 3);
+  assert.deepEqual(Object.keys(sent).sort(), [keys[0], 'fresh'].sort());
 });

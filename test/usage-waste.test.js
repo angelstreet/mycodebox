@@ -121,3 +121,22 @@ test('heavy-session: 24 h volume or a high latest context fires for any agent, w
   assert.ok(!heavy('quiet'));
   assert.ok(!heavy('old'));
 });
+
+test('heavy lines: GHOSTY_HEAVY_VOL / GHOSTY_HEAVY_CTX override the defaults; bad values are ignored; opts win', async () => {
+  const { parseTokens, heavyEnv } = await import('../usage/waste.js');
+  assert.equal(parseTokens('200M'), 200e6);
+  assert.equal(parseTokens('500k'), 500e3);
+  assert.equal(parseTokens('1.5m'), 1.5e6);
+  assert.equal(parseTokens('300000'), 300000);
+  for (const bad of ['', 'abc', '0', '-5', '5G', undefined]) assert.equal(parseTokens(bad), null);
+  assert.deepEqual(heavyEnv({ GHOSTY_HEAVY_VOL: '1G', GHOSTY_HEAVY_CTX: '700k' }), { heavyCtx: 700e3 });
+  const rows = [row({ session: 'x', label: 'ctx', trace: 'tx', usage: { cache_read: 600e3 } })];
+  const find = (o) => buildWaste(rows, NOW, o).findings.some((f) => f.kind === 'heavy-session');
+  assert.ok(find());
+  process.env.GHOSTY_HEAVY_CTX = '700k';
+  try {
+    assert.ok(!find(), 'env line 700k: a 600k call is quiet');
+    assert.equal(buildWaste(rows, NOW).thresholds.heavyCtx, 700e3);
+    assert.ok(find({ heavyCtx: 500e3 }), 'explicit opts beat the env');
+  } finally { delete process.env.GHOSTY_HEAVY_CTX; }
+});

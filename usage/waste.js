@@ -50,8 +50,23 @@ export function accountOfRow(r, map) {
   return r.agent;   // codex / minimax / manager judge: one login each
 }
 
+// Token count from an env value: "200M", "500k", "200000000", "1.5m". Empty / invalid / not above 0 = null (the default stays).
+export function parseTokens(v) {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*$/.exec(String(v ?? ''));
+  if (!m) return null;
+  const n = Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] || 1);
+  return n > 0 ? n : null;
+}
+// GHOSTY_HEAVY_VOL / GHOSTY_HEAVY_CTX move the two heavy-session lines without a code change (a service restart picks them up).
+export const heavyEnv = (env = process.env) => {
+  const out = {}, vol = parseTokens(env.GHOSTY_HEAVY_VOL), ctx = parseTokens(env.GHOSTY_HEAVY_CTX);
+  if (vol) out.heavyVol = vol;
+  if (ctx) out.heavyCtx = ctx;
+  return out;
+};
+
 export function buildWaste(records, now, opts = {}, accountMap = {}) {
-  const o = { ...WASTE_DEFAULTS, ...opts };
+  const o = { ...WASTE_DEFAULTS, ...heavyEnv(), ...opts };
   const since = now - o.windowH * H;
   const rows = records.filter((r) => r.ts >= since && r.ts <= now + H && r.agent !== 'manager');
   const perAccount = {}, bySession = new Map(), hourly = new Map();

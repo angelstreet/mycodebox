@@ -5079,4 +5079,8 @@ review page) keep the native control.
 agent (a non-minimax task session had no signal before; the manager's own cap is `scripts/manager-context-cap.js`, 110k): at least
 `heavyVol` (200M context tokens in the last `heavyH` = 24 h) or a latest main-conversation call of at least `heavyCtx` (500k), with no
 minimum call count. `context-advisory.js` turns it into `<session>:heavy-advisory` (priority low, "Warning only", 24 h cooldown), deferred
-by `scripts/manager-event-filter.sh` like the other advisories. Nothing is restarted: the owner or the manager decides. Lines are in `WASTE_DEFAULTS`.
+by `scripts/manager-event-filter.sh` like the other advisories. Nothing is restarted: the owner or the manager decides. Lines are in `WASTE_DEFAULTS`; set `GHOSTY_HEAVY_VOL` / `GHOSTY_HEAVY_CTX` in the
+service env (`200M`, `500k` or a plain number; invalid = default; restart to apply) to move them without a code change. Checked 2026-12-04
+against 7 days of rolling 24 h windows (879 sessions in the ledger): 200M / 500k fires on 8 distinct sessions (volume alone 5, context
+alone 3, about one a day); 300k would fire on 25, so the defaults stay. The dedupe key (`sentKey`), the finding-kind list (`FINDING_KINDS`) and the
+stored-state cleanup (`pruneSent`) live once in `context-advisory.js`: a new finding kind is added there only.
