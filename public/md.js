@@ -63,13 +63,20 @@ export function renderMd(src, origin = readerOrigin()) {
         else break;
       }
       // A list is a list element: a bare <li> has no marker, so the numbers and the bullets were lost on every page (owner 2026-12-04).
-      let html = '', run = null;
+      // A deeper item opens a list inside the <li> of the item above it; a shallower one closes the lists it left.
+      let html = '';
+      const stack = []; // open lists: { tag, d }
       for (const it of items) {
         const tag = it.num ? 'ol' : 'ul';
-        if (tag !== run) { if (run) html += `</${run}>`; html += `<${tag}>`; run = tag; }
-        html += `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t, origin)}</li>`;
+        while (stack.length && stack[stack.length - 1].d > it.d) { html += `</li></${stack.pop().tag}>`; }
+        const top = stack[stack.length - 1];
+        if (top && top.d === it.d) {
+          if (top.tag === tag) html += '</li>';
+          else { html += `</li></${top.tag}><${tag}>`; top.tag = tag; }
+        } else { html += `<${tag}>`; stack.push({ tag, d: it.d }); }
+        html += `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t, origin)}`;
       }
-      if (run) html += `</${run}>`;
+      while (stack.length) html += `</li></${stack.pop().tag}>`;
       out.push(html);
       continue;
     }
