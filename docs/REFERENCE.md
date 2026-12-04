@@ -1843,8 +1843,9 @@ rather than clip; the health strip shows its details (`/6`, `20G free`) only on 
 reading after a restart only seeds, it does not alert).
 With two or more Claude accounts the strip shows one entry per account instead of one `CLAUDE` block (owner, 2026-11-28;
 `claudeAccountChips` in `public/usage.js`): `claude` (the default seat), then the others by id. A dot marks the account in use; a
-used-up one has a red name and reads `full`, with `until <time>` from 1880 px (always in the tooltip, one line, and in the sheet). A standby
-account's percentages are its last reading. Only the account in use colours the strip.
+used-up one reads `full` in red, with `until <time>` from 1880 px (always in the tooltip, one line, and in the sheet). A standby
+account's percentages are its last reading. The colour code is on the value, never on the name: every provider name in the strip
+stays grey, and only the value is amber or red (owner, 2026-12-04).
 
 **The usage line under the message box.** `GET /api/session-usage/<session>` (`session-usage.js`; `{usage: null}` for MiniMax, a shell or no reply yet) gives `context {used, window, pct}`, `total` and `subagents` token counts and `cachePct` (cache reads over all input). Claude: the conversation file plus `<id>/**.jsonl`, one message counted once, read incrementally; `context.used` is the last main-thread call. The window size comes from the status line, kept in `<state>/context-window/<id>.json`; until it is known the line shows tokens only. It counts the current conversation, not earlier ones of the same tmux session. Codex: the rollout's newest `token_count` (no subagent split; the file is the newest one of the pane's folder, as for park). The browser asks at most every 15 s for the send target only; hidden on phones.
 
@@ -4838,9 +4839,11 @@ A session ended `closing review: docs updated (...) · bugs: none` after three f
 owner had to ask. Done-check (O) (`evidenceGapOf`, `done-check.js`) now reads the session's merged lane requests (`integrationLane.mergedFor(session)`:
 id, repo, branch, files of the merge, commit subjects; last 12 h) and sends a done line back once (per distinct gap, not per rewritten line) when:
 
-- **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) or `mycodebox` (`docs/RELEASE-NOTES.md`) changed code (anything but `docs/`, `*.md`,
+- **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) changed code (anything but `docs/`, `*.md`,
   `VERSION.txt`, lockfile) and no integration of that repo touched its release-note file, unless the closing review's `docs` says
-  `release note none needed: <reason>`. The words "release note updated" without a diff do not pass.
+  `release note none needed: <reason>`. The words "release note updated" without a diff do not pass. mycodebox owes no release note
+  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): `docs/RELEASE-NOTES.md` is kept
+  as history and is no longer written (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
 - **Bug record**: an integration's branch or commit subject says fix / bug / hotfix / regression (or the task goal does), and the `bugs:` field names no `bug-<hex>` id,
   is not `fixed — <what was broken>` (a bug inside the session's own task, which `found-bug` never files; manager 2026-11-26) and is not `none` with a reason after it.
   Only this round's merges are read for this (2026-11-29, the stored goal's `since`, as in [Proof by risk](#proof-by-risk-owner-2026-11-25)); with no `since`, all of them. The release-note part still reads all of them.

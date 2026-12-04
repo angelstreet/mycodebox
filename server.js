@@ -2551,12 +2551,14 @@ async function unifiedStart(name, target) {
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {
-    if (await sessionExists(name)) {
-      const id = await unifiedIdentity(name);
-      if (!id?.processId) continue;
-      if (target?.account && id.account !== target.account) continue;
-      if (target?.model && unifiedArg(id.args, '--model') !== target.model) continue;
-      if (target?.effort && unifiedArg(id.args, '--effort') !== target.effort) continue;
+    // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
+    // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
+    // reported as failed while the session already ran on the target account).
+    const id = await sessionExists(name) ? await unifiedIdentity(name) : null;
+    if (id?.processId
+      && (!target?.account || id.account === target.account)
+      && (!target?.model || unifiedArg(id.args, '--model') === target.model)
+      && (!target?.effort || unifiedArg(id.args, '--effort') === target.effort)) {
       return { ok: true, processId: id.processId, account: id.account, model: unifiedArg(id.args, '--model'), effort: unifiedArg(id.args, '--effort'), conversationId: id.conversationId };
     }
     await new Promise((r) => setTimeout(r, 500));
