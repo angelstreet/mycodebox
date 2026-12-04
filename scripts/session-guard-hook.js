@@ -207,6 +207,18 @@ export function sendKeysToAgent(cmd, { session = '', env = {}, panesOf } = {}) {
     + `(a menu key: \`{"by":"${me}","key":"Escape"}\`; Enter, Up, Down, C-c, 1-9, y and n work the same), or use the SendMessage tool. Put your own name in \`by\`, never "owner".`);
 }
 
+// A raw shell write to a JSONL ledger (`>>` / `tee -a` into manager-actions.jsonl and its siblings) skips the JSON check: plain
+// text and a bad `\$` escape got in on 2026-10-27 and 2026-11-26 and broke every `jq` read of the log (2026-12-04).
+const LEDGERS = /(?:manager-actions|manager-asks|suggestions|accepted-final)\.jsonl\b/;
+export function rawLedgerWrite(cmd) {
+  const c = String(cmd || '');
+  const m = c.match(/(?:>>?|\btee\b(?:\s+-\w+)*)\s*["']?([^\s"';|&]+\.jsonl)\b/g);
+  const hit = m && m.find((x) => LEDGERS.test(x));
+  if (!hit) return null;
+  return deny('ledger-write', `\`${hit.slice(0, 100)}\` appends to a JSONL ledger with no JSON check (a plain-text line broke every jq read of it). `
+    + 'Use `node ~/ghosty-sessions/scripts/manager-action-append.js \'{"decision":"..."}\'` for manager-actions.jsonl, or the dashboard API.');
+}
+
 // -> { rule, why } | null. override: the session environment's GHOSTY_GUARD_OVERRIDE (never the command's).
 export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined, waitBusy = undefined } = {}) {
   const c = String(cmd || '');
@@ -220,6 +232,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
   if (on('live-checkout-write')) { const w = liveCheckoutWriteCmd(c, { cwd, live }); if (w) return w; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
+  if (on('ledger-write')) { const r = rawLedgerWrite(c); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
   if (on('restart') && RESTART.test(c)) {
