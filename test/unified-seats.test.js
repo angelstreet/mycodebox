@@ -341,6 +341,7 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   assert.equal(AGENT_SEATS.codex, 'codex:main');
   assert.equal(AGENT_SEATS.opencode, 'opencode-go:main');
   assert.equal(seatModel({ models: ['MiniMax-M4', 'MiniMax-M3'] }, 'minimax/MiniMax-M3'), 'MiniMax-M3');
+  assert.equal(seatModel({ models: ['MiniMax-M4', 'MiniMax-M3[1m]'] }, 'minimax/MiniMax-M3'), 'MiniMax-M3[1m]');
   assert.equal(seatModel({ models: ['MiniMax-M4'] }, null), 'MiniMax-M4');
   assert.equal(seatModel({ models: ['gpt-6-sol'] }, 'gpt-6.1-sol'), 'gpt-6-sol', 'a model the seat does not list falls back to its first');
 });

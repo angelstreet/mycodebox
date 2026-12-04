@@ -27,7 +27,9 @@ export function seatModel(seat, model) {
   const models = Array.isArray(seat?.models) ? seat.models : [];
   const asked = model ? String(model).replace(/^minimax\//, '') : '';
   if (!models.length) return asked || null;
-  return models.includes(asked) ? asked : models[0];
+  if (models.includes(asked)) return asked;
+  const bare = (m) => String(m).replace(/\[1m\]$/, '');   // a 1M-context seat model ("MiniMax-M3[1m]") answers to its bare name
+  return models.find((m) => bare(m) === bare(asked)) || models[0];
 }
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
@@ -54,7 +56,7 @@ function defaults() {
       'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
       'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
       // The MiniMax subscription is the mcode CLI login; its backend speaks the Anthropic Messages API with that bearer token.
-      'minimax:main': { label: 'MiniMax subscription', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-login', credentialRef: 'mcode-login:en', baseUrl: 'https://agent.minimax.io/mavis/api/v1/llm', models: ['MiniMax-M4', 'MiniMax-M3', 'MiniMax-M3.1-Flash'], enabled: false },
+      'minimax:main': { label: 'MiniMax subscription', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-login', credentialRef: 'mcode-login:en', baseUrl: 'https://agent.minimax.io/mavis/api/v1/llm', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash'], enabled: false },   // M3 has a real 1M window: the [1m] tag makes Claude Code use it (else it assumes 200K and auto-compacts at ~166K)
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
       'openrouter:main': { label: 'OpenRouter', provider: 'openrouter', mode: 'gateway', billing: 'metered', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:openrouter', baseUrl: 'https://openrouter.ai/api', compactWindow: 131072, models: [...OPENROUTER_MODELS], enabled: false },
@@ -438,7 +440,7 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(model)}`,
       `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(model)}`,
       `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
-      'CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288',
+      `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${/\[1m\]$/.test(model) ? 1000000 : 524288}`,
       'CLAUDE_CODE_API_KEY_HELPER_TTL_MS=300000',
     ].join(' ');
     return `${unset} ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${claudeCommand} --settings ${shellQuote(settingsFile)}${selectedArgs}`;
