@@ -17,7 +17,7 @@ import { isOwnersTurn } from '../public/ask-model.js';
 import { deriveButtons, needsOwner } from '../public/buttons.js';
 import { stopOptions, stopItem } from '../voice.js';
 import { pushableItems } from '../done-leftovers.js';
-import { classifyStall } from '../stall.js';
+import { classifyStall, closingLines } from '../stall.js';
 
 const GOAL = 'Fix the lease deploy catch-up so a strict multi-host catch-up no longer blocks claims on every host';
 const REVIEW = 'closing review: docs REFERENCE.md, release note none needed: test fixture · leftovers none · unverified none · bugs: none';
@@ -317,6 +317,64 @@ test('record: held from the done line until `no suggestions`; with items until e
   w.turn('Built 1.\n' + ANSWER); w.read('Built 1.\n' + ANSWER);
   assert.equal(w.ledger.openOf('a').length, 0);
   assert.equal(createSuggestions({ stateDir: w.dir }).get('a').items.length, 3);
+});
+
+// Owner 2026-12-04 (flash-update): the session answered "no suggestions" and the harness still sent it to the Opus triage.
+// The cause: the pane's closing text carried the harness's own reflection question, whose "Worth doing: ..." row was read as
+// the agent's suggestion list; that listing erased the recorded "no suggestions" and the item went to the triage.
+test('the harness\'s own question is never the agent\'s list: "no suggestions" stays done and no triage is armed', async () => {
+  const wrap = (text, width) => {
+    const out = []; let line = '';
+    for (const w of text.split(' ')) {
+      if ((line + ' ' + w).trim().length > width) { out.push(line.trim()); line = w; } else line += ' ' + w;
+    }
+    if (line.trim()) out.push(line.trim());
+    return out;
+  };
+  const REPLY_ROWS = [
+    '', '  Thought for 9s (ctrl+o to expand)', '', '● Leftovers: none', '  no suggestions', '', '  Summary:',
+    '  - The plan is merged.', '', '  Verification:', '  1. pass — documented', '  2. pass — merged', '',
+    '  STATUS: done — plan merged · closing review: docs TASK-309 · leftovers none · unverified none ·', '  bugs: none',
+  ];
+  // the live question, as a terminal wraps it
+  const question = reflectionQuestion();
+  const rows = wrap(question, 80).map((l) => l.trim());
+  const live = [...rows.map((l, i) => (i ? `  ${l}` : `❯ ${l}`)), ...REPLY_ROWS];
+  const closing = closingLines(live, 90).join('\n');
+  assert.ok(!closing.split('\n').some((l) => rows.includes(l.trim())), 'no row of the question is the agent\'s closing text');
+  assert.equal(saysNoSuggestions(closing), true, 'the agent\'s own answer is still read');
+  assert.deepEqual(suggestionsIn(closing), [], 'the question is not a suggestion list');
+
+  // the pane as it was on flash-update: the question, then "no suggestions" and the done line
+  const flash = [
+    '❯ Reflection (your done is accepted, goal met; asked once): any leftover, any suggestion of improvement? Answer both,',
+    '  kept apart. (a) Leftovers of THIS task (part of the goal unfinished or unverified, something you broke, a stale doc):',
+    '  your done is then not final. Fix them now, end running / waiting while they are open, and write the done line again',
+    '  when none is left. If there are none, write Leftovers: none. (b) Improvement suggestions (beyond the goal, things you',
+    '  noticed on the way): build NONE of them and file none. Write Suggestions: then a short ranked list, best first:',
+    '  Worth doing: with numbered items, Smaller: numbered on from there, one line each (what and why), then one',
+    '  Recommendation: <which numbers and why>. Should I do them? With ANY item, worth doing or smaller, end STATUS:',
+    '  needs-owner: improvement suggestions above, nothing built — should I do <numbers>?: An Opus triage answers your list',
+    '  within minutes (yes = build, no = drop); items it doubts or that only the owner may decide are parked with the owner',
+    '  and never hold you. If the triage is off or fails, the OWNER answers yes or no per item, also when you are a worker',
+    '  (not the manager, not a peer). Only with none at all: write the single line no suggestions, then repeat your done',
+    '  line with its Verification block, closing review and bugs field. That is the only reply that leaves you done.',
+    ...REPLY_ROWS,
+  ];
+  const read = closingLines(flash, 90).join('\n');
+  assert.deepEqual(suggestionsIn(read), [], 'the question\'s "Worth doing:" row is not an item');
+  assert.equal(saysNoSuggestions(read), true);
+
+  // the ledger: asked, then the reply read from the pane -- no item, the answer recorded, the session stays done
+  const r = rig({ parts: PARTS });
+  r.turn(VERIFIED); r.read(VERIFIED);
+  await r.dc.tick(); r.read(VERIFIED);
+  r.turn(read); r.read(read);
+  assert.deepEqual(r.resolved, [['a', 'none']], 'the answer is recorded');
+  assert.deepEqual(r.ledger.openOf('a'), [], 'no open item: the Opus triage has nothing to judge');
+  assert.equal(r.hold(read), null, 'the session stays done');
+  const journal = readFileSync(join(r.dir, 'suggestions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(journal.map((x) => x.asked ? 'asked' : x.reply ? `reply:${x.reply}` : x.listed ? 'listed' : '?'), ['asked', 'reply:none'], 'the question never became a listed item');
 });
 
 test('a list outside the reflection reply (above a done line) opens items: told to end needs-owner, once per turn; running turns and old turns are not read', async () => {

@@ -357,6 +357,12 @@ output) never says what is done / tested / left / next / blocked. It is a flag, 
 for questions, deploy waits or owner actions. A `done` stall with `no_status` has the would-answer
 "Before stopping: what is done, what is left?" (auto case `ask_status`, off by default).
 
+**The closing text is the agent's words only** (`stall.js` `closingLines`): the owner's prompt goes with
+it, the rows the terminal wrapped under the prompt row included. A harness message is no exception: the
+reflection question's own `Worth doing:` row is not the agent's suggestion list (owner 2026-12-04: the
+question was read as the list, the recorded `no suggestions` was erased by the listing, and the session
+was sent to the Opus triage after it had answered "no suggestions").
+
 **One stop, one record.** A TUI that merely repaints makes ghosty show `working` for a few seconds; that
 is not progress. A session only counts as having moved on when real work was seen (the spinner signal
 ghosty already computes, passed to `observe` as `realWork`) or ghosty sent it something. An outcome is only
