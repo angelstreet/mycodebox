@@ -18,6 +18,8 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Goal first, verification last** (owner 2026-11-11; full rule in [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>`, `Done when:` (1 to 5 checkable lines) and `Time box: <max duration>`; a conclusion reached three times is not a new finding — act on it or stop with `needs-manager`. **Last**, end with `Verification:` (one row per `Done when` line) then the STATUS line; all `pass` = `done`, any `fail` is not `done`.
 
+**Answer at the size of the question** (owner 2026-12-04): a simple question gets one to three sentences and no headings; add detail only when the answer needs it. Do not restate the question, explain background nobody asked for, or end with an offer or a list of next steps. Bullets only when the answer is a list. This does not replace the `Summary:` of a closing turn.
+
 **Summary before the STATUS** (owner 2026-11-28): a turn that ends `done`, `failed`, `blocked`, `needs-manager` or `needs-owner` carries a `Summary:` block — 1 to 10 short plain lines ([READER-SUMMARY](docs/READER-SUMMARY.md)).
 
 **Closing review** (owner 2026-11-10): before a `done`, update the stale docs, finish the leftovers, name the unverified. The line carries `closing review: docs <updated list|none needed> · leftovers none · unverified none`.

@@ -4858,6 +4858,14 @@ status is not `done`, see "Done only with nothing open").
   `scripts/manager-status-scan.sh` prints `<session>: done-without-closing-review`.
 - Reach: AGENTS.md of this repo and of VirtualPyTest, and `scripts/cbsession` prompts (`-H`, `-f`, `-t`).
 
+### Answer at the size of the question (owner, 2026-12-04)
+
+The owner asked a simple question of an OpenCode DeepSeek session and got a wall of bullets ("opencode deepseek is too
+wordy"). A simple question gets one to three sentences and no headings; add detail only when the answer needs it. Do not
+restate the question, explain background nobody asked for, or end with an offer or a list of next steps; bullets only
+when the answer is a list. It does not replace `Summary:` on a closing turn. Reach: AGENTS.md ("The rules every turn
+needs") and every `cbsession` prompt, all providers (`-H`, `-f`, `-t`).
+
 ### Owner summary before the STATUS (owner, 2026-11-28)
 
 A closing turn (`done`, `failed`, `blocked`, `needs-manager`, `needs-owner`) carries `Summary:` and 1 to 10 plain lines of at most 160
