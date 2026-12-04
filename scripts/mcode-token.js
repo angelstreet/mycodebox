@@ -40,7 +40,8 @@ function main() {
   if (!usable(t)) { refresh(); t = readToken(); }
   if (!usable(t, Date.now(), 1)) {
     process.stderr.write('MiniMax login missing or expired and mcode could not refresh it: run `mcode login`.\n');
-    process.exit(1);
+    process.exitCode = 1;   // not exit(): a forced exit cuts a piped stdout short
+    return;
   }
   process.stdout.write(`${t.token}\n`);
 }
