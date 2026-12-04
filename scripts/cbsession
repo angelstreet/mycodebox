@@ -173,7 +173,7 @@ H="$HOME/handovers"; [ "$NOWORKERS" = 1 ] && H=$(mktemp -d "${TMPDIR:-/tmp}/cbse
 # (evolai, roblox-gen, client-cockpit on 2026-11-15) or has no AGENTS.md keeps the full text.
 RULES_IN_REPO=0; AG=
 for c in "$DIR/AGENTS.md" "${WT:-}/AGENTS.md" "${TOP:-}/AGENTS.md"; do [ -f "$c" ] && { AG=$c; break; }; done
-if [ -n "$AG" ] && grep -q 'seven STATUS words' "$AG" && grep -q 'Goal first, verification last' "$AG" \
+if [ -n "$AG" ] && grep -q 'STATUS words' "$AG" && grep -q 'Goal first, verification last' "$AG" \
    && grep -q 'why-not-fixed' "$AG" && grep -qi 'closing review' "$AG"; then RULES_IN_REPO=1; fi
 # A -f brief that already IS ~/handovers/<NAME>.prompt.md: `cat "$PFILE" > "$P"` truncated it to the preamble and the
 # start died on "input file is output file" (bug-3ac8b59c). Read it from a copy instead.
@@ -194,7 +194,7 @@ Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck you
 3. Then do the work, most important item first, and keep going until it is done or truly blocked; corrections come at the end.
    The rules the harness checks are in the AGENTS.md of this repo: read it before your first message. It holds the ship rule and
    the integration lane, fix-first and \`found-bug\`, the closing review and the reflection after it, the hard floor (what only the owner decides), the
-   STATUS table ("The seven STATUS words") and the goal rule ("Goal first, verification last"). This brief and AGENTS.md win
+   STATUS table ("The eight STATUS words") and the goal rule ("Goal first, verification last"). This brief and AGENTS.md win
    over older task docs and handovers that say "no push / no merge / no deploy" or "the owner merges".
    On this host: claim a lease before using a shared host or device and hold it only while you control it; never wait on a
    named device while an equivalent is free: \`vpt-lease claim <env> --any <group> --wait\` (groups: \`vpt-lease inventory <env>\`,
@@ -241,7 +241,7 @@ Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck you
 4. Ask the owner only for the hard floor: deleting data, credentials or secrets, money, customers, sudoers or system units
    on hosts, destructive database migrations (additive ones are yours), force-push or history rewrites, tag pushes or
    publishing a package, or a physical action only the owner can do (mycodebox: docs/CONTRACT.md "Who may do what").
-End every turn with one STATUS line, one of the seven words of the table at the end of this brief (needs-owner only for step 4). A done line ends with
+End every turn with one STATUS line, one of the eight words of the table at the end of this brief (needs-owner only for step 4). A done line ends with
 \`closing review: docs <updated list|none needed> · leftovers none · unverified none · bugs: none | fixed <what> | reported <id>\`
 (without it ghosty pushes once): before it, update every doc your change makes stale, finish each leftover (with anything open the status is not done),
 and name what you did not verify (AGENTS.md "Closing review"). Improvement ideas are not part of it: you are asked once your done is accepted.
