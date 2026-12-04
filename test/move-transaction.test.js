@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createMoveTransaction, verifyTimeoutReason, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -317,4 +317,25 @@ test('verify timeout message tells never-attached from still-booting and warns t
   assert.match(never, /no target agent attached/);
   assert.match(booting, /may still be booting/);
   for (const m of [never, booting]) assert.match(m, /may have switched anyway/);
+});
+
+test('verify window is configurable within bounds and the message names the real seconds', () => {
+  assert.equal(verifyWindowMs({}), 15000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: '40000' }), 40000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: '5' }), 15000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: 'x' }), 15000);
+  assert.match(verifyTimeoutReason(false, 40000), /within 40 s/);
+});
+
+test('reconcileFailed (retry timer) corrects a recent failed move without a restart, and ignores old ones', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', updatedAt: NOW }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  assert.equal((await tx.reconcileFailed()).length, 1);
+  assert.equal(tx.view('task').state, 'committed');
+  const e2 = rig();
+  seed(e2.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', updatedAt: NOW - 3600000 }));
+  const tx2 = createMoveTransaction({ file: e2.file, effects: { ...e2.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  assert.equal((await tx2.reconcileFailed()).length, 0);
+  assert.equal(tx2.view('task').state, 'failed');
 });
