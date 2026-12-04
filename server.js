@@ -228,7 +228,7 @@ import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
-import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
+import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
 import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
@@ -1090,7 +1090,17 @@ const rulesExec = createRulesExecutor({
     if (!r.ok) throw new Error(`send ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
   },
   ownerNotice: ({ title, body }) => alert('manager-rules:digest', { title, body, url: '/', priority: 'default' }, 0),
-  exec: async (args) => { await mkdir(rulesJudgeDir, { recursive: true }); return (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout; },
+  // On the usable Claude accounts in turn, like the triage calls: the service's default login can be at its weekly limit (every
+  // judgement failed with 429 on 2026-12-04 while team1 had room). A limit reply moves to the next account and marks this one.
+  exec: async (args) => {
+    await mkdir(rulesJudgeDir, { recursive: true });
+    const r = await onClaudeAccounts(usableAccounts(STATE_DIR), async (env) => {
+      try { return { ok: true, text: (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, env, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout }; }
+      catch (e) { let res = ''; try { res = JSON.parse(e.stdout || '{}').result || ''; } catch { /* not JSON */ } return { ok: false, error: `${res || String(e.stderr || '').slice(0, 200) || e.message}`.slice(0, 300) }; }
+    }, { onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'manager-rules-judge'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in a rules judgement' }).catch(() => {}); } });
+    if (!r.ok) throw new Error(r.error || 'judgement failed');
+    return r.text;
+  },
   facts: async (rec) => {
     const raw = String(rec.key || '');
     const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
