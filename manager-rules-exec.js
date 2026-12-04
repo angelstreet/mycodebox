@@ -1,0 +1,154 @@
+// Rules executor (owner 2026-12-04: "lets just enable that not in shadow mode but enabled since manager is off ... and logs all
+// managers decision so that i can evaluate later"). Acts on every new manager-feed line with the rules engine (manager-rules.js)
+// and short one-shot judgement calls (manager-judgement.js), while the long-running AI manager is paused. It does not look at
+// `ownerPaused`: acting while the manager is off is the point.
+//
+// Gate (manager.json, read on every event, default off):
+//   rulesAct            true = act; false / absent = do nothing (the feed and the manager work as before)
+//   rulesActRules       ["*"] (default) or a list of rule ids / judgement kinds that may act; the others are logged as "off" and go to the digest
+//   rulesJudgePerHour   at most this many `claude -p` calls in any 60 minutes (default 12); over the cap the event goes to the digest
+//   rulesDigestHours    the owner digest notice is sent at most this often (default 3)
+//
+// Every decision writes one line to manager-actions.jsonl: { at, kind:'decision', by:'rules'|'judge', session, route, rule|judge,
+// event {at,key,kind,title}, action, reason, decision (one readable line), model?, verdict?, tokens?, costUsd? }.
+//
+// Safety: code never accepts, closes or deletes a session and never approves a merge, deploy or permission prompt. Those
+// actions (accept-close, approve, start-session) and a diff-review verdict go to the owner digest instead. A question in a
+// session the manager did not start (the owner's own chat) is the owner's: it is never answered by the judge. An event no rule
+// matches is never dropped: it stays in the feed and goes to the digest.
+import { decideEvent } from './manager-rules.js';
+import { runJudgement } from './manager-judgement.js';
+
+export const DEFAULTS = { rulesAct: false, rulesActRules: ['*'], rulesJudgePerHour: 12, rulesDigestHours: 3 };
+export const SENDER = 'manager-rules';
+export const DIGEST_KEY = 'manager-rules:digest';
+const SEND_COOLDOWN_MS = 10 * 60 * 1000;   // one judge message per session per 10 min (a stop re-worded seconds later is one stop)
+const DIGEST_MAX = 200;
+
+export function settingsOf(cfg = {}) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  const list = Array.isArray(c.rulesActRules) ? c.rulesActRules.map(String) : DEFAULTS.rulesActRules;
+  const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+  return { act: c.rulesAct === true, rules: list, perHour: num(c.rulesJudgePerHour, DEFAULTS.rulesJudgePerHour), digestHours: num(c.rulesDigestHours, DEFAULTS.rulesDigestHours) };
+}
+export const allowed = (s, id) => s.rules.includes('*') || s.rules.includes(id);
+
+// Total tokens of a `claude -p --output-format json` reply (input + cache + output), or null.
+export function tokensOf(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  const n = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'].reduce((a, k) => a + (Number(usage[k]) || 0), 0);
+  return n || null;
+}
+
+const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const eventOf = (rec) => ({ at: rec.at, key: rec.key, kind: rec.kind, title: clip(rec.title, 160) });
+const sessionOf = (rec) => (rec.session && !['health', 'suggestions-owner'].includes(rec.session) ? (String(rec.key || '').startsWith('mac:') ? `mac:${rec.key.split(':')[1]}` : rec.session) : null);
+
+// deps:
+//   config()                       -> manager.json object
+//   appendAction(rec)              writes one line to manager-actions.jsonl
+//   send(session, text)            -> Promise: types text to the session (the dashboard send path with all its guards)
+//   ownerNotice({title, body})     the owner push (one alert)
+//   exec(args)                     -> Promise<stdout> of `claude ...args` (judgement); null = judgement calls are logged as skipped
+//   facts(rec)                     -> Promise<{ sessionGone?, managerStarted?, ownerChat? }> about the event's session
+//   digestStore {load, save}       optional persistence of the pending digest across restarts
+export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null } = {}) {
+  const calls = [];   // ms of judgement calls in the last hour
+  const lastSend = new Map();
+  let digest = { items: [], lastSent: 0 };
+  try { const d = digestStore?.load(); if (d && Array.isArray(d.items)) digest = { items: d.items.slice(-DIGEST_MAX), lastSent: Number(d.lastSent) || 0 }; } catch { /* fresh */ }
+  const saveDigest = () => { try { digestStore?.save(digest); } catch (e) { log.error?.('[rules-exec] digest save', e.message); } };
+
+  const write = (rec, base, extra) => {
+    const line = { at: new Date(now()).toISOString(), kind: 'decision', session: sessionOf(rec) || rec.session || 'all', event: eventOf(rec), ...base, ...extra };
+    line.decision = clip(`${line.by === 'judge' ? `judge ${line.judge}` : `rule ${line.rule || line.route}`}: ${line.action}${line.reason ? ` (${line.reason})` : ''}`, 300);
+    try { appendAction(line); } catch (e) { log.error?.('[rules-exec] append', e.message); }
+    return line;
+  };
+  const toDigest = (rec, why) => {
+    digest.items.push({ at: rec.at, session: sessionOf(rec) || rec.session || null, kind: rec.kind, title: clip(rec.title, 120), why: clip(why, 120) });
+    if (digest.items.length > DIGEST_MAX) digest.items = digest.items.slice(-DIGEST_MAX);
+    saveDigest();
+  };
+  const capOk = (s) => { const t = now(); while (calls.length && t - calls[0] > 3600e3) calls.shift(); return calls.length < s.perHour; };
+
+  async function sendTo(session, text) {
+    const t = now(), prev = lastSend.get(session);
+    if (prev && t - prev < SEND_COOLDOWN_MS) return { ok: false, why: 'cooldown: a message was sent to this session less than 10 min ago' };
+    try { await send(session, text); lastSend.set(session, t); return { ok: true }; } catch (e) { return { ok: false, why: clip(e.message || e, 160) }; }
+  }
+
+  async function judge(rec, kind, f, s, by = 'judge') {
+    const base = { by, route: 'ai', judge: kind };
+    if (!allowed(s, kind)) { toDigest(rec, `judgement ${kind} is off`); return write(rec, base, { action: 'digest', reason: `${kind} not in rulesActRules` }); }
+    if (!exec) { toDigest(rec, `judgement ${kind} not run`); return write(rec, base, { action: 'digest', reason: 'no judgement runner' }); }
+    if (!capOk(s)) { toDigest(rec, `judgement cap ${s.perHour}/h reached`); return write(rec, base, { action: 'digest', reason: `cap of ${s.perHour} calls per hour reached` }); }
+    calls.push(now());
+    let usage = null;
+    const r = await runJudgement({ kind, event: rec, facts: f, exec: async (args) => { const out = await exec(args); try { usage = JSON.parse(out).usage || null; } catch { /* plain */ } return out; } });
+    const meta = { model: r.model, verdict: r.verdict || null, tokens: tokensOf(usage), ...(Number.isFinite(r.costUsd) ? { costUsd: +r.costUsd.toFixed(5) } : {}), ...(r.message ? { message: clip(r.message, 500) } : {}) };
+    if (r.error) { toDigest(rec, `judgement ${kind} failed: ${r.error}`); return write(rec, base, { ...meta, action: 'digest', reason: `judgement failed: ${r.error}` }); }
+    const session = sessionOf(rec);
+    if (kind === 'ask-route') {
+      if (r.verdict === 'owner') { toDigest(rec, 'the judge says the owner answers'); return write(rec, base, { ...meta, action: 'owner: already alerted, listed in the digest', reason: r.reason }); }
+      write(rec, base, { ...meta, action: 'manager: technical answer next', reason: r.reason });
+      return judge(rec, 'technical-answer', f, s);
+    }
+    if (kind === 'diff-review' || (kind === 'done-return' && r.verdict === 'accept') || r.verdict === 'needs-owner') {
+      toDigest(rec, `judge ${kind}: ${r.verdict}${r.reason ? ` (${clip(r.reason, 80)})` : ''}`);
+      return write(rec, base, { ...meta, action: 'digest (code never approves or accepts)', reason: r.reason });
+    }
+    if (!session || !r.message) { toDigest(rec, `judge ${kind}: ${r.verdict}, nothing to send`); return write(rec, base, { ...meta, action: 'digest', reason: r.reason || 'no session or no message' }); }
+    const sent = await sendTo(session, `[ghosty rules judge (${kind}), the AI manager is paused] ${r.message}`);
+    if (!sent.ok) toDigest(rec, `judge answer not sent: ${sent.why}`);
+    return write(rec, base, { ...meta, action: sent.ok ? `sent to ${session}` : `not sent (${sent.why}), digest`, reason: r.reason });
+  }
+
+  async function handle(rec) {
+    if (!rec || typeof rec !== 'object' || String(rec.key || '').startsWith('manager-rules:')) return null;
+    let s;
+    try { s = settingsOf(config()); } catch { return null; }
+    if (!s.act) return null;
+    let f = {};
+    try { f = (await facts(rec)) || {}; } catch { f = {}; }
+    const d = decideEvent(rec, f);
+    const id = d.rule || d.kind || d.route;
+    try {
+      if (d.route === 'drop') return write(rec, { by: 'rules', route: 'drop', rule: d.rule }, { action: 'none (dropped)', reason: d.why });
+      if (d.route === 'manager') { toDigest(rec, 'no rule matched'); return write(rec, { by: 'rules', route: 'manager' }, { action: 'digest (no rule matched; kept in the feed)', reason: d.why }); }
+      if (d.route === 'ai') return judge(rec, d.kind, f, s);
+      const base = { by: 'rules', route: 'rule', rule: d.rule };
+      if (!allowed(s, id)) { toDigest(rec, `rule ${id} is off`); return write(rec, base, { action: 'digest', reason: `${id} not in rulesActRules` }); }
+      const a = d.action || {};
+      if (a.type === 'owner') { toDigest(rec, `owner (${a.reason || id})`); return write(rec, base, { action: 'owner: the alert already reached the owner, listed in the digest', reason: d.why }); }
+      if (a.type === 'keep-open') return write(rec, base, { action: 'none (session kept open)', reason: d.why });
+      if (a.type === 'send' && a.to) {
+        const sent = await sendTo(a.to, `[ghosty rules, the AI manager is paused] ${clip(rec.title, 200)}${rec.body ? ` — ${clip(rec.body, 400)}` : ''}`);
+        if (!sent.ok) toDigest(rec, `rule ${id} send failed: ${sent.why}`);
+        return write(rec, base, { action: sent.ok ? `sent to ${a.to}` : `not sent (${sent.why}), digest`, reason: d.why });
+      }
+      // accept-close, approve, start-session: never done by code (safety), the owner decides from the digest
+      toDigest(rec, `rule ${id} wants ${a.type || 'an action'}: owner decides`);
+      return write(rec, base, { action: `digest (${a.type || 'action'} is never done by code)`, reason: d.why });
+    } catch (e) { log.error?.('[rules-exec]', e.message); return null; }
+  }
+
+  // Called on a timer: one owner notice with every pending item, at most every rulesDigestHours.
+  async function digestTick() {
+    let s;
+    try { s = settingsOf(config()); } catch { return null; }
+    if (!digest.items.length || now() - digest.lastSent < s.digestHours * 3600e3) return null;
+    const items = digest.items;
+    const bySession = new Map();
+    for (const it of items) { const k = it.session || it.kind; bySession.set(k, [...(bySession.get(k) || []), it]); }
+    const lines = [...bySession].slice(0, 25).map(([k, xs]) => `${k}: ${xs.length} — ${clip(xs.at(-1).title, 70)} (${xs.at(-1).why})`);
+    const notice = { title: `Rules digest: ${items.length} event(s) for you while the AI manager is paused`, body: `${lines.join('\n')}${bySession.size > 25 ? `\n+${bySession.size - 25} more` : ''}` };
+    try { await ownerNotice(notice); } catch (e) { log.error?.('[rules-exec] digest notice', e.message); return null; }
+    digest = { items: [], lastSent: now() };
+    saveDigest();
+    write({ key: DIGEST_KEY, kind: 'digest', title: notice.title, session: 'all' }, { by: 'rules', route: 'digest' }, { action: `owner digest sent (${items.length} items, ${bySession.size} sessions)`, reason: `at most every ${s.digestHours} h` });
+    return notice;
+  }
+
+  return { handle, digestTick, pending: () => digest.items.slice() };
+}

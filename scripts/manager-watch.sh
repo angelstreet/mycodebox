@@ -16,6 +16,8 @@ STATE_DIR="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
 STAMP="$STATE_DIR/manager-watch.last"; EVENTS="$STATE_DIR/manager-events.jsonl"; WAKES="$STATE_DIR/manager-wakes.jsonl"
 STALE_MS=$((75*60*1000)); DEBOUNCE_MS=$((60*60*1000))   # dead-loop threshold, one nudge per hour
 DRY=0; if [ "${1:-}" = "--dry-run" ]; then DRY=1; fi
+# Owner pause (scripts/manager-pause.sh, bug-b3fc3c48): no relaunch, no nudge.
+if jq -e .ownerPaused "${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/manager.json" >/dev/null 2>&1; then echo "manager-watch: the owner paused the manager (manager.json ownerPaused), nothing to do"; exit 0; fi
 NUDGE='Watchdog: no wake for 75 min, your loop is dead. Relaunch `Bash run_in_background: ~/ghosty-sessions/scripts/manager-wait.sh` and ScheduleWakeup the sweep (every 2 h is enough: the event wait already delivers what a wake acts on — 48 h wake audit 2026-12-03), then do one sweep. Do not ask the owner anything already in manager-asks.jsonl.'
 say() { echo "manager-watch: $1"; }
 

@@ -38,7 +38,7 @@ The parts a map has to make sense of:
 | The server | `server.js` (~200 KB), `api-extras.js`, `*-routes.js` | HTTP + WebSocket routes, tmux capture and send, the static file server |
 | The AI manager | `manager.js`, `router.js`, `stall.js`, `triage.js`, `jev-breaker.js` | classifies a stopped session, proposes an answer, decides merges and deploys, and writes the decision journal |
 | The V2 task engine | `orchestration/` | an opt-in task engine: worktrees, a goal loop, a scheduler, a lease authority, a verifier, a scorecard |
-| The dashboard | `public/` | the browser app: the session grid, the reader, the send dock, and one sheet per feature (Leases, Integration, History, Usage, Voice, Rules, Decisions) |
+| The dashboard | `public/` | the browser app: the session grid, the reader, the send dock, and one sheet per feature (Leases, Integration, History, Usage, Voice, Harness, Decisions) |
 | The routines | `systemd/` | the timers and services that run on the box: the daily checks, the health watchdog, the manager watch and the nightly fresh start, the disk cleanup and sweep, the bug drain, the RTSP nightly run |
 | The ops scripts | `scripts/` | what the timers and the owner run by hand: `daily-checks.js`, `manager-fresh.sh`, `health-watch.js`, `cbsession`, `integrate`, `vpt-lease`, the guards |
 | The agent skills | `claude-plugin/ghosty-reporter/` | the reporter plugin the agents install: its hooks report a turn to the dashboard |
@@ -69,13 +69,18 @@ Pure over the checkout, so a test asserts on it without a server running (`build
   (`certs/`), the test fixtures and the design images. Pictures and binaries are not in the map.
 - **The kind.** Where a file lives decides what it is: `systemd/*.timer|*.service` → *routine*, a plugin
   directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*, the
-  server-side modules → *core*, `*.md` → *doc*. The **root** node is the repository itself.
+  server-side modules → *core*, `*.md` → *doc*. The **root** node is the repository itself, and the
+  **harness** is a node of its own: the documents that say how an agent works here (`AGENTS.md`,
+  `docs/CONTRACT.md`, `docs/STATUS-TABLE.md`) **govern** those documents and the checkout. That is also what
+  the More menu calls them: the page used to read *Rules*, it reads **Harness** now, and the same three
+  documents are what the harness node holds.
 - **The areas.** The "Code ownership map" table of `MAP.md`, first column = the concern, second = the
   entry points, third = the tests. A directory entry point (`scripts/`) claims every file under it. Only
   that one table is read: `MAP.md` holds other tables whose columns are not areas.
 - **The edges.** `runs` (a systemd `ExecStart`, a timer → its service → the script), `ships` (a plugin → its
   files), `imports` (a source file → what it imports), `covers` (a test → the module it imports, or the one
-  its name says), `documents` (a doc → the files it names), `works in` (a session → this checkout).
+  its name says), `documents` (a doc → the files it names), `works in` (a session → this checkout),
+  `governs` (the harness → its three documents and the checkout).
 - **The live layer.** `mergeSessions(map, sessions)` adds the sessions running right now. A session is not a
   file, so it cannot be read out of the tree: what is linked honestly is the script whose name the session
   carries (`mm-manager` → `scripts/mm-manager.sh`) and the checkout it works in. A session that matches no
@@ -93,8 +98,8 @@ if the map died, nothing would be lost, because every fact still sits in a file 
 
 ### `public/map-view.js` — the picture
 
-- **The matrix.** One row per area, one column per kind (Routines · Skills · Scripts · Core · Views · Tests ·
-  Docs · Running). A cell holds up to six dots (one per file) and the count, so a big cell reads as "many"
+- **The matrix.** One row per area, one column per kind (Harness · Routines · Skills · Scripts · Core · Views ·
+  Tests · Docs · Running). A cell holds up to six dots (one per file) and the count, so a big cell reads as "many"
   instead of noise. Search filters the rows; the kind chips dim the columns you do not care about.
 - **The chain.** The selected node in the middle, what leads into it on the left, what it leads to on the
   right, every edge labelled. It is plain SVG: the sheet scales it, so the type is drawn small to read at
@@ -106,19 +111,20 @@ No canvas, no animation, no d3, no new dependency, no build step: the same rules
 
 ## What it shows today
 
-From the live box (main, `ebb9f007c9af`):
+From the live box (main, `ebb9f007c9af`; the harness node was added after that reading):
 
 | | |
 |---|---|
-| Nodes | **1 333** — 667 tests, 294 core modules, 151 scripts, 101 docs, 84 views, 22 routines, 12 sessions, 1 skill, 1 root |
-| Links | **5 874** — 2 746 imports, 1 979 test→module, 1 101 doc→file, 31 runs, 12 works-in, 5 ships |
-| Areas | **99** from the ownership table of `MAP.md` |
+| Nodes | **1 333** — 667 tests, 294 core modules, 151 scripts, 101 docs, 84 views, 22 routines, 12 sessions, 1 skill, 1 root (and 1 harness) |
+| Links | **5 874** — 2 746 imports, 1 979 test→module, 1 101 doc→file, 31 runs, 12 works-in, 5 ships (and 4 governs) |
+| Areas | **99** from the ownership table of `MAP.md` (and one more, *The harness*, for the three harness documents) |
 | Files the signpost does not claim | **573** — they show under their own folder, marked *not in MAP.md* |
 
 Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
 `scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files
 (`manager.js`, `stall.js`, `integration-lane.js`, `owner-asks.js` among them) and is **documented by** 41
-files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`.
+files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`; the **harness** **governs**
+`AGENTS.md`, `docs/CONTRACT.md`, `docs/STATUS-TABLE.md` and the checkout itself.
 
 ## What is left (the honest list)
 

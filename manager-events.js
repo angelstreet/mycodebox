@@ -32,6 +32,7 @@
 import { join } from 'node:path';
 import { mkdir, stat, rename, appendFile, readFile, writeFile, open } from 'node:fs/promises';
 import { eventDoubt } from './doubt.js';
+import { decideEvent } from './manager-rules.js';
 import { isAdvisoryKind, MANAGER_ADVISORY_KINDS } from './advisory-kinds.js';
 
 export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
@@ -89,7 +90,8 @@ export function classifyKey(key) {
 //   annotate(event, cls) (optional): async, returns the `jev` value to put on the line (TASK-47 G10, wake-shadow.js) or
 //   undefined for none. It is awaited BEFORE the serialised append chain, so one slow call never blocks other events;
 //   it must answer within its own cap and never throw (a throw / reject is treated as "no annotation").
-export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, skip = null } = {}) {
+export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, skip = null, rulesShadow = false, onRecord = null } = {}) {
+  const shadowOn = () => { try { return typeof rulesShadow === 'function' ? !!rulesShadow() : !!rulesShadow; } catch { return false; } };
   const fsp = fsMod || { mkdir, stat, rename, appendFile, readFile, writeFile };
   const file = join(stateDir, FILE_NAME);
   const oldFile = join(stateDir, FILE_NAME_OLD);
@@ -168,6 +170,9 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     // a session's question: the manager reads "in doubt: ask Opus" with the command (doubt.js); absent on owner-floor asks
     const ask = eventDoubt({ key: event.key, session: cls.session && !event.key.startsWith('mac:') ? cls.session : event.session || event.key.replace(/:[^:]+$/, ''), title: rec.title, body: String(event.body || '') });
     if (ask) rec.askOpus = ask;
+    // SHADOW (manager-rules.js): what the rules engine answers from the line alone (rulesShadow: a boolean or a function, on with
+    // MANAGER_RULES_SHADOW=1 or manager.json rulesAct). The executor decides again with the session's facts; the field lets a replay compare.
+    if (shadowOn()) { try { const d = decideEvent(rec, {}); rec.rules = { route: d.route, ...(d.rule ? { rule: d.rule } : {}), ...(d.kind ? { kind: d.kind } : {}) }; } catch { /* shadow only */ } }
     return { rec, cls };
   }
   // Re-fired stops (a re-wrap, a restart) repeat the same session + kind + text minutes apart: skip them for 6 h.
@@ -196,6 +201,8 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     try {
       await fsp.appendFile(file, line);
     } catch (e) { console.error('[manager-events] append', e.message); seen.delete(sig); return null; }   // null: not written
+    // the rules executor (manager-rules-exec.js) acts on each line actually written (a deduped re-fire is not a new event); never awaited
+    if (onRecord) { try { Promise.resolve(onRecord(rec)).catch((e) => console.error('[manager-events] onRecord', e.message)); } catch (e) { console.error('[manager-events] onRecord', e.message); } }
     return true;
   }
 

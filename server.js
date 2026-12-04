@@ -55,6 +55,7 @@
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
 //   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/harness            → the harness documents, read-only: AGENTS.md, the STATUS table and the contract (the Harness entry of the More menu; /api/rules is the old name)
 //   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s)
 //   GET  /api/map/file?path=     → one file of the map, read-only (the card's "open" action; repo files only, never .env or certs)
 //   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
@@ -216,6 +217,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { buildBrain, mergeSessions } from './brain.js';
+import { harnessDocs } from './harness.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
@@ -267,6 +269,7 @@ import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
 import { appendJsonLine } from './jsonl-append.js';
+import { createRulesExecutor, SENDER as RULES_SENDER } from './manager-rules-exec.js';
 import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './send-queue.js';
 import { createManagerEvents, classifyKey, readActions } from './manager-events.js';
 import { createHandoffs } from './handoffs.js';
@@ -1073,7 +1076,36 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
+// Rules executor (manager-rules-exec.js, owner 2026-12-04): acts on each new feed line while manager.json `rulesAct` is true, the AI manager paused or not.
+// Sends go through this dashboard's own /api/send (every guard applies), judgements are one `claude -p` each from an empty directory.
+const RULES_SESSION_KIND = /(^|:)(asks|waiting|needs-manager|hold|leftovers|no-progress|ready-to-close|timebox)$/;
+const rulesJudgeDir = join(STATE_DIR, 'rules-judge');
+const rulesDigestFile = join(STATE_DIR, 'rules-digest.json');
+const rulesClaudeBin = existsSync(join(homedir(), '.local', 'bin', 'claude')) ? join(homedir(), '.local', 'bin', 'claude') : 'claude';
+const rulesExec = createRulesExecutor({
+  config: () => readManagerConfig(),
+  appendAction: (rec) => appendJsonLine(join(STATE_DIR, 'manager-actions.jsonl'), rec),
+  send: async (session, text) => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/send/${encodeURIComponent(session)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: text, when: 'idle', by: RULES_SENDER }) });
+    if (!r.ok) throw new Error(`send ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
+  },
+  ownerNotice: ({ title, body }) => alert('manager-rules:digest', { title, body, url: '/', priority: 'default' }, 0),
+  exec: async (args) => { await mkdir(rulesJudgeDir, { recursive: true }); return (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout; },
+  facts: async (rec) => {
+    const raw = String(rec.key || '');
+    const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
+    if (!name || !RULES_SESSION_KIND.test(String(rec.kind || ''))) return {};
+    const remoteOne = name.startsWith('mac:');
+    let mine = false, starter = null;
+    try { mine = !!managerOwned(name); starter = starterOf(name); } catch { /* unknown: treated as the owner's */ }
+    return { sessionGone: remoteOne ? false : !(await sessionExists(name)), managerStarted: mine, ownerChat: remoteOne || (!mine && !starter) };
+  },
+  digestStore: { load: () => JSON.parse(readFileSync(rulesDigestFile, 'utf8')), save: (d) => writeFileSync(rulesDigestFile, JSON.stringify(d)) },
+});
+setInterval(() => { rulesExec.digestTick().catch((e) => console.error('[rules-exec] digest', e.message)); }, 5 * 60 * 1000).unref?.();
 const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
+  rulesShadow: () => process.env.MANAGER_RULES_SHADOW === '1' || readManagerConfig()?.rulesAct === true,
+  onRecord: (rec) => rulesExec.handle(rec),
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -3045,7 +3077,8 @@ async function pollOnce() {
   }
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
-  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
+  const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
+  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
   return { sessions, status, changedSessions };
 }
 
@@ -4199,12 +4232,10 @@ async function handleHttp(req, res) {
       return json(res, 404, { ok: false, error: 'not found' });
     }
   }
-  if (req.method === 'GET' && p === '/api/rules') {   // the harness rules, read-only: AGENTS.md and the two docs it points to (the Rules entry of the More menu)
-    const root = dirname(fileURLToPath(import.meta.url)), files = [];
-    for (const [name, rel] of [['AGENTS.md', 'AGENTS.md'], ['STATUS-TABLE.md', 'docs/STATUS-TABLE.md'], ['CONTRACT.md', 'docs/CONTRACT.md']]) {
-      try { files.push({ name, text: (await readFile(join(root, rel), 'utf8')).slice(0, 200000) }); } catch { /* a missing doc is just not listed */ }
-    }
-    return json(res, 200, { files });
+  if (req.method === 'GET' && (p === '/api/harness' || p === '/api/rules')) {   // the harness documents, read-only: AGENTS.md and the two docs it points to (the Harness entry of the More menu; /api/rules is the old name)
+    const root = dirname(fileURLToPath(import.meta.url));
+    const files = await harnessDocs(root, (f) => readFile(f, 'utf8'));
+    return json(res, 200, { files: files.map((f) => ({ name: f.name, text: f.text.slice(0, 200000) })) });
   }
   if (req.method === 'GET' && p.startsWith('/api/timeline/')) {   // one session: owner prompts, STATUS lines (its own file) and the manager's events about it
     const session = decodeURIComponent(p.slice('/api/timeline/'.length));

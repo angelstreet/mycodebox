@@ -1,0 +1,29 @@
+{
+ "hours": 24,
+ "model": "default",
+ "stops": 90,
+ "parsed": 50,
+ "parsedPct": 56,
+ "wouldDecide": 1,
+ "ambiguous": {
+  "stops": 13,
+  "parsed": 9,
+  "wouldDecide": 0,
+  "escalateAnyway": 9,
+  "noAnswer": 4
+ },
+ "ruleEscalated": {
+  "stops": 77,
+  "parsed": 41,
+  "wouldDecide": 1,
+  "escalateAnyway": 40,
+  "noAnswer": 36
+ },
+ "errors": [
+  [
+   "timeout after 45s",
+   40
+  ]
+ ],
+ "medianMs": 10556
+}

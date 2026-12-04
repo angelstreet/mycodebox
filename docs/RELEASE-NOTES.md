@@ -2,17 +2,25 @@
 
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
-
-- **New session offers gpt-6-luna again and up to five Codex models (owner 2026-12-03)** — newer models listed by the Codex CLI filled the four-model cap and pushed gpt-6-luna out of the dropdown; it is now always offered right after gpt-6.1-sol, and the cap is five so gpt-6.1-terra stays too. Code: `new-session.js`; test: `test/new-session.test.js`; doc: `docs/REFERENCE.md` · area: dashboard
-
-- **Claude subscription rows show their configured account email (2026-12-03)** — the compact usage table displays the subscription name above its email, keeping the three Claude subscriptions easy to identify. · area: dashboard
-
-- **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
 - **A script started by a path that reaches it another way now runs (2026-12-04)** — the guard that says "this file is the entry" compared the raw path, so on macOS (/tmp is /private/tmp, /var is /private/var) a script run from a temp folder or through a symlink did nothing at all, silently. It now compares the real path, through one shared helper (`scripts/is-entry.js`) that every script uses; the tests that need tmux or /proc skip where those are missing instead of failing · area: repo
+
+- **Manager rules engine, shadow only (owner-approved 2026-12-04)** — `manager-rules.js` answers the manager's rule-based events (about two thirds of its decisions) with no model call, and `manager-judgement.js` builds the short Haiku / Sonnet prompt for the four judgement kinds; nothing acts yet, and `MANAGER_RULES_SHADOW=1` only adds a `rules` field to feed lines. Code: `manager-rules.js`, `manager-judgement.js`, `manager-events.js`; test: `test/manager-rules.test.js`; doc: `docs/MANAGER-RULES.md` · area: harness
+- **New session offers gpt-6-luna again and up to five Codex models (owner 2026-12-03)** — newer models listed by the Codex CLI filled the four-model cap and pushed gpt-6-luna out of the dropdown; it is now always offered right after gpt-6.1-sol, and the cap is five so gpt-6.1-terra stays too. Code: `new-session.js`; test: `test/new-session.test.js`; doc: `docs/REFERENCE.md` · area: dashboard
+- **Claude subscription rows show their configured account email (2026-12-03)** — the compact usage table displays the subscription name above its email, keeping the three Claude subscriptions easy to identify. · area: dashboard
+- **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
+- **Shorter token-speed legend (owner 2026-12-04)** — the legend under the Token speed chart wrapped over several lines; each provider is now one line with its models and their speed (`Claude  opus-5-5 105 · sonnet-5-5 109   397 · 163k  107`, header `calls · out · tok/s`), the full text in the tooltip. Code: `public/usage-view.js`, `public/style.css`; test: `test/usage-speed.test.js`, `test/usage-view.test.js`; doc: `docs/REFERENCE.md` · area: usage
+- **Owner pause of the manager survives exit, watchdog and nightly restart (2026-12-04)** — `scripts/manager-pause.sh on|off|status` writes `ownerPaused` to manager.json; the watchdog does nothing, the fresh start refuses unless `MANAGER_FRESH_FORCE=1`, the wait holds without delivering. Before, a paused manager came back by itself. Code: scripts/manager-pause.sh, manager-watch.sh, manager-fresh.sh, manager-wait.sh; test: temp state dir (on/watch/fresh/wait/off); doc: docs/REFERENCE.md · area: manager
+- **The Rules page is the Harness now, and the harness is in the map (2026-12-04)** — the More-menu entry reads
+  **Harness** and shows the same three documents (AGENTS.md, the STATUS words, the contract), read-only; the route
+  `/api/harness` answers it and `/api/rules` still answers the same. The harness is also a node of the [Map](MAP-VIEW.md):
+  it governs those three documents and the checkout itself. Code: `harness.js` (the one home of the list), `brain.js`, `public/map-view.js`, `server.js`,
+  `public/app.js`; test: `test/harness.test.js`, `test/brain.test.js`; doc: `docs/MAP-VIEW.md` · area: dashboard
+
+- **A reused session name no longer shows the old session's tokens (owner 2026-12-04)** — a session created a minute ago showed 69.1M tok, the tokens of yesterday's session of the same name; the token chip now counts only conversations still active since the current tmux session was created (a resumed conversation still counts whole) · area: usage
 
 - **Fewer manager wakes that decide nothing (2026-12-03)** — merged / deployed / marked-landed lines are no longer typed into the manager's own box; the harness check is sent at most once per 30 min; approved suggestions of a big-context (over 80k) or review / design session start a new small session instead of re-opening the old one; a worker named manager-<task> is no longer counted as a manager in the wakes log · area: manager
 

@@ -526,6 +526,27 @@ the same reason at most once in 6 h (`manager-fresh.<session>.failed`). When Esc
 how many and where their copies are. Both use `/api/alert` with the reporter token; a notice that cannot be sent is only logged. Parking
 treats a pane that closed together with its agent (the agent was the pane's only command) as parked.
 
+**Owner pause (2026-12-04).** `scripts/manager-pause.sh on [reason]|off|status` writes or removes `ownerPaused` (`at`, `by`, `reason`)
+in `manager.json` and sets the dashboard pause. While it is set `manager-watch.sh` relaunches and nudges nothing, `manager-fresh.sh`
+(nightly timer, watchdog, `--now`) starts nothing unless `MANAGER_FRESH_FORCE=1`, and `manager-wait.sh` holds without delivering, so
+events stay queued. Resume: `manager-pause.sh off`, then `manager-fresh.sh --now`. The dashboard pause alone is not enough: it does
+not stop the watchdog or the nightly restart.
+
+**Rules executor (owner 2026-12-04, `manager-rules-exec.js`).** While `manager.json` `rulesAct` is `true`, every new line of
+`manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat) and
+acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). `drop`: logged only. `rule`: a send goes through the
+dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the event in the owner
+digest (the alert itself already reached the owner); accept-close, approve and start-session are never done by code and go to the
+digest. `ai`: one `claude -p` call (Haiku `ask-route`, Sonnet otherwise; no tools, no saved session, no settings, run from
+`<state>/rules-judge/`); an answer is typed to the session (one per session per 10 min), `needs-owner`, a `diff-review` and a
+`done-return` accept go to the digest. `manager` (no rule matched): digest, the line stays in the feed. The digest is one owner alert
+(`manager-rules:digest`) at most every `rulesDigestHours` (default 3), pending items in `<state>/rules-digest.json`. Settings:
+`rulesAct` (default false), `rulesActRules` (default `["*"]`, else rule ids / judgement kinds that may act), `rulesJudgePerHour`
+(default 12; over it the event goes to the digest). Every decision is one `manager-actions.jsonl` line: `by` (`rules` | `judge`),
+`route`, `rule` or `judge`, `event` {at,key,kind,title}, `action`, `reason`, `decision`, and for a judgement `model`, `verdict`,
+`message`, `tokens`, `costUsd`. With `rulesAct` on, the feed lines also carry the shadow field `rules` (as `MANAGER_RULES_SHADOW=1`).
+Off: set `rulesAct` to `false` in `manager.json` (read on every event, no restart).
+
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,
 queue nothing and record nothing as sent, so a later tick tries again. This adds the unreadable pane to the hold above, and keeps a check from
@@ -695,6 +716,8 @@ Jev decision as `{label, by: 'observed-15min', event_key}`, and `GET /api/manage
 section per day (annotated / skipped / errors, Jev wake vs not, needed vs not, agreement, misses and false alarms
 by kind, the same for the rule default). Switch: `manager.json` `wakeShadow` (default `true`), or
 `POST /api/manager {"wakeShadow": false}`.
+
+**Rules engine for the manager's events** (`manager-rules.js`, `manager-judgement.js`, shadow only): see [MANAGER-RULES.md](MANAGER-RULES.md).
 
 **Per-wake log.** The manager's Claude Code transcript is the only complete record of its wakes, so `manager-wakes.js`
 splits it into wakes (a wake starts at an owner prompt, a task-notification (Monitor event / expiry, background task,
@@ -2315,7 +2338,11 @@ between a call's start and its answer keeps the call measured.
   of the day: its output tokens over the generation time of its calls / i should see in legend the speed not the volume"): both
   plots are 150 px tall (120 px on a narrow screen) and start at the same height — no row of text pushes one of them down; the
   helper note under the speed chart is gone; the speed chart's **legend** carries the numbers of the selected day
-  (`tokens per /s`, the calls, the output tokens and the average of every series, `.uv-legend-num`).
+  (`.uv-legend-num`). It is short, one line per series (owner 2026-12-04: "the legend cannot show that much text in several
+  lines" / "make it in one line for each"): the header `calls · out · tok/s` names the columns and a row reads
+  `Claude  opus-5-5 105 · sonnet-5-5 109     397 · 163k  107`: the models sit on the provider's own line, with the part the
+  row already says dropped (`shortModel`: `claude-`, any `vendor/` path, `:free`) and an ellipsis when the line is full;
+  the full wording and model name stay in the hover tooltip.
 - **The providers are the APIs that served the calls** (owner 2026-12-04: "why do i see Anthropic OpenCode Manager this is wrong
   should see minimax openrouter codex"): the provider is read from the **model name**, not from the CLI that ran the session —
   mycodebox runs **unified Claude Code seats**, so one seat serves several providers at once (a Claude Code seat pointed at
@@ -2431,6 +2458,18 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 ## Files
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
+
+## The harness page (the Harness entry of the More menu)
+
+The entry used to read **Rules**; it reads **Harness** now, because that is what the three documents are: the
+rules of this repository, seen as one thing. It shows them read-only, exactly as before.
+
+| Piece | Rule |
+|---|---|
+| Route | `GET /api/harness` → `{files: [{name, text}]}`: `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md`, in that order. `GET /api/rules` is the old name and answers the same, so nothing breaks |
+| UI | `public/app.js` (`openHarness`), the button `#harnessBtn` in `public/index.html`; the sheet title is "Harness" |
+| Read-only | the page never writes; the three documents are read from the checkout on every open |
+| In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`), so the chain of the harness shows what it holds together |
 
 ## The map: files, skills, routines and how they link
 

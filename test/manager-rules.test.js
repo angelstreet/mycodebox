@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decideEvent, coverage, JUDGEMENT_KINDS } from '../manager-rules.js';
+import { buildPrompt, parseVerdict, modelFor, runJudgement, KIND_SPEC, MAX_PROMPT_CHARS, claudeArgs } from '../manager-judgement.js';
+import { createManagerEvents } from '../manager-events.js';
+
+const d = (rec, facts) => decideEvent(rec, facts);
+
+test('wakes that find nothing are dropped', () => {
+  assert.equal(d({ kind: 'asks', handled: 'session' }).route, 'drop');
+  for (const f of ['alreadyHandled', 'sessionGone', 'timedWait']) assert.equal(d({ kind: 'asks' }, { [f]: true }).route, 'drop', f);
+  assert.equal(d({ kind: 'asks' }, { ownerInChat: true }).route, 'drop');
+  assert.equal(d({ kind: 'asks' }, { ownerInChat: true, personOnly: true }).route, 'rule', 'a person-only ask is never dropped');
+  for (const kind of ['lease', 'told', 'daily', 'session-closed:x', 'share:speed-time', 'token-budget-warn']) assert.equal(d({ kind }).route, 'drop', kind);
+});
+
+test('answers and suggestions are relayed by code', () => {
+  assert.deepEqual(d({ kind: 'owner-answer' }, { ownerAnswer: { session: 's1' } }).action, { type: 'send', to: 's1', what: 'owner-answer' });
+  assert.equal(d({ kind: 'integration', state: 'merged' }).route, 'drop');
+  assert.equal(d({ kind: 'external-result', title: 'External result int-1: returned (mac)' }).rule, 'external-result', 'a Mac lane result is not dropped');
+  assert.equal(d({ kind: 'suggestion-triaged' }, { triage: { verdict: 'yes', session: 's1', builder: 'b1' } }).action.to, 'b1');
+  assert.equal(d({ kind: 'suggestion-triaged' }, { triage: { verdict: 'no', session: 's1', builder: 'b1' } }).action.to, 's1');
+});
+
+test('asks: owner rules, limits, allowlist, else the cheap check', () => {
+  assert.equal(d({ kind: 'asks' }, { personOnly: true }).rule, 'ask-person-only');
+  assert.equal(d({ kind: 'x:asks' }, { ownerChat: true }).rule, 'ask-owner-chat');
+  assert.equal(d({ kind: 'asks', title: 'weekly limit reached' }).rule, 'ask-limit');
+  assert.equal(d({ kind: 'asks' }, { permission: { ownWorktree: true, destructive: false } }).action.type, 'approve');
+  assert.equal(d({ kind: 'asks' }, { permission: { ownWorktree: true, destructive: true } }).action.type, 'owner');
+  assert.deepEqual([d({ kind: 'asks', title: 'which port?' }).route, d({ kind: 'asks', title: 'which port?' }).kind], ['ai', 'ask-route']);
+});
+
+test('health, CI, timebox, done', () => {
+  assert.equal(d({ kind: 'disk' }, { diskPct: 95 }).route, 'rule');
+  assert.equal(d({ kind: 'disk' }, { diskPct: 50 }).route, 'drop');
+  assert.equal(d({ kind: 'ci' }, { ci: { main: 'red' } }).action.template, 'ci-fixer');
+  assert.equal(d({ kind: 'ci' }, { ci: { main: 'red', fixOwner: 'fixer' } }).route, 'drop');
+  assert.equal(d({ kind: 'timebox', session: 's' }).rule, 'timebox');
+  assert.equal(d({ kind: 'done-check' }, { doneCheck: 'pass', managerStarted: true }).action.type, 'accept-close');
+  assert.equal(d({ kind: 'done-check' }, { doneCheck: 'pass', managerStarted: true, suggestionsOpen: true }).action.type, 'keep-open');
+  assert.equal(d({ kind: 'done-check' }, { doneCheck: 'pass', managerStarted: false }).action.type, 'keep-open');
+  assert.equal(d({ kind: 'done-check' }, { doneCheck: 'fail' }).route, 'drop');
+  assert.equal(d({ kind: 'done-check' }, { doneCheck: 'pass', evidenceDoubt: true }).kind, 'done-return');
+});
+
+test('the four judgement kinds, and unknown events stay with the manager', () => {
+  assert.equal(d({ kind: 'integration', state: 'held' }).kind, 'diff-review');
+  assert.equal(d({ kind: 's:needs-manager', title: 'map first?' }).kind, 'technical-answer');
+  assert.equal(d({ kind: 'needs-manager', body: 'which approach, design or scope?' }).kind, 'design-scope');
+  assert.deepEqual(JUDGEMENT_KINDS.slice().sort(), ['design-scope', 'diff-review', 'done-return', 'technical-answer']);
+  assert.equal(d({ kind: 'something-new' }).route, 'manager');
+  assert.equal(d({}).route, 'manager');
+});
+
+test('coverage counts what needs no model', () => {
+  const c = coverage([{ rec: { kind: 'lease' } }, { rec: { kind: 'told' } }, { rec: { kind: 'needs-manager' } }, { rec: { kind: 'weird' } }]);
+  assert.equal(c.total, 4); assert.equal(c.drop, 2); assert.equal(c.ai, 1); assert.equal(c.manager, 1); assert.equal(c.noModelShare, 0.5);
+});
+
+test('judgement prompt: only event + facts, trimmed, small; models Haiku first', () => {
+  const p = buildPrompt('diff-review', { kind: 'integration', title: 't', body: 'x'.repeat(5000), junk: 'no' }, { diffStat: 'y'.repeat(9000), note: null });
+  assert.ok(p.length <= MAX_PROMPT_CHARS + 20); assert.ok(!p.includes('junk')); assert.ok(!/null/.test(p.split('FACTS:')[1]));
+  assert.equal(modelFor('ask-route', {}), 'haiku'); assert.equal(modelFor('diff-review', {}), 'sonnet');
+  assert.equal(modelFor('diff-review', { MANAGER_JUDGE_MODEL: 'haiku' }), 'haiku');
+  assert.throws(() => buildPrompt('nope', {}, {}));
+  assert.ok(claudeArgs('ask-route', 'q', {}).includes('--disallowedTools'));
+  for (const k of Object.keys(KIND_SPEC)) assert.ok(buildPrompt(k, {}, {}).includes(KIND_SPEC[k].verdicts[0]));
+});
+
+test('verdict parsing and the runner (injected exec)', async () => {
+  assert.deepEqual(parseVerdict('ask-route', 'ok {"verdict":"owner","message":"m","reason":"r"}'), { verdict: 'owner', message: 'm', reason: 'r' });
+  assert.match(parseVerdict('ask-route', '{"verdict":"maybe"}').error, /bad-verdict/);
+  assert.equal(parseVerdict('ask-route', 'text').error, 'no-json');
+  const r = await runJudgement({ kind: 'done-return', event: { kind: 'done-check' }, facts: {}, env: {}, exec: async () => JSON.stringify({ result: '{"verdict":"send-back","message":"prove it","reason":"no frame"}', total_cost_usd: 0.004 }) });
+  assert.equal(r.verdict, 'send-back'); assert.equal(r.costUsd, 0.004); assert.equal(r.model, 'sonnet');
+  assert.ok((await runJudgement({ kind: 'done-return', env: {}, exec: async () => { throw new Error('boom'); } })).error);
+  assert.equal((await runJudgement({ kind: 'ask-route', env: {} })).dryRun, true);
+});
+
+test('shadow: the feed line carries rules only when switched on', async () => {
+  const mk = (rulesShadow) => { const lines = []; const fs = { mkdir: async () => {}, stat: async () => { throw new Error('x'); }, rename: async () => {}, appendFile: async (_f, l) => lines.push(JSON.parse(l)), readFile: async () => '', writeFile: async () => {} }; return { lines, ev: createManagerEvents({ stateDir: '/x', fs, rulesShadow }) }; };
+  const on = mk(true), off = mk(false);
+  for (const m of [on, off]) await m.ev.record({ key: 'lease:released', title: 't', body: 'b' });
+  assert.deepEqual(on.lines[0].rules, { route: 'drop', rule: 'notice' });
+  assert.equal(off.lines[0].rules, undefined);
+});

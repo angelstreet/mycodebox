@@ -442,6 +442,10 @@ export const speedProvider = (m) => {
   return p === 'other' ? null : p;   // a name with no provider (unknown) is not drawn in the provider view
 };
 
+// A model name without what its provider row already says: "claude-opus-5-5" -> "opus-5-5",
+// "opencode/nemotron-3.5-lightning-free" -> "nemotron-3.5-lightning-free", ":free" dropped.
+export const shortModel = (m) => String(m).replace(/^.*\//, '').replace(/^claude-/, '').replace(/:free$/, '');
+
 export function speedTimeHtml(u, tab, ui) {
   const today = tab === 'today';
   const days = today ? lastDays(1) : lastDays(ui.range);
@@ -484,17 +488,19 @@ export function speedTimeHtml(u, tab, ui) {
     ? series.map((s) => ({ s, e: dayPool(sel).get(s.key) }))   // fixed order, a provider with no call that day still shows
     : series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
-  const models = (e) => (e && e.models.length ? `<div class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `${esc(m.name)} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b>`).join(' &middot; ')}</div>` : '');
+  // One line per provider (owner 2026-12-04: "make it in one line for each"): the models sit between the provider and
+  // its numbers, cut with an ellipsis when the line is full; the provider is already the row, so "claude-" and a "vendor/" path go; the full name stays in the tooltip.
+  const models = (e) => (e && e.models.length ? `<span class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `<span title="${esc(m.name)} · ${m.calls} call${m.calls === 1 ? '' : 's'}">${esc(shortModel(m.name))} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b></span>`).join(' &middot; ')}</span>` : '<span class="grow"></span>');
   const rows = vals.map((x) => (!x.e || x.e.avg == null
     ? `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">no call</span></div>`
-    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>${models(x.e)}`)).join('');
+    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span>${models(x.e)}<span class="dim" title="${x.e.calls} calls · ${esc(fmtTok(x.e.tokens))} output tokens · avg ${esc(fmtSpeed(x.e.avg))} tok/s">${x.e.calls} &middot; ${esc(fmtTok(x.e.tokens))}</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`)).join('');
   // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
   // not the volume"); the helper note is gone, so the two charts stand at the same height.
   const legend = `<div class="uv-legend uv-legend-num">
-    <div class="uv-lg-h"><span>tokens per /s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))} tok/s` : ''}</b></div>
+    <div class="uv-lg-h"><span>calls &middot; out &middot; tok/s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))}` : ''}</b></div>
     ${rows || '<div class="uv-note dim">no measured call that day</div>'}
     ${left > 0 ? `<div class="uv-note dim">${left} other model${left === 1 ? '' : 's'} left out</div>` : ''}</div>`;
-  return `<section class="uv-sec"><h2>Token speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
+  return `<section class="uv-sec"><h2>Token speed <span class="dim">tok/s &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
     ${legend}</section>`;
