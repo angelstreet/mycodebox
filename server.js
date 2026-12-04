@@ -259,7 +259,7 @@ import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
 import { managerAvailable as managerAvailableFn } from './manager-available.js';
-import { createApproverChain } from './ai-approver.js';
+import { createApproverChain, approverRuntimes } from './ai-approver.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -5417,6 +5417,16 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     return { ...a, model };
   },
   journal: (rec) => { appendFile(join(STATE_DIR, 'merge-decisions.jsonl'), `${JSON.stringify(rec)}\n`, (e) => { if (e) console.error('[integration] journal', e.message); }); } });
+// The AI reviewers that cannot start here, said once at start (owner 2026-12-04: the service PATH hid them all until a live drill).
+// Logged always; the owner alert only from the live service (a test server runs on its own GHOSTY_STATE_DIR).
+if (managerConfig().aiApprover?.mode !== 'off') {
+  const rt = approverRuntimes({ names: managerConfig().aiApprover?.chain });
+  const missing = rt.filter((x) => !x.ok);
+  console.error(`[ai-approver] runtimes: ${rt.map((x) => `${x.name} ${x.ok ? 'ok' : `MISSING (${x.cmd})`}`).join(', ')}`);
+  if (missing.length && !process.env.GHOSTY_STATE_DIR) alert('lane:ai-approver-runtimes', { title: `AI reviewers cannot start: ${missing.map((x) => x.name).join(', ')}`,
+    body: `The lane's AI reviewers ${missing.map((x) => `${x.name} (${x.cmd} not found)`).join(', ')} cannot start on this host, so they cannot read an agent's change to a protected path. Install the CLI or set its *_BIN path in the service env.`,
+    priority: missing.length === rt.length ? 'high' : 'default', url: '/?integration=1' }, 0);
+}
 // The nightly UI review of the key pages (owner 2026-11-25): only what changed since the night before reaches the manager.
 const nightlyUiReview = createNightlyUiReview({ stateDir: STATE_DIR, config: () => loadIntegrationConfig(STATE_DIR), review: uiReviewer.review,
   event: (ev) => Promise.resolve(managerEvents.record(ev)), log: (...a) => console.error('[ui-review]', ...a) });

@@ -88,6 +88,20 @@ export function withBinDir(env = process.env, { home = env.HOME || os.homedir() 
   return !bin || parts.includes(bin) ? env : { ...env, PATH: [bin, ...parts].join(':') };
 }
 
+// Which reviewers can start here (owner 2026-12-04: the service's PATH hid every runtime and nobody saw it until a live drill).
+// A file check only, no model call: each step's binary (its *_BIN env override, else its name on the PATH withBinDir gives).
+const STEP_BIN = { claude: ['CLAUDE_BIN', 'claude'], codex: ['CODEX_BIN', 'codex'], minimax: ['MCODE_BIN', 'mcode'], opencode: ['OPENCODE_BIN', 'opencode'] };
+export function approverRuntimes({ names = AI_APPROVER_ORDER, env = process.env, canRun = (f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } } } = {}) {
+  const runEnv = withBinDir(env);
+  const dirs = String(runEnv.PATH || '').split(':').filter(Boolean);
+  return chainNames(names).map((n) => {
+    const s = AI_APPROVER_STEPS[n]; const [key, cmd] = STEP_BIN[s.runtime] || [null, s.runtime];
+    const set = key && env[key];
+    const bin = set ? (path.isAbsolute(set) ? (canRun(set) ? set : null) : dirs.map((d) => path.join(d, set)).find(canRun) || null) : dirs.map((d) => path.join(d, cmd)).find(canRun) || null;
+    return { name: s.name, cmd: set || cmd, ok: !!bin, bin };
+  });
+}
+
 // -> [{ name, model, ask(prompt) -> { ok, text } | { ok: false, error } }] in the configured order
 export function createApproverChain({ names = AI_APPROVER_ORDER, env = process.env, timeoutMs = 180_000 } = {}) {
   const runEnv = withBinDir(env);
