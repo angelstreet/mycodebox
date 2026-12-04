@@ -82,40 +82,40 @@ gap is `minimax-poll`, `shared-checkout-dirty`, `deploy` and `orphaned-task` lin
 `node scripts/manager-rules-agreement.js --days 7 --md` (test: `test/manager-rules-agreement.test.js`). Each feed line goes
 through `decideEvent` on the line alone; the result is compared with the AI manager's own line in `manager-actions.jsonl`
 (not `by: rules / judge / harness`) on the same session within 60 minutes, sorted into none / owner / accept / approve / send /
-other. A line with no session matches only a manager line naming two of its own distinctive words; a manager line about another
-`int-` id does not match. The feed only reaches back 5.6 days (`manager-events.jsonl.1` starts 2026-11-28 18:44 UTC), so
-"7 days" is that window. Heuristic by nature: the manager writes free text, so every disagreement is listed for a person to check
+other. A line with no session matches only a manager line naming two of its own distinctive words, never a sweep line; an event
+about an integration matches a manager line naming its `int-` id, or naming none within 10 minutes. The feed reached back 5.6
+days (`manager-events.jsonl.1` starts 2026-11-28 18:44 UTC), so "7 days" is that window; the feed now rotates at 8 MB (about
+9 days in `.1`), so the next run covers the full week. Heuristic by nature: the manager writes free text, so every disagreement is listed for a person to check
 in [MANAGER-RULES-DISAGREEMENTS.md](MANAGER-RULES-DISAGREEMENTS.md).
 
-Window: 2026-11-28T18:44:08.000Z to 2026-12-04T10:01:22.000Z, 9720 feed lines.
+Window: 2026-11-28T18:44:08.000Z to 2026-12-04T15:13:05.779Z, 9920 feed lines.
 
 | Rule id | Events | Agree | Agreement | Manager did (class: count) |
 |---|---:|---:|---:|---|
-| `notice` | 4815 | 4718 | 98 % | none: 4718, other: 26, send: 22, approve: 20, owner: 17, accept: 12 |
-| `handled` | 411 | 404 | 98.3 % | none: 404, other: 7 |
-| `health-alert` | 121 | 114 | 94.2 % | none: 114, other: 6, approve: 1 |
-| `external-result` | 91 | 84 | 92.3 % | none: 84, send: 5, other: 2 |
-| `ask-limit` | 11 | 11 | 100 % | none: 11 |
+| `notice` | 4894 | 4865 | 99.4 % | none: 4865, approve: 13, other: 2, owner: 9, send: 5 |
+| `handled` | 415 | 415 | 100 % | none: 415 |
+| `health-alert` | 124 | 123 | 99.2 % | none: 123, approve: 1 |
+| `external-result` | 92 | 85 | 92.4 % | none: 85, send: 5, other: 2 |
+| `ask-limit` | 13 | 13 | 100 % | none: 13 |
 
 | Judgement kind (no agreement %, the manager judged too) | Events | Manager did |
 |---|---:|---|
-| `technical-answer` | 490 | approve: 71, owner: 39, accept: 129, send: 81, other: 53, none: 117 |
-| `ask-route` | 327 | none: 161, send: 45, owner: 70, accept: 25, other: 17, approve: 9 |
-| `diff-review` | 21 | accept: 4, none: 16, other: 1 |
+| `technical-answer` | 502 | approve: 68, owner: 39, accept: 127, send: 80, other: 53, none: 135 |
+| `ask-route` | 346 | none: 181, send: 44, owner: 70, accept: 25, other: 17, approve: 9 |
+| `diff-review` | 21 | none: 21 |
 | `design-scope` | 16 | send: 2, owner: 3, none: 5, other: 2, accept: 4 |
 
-No rule matched (digest now): 3417 events; the manager: accept: 90, none: 3097, send: 78, other: 105, owner: 32, approve: 15.
+No rule matched (digest now): 3497 events; the manager: accept: 74, none: 3232, send: 71, other: 75, owner: 32, approve: 13.
 
-What the disagreements say:
+What the disagreements say (the first run on 2026-12-04 had 118, mostly matching artefacts; tightened matching leaves 37):
 
-- `external-result`: **the manager was right, the rule was fixed.** It was a dropped notice; `external-result.js` does not
-  relay a Mac or cloud lane result to the session, the manager did (5 sends). It is now its own rule, routed to the owner
-  digest (the executor never types into a session on a guess). After the fix: 92.3 %; the 7 left are the 5 relays plus 2 other.
-- `health-alert` (7): the manager reacted inside its own work ("no new Codex work" on a quota line). **The rule is fine**: the
-  alert has already reached the owner, and with the AI manager paused there is no manager work to steer.
-- `notice` (97) and `handled` (7): matching artefacts, not decisions about the event. Lease lines with no session pick up the
-  next hourly sweep or deploy line that names the same host; `handled` integration lines pick up an unrelated line on the
-  same session ("APK scan gate merged"). None shows the manager answering the event itself.
+- `external-result` (7): **the manager was right, the rule was fixed.** It was a dropped notice; `external-result.js` does not
+  relay a Mac or cloud lane result to the session, the manager did (5 sends). It is now its own rule, routed to the owner digest
+  (the executor never types into a session on a guess), so these 7 stay listed: the digest replaces the manager's relay.
+- `health-alert` (1): the manager approved a merge after a quota line, its own work, not an answer to it. **The rule is fine**:
+  the alert has already reached the owner.
+- `notice` (29): lease lines the manager acted around: a lease held while a session waits for a merge it then approved, and a
+  stream-wall pause it asked the owner about. The lease line itself needed nothing; each one is listed for a person to check.
 - Judgement kinds have no agreement %: the manager judged them too, so the table only shows what it did. They are measured live
   from the `by: "judge"` lines (verdict, `tokens`, `costUsd`). Trial calls: Haiku `ask-route` 16,677 tokens, $0.0014; Sonnet
   `technical-answer` 15,866 tokens, $0.025.
