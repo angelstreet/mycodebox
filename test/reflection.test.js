@@ -9,7 +9,7 @@ import { createGoalGate, reflectionEligible } from '../goal-check.js';
 import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createFinalAccept } from '../final-accept.js';
 import { isReflectionAsk, reflectionQuestion, testerTriageMessage, ASK_WORDS } from '../reflection.js';
-import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
+import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, recommendedIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
 import { createGoalStore, approvedRound, worthAGoal } from '../goal-check.js';
 import { MAX_ASKS_PER_TICK, ASK_MAX_LOAD_PER_CORE } from '../done-check.js';
 import { displayState } from '../public/state.js';
@@ -28,8 +28,8 @@ const VERIFIED = ROWS + DONE;
 const REPLY = `Goal: ${GOAL}. Reached.\n- catch-up fixed in lease-service.js:120, test/lease-service.test.js 12/12\n- merged int-1a1cbfa071\n${DONE.replace('catch-up fixed', 'catch-up fixed, proven')}`;
 const ANSWER = [
   'Leftovers: none', '', 'Suggestions:', 'Worth doing:', '1. show the held host in the lease view (an owner could not tell why a claim waited)',
-  '2. add a test for two catch-ups at once', 'Smaller:', '3. shorter journal rows', 'Recommendation: 1 and 2. Should I do them?', '',
-  `STATUS: needs-owner: ${ASK_WORDS} — should I do 1 and 2?`,
+  '2. add a test for two catch-ups at once', 'Smaller:', '3. shorter journal rows', 'Recommendation: 1 2 3. Should I do them?', '',
+  `STATUS: needs-owner: ${ASK_WORDS} — should I do 1 2 3?`,
 ].join('\n');
 const STATUS_ONLY = 'STATUS: needs-owner: improvement suggestions above, nothing built — should I do 6?';
 const day0 = Date.parse('2026-11-26T09:00:00Z');
@@ -222,6 +222,40 @@ test('reading lists: any wording, worth doing and smaller; a release note about 
     'Smaller changes:\n- error handling was tightened\n' + DONE, 'Smaller points:\n- if the step fails the script stops\n' + DONE]) assert.deepEqual(suggestionsIn(text), [], text);
   assert.equal(saysNoSuggestions('Leftovers: none\n\n**no suggestions**\n' + DONE), true);
   assert.equal(saysNoSuggestions('I have no suggestions about the other area.\n' + DONE), false);
+});
+
+// Owner 2026-12-04: only the suggestions the agent recommends are proposed and shown; an idea it does not recommend is not even mentioned.
+test('only what the session recommends becomes an item: the rest is never proposed, never shown, never asked about', () => {
+  assert.match(reflectionQuestion(), /Write only what you recommend: an idea you would not do yourself is not written down at all/);
+  assert.match(reflectionQuestion(), /only the numbers you name in the recommendation are proposed/);
+  // the recommendation names the numbers the session stands behind
+  assert.deepEqual(recommendedIn('Recommendation: 1 and 2. Should I do them?'), [1, 2]);
+  assert.deepEqual(recommendedIn('Recommendation: 1 2 3. Should I do them?'), [1, 2, 3]);
+  assert.deepEqual(recommendedIn('Recommendation: 1 (and 6 is the same item) — it is the only one left. Should I do 1?'), [1]);
+  assert.deepEqual(recommendedIn('Recommendation: 1 is the only one left to answer. Should I do 1?'), [1]);
+  assert.deepEqual(recommendedIn('Recommendation: none.'), [], 'it recommends none of them');
+  assert.deepEqual(recommendedIn('Suggestions:\n1. a thing'), null, 'no recommendation: nothing is filtered');
+  const list = ['Suggestions:', 'Worth doing:', '1. show the held host in the lease view (an owner could not tell why a claim waited)',
+    '2. add a test for two catch-ups at once', 'Smaller:', '3. shorter journal rows', 'Recommendation: 1. Should I do them?', '',
+    `STATUS: needs-owner: ${ASK_WORDS} — should I do 1?`].join('\n');
+  const r = rig({ parts: PARTS });
+  r.turn(list); r.read(list);
+  assert.deepEqual(r.ledger.get('a').items.map((i) => i.n), [1], 'only the recommended one is an item');
+  assert.deepEqual(r.ledger.openOf('a').map((i) => i.n), [1]);
+  assert.deepEqual(r.ledger.chipItems().map((i) => i.n), [1], 'not shown either');
+  assert.deepEqual([r.hold(list).state, r.hold(list).open], ['open', 1], 'one item to answer, not three');
+  // it recommends none of them: none of them is an item, the session can end done
+  const none = list.replace('Recommendation: 1. Should I do them?', 'Recommendation: none.');
+  const q = rig({ parts: PARTS });
+  q.turn(none); q.read(none);
+  assert.deepEqual(q.ledger.openOf('a'), [], 'no item, no answer to give');
+  assert.equal(q.ledger.get('a'), null, 'the ledger holds nothing for it');
+  assert.equal(q.hold(none), null);
+  // it names numbers that are not in the list (a numbering mix-up): the list stands as written
+  const mixed = list.replace('Recommendation: 1. Should I do them?', 'Recommendation: 7. Should I do them?');
+  const m = rig({ parts: PARTS });
+  m.turn(mixed); m.read(mixed);
+  assert.deepEqual(m.ledger.get('a').items.map((i) => i.n), [1, 2, 3]);
 });
 
 test('the owner answers per item; a task, a question or a bare ok is not an answer', () => {

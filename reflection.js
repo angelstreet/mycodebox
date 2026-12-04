@@ -24,8 +24,9 @@ export function isReflectionAsk(text) {
 export function reflectionQuestion({ manager = false } = {}) {
   return 'Reflection (your done is accepted, goal met; asked once): any leftover, any suggestion of improvement? Answer both, kept apart. '
     + '(a) Leftovers of THIS task (part of the goal unfinished or unverified, something you broke, a stale doc): your done is then not final. Fix them now, end `running` / `waiting` while they are open, and write the done line again when none is left. If there are none, write `Leftovers: none`. '
-    + '(b) Improvement suggestions (beyond the goal, things you noticed on the way): build NONE of them and file none. Write `Suggestions:` then a short ranked list, best first: '
-    + '`Worth doing:` with numbered items, `Smaller:` numbered on from there, one line each (what and why), then one `Recommendation: <which numbers and why>. Should I do them?` '
+    + '(b) Improvement suggestions (beyond the goal, things you noticed on the way): build NONE of them and file none. Write `Suggestions:` then a short ranked list of the suggestions you recommend doing, best first: '
+    + '`Worth doing:` with numbered items, `Smaller:` numbered on from there, one line each (what and why). Write only what you recommend: an idea you would not do yourself is not written down at all, and only the numbers you name in the recommendation are proposed. '
+    + 'Then one `Recommendation: <which numbers and why>. Should I do them?` '
     + `With ANY item, worth doing or smaller, end ${askLine(manager)}: ${decider(manager)}. `
     + 'Only with none at all: write the single line `no suggestions`, then repeat your done line with its Verification block, closing review and bugs field. That is the only reply that leaves you done.';
 }
@@ -33,7 +34,7 @@ export function reflectionQuestion({ manager = false } = {}) {
 // just test"). Its suggestions are judged by Opus as anyone's; the approved ones go to the manager, who starts a Sonnet builder. It builds none.
 export function testerReflectionQuestion() {
   return 'Reflection (your verdict is recorded; asked once): any suggestion of improvement you noticed while testing? You only test: build NONE of them, file none, and do not fix anything. '
-    + 'Write `Suggestions:` then a short ranked list, best first, one numbered line each (what and why), or the single line `no suggestions`. '
+    + 'Write `Suggestions:` then a short ranked list of the suggestions you recommend, best first, one numbered line each (what and why) — an idea you would not do yourself is not written down at all — or the single line `no suggestions`. '
     + 'They go to the manager: Opus judges each one and the manager assigns the approved ones to a builder session. Then repeat your done line; your session is closed after it.';
 }
 export function testerTriageMessage(decisions = []) {

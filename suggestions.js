@@ -56,9 +56,14 @@ export function agentWords(text) {
 }
 
 // Pure. text: a closing text -> [{ num, tier, text }] for every suggestion listed in it.
-export function suggestionsIn(text) {
+export function suggestionsIn(text) { return scanList(text).items; }
+
+// The same scan, with the lines the list takes: the closing text without its list is what the triage reads about the session's work (the items
+// themselves are already in its prompt).
+// Pure. text -> { items: [{ num, tier, text }], lines: string[], list: Set of the line numbers the list takes }.
+function scanList(text) {
   const lines = unmark(agentWords(text)).split('\n');
-  const out = [];
+  const out = [], list = new Set();
   let open = null;   // { tier, blank, base }
   const push = (num, t) => { const s = t.replace(/\s+/g, ' ').trim(); if (s && !NOTHING.test(s)) out.push({ num, tier: open.tier, text: s }); };
   for (let i = 0; i < lines.length; i++) {
@@ -71,6 +76,7 @@ export function suggestionsIn(text) {
       if ((own && (l.includes(':') || /^(?:worth doing|smaller)\b/i.test(l))) || any) {
         if (MADE.test(l.split(':')[0]) && !NOT_YET.test(l)) { open = null; continue; }
         open = { tier: /^smaller\b/i.test(l) ? 'smaller' : /^worth/i.test(l) ? 'worth' : null, blank: false };
+        list.add(i);
         const rest = own?.[1]?.trim();
         if (rest && !NOTHING.test(rest)) { if (BULLET.test(rest)) push(Number(NUMBER.exec(rest)?.[1]) || null, BULLET.exec(rest)[1]); else if (!/^[\d\s,and-]+\.?$/.test(rest)) push(null, rest); }
         continue;
@@ -78,12 +84,46 @@ export function suggestionsIn(text) {
     }
     if (!open) continue;
     if (END_HEAD.test(l)) { open = null; continue; }
-    if (bullet) { push(Number(NUMBER.exec(raw)?.[1]) || null, bullet[1]); open.blank = false; continue; }
+    if (bullet) { push(Number(NUMBER.exec(raw)?.[1]) || null, bullet[1]); open.blank = false; list.add(i); continue; }
     if (!l) { open.blank = true; continue; }
-    if (!open.blank && /^\s{2,}\S/.test(raw) && out.length) { const last = out[out.length - 1]; last.text = `${last.text} ${l}`; continue; }   // a wrapped row
+    if (!open.blank && /^\s{2,}\S/.test(raw) && out.length) { const last = out[out.length - 1]; last.text = `${last.text} ${l}`; list.add(i); continue; }   // a wrapped row
     open = null;
   }
-  return out.map((x) => ({ ...x, text: markCut(x.text, ITEM_MAX) }));   // after the wrapped rows are joined
+  return { items: out.map((x) => ({ ...x, text: markCut(x.text, ITEM_MAX) })), lines, list };   // after the wrapped rows are joined
+}
+
+// The closing text without its suggestions list (owner 2026-12-04: an idea the session does not recommend is not even mentioned, and it costs no
+// token: it is not in the triage prompt, not in the plain-words rewrite and not in the owner's rows).
+// Pure. text -> the text with the list lines gone.
+export function contextOf(text) {
+  const { lines, list } = scanList(text);
+  return lines.filter((_, i) => !list.has(i)).join('\n');
+}
+
+// The recommendation the session makes of its own list (owner 2026-12-04: only the suggestions the agent recommends are proposed and shown; an
+// idea it does not recommend is not even mentioned). Its `Recommendation:` line names the numbers it stands behind.
+// Pure. text -> the numbers the recommendation names ([] when it names none), or null when the text carries no recommendation line at all.
+export function recommendedIn(text) {
+  for (const raw of unmark(agentWords(text)).split('\n')) {
+    const l = raw.trim().replace(/^[#>⏺●]+\s*/, '');
+    const m = /^recommendation\b\s*:?\s*(.*)$/i.exec(l);
+    if (!m) continue;
+    const head = m[1].split(/[.?!()—–:]/)[0];   // the numbers it names, before the sentence goes on ("1 and 2. Should I do them?")
+    const nums = [...head.matchAll(/\b(\d{1,2})\b/g)].map((x) => Number(x[1]));
+    return [...new Set(nums)];
+  }
+  return null;
+}
+
+// The recommendation is the authority (owner 2026-12-04): a listed item the session does not recommend is never proposed, never shown and never
+// asked about. It names none of them ("Recommendation: none"): none of them is an item. It names numbers that are not in the list (a numbering
+// mix-up): the list stands as written, the session's numbering and the ledger's can differ.
+// Pure. listed + recommended -> the numbers of the list to keep, or null for all of them.
+function recommendedKeep(listed, recommended) {
+  if (recommended === null) return null;
+  if (!recommended.length) return new Set();
+  const named = listed.filter((it) => recommended.includes(it.num)).map((it) => it.num);
+  return named.length ? new Set(named) : null;
 }
 
 // ---- reading the owner's answer ----
@@ -400,6 +440,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (seen.get(name) === key) return { added: [] };
     seen.set(name, key);
     const listed = suggestionsIn(text);
+    const keep = recommendedKeep(listed, recommendedIn(text));   // the list numbers to keep; null: the whole list stands
     const prev = rec(name);
     const known = new Map((prev?.items || []).map((i) => [keyOf(i.text), i.n]));
     const heads = new Map((prev?.items || []).map((i) => [headOf(i.text), i.n]).filter(([h]) => h));
@@ -421,6 +462,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
         || items.find((i) => sameItem(i.text, it.text))?.n;
       if (same) { if (it.num) shown[it.num] = same; if (saysBuilt(it.text)) markBuilt(same); continue; }
       if (ref != null) continue;   // points at an item this ledger does not hold: not a suggestion either
+      // the session does not recommend it: never proposed, never shown, never asked about (owner 2026-12-04)
+      if (keep && !keep.has(it.num)) continue;
       const r = ensure(name), used = new Set(r.items.map((i) => i.n));
       let n = it.num && !used.has(it.num) ? it.num : 1;
       while (used.has(n)) n++;
@@ -433,7 +476,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       delete r.clear;
     }
     // the turn the items came from, for the Opus triage (suggestion-triage.js): what the session did and why it suggests them
-    if (added.length) rec(name).context = unmark(agentWords(text)).replace(/\n{3,}/g, '\n\n').trim().slice(-2000);
+    if (added.length) rec(name).context = contextOf(text).replace(/\n{3,}/g, '\n\n').trim().slice(-2000);
     // the numbers the session showed in its latest list -> item numbers: a second round's "1. 2." are items 5 and 6 here (2026-11-26: "do 1 and 2" recorded nothing)
     if (Object.keys(shown).length) { const r = ensure(name); if (JSON.stringify(r.shown) !== JSON.stringify(shown)) { r.shown = shown; if (!added.length) save(); } }
     const r = rec(name);
