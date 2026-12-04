@@ -55,7 +55,7 @@ import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
 import { createLiveSync, nextWarm } from '/reader-sync.js';
-import { promptBoxOf } from '/reader-prompt.js';
+import { promptBoxOf, promptBoxHtml, cutPromptBox } from '/reader-prompt.js';
 import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 import { mountSidePanel } from '/side-panel.js';
@@ -3279,18 +3279,24 @@ function paintReader(cell, n, opts = {}) {
   const full = c && c.full != null;
   if (n === state.active) syncDockModel(n);
   if (full && c.full) text = c.full;   // before the prompt below is added: the conversation must not replace it
+  let boxHtml = '';
   if (stateOf(n) === 'waiting') {
-    // What is being asked is only on the terminal: add the open box as a code block. The last reply alone, with no box found, gets the last
-    // lines of the screen; the whole conversation already ends with them.
+    // What is being asked is only on the terminal: add the open box, drawn as the terminal draws it (reader-prompt.js). The last reply
+    // alone, with no box found, gets the last lines of the screen; the whole conversation already ends with them.
     const pane = stripAnsi(state.paneText.get(n) || '');
-    const tail = promptBoxOf(pane) || (full ? '' : pane.split('\n')
+    const box = promptBoxOf(pane);
+    const tail = box || (full ? '' : pane.split('\n')
       .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n'));
-    if (tail && !text.includes(tail)) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
+    if (box) {
+      // a pane text (no conversation file) already holds the box: replace that flat copy rather than show it twice
+      const cut = cutPromptBox(text, box);
+      if (cut) { text = cut.text; boxHtml = promptBoxHtml(cut.box); } else boxHtml = promptBoxHtml(box);
+    } else if (tail && !text.includes(tail)) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
   }
   // The reply on screen that the session file does not hold yet (reader-live.js; working only, the box above is waiting only): the reader shows it with the terminal, not 1-3 s later.
   if (text && stateOf(n) === 'working') { const live = liveTailOf(stripAnsi(state.paneText.get(n) || ''), text); if (live) text = `${text}\n\n${live}`; }
   if (!state.toolOpen.has(n)) state.toolOpen.set(n, new Set());
-  const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
+  const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : boxHtml ? '' : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
   // The clipboard menu selects reply, full transcript or summary independently of the current reader mode.
   const audioText = String(text || '').trim();
   // The play button reads the agent's `Summary:` lines only (owner 2026-11-28: "has to be the summary only ... I read it then I click play"):
@@ -3302,7 +3308,7 @@ function paintReader(cell, n, opts = {}) {
   const more = full && c.fullPartial ? '<button class="rd-more" data-act="older">\u2191 older conversation</button>' : '';
   // No "last reply only" at the top of the reader (owner 2026-11-30, phones; desktop already hid it): that switch is under the composer.
   const top = full ? '' : '<button class="rd-more" data-act="more">\u2191 earlier conversation</button>';
-  const html = `${top}${more}${body}${actions}`;
+  const html = `${top}${more}${body}${boxHtml}${actions}`;
   // The freshest payload wins: when a previous paint was deferred because the
   // user is mid-scroll, dataset.pending carries the latest html and the pending
   // is what we want to keep around (and what we'd paint if the user next lands
