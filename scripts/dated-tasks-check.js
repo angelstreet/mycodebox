@@ -10,8 +10,8 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { dueDeferrals, pendingHolds, FILE_NAME as TASKS_FILE } from '../tasks.js';
+import { isEntry } from './is-entry.js';
 
 export const zurichDay = (now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(now);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,7 +63,7 @@ export function loadTasks(path) {
   return tasks;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   const i = process.argv.indexOf('--today');
   const stateDir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
   console.log(JSON.stringify(checkDated({ tasks: loadTasks(join(stateDir, 'dated-tasks.json')), events: loadEvents(join(stateDir, TASKS_FILE)), ...(i > 0 ? { today: process.argv[i + 1] } : {}) })));

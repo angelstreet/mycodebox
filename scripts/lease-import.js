@@ -8,6 +8,7 @@
 // imported leases declare no heartbeat.
 import fs from 'node:fs';
 import { parseResource } from '../lease-service.js';
+import { isEntry } from './is-entry.js';
 
 export function planImport(list = {}, deploys = {}, nowS = Date.now() / 1000) {
   const groups = new Map();
@@ -46,4 +47,4 @@ async function main() {
   for (const x of clash) console.log(`  NOT imported (conflict) ${x.id}: ${x.reason}`);
   if (clash.length) { console.error(`${clash.length} lease(s) skipped because they conflict with a live lease: resolve them by hand`); process.exitCode = 1; }
 }
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
+if (isEntry(import.meta.url, process.argv[1])) main().catch((e) => { console.error(e.message); process.exitCode = 1; });

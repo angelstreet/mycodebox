@@ -26,6 +26,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { appendJsonLine } from '../jsonl-append.js';
+import { isEntry } from './is-entry.js';
 
 export const DEFAULT_CAP = 300000;
 export const DEFAULT_MAX_PER_DAY = 6;
@@ -154,6 +155,6 @@ export async function run({
   return { ...d, ok };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   run().catch((e) => { console.error('manager-context-cap failed:', e.message); process.exit(1); });
 }

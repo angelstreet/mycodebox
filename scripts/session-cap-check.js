@@ -4,6 +4,7 @@
 // sessions; over the cap with RAM to spare is only reported (owner 2026-10-06: "don't park if no resource issue"). Nothing is parked here.
 import { readFileSync } from 'node:fs';
 import { fmtIdle } from '../parking.js';
+import { isEntry } from './is-entry.js';
 
 const base = process.env.GHOSTY_URL || 'http://127.0.0.1:7777';
 export const LOW_RAM_MB = 4096;
@@ -22,7 +23,7 @@ export function summarize(v, availMb = memAvailableMb()) {
     findings: [{ key: 'session-cap', title: `${v.live} live Claude sessions, cap ${v.cap}`, body: `Over by ${v.over}. Idle longest: ${v.candidates.map((c) => `${c.name} (${fmtIdle(c.idleMin)})`).join(', ')}. Owner decides what to park.`.slice(0, 300), priority: 'normal' }],
   };
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const r = await fetch(`${base}/api/parking`);
   if (!r.ok) throw new Error(`/api/parking HTTP ${r.status}`);
   console.log(JSON.stringify(summarize(await r.json())));

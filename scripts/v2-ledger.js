@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { attribute } from '../usage-window.js';
 import { readRequests } from '../integration-log.js';
+import { isEntry } from './is-entry.js';
 
 const DAY = 864e5, WINDOW_CAP = DAY, STALE = 6 * 3600e3;
 
@@ -289,4 +290,4 @@ function main(argv) {
   for (const b of bys) console.log(`\nper ${b}\n${table(groups[b], b)}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) { try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); } }
+if (isEntry(import.meta.url, process.argv[1])) { try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); } }

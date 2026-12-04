@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { makeTmp } from './tmp-mark.js';
+import { isEntry } from './is-entry.js';
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
@@ -31,7 +32,7 @@ export function summarize(out, code, sha) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const g = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   g('fetch', '-q', 'origin', 'main');
   const sha = g('rev-parse', '--short=8', 'origin/main');

@@ -17,9 +17,9 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { fixingNow, testerFiled } from '../found-bugs.js';
 import { leaseClientArgv } from '../leases.js';
+import { isEntry } from './is-entry.js';
 
 export const TICK_LIMIT = 3;          // bugs per tick
 export const MAX_ALIVE = 2;           // drain workers alive at once
@@ -285,7 +285,7 @@ export function printable({ line, plan: p }) {
   return L.join('\n');
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const stateDir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
   const flag = process.argv.includes('--live') ? 'live' : process.argv.includes('--dry') ? 'dry' : '';
   let mode = flag;

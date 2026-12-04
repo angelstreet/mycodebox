@@ -33,6 +33,7 @@ import { join } from 'node:path';
 import { FLOORS } from '../owner-asks.js';
 import { readRequests } from '../integration-log.js';
 import { closingLines, statusLine } from '../stall.js';
+import { isEntry } from './is-entry.js';
 
 export const HOURS = 24;
 export const ASKS_MAX = 3;
@@ -457,6 +458,6 @@ export async function run({ stateDir: dir = stateDir(), now = Date.now(), hours 
   return result;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   await run();
 }

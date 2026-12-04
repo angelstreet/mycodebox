@@ -378,7 +378,7 @@ const fakeClaude = (dir) => {
   return bin;
 };
 
-test('plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly', { timeout: 30000 }, async () => {
+test('plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly', { timeout: 30000, skip: !existsSync('/proc') && 'no /proc' }, async () => {
   for (const cutIt of [false, true]) {
     const dir = tmp('slow-pipe-'), swept = tmp('slow-pipe-'), bin = path.join(dir, 'claude'), pid = path.join(dir, 'pid');
     // the left process never ends by itself in the life of this test; with a cut, the fake claude also ignores SIGTERM
@@ -443,7 +443,7 @@ test('plugins: claude is found on PATH or in ~/.local/bin; without it the lane f
 test('npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run', () => {
   const d = tmp('slow-pipe-');
   const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
-  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js', 'is-entry.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
   put('package.json', '{"type":"module"}');
   put('test/none.test.js');
   put('claude-plugin/one/one.test.ts');
@@ -476,7 +476,7 @@ test('npm test runs the plugin tests when a plugin file changes, also with no no
 test('TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends (lane-red-run.js)', () => {
   const d = tmp('also-');
   const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
-  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js', 'is-entry.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
   put('package.json', '{"type":"module"}');
   put('test/earlier.test.js', "import { test } from 'node:test';\ntest('failed earlier', () => {});\n");
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

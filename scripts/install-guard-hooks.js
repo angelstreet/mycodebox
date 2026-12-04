@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isEntry } from './is-entry.js';
 
 export const MARK = 'session-guard-hook.js';
 export const hookCommand = (checkout) => `sh -c 'f="${checkout}/scripts/${MARK}"; [ -f "$f" ] || exit 0; exec node "$f"'`;
@@ -26,7 +27,7 @@ export function withGuard(settings, checkout) {
   return { changed: true, settings: s };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const file = arg('--settings', join(homedir(), '.claude', 'settings.json'));
   const checkout = arg('--checkout', join(homedir(), 'ghosty-sessions'));

@@ -28,11 +28,12 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { pathToFileURL, fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { loadShare, summarizeShare } from './decision-share.js';
 import { loadLeaseStats } from '../lease-stats.js';
 import { computeWakes } from '../manager-wakes.js';
 import { costWindows, costLines, costFinding } from '../manager-cost.js';
+import { isEntry } from './is-entry.js';
 
 // Pure: the G8 section of the daily report (autonomy >= 80 %, regret <= 5 %) from summarizeShare() results.
 export function g8Lines(today, week) {
@@ -217,7 +218,7 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
   return { results, events, reportPath };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) {
   const args = parseArgs(process.argv.slice(2));
   if (args.error) { console.error(`daily-checks: ${args.error}\n${USAGE}`); process.exitCode = 2; }
   else if (args.help) console.log(USAGE);

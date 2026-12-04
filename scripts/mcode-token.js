@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isEntry } from './is-entry.js';
 
 const REGION = process.env.MCODE_TOKEN_REGION || 'en';
 const AUTH_FILE = process.env.MCODE_AUTH_FILE || join(homedir(), '.minimax', 'auth', 'prod', REGION, 'mcode-public', 'auth.json');
@@ -44,4 +45,4 @@ function main() {
   process.stdout.write(`${t.token}\n`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntry(import.meta.url, process.argv[1])) main();

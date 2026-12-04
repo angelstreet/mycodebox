@@ -8,8 +8,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { TESTER_PREFIX, CLOSE_AFTER_MS, SETTLE_MAX_MS } from '../tester-worker.js';
+import { isEntry } from './is-entry.js';
 
 const RUNS_MS = 6 * 3600e3;   // tester-worker.js TESTER_RUNS_MS: a silent tester is closed this long after its run
 const GRACE_MS = 5 * 60e3;    // onClose ticks every 60 s; a close a few minutes late is not overdue
@@ -57,7 +57,7 @@ export function render({ results, findings }) {
 }
 
 const readJson = (p, d) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return d; } };
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const st = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local/state/ghosty');
   // no tester state here (a test's temp HOME, a box without testers): nothing to explain, and the host's tmux is not read
   if (!existsSync(join(st, 'tester'))) console.log(JSON.stringify({ summary: 'no tester state on this box', report: '- skipped', findings: [], results: [] }));

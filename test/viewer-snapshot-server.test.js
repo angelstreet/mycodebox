@@ -14,6 +14,7 @@ import WebSocket from 'ws';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('viewersnap-'));
@@ -25,7 +26,7 @@ fs.writeFileSync(TMUX, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode:
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let child = null, ws = null;
 
-execFileSync(TMUX, ['new-session', '-d', '-s', 'view', '-x', '80', '-y', '20', 'cat']);
+if (hasTmux) execFileSync(TMUX, ['new-session', '-d', '-s', 'view', '-x', '80', '-y', '20', 'cat']);
 
 after(() => {
   try { ws?.terminate(); } catch { /* closed */ }
@@ -41,7 +42,7 @@ async function until(what, ok, ms = 15000) {
   assert.fail(`timed out: ${what}`);
 }
 
-test('a change found by a request\'s poll reaches the open viewer, once', async () => {
+test('a change found by a request\'s poll reaches the open viewer, once', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort();
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(home, { recursive: true });

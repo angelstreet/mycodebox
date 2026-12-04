@@ -12,6 +12,7 @@ import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('unifiedroutes-'));
@@ -22,7 +23,7 @@ const TMUX_WRAPPER = path.join(TMP, 'tmux-wrapper.sh');
 fs.writeFileSync(TMUX_WRAPPER, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });
 const children = new Set();
 
-execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'move-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
+if (hasTmux) execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'move-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
 
 after(async () => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
@@ -64,7 +65,7 @@ async function boot(unified) {
   return { api, state, log: () => log };
 }
 
-test('feature off: /api/providers is safe and the nine seats are listed with honest capabilities', async () => {
+test('feature off: /api/providers is safe and the nine seats are listed with honest capabilities', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot(null);
   const p = await s.api('GET', '/api/providers');
   assert.equal(p.status, 200);
@@ -80,7 +81,7 @@ test('feature off: /api/providers is safe and the nine seats are listed with hon
   assert.equal(typeof p.body.proxy?.healthy, 'boolean', 'the bridge health is reported');
 });
 
-test('feature off: move options are visible but a move is refused with feature-disabled', async () => {
+test('feature off: move options are visible but a move is refused with feature-disabled', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot(null);
   const o = await s.api('GET', '/api/sessions/move-fixture/move-options');
   assert.equal(o.status, 200);
@@ -93,7 +94,7 @@ test('feature off: move options are visible but a move is refused with feature-d
   assert.ok(!fs.existsSync(path.join(s.state, 'unified-moves.json')), 'no move journal when the feature is off');
 });
 
-test('feature on: a no-op and a dry run write nothing, an unavailable or legacy target is refused', async () => {
+test('feature on: a no-op and a dry run write nothing, an unavailable or legacy target is refused', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true }, 'minimax:main': { enabled: true }, 'anthropic-api:seat-a': { enabled: true } } });
   const p = await s.api('GET', '/api/providers');
   assert.equal(p.body.enabled, true);
@@ -113,7 +114,7 @@ test('feature on: a no-op and a dry run write nothing, an unavailable or legacy 
   assert.ok(!fs.existsSync(path.join(s.state, 'unified-moves.json')), 'no side effect for a no-op, dry run or refusal');
 });
 
-test('feature on: a stale expectedRevision is refused and a missing one is a clear 400', async () => {
+test('feature on: a stale expectedRevision is refused and a missing one is a clear 400', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ enabled: true });
   const missing = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', idempotencyKey: 'x-1' });
   assert.equal(missing.status, 400);
@@ -123,7 +124,7 @@ test('feature on: a stale expectedRevision is refused and a missing one is a cle
   assert.match(String(stale.body.error || ''), /stale revision|unavailable|not present|login/);
 });
 
-test('feature on: move inspection and retry/cancel need a recorded move; retry revalidates the destination', async () => {
+test('feature on: move inspection and retry/cancel need a recorded move; retry revalidates the destination', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ enabled: true });
   const none = await s.api('GET', '/api/sessions/move-fixture/move');
   assert.equal(none.status, 404);
@@ -133,7 +134,7 @@ test('feature on: move inspection and retry/cancel need a recorded move; retry r
   assert.equal(cancel.status, 404);
 });
 
-test('feature on: model and effort are accepted on a dry run but never on an unexecutable gateway', async () => {
+test('feature on: model and effort are accepted on a dry run but never on an unexecutable gateway', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true } } });
   const dry = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', model: 'sonnet', effort: 'high', expectedRevision: 0, idempotencyKey: 'dry-me', dryRun: true });
   assert.equal(dry.status, 200);

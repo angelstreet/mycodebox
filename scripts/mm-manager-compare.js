@@ -17,6 +17,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { isEntry } from './is-entry.js';
 
 const STATE_DIR_DEFAULT = join(homedir(), '.local', 'state', 'ghosty');
 const DAY_MS = 86400000;
@@ -367,6 +368,6 @@ async function main() {
 }
 
 // Run main only when invoked as a script (not when imported for pure functions).
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isEntry(import.meta.url, process.argv[1])) {
   main().catch((e) => { console.error(e.message || e); process.exit(1); });
 }

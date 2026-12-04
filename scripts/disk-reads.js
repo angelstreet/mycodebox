@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isEntry } from './is-entry.js';
 
 // proc, sysfs, cgroup2, cgroup: regular files by type, but no disk behind them
 const PSEUDO = ['0x9fa0', '0x62656572', '0x63677270', '0x27e0eb'];
@@ -139,6 +139,6 @@ async function main(argv) {
   return v.code;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (isEntry(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(`disk-reads: ${e.message}`); process.exitCode = 2; });
 }

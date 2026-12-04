@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isEntry } from './is-entry.js';
 
 // repo: path inside the checkout; installed: path under $HOME
 export const ENTRIES = [
@@ -90,7 +91,7 @@ export function render({ results, findings }) {
   return { summary: drift ? `${drift} installed script copy(ies) / unit(s) drifted from the repo` : `${results.length} installed script(s) and unit(s) checked, no drift`, report, findings, results };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+if (isEntry(import.meta.url, process.argv[1])) {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const a = checkCopies({ repoRoot }), b = checkMacHooks({ repoRoot, stateDir: process.env.GHOSTY_STATE_DIR || join(homedir(), '.local/state/ghosty') }), c = checkUnits({ repoRoot });
   console.log(JSON.stringify(render({ results: [...a.results, ...b.results, ...c.results], findings: [...a.findings, ...b.findings, ...c.findings] })));
