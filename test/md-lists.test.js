@@ -37,3 +37,13 @@ test('a line of a list that continues on the next indented line stays one item',
   assert.equal((html.match(/<li /g) || []).length, 1);
   assert.match(html, /first item and its second line/);
 });
+
+test('a sub-item is nested inside its parent item, with its own list', () => {
+  const html = renderMd('- parent\n  - child a\n  - child b\n- next');
+  assert.equal(html, '<ul><li class="mdli d0">parent<ul><li class="mdli d1">child a</li><li class="mdli d1">child b</li></ul></li><li class="mdli d0">next</li></ul>');
+});
+
+test('nesting two levels deep and back closes every list, ordered under bullet too', () => {
+  const html = renderMd('1. a\n   - b\n      1. c\n2. d');
+  assert.equal(html, '<ol><li class="mdli d0 num">a<ul><li class="mdli d1">b<ol><li class="mdli d3 num">c</li></ol></li></ul></li><li class="mdli d0 num">d</li></ol>');
+});
