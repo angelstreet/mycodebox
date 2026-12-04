@@ -231,7 +231,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
-import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -2550,18 +2550,25 @@ async function unifiedStart(name, target) {
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
-  for (let i = 0; i < 30; i++) {
-    if (await sessionExists(name)) {
-      const id = await unifiedIdentity(name);
-      if (!id?.processId) continue;
-      if (target?.account && id.account !== target.account) continue;
-      if (target?.model && unifiedArg(id.args, '--model') !== target.model) continue;
-      if (target?.effort && unifiedArg(id.args, '--effort') !== target.effort) continue;
+  let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
+  const windowMs = verifyWindowMs();
+  let deadline = Date.now() + windowMs;
+  let extended = false;
+  while (Date.now() < deadline || (sawProcess && !extended && (extended = true, deadline += windowMs))) {
+    // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
+    // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
+    // reported as failed while the session already ran on the target account).
+    const id = await sessionExists(name) ? await unifiedIdentity(name) : null;
+    if (id?.processId) sawProcess = true;
+    if (id?.processId
+      && (!target?.account || id.account === target.account)
+      && (!target?.model || unifiedArg(id.args, '--model') === target.model)
+      && (!target?.effort || unifiedArg(id.args, '--effort') === target.effort)) {
       return { ok: true, processId: id.processId, account: id.account, model: unifiedArg(id.args, '--model'), effort: unifiedArg(id.args, '--effort'), conversationId: id.conversationId };
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  return { ok: false, reason: 'the target agent is not attached with the expected account' };
+  return { ok: false, reason: verifyTimeoutReason(sawProcess, extended ? windowMs * 2 : windowMs) };
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;
@@ -2608,7 +2615,7 @@ const unifiedMoves = createMoveTransaction({
   log: (m) => console.log(m),
 });
 // A parked move is retried only when the session is free; run() revalidates the source before any side effect.
-const unifiedRetryTimer = setInterval(() => { try { if (!unifiedRegistry().featureEnabled) return; } catch { return; } unifiedMoves.retryWaiting().catch((e) => console.error('[unified-move] retry', e.message)); }, 5000);
+const unifiedRetryTimer = setInterval(() => { try { if (!unifiedRegistry().featureEnabled) return; } catch { return; } unifiedMoves.retryWaiting().catch((e) => console.error('[unified-move] retry', e.message)); unifiedMoves.reconcileFailed().catch((e) => console.error('[unified-move] reconcile', e.message)); }, 5000);
 unifiedRetryTimer.unref?.();
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
 const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
@@ -4885,6 +4892,7 @@ async function handleHttp(req, res) {
     try { return json(res, 200, await setSessionMeta(decodeURIComponent(p.slice('/api/session-meta/'.length)), await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'GET' && p === '/api/token-days') { await usage.get(); return json(res, 200, usage.tokenDays() || {}); }   // 4 numbers, ~100 bytes: the sidebar footer polls it each minute
   if (req.method === 'GET' && p === '/api/usage') {
     const minimax = minimaxMeter.snapshot();
     const advisories = await advisoryLastFired();

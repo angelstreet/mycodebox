@@ -18,7 +18,7 @@ test('high average context, low cache hit, churn, subagent share, idle polling a
     ...many(10, { session: 'g', label: 'short', trace: 'tg', usage: { cache_read: 900e3 } }),   // under minTurns: ignored
   ];
   const w = buildWaste(rows, NOW);
-  const kinds = (s) => w.findings.filter((f) => f.session === s).map((f) => f.kind);
+  const kinds = (s) => w.findings.filter((f) => f.session === s && f.kind !== 'heavy-session').map((f) => f.kind);
   assert.ok(kinds('big').includes('high-avg-context'));
   assert.ok(kinds('cold').includes('low-cache-hit'));
   assert.ok(kinds('churn').includes('cache-churn'));
@@ -104,4 +104,39 @@ test('the per-account rows carry the cached share of the counted context (point 
   const asked = a.cacheRead + a.cacheWrite + (a.input || 0);
   assert.ok(asked > 0, 'the asked total is what the share is computed over');
   assert.ok(a.cacheRead / asked > 0.9, 'nearly everything was a cached read');
+});
+
+test('heavy-session: 24 h volume or a high latest context fires for any agent, with no minTurns; quiet and old sessions do not', () => {
+  const rows = [
+    ...many(5, { session: 'v', label: 'vol', trace: 'tv', agent: 'codex', usage: { cache_read: 50e6 } }),          // 250M in 24 h
+    row({ session: 'x', label: 'ctx', trace: 'tx', usage: { cache_read: 600e3 } }),                                // one call at 600k
+    ...many(5, { session: 'q', label: 'quiet', trace: 'tq', usage: { cache_read: 100e3 } }),
+    ...many(5, { session: 'o', label: 'old', trace: 'to', usage: { cache_read: 50e6 } }).map((r) => ({ ...r, ts: r.ts - 30 * H })),   // outside 24 h
+  ];
+  const w = buildWaste(rows, NOW);
+  const heavy = (s) => w.findings.find((f) => f.session === s && f.kind === 'heavy-session');
+  assert.match(heavy('vol').detail, /250M context tokens in 24 h/);
+  assert.equal(heavy('vol').agent, 'codex');
+  assert.match(heavy('ctx').detail, /latest call holds 600k/);
+  assert.ok(!heavy('quiet'));
+  assert.ok(!heavy('old'));
+});
+
+test('heavy lines: GHOSTY_HEAVY_VOL / GHOSTY_HEAVY_CTX override the defaults; bad values are ignored; opts win', async () => {
+  const { parseTokens, heavyEnv } = await import('../usage/waste.js');
+  assert.equal(parseTokens('200M'), 200e6);
+  assert.equal(parseTokens('500k'), 500e3);
+  assert.equal(parseTokens('1.5m'), 1.5e6);
+  assert.equal(parseTokens('300000'), 300000);
+  for (const bad of ['', 'abc', '0', '-5', '5G', undefined]) assert.equal(parseTokens(bad), null);
+  assert.deepEqual(heavyEnv({ GHOSTY_HEAVY_VOL: '1G', GHOSTY_HEAVY_CTX: '700k' }), { heavyCtx: 700e3 });
+  const rows = [row({ session: 'x', label: 'ctx', trace: 'tx', usage: { cache_read: 600e3 } })];
+  const find = (o) => buildWaste(rows, NOW, o).findings.some((f) => f.kind === 'heavy-session');
+  assert.ok(find());
+  process.env.GHOSTY_HEAVY_CTX = '700k';
+  try {
+    assert.ok(!find(), 'env line 700k: a 600k call is quiet');
+    assert.equal(buildWaste(rows, NOW).thresholds.heavyCtx, 700e3);
+    assert.ok(find({ heavyCtx: 500e3 }), 'explicit opts beat the env');
+  } finally { delete process.env.GHOSTY_HEAVY_CTX; }
 });

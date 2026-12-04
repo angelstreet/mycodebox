@@ -14,6 +14,21 @@ export function sessionKillRefusedDuringMove({ moveActive = false, internalMoveS
   return moveActive && !internalMoveStop;
 }
 
+// The message for an expired confirmation window: it says which case it was and that the switch may have happened anyway.
+export function verifyTimeoutReason(sawProcess, ms = 15000) {
+  const sec = Math.round(ms / 1000);
+  return sawProcess
+    ? `the target agent started but was not confirmed on the expected account/model within ${sec} s (it may still be booting); the conversation may have switched anyway: check the seat list`
+    : `no target agent attached within ${sec} s; the conversation may have switched anyway: check the seat list`;
+}
+
+// Confirmation window: GHOSTY_MOVE_VERIFY_MS (default 15 s, 2 s to 5 min). While an agent process has been seen but does not
+// match yet (a slow boot), the window is extended once by the same amount before the move is called failed.
+export function verifyWindowMs(env = process.env) {
+  const n = Number(env.GHOSTY_MOVE_VERIFY_MS);
+  return Number.isFinite(n) && n >= 2000 && n <= 300000 ? n : 15000;
+}
+
 const recordId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const errOf = (e) => String(e?.message || e || 'move failed').slice(0, 500);
 const httpErr = (status, message, reason) => Object.assign(new Error(message), { status, ...(reason ? { reason } : {}) });
@@ -82,6 +97,28 @@ export function createMoveTransaction({
     if (!from || !to) throw httpErr(400, 'from and to seats are required');
     if (!idempotencyKey || typeof idempotencyKey !== 'string' || idempotencyKey.length > 120) throw httpErr(400, 'idempotencyKey is required (max 120 characters)');
     if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw httpErr(400, 'expectedRevision must be a non-negative integer');
+  }
+
+  // A confirmation that timed out while the target was still booting: the agent may be attached now. Reconcile only when the
+  // source is gone and the target verifies; never launch anything.
+  const RECONCILE_WINDOW_MS = 30 * 60 * 1000;
+  const isReconcilable = (rec, nowMs = null) => rec.state === 'failed' && rec.errorCode === 'verify-failed' && !rec.verified
+    && (nowMs == null || nowMs - (rec.updatedAt || 0) <= RECONCILE_WINDOW_MS);
+  function reconcileOne(session, rec, out, when) {
+    return withLock(session, async () => {
+      try {
+        if (!isReconcilable(rec)) return;
+        const processes = (await effects.snapshot(session))?.processes || [];
+        if (processes.some((p) => sameProcess(p, rec.source)) || !processes.some((p) => sameProcess(p, rec.target))) return;
+        const v = await effects.verify(session, rec.plan?.target || rec.request, rec.target?.processId);
+        if (v?.ok !== true) return;
+        rec.verified = { at: now(), recovered: true, ...v };
+        rec.resultRevision = rec.revision;
+        delete rec.error; delete rec.errorCode;
+        setState(rec, 'committed', `reconciled ${when}: target is attached`);
+        out.committed.push({ session, id: rec.id });
+      } catch (e) { log(`[move] reconcile ${session}: ${errOf(e)}`); }
+    });
   }
 
   function sameProcess(a, b) {
@@ -239,6 +276,13 @@ export function createMoveTransaction({
       return out;
     },
 
+    // Periodic: a move wrongly marked failed (slow boot) is corrected without a restart. Only recent records are looked at.
+    async reconcileFailed() {
+      const out = { committed: [] };
+      for (const [session, rec] of Object.entries(store.sessions)) if (isReconcilable(rec, now())) await reconcileOne(session, rec, out, 'on the retry timer');
+      return out.committed;
+    },
+
     // True from intent until a terminal state: the send queue must not deliver into a session while it is true.
     isActive(session) { const rec = store.sessions[session]; return !!rec && !TERMINAL.has(rec.state); },
 
@@ -246,6 +290,7 @@ export function createMoveTransaction({
     async recover() {
       const out = { committed: [], rolledBack: [], failed: [], untouched: [] };
       for (const [session, rec] of Object.entries(store.sessions)) {
+        if (isReconcilable(rec)) { await reconcileOne(session, rec, out, 'after restart'); continue; }
         if (TERMINAL.has(rec.state)) continue;
         await withLock(session, async () => {
           const snap = await effects.snapshot(session);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -291,4 +291,51 @@ test('an injected shared lock is used and a rejection does not poison later oper
   const out = await tx.request(req({ expectedRevision: 0 }));
   assert.equal(out.ok, true);
   assert.ok(locks >= 2);
+});
+
+test('recovery reconciles a verify-failed record when the target is in fact attached', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', error: 'verification failed', target: { processId: 'p2' } }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  const out = await tx.recover();
+  assert.deepEqual(out.committed.map((x) => x.session), ['task']);
+  assert.equal(tx.view('task').state, 'committed');
+  assert.equal(e.counts().starts, 0);
+});
+
+test('recovery leaves a verify-failed record alone when the target is not attached', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', target: { processId: 'p2' } }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [] }) }, now: () => NOW });
+  await tx.recover();
+  assert.equal(tx.view('task').state, 'failed');
+});
+
+test('verify timeout message tells never-attached from still-booting and warns the switch may have happened', () => {
+  const never = verifyTimeoutReason(false);
+  const booting = verifyTimeoutReason(true);
+  assert.match(never, /no target agent attached/);
+  assert.match(booting, /may still be booting/);
+  for (const m of [never, booting]) assert.match(m, /may have switched anyway/);
+});
+
+test('verify window is configurable within bounds and the message names the real seconds', () => {
+  assert.equal(verifyWindowMs({}), 15000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: '40000' }), 40000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: '5' }), 15000);
+  assert.equal(verifyWindowMs({ GHOSTY_MOVE_VERIFY_MS: 'x' }), 15000);
+  assert.match(verifyTimeoutReason(false, 40000), /within 40 s/);
+});
+
+test('reconcileFailed (retry timer) corrects a recent failed move without a restart, and ignores old ones', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', updatedAt: NOW }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  assert.equal((await tx.reconcileFailed()).length, 1);
+  assert.equal(tx.view('task').state, 'committed');
+  const e2 = rig();
+  seed(e2.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', updatedAt: NOW - 3600000 }));
+  const tx2 = createMoveTransaction({ file: e2.file, effects: { ...e2.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  assert.equal((await tx2.reconcileFailed()).length, 0);
+  assert.equal(tx2.view('task').state, 'failed');
 });

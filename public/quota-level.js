@@ -16,3 +16,8 @@ export const RUNPOD_LOW_USD = 5;
 
 // How much credit is left: red when it is gone, amber under the low mark, green above it.
 export const usdLevel = (v, low) => (v == null ? 'na' : v <= 0 ? 'crit' : v <= low ? 'warn' : 'ok');
+
+// A plan, account or provider is full when one of its windows is at 100% (or the payload says so).
+export const isFull = (a) => !!a?.exhausted || (a?.windows || []).some((w) => w.usedPercent != null && w.usedPercent >= 100);
+// A plan with seats is full only when every seat is: one full seat leaves the others usable.
+export const planFull = (p) => (p?.accounts?.length ? p.accounts.every(isFull) : isFull(p));
