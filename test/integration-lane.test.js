@@ -789,6 +789,22 @@ test('cancel closes a returned request (nothing merged); merged code is refused'
   assert.throws(() => lane.cancel(m.id), /request is merged: only a queued or returned request can be cancelled/);
 });
 
+// owner 2026-12-04: the hold a request already has is never dropped by the manager-free path. A cloud branch comes back for a
+// manager's read; the session asks again with the same branch, and the hold is still there: the second request waits too.
+test('a request that already came back for approval keeps its hold (owner 2026-12-04)', async () => {
+  const w = makeWorld({ name: 'mycodebox' }); w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {} } });
+  const first = await go(lane, { branch: 'lc', external: CLOUD });
+  assert.equal(first.state, 'returned', JSON.stringify(first));
+  assert.equal(first.outcome, 'needs_approval');
+  const before = w.main();
+  w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n# again\n' });   // the session asks again, with a new commit
+  const second = await go(lane, { branch: 'lc' });
+  assert.equal(second.state, 'returned', 'the hold of the first request is kept: the second one waits too');
+  assert.equal(second.outcome, 'needs_approval');
+  assert.equal(w.main(), before, 'nothing merged');
+});
+
 // owner 2026-12-04: a conflict the cheap resolver can settle merges by itself: no manager, no session round trip. The prompt carries
 // the conflicting regions only, and the answer is verified by script before it is staged.
 test('a conflict a cheap model resolves merges without a session round trip (owner 2026-12-04)', async () => {

@@ -1509,7 +1509,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // units are not approvable, and a cloud branch (untrusted code the lane runs on this box) keeps the manager's read.
   // `resolveConflicts`: the lane resolves a conflict itself (conventions, union, list files, then the cheap model), so a conflict is
   // not a floor reason: the merge is tried and the request comes back to its session only if the resolution fails.
-  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || !isCloudRequest(r), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
+  // A request that already came back for approval keeps its hold (owner 2026-12-04: the hold a request already has is never dropped
+  // by the manager-free path). It is the request's own outcome (it was returned for approval) or a sibling of the same branch that is
+  // still waiting: the session asked again with a new commit, and an approval is bound to the commit that was returned.
+  const heldForApproval = (r) => (r?.outcome === 'needs_approval' && !!r?.branchSha) || !!heldReturn(r);
+  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || (!isCloudRequest(r) && !heldForApproval(r)), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
 
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
@@ -1536,7 +1540,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // owner 2026-12-04: an agent's request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges without a
       // manager. It is written down here (the journal, the request record) and the owner is told once, as information: nothing waits on it.
       const touched = (e?.facts?.sensitive || []).filter((s) => APPROVABLE.has(s.why));
-      if (!r.approvedBy && !isCloudRequest(r) && touched.length) {
+      if (!r.approvedBy && !isCloudRequest(r) && !heldForApproval(r) && touched.length) {
         r.selfApproved = { at: iso(), paths: touched.map((s) => s.file), kinds: [...new Set(touched.map((s) => s.why))] };
         persist(r);
       }

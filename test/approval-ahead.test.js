@@ -31,21 +31,24 @@ test('approvalAheadOf reads the branch diff in the worktree; no worktree or a gi
   assert.deepEqual(await approvalAheadOf({ worktree: w.dev, branch: 'infra', target: 'no-such-target' }), []);
 });
 
-test('POST /requests: the first reply carries the approval line, not with --approved-by, not when nothing needs it', async (t) => {
-  const w = makeWorld(); w.branch('feat', { 'a.js': 'x\n' });
+test('POST /requests: the approval line only for a request the lane will still hold (owner 2026-12-04)', async (t) => {
+  const w = makeWorld(); w.branch('feat', { 'a.js': 'x\n' }); w.branch('feat-cloud', { 'b.js': 'x\n' });
   const stateDir = tmp('lane-ahead-'); mkdirSync(join(stateDir, 'leases')); writeFileSync(join(stateDir, 'leases', 'clients.json'), JSON.stringify({ clients: [] }));
   const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({}) } }, notify: () => {}, pollMs: 60_000, sleep: () => new Promise((r) => setTimeout(r, 1)) });
   const asked = [];
-  const routes = createIntegrationRoutes({ lane, stateDir, isLoopback, reporterOk: (x) => x === 'rep', approvalAhead: async (a) => { asked.push(a); return a.branch === 'feat' ? [{ file: 'deploy-live.js', why: 'guard-auth' }] : []; } });
+  const routes = createIntegrationRoutes({ lane, stateDir, isLoopback, reporterOk: (x) => x === 'rep', approvalAhead: async (a) => { asked.push(a); return a.branch.startsWith('feat') ? [{ file: 'deploy-live.js', why: 'guard-auth' }] : []; } });
   const server = http.createServer((req, res) => { routes.handle(req, res).then((ok) => { if (!ok) { res.writeHead(404); res.end(); } }); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
   const post = async (body) => (await fetch(`http://127.0.0.1:${server.address().port}/api/integration/requests?format=kv`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': 'rep' }, body: JSON.stringify(body) })).text();
-  const kv = await post({ repo: 'env-a', branch: 'feat', session: 's1', worktree: w.dev });
-  assert.match(kv, /^approvalAhead=Needs manager approval: it touches deploy-live\.js\. .*integrate request feat --repo env-a --approved-by manager/m);
-  assert.deepEqual([asked[0].worktree, asked[0].branch, asked[0].target], [w.dev, 'feat', 'main']);
-  w.branch('other', { 'b.js': 'x\n' });
-  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'other', session: 's2', worktree: w.dev }), /approvalAhead/);
+  // an agent's own request merges without a manager: the line would send the session to wait for an approval nobody asks for
+  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat', session: 's1', worktree: w.dev }), /approvalAhead/);
+  // a cloud branch keeps the manager's read: the line still fires there
+  const kv = await post({ repo: 'env-a', branch: 'feat-cloud', session: 's1', worktree: w.dev, mac: 'cloud-foo' });
+  assert.match(kv, /^approvalAhead=Needs manager approval: it touches deploy-live\.js\. .*integrate request feat-cloud --repo env-a --approved-by manager/m);
+  assert.deepEqual([asked[0].worktree, asked[0].branch, asked[0].target], [w.dev, 'feat-cloud', 'main']);
+  w.branch('other', { 'c.js': 'x\n' });
+  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'other', session: 's2', worktree: w.dev, mac: 'cloud-bar' }), /approvalAhead/);
   const n = asked.length;
-  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat', session: 's1', worktree: w.dev, approvedBy: 'manager' }), /approvalAhead/);
+  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat-cloud', session: 's1', worktree: w.dev, mac: 'cloud-foo', approvedBy: 'manager' }), /approvalAhead/);
   assert.equal(asked.length, n, 'an approved request is not checked');
 });
