@@ -269,6 +269,7 @@ import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
 import { appendJsonLine } from './jsonl-append.js';
+import { createRulesExecutor, SENDER as RULES_SENDER } from './manager-rules-exec.js';
 import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './send-queue.js';
 import { createManagerEvents, classifyKey, readActions } from './manager-events.js';
 import { createHandoffs } from './handoffs.js';
@@ -1075,7 +1076,36 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent, rulesShadow: process.env.MANAGER_RULES_SHADOW === '1',
+// Rules executor (manager-rules-exec.js, owner 2026-12-04): acts on each new feed line while manager.json `rulesAct` is true, the AI manager paused or not.
+// Sends go through this dashboard's own /api/send (every guard applies), judgements are one `claude -p` each from an empty directory.
+const RULES_SESSION_KIND = /(^|:)(asks|waiting|needs-manager|hold|leftovers|no-progress|ready-to-close|timebox)$/;
+const rulesJudgeDir = join(STATE_DIR, 'rules-judge');
+const rulesDigestFile = join(STATE_DIR, 'rules-digest.json');
+const rulesClaudeBin = existsSync(join(homedir(), '.local', 'bin', 'claude')) ? join(homedir(), '.local', 'bin', 'claude') : 'claude';
+const rulesExec = createRulesExecutor({
+  config: () => readManagerConfig(),
+  appendAction: (rec) => appendJsonLine(join(STATE_DIR, 'manager-actions.jsonl'), rec),
+  send: async (session, text) => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/send/${encodeURIComponent(session)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: text, when: 'idle', by: RULES_SENDER }) });
+    if (!r.ok) throw new Error(`send ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
+  },
+  ownerNotice: ({ title, body }) => alert('manager-rules:digest', { title, body, url: '/', priority: 'default' }, 0),
+  exec: async (args) => { await mkdir(rulesJudgeDir, { recursive: true }); return (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout; },
+  facts: async (rec) => {
+    const raw = String(rec.key || '');
+    const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
+    if (!name || !RULES_SESSION_KIND.test(String(rec.kind || ''))) return {};
+    const remoteOne = name.startsWith('mac:');
+    let mine = false, starter = null;
+    try { mine = !!managerOwned(name); starter = starterOf(name); } catch { /* unknown: treated as the owner's */ }
+    return { sessionGone: remoteOne ? false : !(await sessionExists(name)), managerStarted: mine, ownerChat: remoteOne || (!mine && !starter) };
+  },
+  digestStore: { load: () => JSON.parse(readFileSync(rulesDigestFile, 'utf8')), save: (d) => writeFileSync(rulesDigestFile, JSON.stringify(d)) },
+});
+setInterval(() => { rulesExec.digestTick().catch((e) => console.error('[rules-exec] digest', e.message)); }, 5 * 60 * 1000).unref?.();
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
+  rulesShadow: () => process.env.MANAGER_RULES_SHADOW === '1' || readManagerConfig()?.rulesAct === true,
+  onRecord: (rec) => rulesExec.handle(rec),
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
