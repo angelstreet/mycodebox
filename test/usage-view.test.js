@@ -196,7 +196,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
   assert.match(h, /Token speed/);
   assert.match(h, /uv-gbars/);
-  assert.match(h, /Anthropic/, 'the provider is the series');
+  assert.match(h, /<span>Claude<\/span>/, 'the provider is the series');
   assert.match(h, /90/, 'the average speed of the day');
   assert.match(h, /2 calls/, 'the calls of the day');
   assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
@@ -212,7 +212,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
     [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byModel: { 'claude-opus-5': { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
   } } }), '14d', ui(), []);
   assert.match(noVolume, /Token speed/);
-  assert.match(noVolume, /Anthropic/);
+  assert.match(noVolume, /<span>Claude<\/span>/);
   // a rate is a rate: 1500 tok/s is never shortened to "2k"
   const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
     [day(0)]: { overall: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 }, byModel: { 'claude-opus-5': { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 } } },
@@ -221,7 +221,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   assert.doesNotMatch(fast, /<b>2k<\/b>/, 'a rate is never shortened like a token count');
 });
 
-test('output speed: a model maker we do not name is "Other", with its own pooled speed', () => {
+test('output speed: a vendor/model id is OpenRouter, with its own pooled speed', () => {
   const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
     [day(0)]: { overall: { calls: 2, tokens: 1500, genMs: 2000, avg: 750 }, byModel: {
       'claude-opus-5': { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 },
@@ -229,7 +229,8 @@ test('output speed: a model maker we do not name is "Other", with its own pooled
     } },
   } } });
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
-  assert.match(h, /Other/, 'the unnamed maker is listed as Other');
+  assert.match(h, /OpenRouter/, 'a vendor/model id is listed as OpenRouter');
+  assert.doesNotMatch(h, /Other/);
   assert.match(h, /<b>500<\/b>/, 'and it keeps its own speed, not an empty series');
   assert.match(h, /<b>1000<\/b>/, 'the named provider keeps its own speed');
 });

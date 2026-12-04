@@ -2299,9 +2299,13 @@ between a call's start and its answer keeps the call measured.
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
   stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
-  both share the selected day and its panel. In the speed chart a provider is **who made the model** (`modelMaker`: a
-  `vendor/` prefix, else the model name), never the CLI that ran it: owner 2026-12-03 "why don we see all providers model
-  ued ?" — MiniMax-M3 under Claude Code counts as MiniMax, `nvidia/nemotron-*` as Other. The volume split also offers project and agent.
+  both share the selected day and its panel. In the speed chart the provider view always shows **five providers**, each
+  with its models of the selected day and their speed (owner 2026-12-04: "i dont want to see other we have 5 provider claude
+  codex minimax opencode openrouter and each must show and the models we are using"): **Claude**, **Codex**, **MiniMax**,
+  **OpenCode**, **OpenRouter**, read from the model name (`speedProvider`): `opencode/` and `opencode-go/` = OpenCode,
+  `openrouter/` and any other `vendor/model` id (nvidia/…, qwen/…) = OpenRouter, `claude-*` = Claude, `gpt-*` = Codex,
+  `minimax*` = MiniMax (MiniMax-M3 under Claude Code counts as MiniMax). A provider with no call that day reads "no call";
+  there is no "Other" (a model name with no provider, `unknown`, is left out of the provider view). The volume split also offers project and agent.
 - **The Tokens tab layout** (owner 2026-12-03: "quickly to save space Token volume - badges to select model project agent in same
   line / then put in column both sections overtime and speeed side by side / rename to Token Speed to be coherent with token
   volume / ensure that we cache those info to not reload refresh and fetch all time"): the split badges (provider / model / project /
