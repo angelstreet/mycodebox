@@ -34,13 +34,52 @@ export function accountAt(map, session, ts) {
   return a;
 }
 
-// Fold one scan of the live sessions (sessionId -> account) into the history. A swap appends an entry; a repeat does nothing.
+// The seat a row belongs to, and how sure of it we are (owner 2026-12-04: a seat switched mid-window must not land
+// its rows on the neighbouring seat unnoticed).
+// The history is a sample of what the tailer saw while the session was alive. A seat can only change when the session
+// is restarted on the other account, so an entry recorded with the new process's start (`exact`) says exactly when the
+// rows moved. An entry recorded as a plain sighting says only that the switch happened somewhere before it.
+//   account   the seat the row is counted on (the one in force, as far as the history knows); null when the history
+//             says nothing about the seat at that moment (no sighting yet, or none at all)
+//   uncertain the row falls in a stretch where a switch may have happened either side of it
+//   reason    'unseen' (the row is older than our first sighting of the session) or 'switch' (the seat changed
+//             somewhere inside the stretch)
+export function seatAt(map, session, ts) {
+  const h = map?.[session];
+  if (!h?.length) return { account: null, uncertain: false, reason: 'unknown' };
+  if (ts < h[0].at) return { account: null, uncertain: true, reason: 'unseen' };   // the session ran before we saw it
+  let i = 0;
+  for (let k = 1; k < h.length; k++) { if (h[k].at <= ts) i = k; else break; }
+  const next = h[i + 1];
+  const switched = !!(next && !next.exact);
+  return { account: h[i].account, uncertain: switched, reason: switched ? 'switch' : '' };
+}
+
+// Fold one scan of the live sessions into the history. A swap appends an entry; a repeat does nothing.
+// `seen` is sessionId -> account, or sessionId -> {account, at, exact}: a session file knows when its process started,
+// and that start is the moment the session moved to the seat (the env of a live process never changes), so the entry
+// is marked exact and the rows before it belong to the previous seat for certain.
 export function foldAccounts(map, seen, now) {
   const out = { ...map };
-  for (const [sid, account] of Object.entries(seen)) {
+  for (const [sid, value] of Object.entries(seen)) {
+    const account = typeof value === 'string' ? value : value?.account;
     if (!account) continue;
     const h = out[sid] || [];
-    if (!h.length || h[h.length - 1].account !== account) out[sid] = [...h, { account, at: now }];
+    const last = h[h.length - 1];
+    const at = typeof value === 'string' ? now : (Number(value?.at) || now);
+    const exact = typeof value === 'string' ? false : !!value?.exact;
+    if (h.length && last.account === account) {
+      // The same seat, seen again: nothing moves. But when this time we know the process started before we first
+      // recorded the session, that start is the truth: the rows before it belong to an earlier process whose seat we
+      // never saw, and the rows from it on are this seat for certain.
+      const prev = h[h.length - 2];
+      if (exact && !last.exact && at < last.at && (!prev || at > prev.at)) {
+        out[sid] = [...h.slice(0, -1), { account, at, exact: true }];
+      }
+      continue;
+    }
+    const when = last ? Math.max(at, last.at + 1) : at;   // the history stays ordered: a sighting cannot move the past
+    out[sid] = [...h, { account, at: when, ...(exact && when === at ? { exact: true } : {}) }];
   }
   return out;
 }

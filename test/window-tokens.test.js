@@ -51,7 +51,7 @@ test('sums each plan window, splits Claude per seat, skips rows outside every wi
     row('claude', 'gpt-6-sol', T0, { input: 50 }),                                  // 50 -> codex (a Claude Code session on a gpt model)
     row('claude', 'claude-opus-5-5', T0, { input: 12, cache_read: 8 }, { session: 's1' }),   // 20 -> max
     row('claude', 'claude-sonnet-5-5', T0, { output: 30 }, { session: 's2' }),      // 30 -> team1
-    row('claude', 'claude-opus-5-5', T0, { input: 40 }, { session: 'nobody' }),     // no account: skipped
+    row('claude', 'claude-opus-5-5', T0, { input: 40 }, { session: 'nobody' }),     // no seat: a floor for the seats that could hold it
     row('minimax', 'MiniMax-M3', T0, { input: 99 }),                                // unlimited window: no bucket
     row('claude', 'claude-opus-5-5', T0 - 6 * H, { input: 1000 }, { session: 's1' }),   // outside the 5h window
     row('manager', 'minimax-m3', T0, { input: 500 }),
@@ -66,6 +66,57 @@ test('sums each plan window, splits Claude per seat, skips rows outside every wi
   assert.equal(out.plans.codex.windows.week.partial, true);
   assert.equal(out.plans.codex.windows['5h'].partial, undefined);
   assert.equal(out.plans.codex.windows['5h'].since, T0 - 4 * H);
+  // the measures the sheet compares with each share: fresh work apart from the cache, and the calls
+  assert.equal(out.plans.codex.windows['5h'].fresh, 60);
+  assert.equal(out.plans.codex.windows['5h'].cache, 0);
+  assert.equal(out.plans.codex.windows['5h'].calls, 2);
+  assert.equal(out.plans.claude.accounts.max.windows['5h'].fresh, 12);
+  assert.equal(out.plans.claude.accounts.max.windows['5h'].cache, 8);
+  assert.equal(out.plans.claude.accounts.max.windows['5h'].calls, 1);
+  // the row with no seat is counted on nobody: every seat that could hold it is a floor
+  assert.equal(out.plans.claude.accounts.max.windows['5h'].unattributed, 40);
+  assert.equal(out.plans.claude.accounts.team1.windows['5h'].unattributed, 40);
+});
+
+// A seat switch inside a window: the rows around it must not be counted as if nothing happened (owner 2026-12-04).
+test('a seat switched inside the window: the sum is marked approximate, and the bound is given', () => {
+  const plans = [{ plan: 'claude', windows: [], accounts: [
+    { id: 'team1', windows: [{ name: 'week', resetsAt: (T0 + D) / 1000 }] },
+    { id: 'team2', windows: [{ name: 'week', resetsAt: (T0 + D) / 1000 }] },
+  ] }];
+  // the switch was only noticed at the next sighting: the rows between the two may belong to either seat
+  const map = { s1: [{ account: 'team1', at: T0 - 6 * D }, { account: 'team2', at: T0 - D }] };
+  const records = [
+    row('claude', 'claude-opus-5-5', T0 - 5 * D, { input: 100 }, { session: 's1' }),
+    row('claude', 'claude-opus-5-5', T0 - 2 * D, { input: 200 }, { session: 's1' }),
+  ];
+  const out = windowTokenSums(records, plans, map, { now: T0, backfillDays: 30 });
+  const w = out.plans.claude.accounts.team1.windows.week;
+  assert.equal(w.tokens, 300);
+  assert.equal(w.approx, true);
+  assert.equal(w.approxTokens, 300);
+  assert.equal(out.plans.claude.accounts.team2.windows.week.tokens, 0);
+});
+
+// The switch recorded with the moment it happened (the new process's start): the rows split exactly, no marker.
+test('a switch recorded at the moment it happened splits the rows exactly', () => {
+  const plans = [{ plan: 'claude', windows: [], accounts: [
+    { id: 'team1', windows: [{ name: 'week', resetsAt: (T0 + D) / 1000 }] },
+    { id: 'team2', windows: [{ name: 'week', resetsAt: (T0 + D) / 1000 }] },
+  ] }];
+  const map = { s1: [{ account: 'team1', at: T0 - 6 * D, exact: true }, { account: 'team2', at: T0 - D, exact: true }] };
+  const records = [
+    row('claude', 'claude-opus-5-5', T0 - 5 * D, { input: 100 }, { session: 's1' }),   // team1, before the switch
+    row('claude', 'claude-opus-5-5', T0 - 2 * D, { input: 200 }, { session: 's1' }),   // team1, before the switch
+    row('claude', 'claude-opus-5-5', T0 - 12 * H, { input: 400 }, { session: 's1' }),  // team2, after it
+  ];
+  const out = windowTokenSums(records, plans, map, { now: T0, backfillDays: 30 });
+  const one = out.plans.claude.accounts.team1.windows.week;
+  const two = out.plans.claude.accounts.team2.windows.week;
+  assert.equal(one.tokens, 300);
+  assert.equal(two.tokens, 400);
+  assert.equal(one.approx, undefined);
+  assert.equal(two.approx, undefined);
 });
 
 test('the quota snapshot is read as plans, and a missing or broken file is null', async () => {
