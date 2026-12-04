@@ -670,7 +670,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // The AI approver (owner 2026-12-04, ai-approver.js): aiApproverSteps() -> [{ name, model, ask(prompt) -> { ok, text } }] in the order
   // tried (server.js: manager.json aiApprover.chain, default Opus, Codex, MiniMax, OpenCode DeepSeek); aiApproverMode() -> 'on' | 'off'.
   // Absent = no AI approver (a test injects its steps; a test never calls a model). It acts only while managerAvailable() is false.
-  aiApproverSteps = null, aiApproverMode = () => 'on',
+  aiApproverSteps = null, aiApproverMode = () => 'on', aiInfraRetryMs = 15 * 60e3,   // no reviewer could run: the read is tried again after this
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [],
@@ -860,6 +860,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       transition(x, 'cancelled', { outcome: 'superseded', supersededBy: r.id,
         reason: `closed by the lane: its commit ${x.branchSha.slice(0, 12)} is in ${r.target} through ${r.id}; nothing left to approve or request` });
       log('superseded: closed', x.id, '->', r.id);
+      // the owner was asked about this commit (an AI review that failed, an expired hold): say once it no longer needs them
+      if (x.ownerEscalated) try { ownerItem?.({ key: `lane:owner-moot:${x.id}`, title: `${x.repo}: ${x.branch} no longer needs you: merged through ${r.id}`,
+        body: `The earlier item about ${x.id} (commit ${x.branchSha.slice(0, 12)}) is answered: that commit is in ${r.target} through ${r.id}${r.approvedBy ? `, approved by ${r.approvedBy}` : ''}. Nothing to do.`,
+        priority: 'default', url: '/?integration=1', session: x.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
     }
   }
   const writeRequest = createRequestWriter(file);
@@ -1007,13 +1011,19 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // secrets, other migrations, sudoers and units return the request as an evaluation failure, never as an approval ask.
   const aiBusy = new Set();   // request ids the chain is reading now
   const aiJobs = new Set();   // their promises
+  // Every reviewer failed to run (no answer: a missing CLI, a usage limit, a timeout) and none refused (owner 2026-12-04, via the session's
+  // starter): an infrastructure failure, not a code refusal. The read is tried again AI_INFRA_TRIES times, aiInfraRetryMs apart, before
+  // the owner gets it (said as an infrastructure failure). Any real refusal still goes to the owner at once.
+  const AI_INFRA_TRIES = 3, AI_INFRA_STOP = 'ai review: no reviewer could run, retrying';
+  const noneRan = (tried) => tried.length > 0 && tried.every((t) => !t.pass && t.ran === false);
+  const infraDue = (r) => r.realert?.stop === AI_INFRA_STOP && r.aiInfra?.sha === r.branchSha && now() >= (Date.parse(r.aiInfra.next) || 0);
   const aiOn = () => { if (!aiApproverSteps) return false; let m; try { m = aiApproverMode(); } catch { m = 'on'; } return m !== 'off'; };
   const managerDown = async () => !!managerAvailable && Promise.resolve().then(() => managerAvailable()).then((v) => v === false, () => false);
   // A hold the chain may read: the latest request of its branch, returned for an infra approval only, asked by this code, not yet read
   // at this commit. An ask already expired to the owner is read too (the owner item stays; a pass makes it moot).
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
     && Array.isArray(r.infraPaths) && r.infraPaths.length > 0 && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
-    && (!r.realert?.stop || r.realert.stop === 'expired to owner') && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
+    && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r)) && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // The chain reads one commit's diff against the target. -> { files, tried, passed } | null (diff unreadable now, or the lane stopped)
   async function aiRead(r, c, sha, reason) {
@@ -1035,11 +1045,28 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
       if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
       const v = cloudVerdict(a, { truncated, files });
-      tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ...(v.summary ? { summary: v.summary } : {}) });
+      tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ran: !!a?.ok, ...(v.summary ? { summary: v.summary } : {}) });
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
     }
     return { files, tried, passed };
+  }
+  const infraTitle = (r) => `${r.repo}: ${r.branch} needs you: no AI reviewer could run (an infrastructure failure, not a code refusal)`;
+  const infraBody = (r) => ` No reviewer read the diff: none could run${r.aiInfra?.tries ? ` in ${r.aiInfra.tries} tries ${Math.round(aiInfraRetryMs / 60e3)} min apart` : ''} (missing CLI, usage limit or no answer, below). Fix the reviewers, or read the diff yourself.`;
+  // No reviewer could run at this commit: -> true while a later try is due (state kept, journalled, nothing sent), false once the tries
+  // are spent (the caller sends the owner item, worded as an infrastructure failure).
+  function infraRetry(r, c, sha, tried, question) {
+    const tries = (r.aiInfra?.sha === sha ? r.aiInfra.tries || 0 : 0) + 1;
+    const last = tries >= AI_INFRA_TRIES;
+    r.aiInfra = { sha, tries, next: last ? null : new Date(now() + aiInfraRetryMs).toISOString(), at: iso(), why: tried.map((t) => `${t.name}: ${t.why}`) };
+    if (!last) r.realert = { ...(r.realert || { n: 0 }), stop: AI_INFRA_STOP, at: iso() };
+    persist(r);
+    jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}-try${tries}`, kind: 'ai_approval', ts: iso(), question: `${question} (try ${tries} of ${AI_INFRA_TRIES})`,
+      chosen: last ? 'owner' : 'retry', rationale: `no reviewer could run (infrastructure, not a refusal): ${tried.map((t) => `${t.name}: ${t.why}`).join('; ')}`,
+      evidence: [`sha: ${sha}`, ...tried.map((t) => `${t.name}: ${t.why}`)], actor: { role: 'ai-approver', runtime: null, model: null }, confidence: null, rollback: 'nothing merged',
+      sha, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+    log(`ai approver ${r.id}: no reviewer could run (try ${tries} of ${AI_INFRA_TRIES})${last ? ': to the owner' : ''}`);
+    return !last;
   }
   const reviewLines = (tried) => tried.map((t) => `- ${t.name}${t.model ? ` (${t.model})` : ''}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n') || '- none configured';
   // -> the queued request ({ id, ... }) on a pass, else null
@@ -1047,7 +1074,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (stopped || !aiEligible(r)) return null;
     aiBusy.add(r.id);
     try {
-      if (!(await managerDown())) return null;   // a manager can answer: its approval, as before
+      const retry = r.aiInfra?.sha === r.branchSha;   // a retry after no reviewer could run: the realert is stopped, no manager is asked
+      if (!retry && !(await managerDown())) return null;   // a manager can answer: its approval, as before
       const stop = await realertStop(r).catch(() => undefined);
       if (stop === undefined || r.state !== 'returned') return null;   // cannot tell now: next round
       if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return null; }
@@ -1058,6 +1086,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       if (!read) return null;   // the diff cannot be read now, or the lane stopped: next round
       const { files, tried, passed } = read;
       if (r.branchSha !== sha || r.state !== 'returned') return null;
+      if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available?`)) return null;
       r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, steps: tried, at: iso() };
       persist(r);
       jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available? (${String(r.reason || '').slice(0, 200)})`,
@@ -1079,8 +1108,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       const first = !r.ownerEscalated;
       r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: Math.round((now() - (Date.parse(r.askedAt) || now())) / 60e3), sha };
       persist(r);
-      try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: no AI reviewer passed it and no manager is available`,
-        body: `${String(r.reason || '').slice(0, 300)}. Commit ${sha.slice(0, 12)}. Reviewers:\n${tried.map((t) => `- ${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n') || '- none configured'}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
+      const infra = noneRan(tried);
+      try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: infra ? infraTitle(r) : `${r.repo}: ${r.branch} needs you: no AI reviewer passed it and no manager is available`,
+        body: `${String(r.reason || '').slice(0, 300)}. Commit ${sha.slice(0, 12)}.${infra ? infraBody(r) : ''} Reviewers:\n${tried.map((t) => `- ${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n') || '- none configured'}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
         priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
       if (first) emit(r, { kind: 'owner_needed', final: false, reason: 'no AI reviewer passed the approval hold' });
       return null;
@@ -1704,6 +1734,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (stopped) throw new Ret('lane stopped');
     if (!read.x) throw new Ret('AI review: the diff could not be read; request it again', read.tail);
     const { files, tried, passed } = read.x;
+    if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Merge the agent's own ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}?`)) {
+      r.askedAt = iso(); persist(r);
+      throw new Ret(`AI review: no reviewer could run (${tried.map((t) => `${t.name}: ${t.why}`).join('; ')}); the lane reads it again in ${Math.round(aiInfraRetryMs / 60e3)} min`, reviewLines(tried),
+        { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiRetry: { tries: r.aiInfra.tries, of: AI_INFRA_TRIES, mins: Math.round(aiInfraRetryMs / 60e3) } });
+    }
     r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, model: passed?.model || null, steps: tried, at: iso(), gate: true };
     jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Merge the agent's own ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}? (${reason.slice(0, 300)})`,
       chosen: passed ? 'approve' : 'owner', rationale: passed ? `${passed.name} (${passed.model || 'default model'}) passed it${tried.length > 1 ? ` after ${tried.slice(0, -1).map((t) => `${t.name}: ${t.why}`).join('; ')}` : ''}` : `every reviewer failed: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
@@ -1721,8 +1756,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: 0, sha };
     r.askedAt = iso();
     persist(r);
-    try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: no AI reviewer passed the agent's change`,
-      body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged. Reviewers:\n${reviewLines(tried)}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
+    const infra = noneRan(tried);
+    try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: infra ? infraTitle(r) : `${r.repo}: ${r.branch} needs you: no AI reviewer passed the agent's change`,
+      body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged.${infra ? infraBody(r) : ''} Reviewers:\n${reviewLines(tried)}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
     throw new Ret(`no AI reviewer passed it: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`, reviewLines(tried),
       { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiRefused: tried.map((t) => ({ name: t.name, why: t.why, ...(t.summary ? { summary: t.summary } : {}) })) });

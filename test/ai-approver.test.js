@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER, withBinDir } from '../ai-approver.js';
+import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER, withBinDir, approverRuntimes } from '../ai-approver.js';
 import { approvalNextText } from '../integration-notify.js';
 
 test('chain order: default Opus, Codex, MiniMax, OpenCode DeepSeek; manager.json may reorder or drop, unknown names ignored', () => {
@@ -31,4 +31,12 @@ test('withBinDir: the runtimes\' ~/.local/bin goes on a service PATH that lacks 
   assert.equal(withBinDir(has), has);
   assert.equal(withBinDir({ HOME: '/h', MYCODEBOX_BIN_DIR: '/opt/b', PATH: '/bin' }).PATH, '/opt/b:/bin');
   assert.equal(withBinDir({ HOME: '/h' }).PATH, '/h/.local/bin');
+});
+
+test('approverRuntimes: says which reviewers can start, from ~/.local/bin or a *_BIN override, with no model call', () => {
+  const have = new Set(['/home/u/.local/bin/claude', '/opt/mc']);
+  const rt = approverRuntimes({ env: { HOME: '/home/u', PATH: '/usr/bin', MCODE_BIN: '/opt/mc' }, canRun: (f) => have.has(f) });
+  assert.deepEqual(rt.map((x) => [x.name, x.ok]), [['opus', true], ['codex', false], ['minimax', true], ['opencode-deepseek', false]]);
+  assert.equal(rt[0].bin, '/home/u/.local/bin/claude'); assert.equal(rt[1].cmd, 'codex');
+  assert.deepEqual(approverRuntimes({ names: ['codex'], env: { HOME: '/h', PATH: '' }, canRun: () => false }).map((x) => x.ok), [false]);
 });

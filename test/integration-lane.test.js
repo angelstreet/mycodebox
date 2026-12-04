@@ -1026,4 +1026,49 @@ test('AI review gate: every reviewer refuses -> owner item with their reasons, n
   const m = await lane.wait(out.id, 30000);
   assert.equal(m.state, 'merged', JSON.stringify(m));
   assert.equal(calls.length, 4, 'an owner approval is not read again');
+  // the owner's earlier item is answered: one note says it no longer needs them
+  for (let i = 0; i < 50 && owner.length < 2; i++) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(owner.length, 2, JSON.stringify(owner.map((o) => o.key)));
+  assert.equal(owner[1].key, `lane:owner-moot:${r.id}`); assert.match(owner[1].title, /no longer needs you: merged through/);
+});
+
+// owner 2026-12-04 (via the starter): no reviewer could run is an infrastructure failure: bounded retry, then the owner, said as such.
+test('AI review gate: no reviewer could run -> retried 3 times, then an owner item naming an infrastructure failure, nothing merged', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('mp', { 'merge-policy.js': '// a comment\n' });
+  const calls = [], owner = [], journal = [];
+  // managerAvailable true: a retry does not wait for a manager (the gate never asked one)
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => true, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiInfraRetryMs: 0, aiApproverSteps: () => aiChain({}, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'mp', session: 'agent1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r)); assert.equal(r.outcome, 'needs_approval');
+  assert.equal(owner.length, 0, 'no owner item on the first infrastructure failure');
+  assert.match(approvalNextText(r), /No AI reviewer could run \(try 1 of 3/); assert.match(approvalNextText(r), /STATUS: waiting: approval of mp/);
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(owner.length, 0, 'try 2: still no owner item'); assert.equal(calls.length, 8);
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 12, 'three reads in all');
+  assert.equal(owner.length, 1);
+  assert.match(owner[0].title, /no AI reviewer could run \(an infrastructure failure, not a code refusal\)/);
+  assert.match(owner[0].body, /in 3 tries/); assert.match(owner[0].body, /opus: no answer/);
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 12, 'no fourth read'); assert.equal(owner.length, 1);
+  assert.equal(w.main(), before, 'nothing merged');
+  assert.deepEqual(journal.filter((x) => x.kind === 'ai_approval' && /try \d of 3/.test(x.question)).map((x) => x.chosen), ['retry', 'retry', 'owner']);
+});
+
+test('AI review gate: a reviewer back on the retry passes it and it merges, no owner item', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('mp', { 'merge-policy.js': '// a comment\n' });
+  const calls = [], owner = [], answers = {};
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), aiInfraRetryMs: 0, aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const r = await go(lane, { branch: 'mp', session: 'agent1' });
+  assert.equal(r.state, 'returned');
+  answers.opus = { ok: true, text: PASS };
+  await lane.realertApprovals(); await lane.aiIdle();
+  const next = lane.list().find((x) => x.seq > r.seq && x.branch === 'mp');
+  assert.ok(next, 'queued again'); assert.equal(next.approvedBy, 'ai-review:opus');
+  const m = await lane.wait(next.id, 30000);
+  assert.equal(m.state, 'merged', JSON.stringify(m));
+  assert.equal(owner.length, 0, 'never escalated, so no item and no moot note');
 });
