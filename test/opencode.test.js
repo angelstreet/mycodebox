@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 import { launchArgs, startModel, OPENCODE_MODELS, DEFAULT_MODELS } from '../new-session.js';
 import { launchConfig, hasBypass } from '../launch-config.js';
-import { opencodeConfig, opencodeModel } from '../opencode-config.js';
+import { opencodeConfig, opencodeModel, OPENCODE_INSTRUCTIONS } from '../opencode-config.js';
 import { mentionAsPath } from '../send-verify.js';
 import { agentFromArgs, interactiveAgentOf, scriptBusyOf, shouldRefuse } from '../api-extras.js';
 import { typedDraft, promptDraft } from '../send-journal.js';
@@ -55,6 +55,14 @@ test('a shell session of the owner picks its own model: the same config without 
   assert.deepEqual(cfg.enabled_providers, ['opencode-go', 'opencode']);
   assert.equal(cfg.model, 'opencode-go/deepseek-v4.1-flash');
   assert.equal(cfg.permission, 'allow');
+});
+
+test('every OpenCode session, dashboard or shell, loads the answer-size rule on every turn from an absolute path', () => {
+  for (const cfg of [opencodeConfig(), opencodeConfig(OPENCODE_MODELS, { whitelist: false })]) {
+    assert.deepEqual(cfg.instructions, [OPENCODE_INSTRUCTIONS]);
+  }
+  assert.ok(OPENCODE_INSTRUCTIONS.startsWith('/'), 'the session runs in another repo: a relative path would miss');
+  assert.match(readFileSync(OPENCODE_INSTRUCTIONS, 'utf8'), /Answer at the size of the question/);
 });
 
 test('the launch line carries a listed model and the prompt file, never a key; another model is refused', () => {
