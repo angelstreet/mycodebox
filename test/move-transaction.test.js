@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
+import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -338,4 +338,40 @@ test('reconcileFailed (retry timer) corrects a recent failed move without a rest
   const tx2 = createMoveTransaction({ file: e2.file, effects: { ...e2.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
   assert.equal((await tx2.reconcileFailed()).length, 0);
   assert.equal(tx2.view('task').state, 'failed');
+});
+
+// suggestion 1: the unifiedVerify loop is tested through verifyTarget (server.js cannot be imported).
+function clockRig() {
+  let t = 0;
+  return { now: () => t, sleep: async (ms) => { t += ms; } };
+}
+const argOf = (args, f) => (new RegExp(`${f}\\s+(\\S+)`).exec(args || '') || [])[1] || null;
+
+test('verifyTarget: never attached gives the never-attached message after the window', async () => {
+  const r = await verifyTarget({ name: 's', target: { account: 'b' }, look: async () => null, arg: argOf, windowMs: 15000, ...clockRig() });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /no target agent attached within 15 s/);
+  assert.match(r.reason, /may have switched anyway/);
+});
+
+test('verifyTarget: a process seen but not matching extends the window once and says booting', async () => {
+  const c = clockRig();
+  const r = await verifyTarget({ name: 's', target: { account: 'b' }, look: async () => ({ processId: 1, account: 'a', args: '' }), arg: argOf, windowMs: 15000, ...c });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /started but was not confirmed.*within 30 s.*may still be booting/);
+  assert.ok(c.now() >= 30000);
+});
+
+test('verifyTarget: a slow boot that matches inside the extension succeeds', async () => {
+  const c = clockRig();
+  const look = async () => (c.now() < 20000 ? { processId: 1, account: 'a', args: '' } : { processId: 2, account: 'b', args: '--model m --effort high' });
+  const r = await verifyTarget({ name: 's', target: { account: 'b', model: 'm', effort: 'high' }, look, arg: argOf, windowMs: 15000, ...c });
+  assert.equal(r.ok, true);
+  assert.equal(r.processId, 2);
+  assert.equal(r.model, 'm');
+});
+
+test('verifyTarget: wrong model does not match', async () => {
+  const r = await verifyTarget({ name: 's', target: { model: 'x' }, look: async () => ({ processId: 1, account: 'a', args: '--model y' }), arg: argOf, windowMs: 2000, ...clockRig() });
+  assert.equal(r.ok, false);
 });
