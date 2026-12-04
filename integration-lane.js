@@ -18,7 +18,7 @@ import { readRequests, createRequestWriter, compactRequests } from './integratio
 import { startDetached, waitDetached } from './lane-detached-run.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
+import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, migrationReasons, APPROVABLE, sensitivePath, CRITICAL_PATHS_FILE, parseCriticalPaths, criticalTouched } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
@@ -340,6 +340,7 @@ export function validateConfig(raw) {
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
       ...(c.docsSide === false ? { docsSide: false } : {}),
+      ...(c.criticalGate === false ? { criticalGate: false } : {}),   // owner 2026-12-04: turns the critical-paths gate off for this repo
       ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
       ...(['stacked', 'target', 'off'].includes(c.uiReviewWhileQueued) ? { uiReviewWhileQueued: c.uiReviewWhileQueued } : {}),
       ...(['priority', 'off'].includes(c.uiReviewLockOrder) ? { uiReviewLockOrder: c.uiReviewLockOrder } : {}),
@@ -970,6 +971,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   }
   async function realertOne(r) {
     if (!unanswered(r) || aiBusy.has(r.id)) return;   // the AI approver is reading it: no reminder, no expiry meanwhile
+    if ((r.criticalPaths || []).length) return;   // only the owner opens it and was told when it was held: no manager reminder
     const t = now();
     const asked = Date.parse(r.askedAt) || 0;
     const n = r.realert?.n || 0;
@@ -1620,6 +1622,30 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
       item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)} --note <report path>` } };
   }
+  // Critical paths (owner 2026-12-04, merge-policy.js CRITICAL_PATHS_FILE): a change to a file that can stop the stream, the
+  // thumbnails, the archive or the script runs is held for the OWNER's tap on this exact commit. Read from the target ref; a repo
+  // without the file has no gate. `c.criticalGate: false` turns it off for a repo. A revert is never held: undoing a bad critical
+  // change must not wait. The owner is told once per commit (dashboard + push); the manager gets the item for information only.
+  async function criticalAsk(r, c) {
+    if (c.criticalGate === false || r.revertOf) return null;
+    const lf = await G(r, c, ['show', `${c.remote}/${c.target}:${CRITICAL_PATHS_FILE}`]);
+    if (lf.ok === false || (lf.code ?? 0) !== 0 || !String(lf.out || '').trim()) return null;
+    const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+    const { touched } = criticalTouched({ files: String(nm.out || '').split('\n').filter(Boolean), list: parseCriticalPaths(lf.out) });
+    if (!touched.length || (r.ownerApproval && r.ownerApproval.sha === r.branchSha)) return null;
+    const stat = await diffStat(r, c);
+    const sha12 = String(r.branchSha).slice(0, 12);
+    const reason = `needs owner approval: touches critical paths (stream, thumbnails, archive or script runs; ${CRITICAL_PATHS_FILE}): ${touched.join(', ')}`;
+    const key = `lane:critical-paths:${r.id}:${sha12}`;
+    if (r.criticalTold !== r.branchSha) {
+      r.criticalTold = r.branchSha;
+      try { ownerItem?.({ key, title: `${r.repo}: ${r.branch} changes critical files: your approval is needed`, priority: 'high', url: '/?integration=1', session: r.session || undefined,
+        body: `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nApprove on the dashboard (Integration), for commit ${sha12} only.` }); } catch (e) { log('owner item failed', e?.message); }
+    }
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', criticalPaths: touched, reasons: [reason] },
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: touched, diffStat: stat, ownerOnly: true,
+        text: `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nOnly the owner approves a critical-path change: Approve on the dashboard (Integration), for commit ${sha12} only. --approved-by manager does not cover it; do not request it again.` } };
+  }
   // Duplicate task numbers (owner 2026-12-03): a branch that adds docs/tasks/TASK-<n>-*.md next to another file with that n is returned.
   async function duplicateTaskNumberReason(r, c) {
     const add = await G(r, c, ['diff', '--name-only', '--diff-filter=A', `${c.remote}/${c.target}...${r.branchSha}`, '--', `${TASK_DIR}/`]);
@@ -1703,6 +1729,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
       return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
+    const crit = ev.ok ? await criticalAsk(r, c) : null;   // before the AI read: no model is paid for a commit only the owner opens
+    if (crit) throw askReturn(crit);
     if (ev.ok) await aiGate(r, c);
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);

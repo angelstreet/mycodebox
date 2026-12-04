@@ -127,6 +127,8 @@ export function reviewCannotEvent(r) {
 export const approvalNextText = (n) => approvalNext(n);
 function approvalNext(n) {
   // suggestion 2: a destructive migration waits on the owner's tap; a manager approval does not cover it
+  // owner 2026-12-04: a critical-path change (stream, thumbnails, archive, script runs) waits on the owner's tap too
+  if (Array.isArray(n.criticalPaths) && n.criticalPaths.length) return `Only the owner approves a change to critical files (${n.criticalPaths.slice(0, 5).join(', ')}${n.criticalPaths.length > 5 ? ', ...' : ''}), on the dashboard (Integration), for this commit only; --approved-by manager does not cover it. Do not request it again: once approved it is queued by itself. A new commit needs a new approval.`;
   if (Array.isArray(n.destructiveMigrations) && n.destructiveMigrations.length) return `Only the owner approves a destructive migration, on the dashboard (Integration), for this commit only; --approved-by manager does not cover it. Do not request it again: once approved it is queued by itself. To merge without the owner, make the migration additive.`;
   // owner 2026-12-04: an agent's own change to an approvable path that no AI reviewer passed: the owner has it, the session may fix it
   // no reviewer could run (an infrastructure failure): the lane reads it again itself; nothing to fix or ask

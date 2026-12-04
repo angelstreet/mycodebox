@@ -909,6 +909,15 @@ export const matchesFingerprintPath = (f, list) => list.some((g) => (g.endsWith(
 export const reportCandidates = (files, note) => [...new Set([...(files || []).filter((f) => f.startsWith(FINGERPRINT_REPORT_DIR) && isDocFile(f)), ...[...String(note || '').matchAll(/(?:^|[\s"'(])((?:\S*\/)?docs\/agent\/navigation\/retest-reports\/[^\s"')]+\.md)/g)].map((m) => m[1])])];
 // Verdict of a retest report (owner 2026-11-22): the first line within the first 15 lines that contains **PASS** or **FAIL** (the tool writes a title or YAML frontmatter first); '' when none.
 export const reportVerdict = (text) => String(text || '').split('\n').slice(0, 15).find((l) => /\*\*(PASS|FAIL)\*\*/.test(l)) || '';
+// Critical paths (owner 2026-12-04): files whose fault stops the live stream, the thumbnails, the video archive or every script
+// run (FFmpeg capture, monitor, archiver, stream routes, script executors, host units). The list lives in the repo and is read
+// from the TARGET ref, so a branch cannot loosen it for itself. A change to one is held until the OWNER approves that exact
+// commit on the dashboard: a manager --approved-by, an agent's self-approval and the AI approver never open it. Same format as
+// the fingerprint list (path, dir/, glob; `::symbol` widens to the file). No list on the target: no gate (nothing to guess).
+export const CRITICAL_PATHS_FILE = 'scripts/review/critical_paths.txt';
+export const parseCriticalPaths = parseFingerprintPaths;
+// -> { touched: [files] }. Docs (isDocFile) never count.
+export const criticalTouched = ({ files, list }) => ({ touched: (list || []).length ? (files || []).filter((f) => !isDocFile(f) && matchesFingerprintPath(f, list)) : [] });
 // `reportVerdicts` (optional): { <path>: verdict line (reportVerdict) }. When given, only a report whose verdict line has **PASS** counts (a FAIL first, or no verdict, never unlocks the gate).
 export function fingerprintGate({ files, list, approvedBy, note, reportVerdicts }) {
   const touched = (files || []).filter((f) => !isDocFile(f) && matchesFingerprintPath(f, list));
