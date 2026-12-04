@@ -17,6 +17,7 @@ test('wakes that find nothing are dropped', () => {
 test('answers and suggestions are relayed by code', () => {
   assert.deepEqual(d({ kind: 'owner-answer' }, { ownerAnswer: { session: 's1' } }).action, { type: 'send', to: 's1', what: 'owner-answer' });
   assert.equal(d({ kind: 'integration', state: 'merged' }).route, 'drop');
+  assert.equal(d({ kind: 'external-result', title: 'External result int-1: returned (mac)' }).rule, 'external-result', 'a Mac lane result is not dropped');
   assert.equal(d({ kind: 'suggestion-triaged' }, { triage: { verdict: 'yes', session: 's1', builder: 'b1' } }).action.to, 'b1');
   assert.equal(d({ kind: 'suggestion-triaged' }, { triage: { verdict: 'no', session: 's1', builder: 'b1' } }).action.to, 's1');
 });
