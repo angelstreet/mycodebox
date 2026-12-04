@@ -36,6 +36,8 @@ export function defaults(env = process.env) {
     claudeFile: env.CLAUDE_RATE_LIMITS_FILE || join(stateDir, 'claude-rate-limits.json'),
     opencodeAuthFile: env.OPENCODE_AUTH_FILE || join(home, '.local/share/opencode/auth.json'),
     opencodeFile: env.OPENCODE_RATE_LIMITS_FILE || join(stateDir, 'opencode-rate-limits.json'),
+    // The poll's own windows, for the usage tailer: it sums the ledger's tokens inside each one (usage/window-tokens.js).
+    windowsFile: env.QUOTA_WINDOWS_FILE || join(stateDir, 'quota-windows.json'),
     fetch: (...a) => fetch(...a),
     now: () => Date.now(),
   };
@@ -327,13 +329,37 @@ export function createQuotaAlerts(alert) {
   };
 }
 
-export function createQuota({ cfg = defaults(), alert = () => {}, onChange = () => {} } = {}) {
+// The windows of this poll, as the usage tailer needs them to sum the ledger's tokens per window (usage/window-tokens.js):
+// what a plan is (accounts too), each window's name, its reset and its reported length. No emails, prices or sources.
+// Best-effort like the MiniMax snapshot: a failed write never disturbs the poll.
+async function writeWindowsSnapshot(file, plans) {
+  if (!file) return;
+  const win = (w) => ({ name: w.name, usedPercent: w.usedPercent, resetsAt: w.resetsAt ?? null, minutes: w.minutes ?? null, unlimited: !!w.unlimited, ...(w.expired ? { expired: true } : {}) });
+  const body = plans.map((p) => ({
+    plan: p.plan,
+    windows: (p.windows || []).map(win),
+    ...(p.accounts?.length ? { accounts: p.accounts.map((a) => ({ id: a.id, windows: (a.windows || []).map(win) })) } : {}),
+  }));
+  const tmp = `${file}.tmp.${process.pid}`;
+  try {
+    await fs.mkdir(dirname(file), { recursive: true });
+    await fs.writeFile(tmp, JSON.stringify({ at: Date.now(), plans: body }));
+    await fs.rename(tmp, file);
+  } catch { await fs.rm(tmp, { force: true }).catch(() => {}); }
+}
+
+export function createQuota({ cfg = defaults(), alert = () => {}, onChange = () => {}, readTokens = null } = {}) {
   let value = { at: 0, plans: [] };
   const alerts = createQuotaAlerts(alert);
   async function poll() {
     const now = cfg.now();
     const plans = await Promise.all([readCodex(cfg, now), readClaude(cfg, now), readOpenCode(cfg, now), readMinimax(cfg, now)]);
-    value = { at: now, plans };
+    await writeWindowsSnapshot(cfg.windowsFile, plans);
+    // The tokens burned in those windows, from the usage tailer's summary. A failed read keeps the last value; no
+    // reading yet simply leaves the field out (the sheet then shows the percentage alone).
+    let tokens = value.tokens ?? null;
+    if (readTokens) { try { tokens = await readTokens(); } catch { /* keep the last */ } }
+    value = { at: now, plans, ...(tokens ? { tokens } : {}) };
     alerts.check(plans);
     onChange(value);
     return value;

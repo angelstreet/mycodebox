@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quotaSheetHtml, esc, usd, when, rel } from '../public/quota-sheet.js';
+import { quotaSheetHtml, esc, usd, when, rel, tokText } from '../public/quota-sheet.js';
 
 const NOW = Date.UTC(2026, 11, 3, 3, 0, 0);
 const quota = { plans: [
@@ -45,9 +45,34 @@ test('keeps table data and provider names regular weight', () => {
 
 test('keeps percentage and reset together without a visualization bar', () => {
   const html = quotaSheetHtml({ quota, now: NOW });
-  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-reset"[^>]*>resets [^<]+<\/span><\/div>/);
+  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-meta"><span class="qst-reset"[^>]*>resets [^<]+<\/span><\/span><\/div>/);
   assert.doesNotMatch(html, /class="qst-bar"/);
   assert.match(html, /class="qst-quota na">—<\/td>/);
+});
+
+test('shows the tokens our ledger recorded in each window, per plan and per Claude seat', () => {
+  const q = { ...quota, tokens: { plans: {
+    codex: { windows: { week: { tokens: 316_600_000 } } },
+    claude: { accounts: {
+      max: { windows: { '5h': { tokens: 63_900_000, since: NOW - 3600000 } } },
+      team2: { windows: { week: { tokens: 1_200_000_000, partial: true } } },
+    } },
+  } } };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const body = html.split('<tbody>')[1] || '';
+  const row = (name) => body.split('<tr>').find((s) => s.includes(`>${name}<`)) || '';
+  assert.match(row('ChatGPT Plus'), /class="qst-tok"[^>]*>317M tok<\/span>/);
+  assert.match(row('Claude Max'), /class="qst-tok"[^>]*>63\.9M tok<\/span>/);
+  assert.match(row('Claude Max'), /title="63,900,000 tokens recorded in this window since [^"]+"/);
+  assert.match(row('Claude Team 2'), /class="qst-tok"[^>]*>≥1\.2B tok<\/span>/);
+  assert.doesNotMatch(row('Claude Team 1'), /qst-tok/);   // no count for that seat's window
+});
+
+test('a token count alone never invents a plan cap', () => {
+  const html = quotaSheetHtml({ quota: { ...quota, tokens: { plans: { codex: { windows: { week: { tokens: 42_000_000 } } } } } }, now: NOW });
+  assert.match(html, /42\.0M tok/);
+  assert.match(html, /the plan reports a share, not a token cap/);
+  assert.doesNotMatch(html, /cap of 42M|max 42M/i);
 });
 
 test('RunPod shows only balance and OpenRouter shows balance plus spent', () => {
@@ -70,6 +95,11 @@ test('escapes account labels and preserves unknown windows', () => {
 test('helpers remain stable', () => {
   assert.equal(esc('<a "x">'), '&lt;a &quot;x&quot;&gt;');
   assert.equal(usd(2.43), '$2.43');
+  assert.equal(tokText(38_900_000), '38.9M tok');
+  assert.equal(tokText(5_842_000_000), '5.8B tok');
+  assert.equal(tokText(950), '950 tok');
+  assert.equal(tokText(0), '0 tok');
+  assert.equal(tokText(null), '');
   assert.equal(when(NOW), `Thu 3 Dec ${String(new Date(NOW).getHours()).padStart(2, '0')}:00`);   // when() reads the host's timezone
   assert.equal(rel(NOW + 2 * 86400000 + 21 * 3600000, NOW), '2d 21h');
 });

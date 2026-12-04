@@ -23,6 +23,7 @@ import { buildScorecard, langfuseScoreEvents, scorecardTraceId, foldRuns } from 
 import { createLoopScanner } from './loops.js';
 import { createRoundTripScanner } from './tool-round-trips.js';
 import { buildWaste, burnVsLimit, wasteLine, readLimits, foldAccounts } from './waste.js';
+import { windowTokenSums, readQuotaPlans } from './window-tokens.js';
 import { buildSpeed, appendSpeedLog, speedLogRecord } from './speed.js';
 import { accountOfPid } from '../claude-accounts.js';
 import { writerStamp } from './code-version.js';
@@ -52,6 +53,9 @@ export function defaults(env = process.env) {
     offsetsFile: join(stateDir, 'usage-offsets.json'),
     ledgerFile: join(stateDir, 'usage-ledger.jsonl'),
     summaryFile: join(stateDir, 'usage-summary.json'),
+    // The quota poll's snapshot of the plan windows (quota.js): the tokens burned inside each window are summed from
+    // the ledger's records below, and ride in the summary as `windowTokens` for the quota sheet.
+    quotaWindowsFile: join(stateDir, 'quota-windows.json'),
     speedLogFile: join(stateDir, 'usage-speed.jsonl'),   // one line per summary write: the output-speed history (per provider and model)
     accountsFile: join(stateDir, 'session-accounts.json'),   // sessionId -> [{account, at}]: which Claude account a session ran on (read from the process env while it lives)
     evalStateFile: join(stateDir, 'lfeval-state.json'),   // scores + dataset the eval sync already sent (its own file: the tailer's offsets are never touched)
@@ -908,6 +912,11 @@ export function createIngester(cfg, hooks = {}) {
       const w = buildWaste(records, now, {}, map);
       s.waste = w; s.perAccount = w.perAccount;
       s.burn = burnVsLimit(await readLimits(cfg.stateDir, fs, join), w.hourly, now);
+      // The tokens burned inside each plan window (owner 2026-12-04: "when I see full on codex I want to see how much
+      // I burnt to reach it"). The providers report a share only, never a cap; the count is ours, from the ledger rows
+      // dated inside [reset - window, reset]. Absent until the quota poll has written its window snapshot.
+      const winPlans = await readQuotaPlans(cfg.quotaWindowsFile);
+      if (winPlans) s.windowTokens = windowTokenSums(records, winPlans, map, { now, backfillDays: cfg.backfillDays });
       s.loops = await loopsNow(records);
       s.toolRoundTrips = await roundTripsNow(records);
       s.wasteLine = wasteLine(w, s.loops);
