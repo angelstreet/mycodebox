@@ -3238,6 +3238,21 @@ body.reading #diskBanner{ display:none !important; }
 .cell.rd-on .reader details.rd-fold[open] > summary .rq-by::after{ content:'  \25BE'; }
 .cell.rd-on .reader details.rd-fold > summary .rq-first{ display:block; color:#c9ced4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cell.rd-on .reader details.rd-fold[open] > summary .rq-first{ display:none; }
+/* the open question box in the reader, coloured as the terminal draws it (owner 2026-12-04): an inset panel, the question beside
+   its left rule, the cursor option in the selection blue, descriptions and the key help dim. Read-only twin of the popup's choices. */
+.reader .rdq{ margin:1.4em 0 1.2em; padding:12px 16px 10px; background:#141414; border:1px solid #2e2e2e; border-radius:12px; }
+.reader .rdq-tab{ margin:0 0 12px; color:#b7d7fc; }
+.reader .rdq-tab.strip{ color:#949494; }
+.reader .rdq-q{ margin:0 0 14px; padding:1px 0 1px 12px; border-left:3px solid #808080; color:#e6e6e6; }
+.reader .rdq-ql + .rdq-ql{ margin-top:2px; }
+.reader .rdq-opt{ display:flex; align-items:baseline; gap:8px; color:#e6e6e6; }
+.reader .rdq-ptr{ flex:0 0 1ch; color:#b7d7fc; }
+.reader .rdq-n{ flex:0 0 2.2ch; text-align:right; }
+.reader .rdq-t{ flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.reader .rdq-opt.cur{ color:#b7d7fc; }
+.reader .rdq-desc{ margin:0 0 6px; padding-left:calc(3.2ch + 16px); color:#949494; overflow-wrap:anywhere; }
+.reader .rdq-hint{ margin-top:12px; color:#949494; }
+.reader .rdq-extra{ margin-top:6px; color:#949494; white-space:pre-wrap; }
 /* the owner's message looks as in the terminal: ❯ and a gray background behind the text (owner 2026-11-20); the AI's answer is plain text */
 /* the reader's text column is the terminal's: same left edge and width as .b (max-width --measure, padding 6px left / 16px right) */
 @media (min-width: 1100px){
