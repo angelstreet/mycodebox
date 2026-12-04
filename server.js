@@ -170,7 +170,7 @@ import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted } from './final-accept.js';
+import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -1546,8 +1546,8 @@ function hostPressure() {
 // Accepted final (final-accept.js): the manager / owner accepted a session's partial or failed result; the harness then sends it nothing and raises no ask.
 const finalAccept = createFinalAccept({ stateDir: STATE_DIR });
 const finalAccepted = (name) => finalAccept.has(name);
-function acceptFinal(session, by, note) {
-  const rec = finalAccept.accept(session, { by, note });
+function acceptFinal(session, by, note, starter = null) {
+  const rec = finalAccept.accept(session, { by, note, starter });
   quietAccepted(session);
   logEvent({ type: 'final-accepted', session, by });
   return rec;
@@ -4566,7 +4566,7 @@ async function handleHttp(req, res) {
       };
       // accept_final: true — this message IS the acceptance. Recorded before typing, so the stop it causes is already quiet.
       const accepting = payload.accept_final === true;
-      if (accepting && !isTaskActor(by)) throw httpError(403, 'accept_final needs by: "manager-agent" or the owner');
+      if (accepting && !mayAcceptFinal(by, { starter: starterOf(session) })) throw httpError(403, 'accept_final needs by: "manager-agent", the owner, or the session that started this one');
       if (accepting && (when !== null || payload.key !== undefined || typeof payload.keys !== 'string' || !payload.keys.trim())) throw httpError(400, 'accept_final goes with a text message sent now (no when, no key); record without a message with POST /api/manager/accept-final/:session');
       // when:'idle' and the pane cannot take free text right now (working, a draft typed, held, paused): park the
       // message instead. The poll loop's tick delivers it at the next idle moment. No `when`: unchanged, typed now.
@@ -4580,7 +4580,7 @@ async function handleHttp(req, res) {
       // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
       if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
       const hadFinal = accepting && finalAccept.has(session);
-      if (accepting) acceptFinal(session, by, payload.keys);
+      if (accepting) acceptFinal(session, by, payload.keys, starterOf(session));
       let out;
       try {
         out = payload.key !== undefined
@@ -4975,23 +4975,25 @@ async function handleHttp(req, res) {
   if ((req.method === 'POST' || req.method === 'DELETE') && p.startsWith('/api/manager/accept-final/')) {
     try {
       const session = decodeURIComponent(p.slice('/api/manager/accept-final/'.length));
+      // the sender is verified (a pane cannot take another session's name); its starter may record or reopen it too (owner 2026-12-04)
+      const starter = starterOf(session);
       if (req.method === 'DELETE') {
-        const by = actorOf({ by: url.searchParams.get('by') });
-        if (!isTaskActor(by)) throw httpError(403, 'only the owner or the manager reopens');
+        const { by } = await whoSends(req, { by: url.searchParams.get('by') ?? DEFAULT_ACTOR });   // no by: the owner, as before (a pane caller cannot claim it)
+        if (!mayAcceptFinal(by, { starter })) throw httpError(403, 'only the owner, the manager or the session that started this one reopens');
         if (!finalAccept.has(session)) throw httpError(404, 'no accepted final result for this session');
         reopenFinal(session, by, 'reopened');
         return json(res, 200, { ok: true, session });
       }
       const body = await readJsonBody(req);
-      if (typeof body.by !== 'string') throw httpError(400, 'by is required: "manager-agent" or "owner"');
+      if (typeof body.by !== 'string') throw httpError(400, 'by is required: "manager-agent", "owner" or the session that started this one');
       if (!remote.owns(session) && !(await sessionExists(session))) throw httpError(404, 'no such session');
-      const acceptBy = actorOf(body), already = finalAccept.has(session);
-      const accepted = acceptFinal(session, acceptBy, body.note);
+      const { by: acceptBy } = await whoSends(req, body), already = finalAccept.has(session);
+      const accepted = acceptFinal(session, acceptBy, body.note, starter);
       afterSend(session, () => noteReadyToClose(session));
       // the session sees an answer to its request, not only a record it cannot read (final-accept.js acceptNoticeOf)
       try {
         const remoteSession = remote.owns(session) || String(session).startsWith('mac:');
-        if (shouldTellAccepted({ by: acceptBy, already, remote: remoteSession, draft: remoteSession ? false : await boxHasText(session), notify: body.notify })) await sendKeys(session, acceptNoticeOf(accepted), true, { by: acceptBy });
+        if (shouldTellAccepted({ by: acceptBy, starter, already, remote: remoteSession, draft: remoteSession ? false : await boxHasText(session), notify: body.notify })) await sendKeys(session, acceptNoticeOf(accepted), true, { by: acceptBy });
       } catch (e) { console.error('[accept-final] notice not typed:', e.message); }
       return json(res, 200, { ok: true, session, accepted });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }

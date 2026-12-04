@@ -17,14 +17,18 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, liv
   return `${session} is stopped on a done line with open items (${open.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
 }
 // The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
-export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : 'owner'} (the result is not marked passed)`;
+export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : isTaskActor(rec?.by) || !rec?.by ? 'owner' : `session that started it (${rec.by})`} (the result is not marked passed)`;
 // The reply the session sees when the manager records its acceptance (2026-12-01: sessions that wrote "needs-manager: record the accepted final result" sat
 // with their own request on screen, because the record alone types nothing). One short line, typed once per acceptance, never over a person's draft, never to a
 // remote (Mac) session. It is typed straight to the pane, not through the send route, so it never counts as a task message that reopens the acceptance.
 export const acceptNoticeOf = (rec) => `${acceptedLine(rec)}. Nothing more is needed from you: no reply.`;
-export const shouldTellAccepted = ({ by, already = false, remote = false, draft = false, notify } = {}) => notify !== false && by === 'manager-agent' && !already && !remote && !draft;
+export const shouldTellAccepted = ({ by, starter = null, already = false, remote = false, draft = false, notify } = {}) => notify !== false && (by === 'manager-agent' || (!!starter && by === starter)) && !already && !remote && !draft;
 // Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
 export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /^owner-/.test(String(by || ''));
+// Who may record or reopen the acceptance of one session (owner 2026-12-04): the owner, the manager, or that session's own live starter (manager-owned.js
+// starterOf: the agent session that spawned it; with the manager paused its "needs-manager: record the accepted final result" parked forever). Any other
+// session is refused. `starter` is the server's starterOf(session), never a caller's input; `by` is the verified sender (sender-verify.js).
+export const mayAcceptFinal = (by, { starter = null } = {}) => isTaskActor(by) || (!!starter && !!by && by === starter);
 // A harness reopen of a task (tester, failed deploy, not live) is new work for its developer: its record goes before the wake is typed, else the stop on
 // that work is muted too (2026-11-30: a reopened, accepted session ended needs-manager and no event reached the manager). Null = nothing newly reopened.
 export const unmuteOnReopen = (reopen, drop) => (task, o) => {
@@ -66,8 +70,8 @@ export function createFinalAccept({ stateDir, now = Date.now, log = console } = 
     has,
     get: (name) => (has(name) ? load()[name] : null),
     list: () => ({ ...load() }),
-    accept(name, { by, note: why = '' } = {}) {
-      if (!isTaskActor(by)) throw Object.assign(new Error('only the owner or the manager accepts a final result (by: "manager-agent" | "owner")'), { status: 403 });
+    accept(name, { by, note: why = '', starter = null } = {}) {
+      if (!mayAcceptFinal(by, { starter })) throw Object.assign(new Error(`only the owner, the manager or the session that started ${name} accepts its final result (by: "manager-agent" | "owner"${starter ? ` | "${starter}"` : ''})`), { status: 403 });
       const rec = { at: new Date(now()).toISOString(), by, ...(why ? { note: String(why).slice(0, 300) } : {}) };
       save({ ...load(), [name]: rec });
       note({ session: name, type: 'accepted', ...rec });

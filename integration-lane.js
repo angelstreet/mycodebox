@@ -1015,6 +1015,33 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     && Array.isArray(r.infraPaths) && r.infraPaths.length > 0 && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
     && (!r.realert?.stop || r.realert.stop === 'expired to owner') && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
+  // The chain reads one commit's diff against the target. -> { files, tried, passed } | null (diff unreadable now, or the lane stopped)
+  async function aiRead(r, c, sha, reason) {
+    const range = `${c.remote}/${c.target}...${sha}`;
+    const names = await G(r, c, ['diff', '--name-only', range]);
+    const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
+    if ((names.code ?? 0) !== 0) return null;
+    const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const diff = String(d.out || '');
+    const truncated = (d.code ?? 0) !== 0 || diff.length > ADVICE_DIFF_MAX;
+    let steps = [];
+    try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
+    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated });
+    const tried = [];
+    let passed = null;
+    for (const s of steps) {
+      if (stopped) return null;
+      let a;
+      try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
+      if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
+      const v = cloudVerdict(a, { truncated, files });
+      tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ...(v.summary ? { summary: v.summary } : {}) });
+      log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
+      if (v.pass) { passed = s; break; }
+    }
+    return { files, tried, passed };
+  }
+  const reviewLines = (tried) => tried.map((t) => `- ${t.name}${t.model ? ` (${t.model})` : ''}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n') || '- none configured';
   // -> the queued request ({ id, ... }) on a pass, else null
   async function aiApproveOne(r) {
     if (stopped || !aiEligible(r)) return null;
@@ -1026,28 +1053,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return null; }
       const c = repoCfg(r.repo);
       if (!c) return null;
-      const sha = r.branchSha, range = `${c.remote}/${c.target}...${sha}`;
-      const names = await G(r, c, ['diff', '--name-only', range]);
-      const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
-      if ((names.code ?? 0) !== 0) return null;   // the diff cannot be read now: next round
-      const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
-      const diff = String(d.out || '');
-      const truncated = (d.code ?? 0) !== 0 || diff.length > ADVICE_DIFF_MAX;
-      let steps = [];
-      try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
-      const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason: r.reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated });
-      const tried = [];
-      let passed = null;
-      for (const s of steps) {
-        if (stopped) return null;
-        let a;
-        try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
-        if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
-        const v = cloudVerdict(a, { truncated, files });
-        tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ...(v.summary ? { summary: v.summary } : {}) });
-        log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
-        if (v.pass) { passed = s; break; }
-      }
+      const sha = r.branchSha;
+      const read = await aiRead(r, c, sha, r.reason);
+      if (!read) return null;   // the diff cannot be read now, or the lane stopped: next round
+      const { files, tried, passed } = read;
       if (r.branchSha !== sha || r.state !== 'returned') return null;
       r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, steps: tried, at: iso() };
       persist(r);
@@ -1084,8 +1093,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     persist(r);
     try {
       managerItem({ key: `lane:ai-approved:${r.id}:${String(r.aiApproved.sha).slice(0, 12)}`,
-        title: `${r.repo}: ${r.branch} merged on an AI approval (${r.aiApproved.by}): no manager was available`,
-        body: `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, held by ${r.aiApproved.of} for a manager approval. ${r.aiApproved.by} read the diff and passed it.\n${(r.aiApproved.steps || []).map((t) => `- ${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n')}\nNothing waits on this item: it is here so the owner sees it.`,
+        title: r.aiApproved.own ? `${r.repo}: ${r.branch} merged after an AI review (${r.aiApproved.by}${r.aiApproved.model ? `, ${r.aiApproved.model}` : ''})`
+          : `${r.repo}: ${r.branch} merged on an AI approval (${r.aiApproved.by}): no manager was available`,
+        body: `${r.aiApproved.own ? `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, an agent's own change to ${(r.aiApproved.paths || []).join(', ')}. ${r.aiApproved.by} read the diff of this commit before the merge and passed it.`
+          : `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, held by ${r.aiApproved.of} for a manager approval. ${r.aiApproved.by} read the diff and passed it.`}\n${reviewLines(r.aiApproved.steps || [])}\nNothing waits on this item: it is here so the owner sees it.`,
         priority: 'default', url: '/?integration=1' });
     } catch (e) { log('manager item failed', e?.message); }
   };
@@ -1654,7 +1665,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!r.approvedBy && !isCloudRequest(r) && !heldForApproval(r) && touched.length) {
         r.selfApproved = { at: iso(), paths: touched.map((s) => s.file), kinds: [...new Set(touched.map((s) => s.why))] };
         persist(r);
-      }
+      } else if (!r.approvedBy && r.selfApproved) { delete r.selfApproved; persist(r); }   // an earlier read of another tip: no gate, no note
       journalVerdict(r, c, e, reasons);
       if (e?.verdict === 'merge') journalMigration(r, c, e);
       if (ownerOk) journalDestructive(r, c, e, destructive);
@@ -1662,6 +1673,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
       return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
+    if (ev.ok) await aiGate(r, c);
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
     const dupNum = await duplicateTaskNumberReason(r, c);
@@ -1669,6 +1681,51 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
+  }
+
+  // AI review before an agent's own merge (owner 2026-12-04: "every agent change to an approvable path is read by the AI approver
+  // chain before it merges"). An agent's own request that touches CI/deploy/infra, lane-control or guard/auth paths (r.selfApproved,
+  // set by evaluate) is read by the chain on this exact commit before the merge. The first pass merges it, approved by
+  // `ai-review:<step>` and bound to the commit read (journal kind ai_approval; the owner is told once when it lands). Every step
+  // refusing or silent: the request comes back held for an approval (nothing merged) and the owner gets an item with each reviewer's
+  // reason. One read per commit: a re-evaluation after the target moved keeps the pass. Mode off or no chain (a test that injects
+  // none): the agent merges it itself, as before. The owner's floor and cloud branches never get here (they are not selfApproved).
+  async function aiGate(r, c) {
+    if (!r.selfApproved || !aiOn() || isCloudRequest(r)) return;
+    const sha = r.branchSha;
+    if (r.aiApproved?.sha === sha && r.approvedSha === sha) return;   // read and passed at this commit
+    const paths = r.selfApproved.paths || [];
+    const reason = `an agent's own request touches ${(r.selfApproved.kinds || []).join(', ')} paths: ${paths.join(', ')}; no manager reads it before the merge`;
+    const read = await step(r, 'ai-review', async () => {
+      const x = await aiRead(r, c, sha, reason);
+      if (!x) return { ok: false, tail: 'the diff could not be read' };
+      return { ok: !!x.passed, tail: reviewLines(x.tried), info: { by: x.passed?.name || null, model: x.passed?.model || null, sha }, x };
+    });
+    if (stopped) throw new Ret('lane stopped');
+    if (!read.x) throw new Ret('AI review: the diff could not be read; request it again', read.tail);
+    const { files, tried, passed } = read.x;
+    r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, model: passed?.model || null, steps: tried, at: iso(), gate: true };
+    jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Merge the agent's own ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}? (${reason.slice(0, 300)})`,
+      chosen: passed ? 'approve' : 'owner', rationale: passed ? `${passed.name} (${passed.model || 'default model'}) passed it${tried.length > 1 ? ` after ${tried.slice(0, -1).map((t) => `${t.name}: ${t.why}`).join('; ')}` : ''}` : `every reviewer failed: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
+      evidence: [`sha: ${sha}`, `files: ${files.length}`, ...tried.map((t) => `${t.name}${t.model ? ` (${t.model})` : ''}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`)],
+      actor: { role: 'ai-approver', runtime: passed?.name || null, model: passed?.model || null }, confidence: null, rollback: 'integrate revert of the merge',
+      approvedBy: passed ? `ai-review:${passed.name}` : undefined, sha, model: passed?.model || null, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+    if (passed) {
+      r.approvedBy = `ai-review:${passed.name}`; r.approvedAt = iso(); r.approvedSha = sha;
+      r.aiApproved = { by: r.approvedBy, model: passed.model || null, sha, of: r.id, own: true, paths, steps: tried, told: false };
+      delete r.selfApproved;   // one note to the owner: the AI one (tellAiApproved), not the self-approved one
+      persist(r);
+      return;
+    }
+    r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+    r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: 0, sha };
+    r.askedAt = iso();
+    persist(r);
+    try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: no AI reviewer passed the agent's change`,
+      body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged. Reviewers:\n${reviewLines(tried)}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
+      priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+    throw new Ret(`no AI reviewer passed it: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`, reviewLines(tried),
+      { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiRefused: tried.map((t) => ({ name: t.name, why: t.why, ...(t.summary ? { summary: t.summary } : {}) })) });
   }
 
   // The lane's merge of branchSha onto the target checked out in wt (convention, union and regenerate files resolved).
