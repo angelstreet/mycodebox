@@ -114,7 +114,7 @@ Usage/quota may be unavailable until the relevant CLI or tailer is configured. C
 The quota button opens a compact dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
 with a chip for its fullest window and a **Subscription** badge beside its name. The compact dialog uses one horizontal
 row per account: identity with an accessible status dot (orange for the active seat, red when a window is full, grey while it has headroom), plan, and a percentage/reset column for each window.
-Columns align across providers. Same-day resets show the time; later resets show the date. Hover for the full timestamp. Every Claude seat gets the same
+Columns align across providers. Same-day resets show the time; later resets show the date. Hover for the full timestamp. Under each percentage the sheet also shows the tokens the usage ledger recorded inside that window (`38.9M tok`, prefixed `≥` when the window opened before the ledger's 14-day range), per Claude seat; the providers publish a share of the plan's limit, never a token cap, so it is what was burned, not the ceiling. Every Claude seat gets the same
 two window columns (5-hour and weekly); the 5-hour window is reported only while it is open (it opens with the seat's use
 and lasts five hours), so a seat that has not been used for five hours shows a dash with "not reported: no open 5-hour window" in its tooltip, and the reason stands as one line under the table. No progress bars or duplicate
 blocked-until lines are shown. On narrow screens the table scrolls horizontally; desktop account headers stay pinned.
