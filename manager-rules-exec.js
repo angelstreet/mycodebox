@@ -23,7 +23,17 @@ export const DEFAULTS = { rulesAct: false, rulesActRules: ['*'], rulesJudgePerHo
 export const SENDER = 'manager-rules';
 export const DIGEST_KEY = 'manager-rules:digest';
 const SEND_COOLDOWN_MS = 10 * 60 * 1000;   // one judge message per session per 10 min (a stop re-worded seconds later is one stop)
+const OWNER_COOLDOWN_MS = 6 * 60 * 60 * 1000;   // one owner decision notice per session per 6 h
 const DIGEST_MAX = 200;
+
+// What the manager does with an over-cap verdict (owner 2026-12-04, over-cap.js). The judge names the class; the code does
+// the action, so the owner is asked only for the one class only the owner can decide. 'waste' and 'handover' have a fixed
+// instruction: what the session must do is the same every time. For 'guidance' the judge writes the instruction, because
+// there the right one depends on what the session is doing.
+export const OVER_CAP_TEXT = {
+  waste: 'Your context is over the cap: every turn re-reads it, and that is where your tokens go. Save what matters now — the goal, the open items, the files you already read — in your task notes, then continue in short steps: one question per tool call, no whole-repo reads, no re-reading what you have.',
+  handover: 'Write your handover note now — open items and who waits on what, the decisions pending, the last event, what you promised — and stop there. A fresh session continues from the note with a small context; do not keep going in this conversation.',
+};
 
 export function settingsOf(cfg = {}) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
@@ -55,6 +65,7 @@ const sessionOf = (rec) => (rec.session && !['health', 'suggestions-owner'].incl
 export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null } = {}) {
   const calls = [];   // ms of judgement calls in the last hour
   const lastSend = new Map();
+  const lastOwner = new Map();   // session -> ms of the last owner decision notice
   let digest = { items: [], lastSent: 0 };
   try { const d = digestStore?.load(); if (d && Array.isArray(d.items)) digest = { items: d.items.slice(-DIGEST_MAX), lastSent: Number(d.lastSent) || 0 }; } catch { /* fresh */ }
   const saveDigest = () => { try { digestStore?.save(digest); } catch (e) { log.error?.('[rules-exec] digest save', e.message); } };
@@ -89,6 +100,34 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
     const meta = { model: r.model, verdict: r.verdict || null, tokens: tokensOf(usage), ...(Number.isFinite(r.costUsd) ? { costUsd: +r.costUsd.toFixed(5) } : {}), ...(r.message ? { message: clip(r.message, 500) } : {}) };
     if (r.error) { toDigest(rec, `judgement ${kind} failed: ${r.error}`); return write(rec, base, { ...meta, action: 'digest', reason: `judgement failed: ${r.error}` }); }
     const session = sessionOf(rec);
+    // A session over its context cap (owner 2026-12-04): the judge names the class, the code acts. Only the class "owner"
+    // reaches the owner, and it reaches them once, with the question the judge wrote.
+    if (kind === 'over-cap') {
+      const v = r.verdict;
+      if (v === 'owner') {
+        if (!session) { toDigest(rec, 'judge over-cap: the owner decides, but there is no session to ask about'); return write(rec, base, { ...meta, action: 'digest', reason: r.reason }); }
+        toDigest(rec, `judge over-cap: the owner decides (${clip(r.reason, 80)})`);
+        const prev = lastOwner.get(session) || 0;
+        if (now() - prev < OWNER_COOLDOWN_MS) {
+          return write(rec, base, { ...meta, action: 'owner: notice already sent for this session', reason: r.reason });
+        }
+        lastOwner.set(session, now());
+        try {
+          await ownerNotice({
+            key: `manager-rules:owner-decision:${session}`,
+            title: `${session}: a decision is yours`,
+            body: `${clip(r.message || r.reason || 'only the owner can decide what this session does next.', 400)}\n\nIt is over its context cap (${clip(rec.title, 120)}). Nothing was sent to it: it keeps running until you answer.`,
+            url: `/?s=${encodeURIComponent(session)}`,
+          });
+        } catch (e) { log.error?.('[rules-exec] owner notice', e.message); }
+        return write(rec, base, { ...meta, action: 'owner: one notice, listed in the digest', reason: r.reason });
+      }
+      const text = v === 'guidance' ? r.message : OVER_CAP_TEXT[v];
+      if (!session || !text) { toDigest(rec, `judge over-cap: ${v}, nothing to send`); return write(rec, base, { ...meta, action: 'digest', reason: r.reason || 'no session or no message' }); }
+      const sent = await sendTo(session, `[ghosty over-cap judge (${v})] ${clip(text, 900)}`);
+      if (!sent.ok) toDigest(rec, `judge over-cap (${v}) not sent: ${sent.why}`);
+      return write(rec, base, { ...meta, action: sent.ok ? `sent to ${session}` : `not sent (${sent.why}), digest`, reason: r.reason });
+    }
     if (kind === 'ask-route') {
       if (r.verdict === 'owner') { toDigest(rec, 'the judge says the owner answers'); return write(rec, base, { ...meta, action: 'owner: already alerted, listed in the digest', reason: r.reason }); }
       write(rec, base, { ...meta, action: 'manager: technical answer next', reason: r.reason });

@@ -1,0 +1,139 @@
+// Over-cap watcher (owner 2026-12-04): a session whose context passed the cap line is judged once, and the judgement says what
+// to do with it: waste, guidance, handover, or a decision for the owner.
+//
+// What "over 50k" means: the context of the session's last call — what the model re-reads on every turn — not its spend. The
+// spend side has its own budget (token-budget.js: warn at 25M, park at 60M). A 50k context is an early, cheap signal: the
+// conversation is big enough that each turn costs more than it should, long before the session is a runaway.
+//
+// The watcher only DETECTS and RECORDS: one manager event per session, nothing else. The decision belongs to the rules engine
+// (manager-rules.js routes an `over-cap` line to the `over-cap` judgement kind; manager-rules-exec.js sends what the judge said
+// and asks the owner only for the one class only the owner can decide). So a session over the cap costs one short model call
+// and no owner time, unless the judge says the owner must decide.
+//
+// One judgement per session per `cooldownMin`, and only again once the context grew by `step` more tokens: a session that
+// keeps growing is not judged on every tick. The state (the last judgement per session) lives in <stateDir>/over-cap.json, so
+// a restart does not fire a wave of judge calls.
+
+import { join } from 'node:path';
+import { promises as fsp } from 'node:fs';
+
+export const CAP_DEFAULTS = {
+  context: 50e3,      // tokens of context on the last call: the cap line
+  step: 25e3,         // how much more the context must grow before the session is judged again
+  cooldownMin: 90,    // one judgement per session per this many minutes
+  windowH: 24,        // the window the volume is counted over
+  activeMin: 10,      // a session counts as running when it spent tokens in the last minutes
+  agents: [],         // whose sessions are covered (empty = every agent but the manager)
+  mode: 'live',       // 'live' | 'off'
+};
+
+export const FILE_NAME = 'over-cap.json';
+const H = 3600000;
+const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : d);
+
+// manager.json `overCap` -> the effective settings.
+export function capConfig(raw = {}) {
+  const c = { ...CAP_DEFAULTS };
+  const r = raw && typeof raw === 'object' ? raw : {};
+  c.mode = (r.mode === 'off' || r.mode === false) ? 'off' : 'live';
+  c.context = num(r.context, 1e3, 50e6, c.context);
+  c.step = num(r.step, 0, 50e6, c.step);
+  c.cooldownMin = num(r.cooldownMin, 1, 24 * 60, c.cooldownMin);
+  c.windowH = num(r.windowH, 1, 24 * 7, c.windowH);
+  c.activeMin = num(r.activeMin, 0, 24 * 60, c.activeMin);
+  c.agents = Array.isArray(r.agents) ? r.agents.filter((a) => typeof a === 'string' && a && a !== 'manager') : [];
+  return c;
+}
+
+// The context of one call: what the model had to read (input + cache read + cache writes).
+export const ctxOf = (r) => { const u = r?.usage || {}; return (u.input || 0) + (u.cache_read || 0) + (u.cache_write_5m || 0) + (u.cache_write_1h || 0); };
+const sizeOf = (u) => (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write_5m || 0) + (u.cache_write_1h || 0);
+
+// The sessions in the rows of (from, to] -> Map(name -> { session, agent, ctx, tokens, calls, last }).
+// ctx is the context of the NEWEST call of the session (what it re-reads now); tokens is everything it spent in the window.
+export function sessionContexts(rows, from, to, { agents = [] } = {}) {
+  const out = new Map();
+  for (const r of rows || []) {
+    if (!Number.isFinite(r.ts) || r.ts <= from || r.ts > to) continue;
+    if (!r.agent || r.agent === 'manager') continue;         // the manager's own calls are not a session's context
+    if (agents.length && !agents.includes(r.agent)) continue;
+    const name = r.label || String(r.session || '').slice(0, 8);
+    if (!name) continue;
+    const e = out.get(name) || { session: name, agent: r.agent, ctx: 0, tokens: 0, calls: 0, last: 0 };
+    e.tokens += sizeOf(r.usage || {}); e.calls++;
+    if (r.ts >= e.last) { e.last = r.ts; e.ctx = ctxOf(r); e.agent = r.agent; }
+    out.set(name, e);
+  }
+  return out;
+}
+
+// The sessions over the cap line, the biggest context first.
+export function overCap(totals, cfg) {
+  return [...(totals?.values() || [])].filter((e) => e.ctx >= cfg.context).sort((a, b) => b.ctx - a.ctx);
+}
+
+export const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
+
+// The manager event: the line the judge reads.
+export function capEvent(e, cfg, at = new Date().toISOString()) {
+  return {
+    at, key: `${e.session}:over-cap`, priority: 'low', session: e.session,
+    title: `${e.session}: over the context cap (${fmtK(e.ctx)} tokens)`,
+    body: `Its last call carried ${fmtK(e.ctx)} context tokens (the cap line is ${fmtK(cfg.context)}) and it re-reads them on every turn: ${fmtK(e.tokens)} tokens in ${cfg.windowH} h over ${e.calls} calls. A judgement says what it needs: waste, guidance, handover or an owner decision.`,
+    url: `/?s=${encodeURIComponent(e.session)}`,
+  };
+}
+
+// The watcher. IO is injected: readRows() gives the ledger rows, record(event) writes a manager event, isLive(name) says the
+// board still knows the session.
+// -> { tick, state }
+export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = () => [], record, isLive = () => true, now = Date.now, log = () => {}, fs = fsp } = {}) {
+  const file = stateDir ? join(stateDir, FILE_NAME) : null;
+  let seen = null;      // session -> { at, ctx }
+  let busy = false;
+
+  async function load() {
+    try {
+      const j = file ? JSON.parse(await fs.readFile(file, 'utf8')) : {};
+      seen = (j && typeof j === 'object' && !Array.isArray(j)) ? j : {};
+    } catch { seen = {}; }
+  }
+  async function save(t) {
+    if (!file) return;
+    try {
+      for (const [k, v] of Object.entries(seen)) if (!Number.isFinite(v?.at) || t - v.at > 7 * 24 * H) delete seen[k];   // a week is enough
+      await fs.mkdir(stateDir, { recursive: true });
+      await fs.writeFile(file, JSON.stringify(seen));
+    } catch (e) { log?.(`[over-cap] state not saved: ${e.message}`); }
+  }
+
+  async function tick() {
+    if (busy) return 0;
+    busy = true;
+    try {
+      const c = cfg();
+      if (!c || c.mode === 'off') return 0;
+      if (!seen) await load();
+      const t = now();
+      const totals = sessionContexts(readRows(), t - c.windowH * H, t, { agents: c.agents });
+      let n = 0, dirty = false;
+      for (const e of overCap(totals, c)) {
+        if (t - e.last > c.activeMin * 60000) continue;   // it stopped spending: it is not running any more
+        if (!isLive(e.session)) continue;                 // the board does not know it any more
+        const prev = seen[e.session] || null;
+        if (prev && t - (prev.at || 0) < c.cooldownMin * 60000) continue;             // judged recently
+        if (prev && e.ctx >= prev.ctx && e.ctx < prev.ctx + c.step) continue;          // it did not grow enough since
+        seen[e.session] = { at: t, ctx: e.ctx };
+        dirty = true; n++;
+        await record(capEvent(e, c, new Date(t).toISOString()));
+      }
+      if (dirty) await save(t);
+      return n;
+    } catch (e) {
+      log?.(`[over-cap] tick failed: ${e?.message || e}`);
+      return 0;
+    } finally { busy = false; }
+  }
+
+  return { tick, state: () => ({ ...(seen || {}) }) };
+}

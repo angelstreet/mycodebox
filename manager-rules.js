@@ -21,7 +21,7 @@
 //   doneCheck 'pass'|'fail', managerStarted, suggestionsOpen, ownerQuestionOpen, evidenceDoubt   an accepted-done candidate
 //   ci {main:'red', fixOwner}                              CI state of main and who already owns the fix
 //   diskPct, loadPct                                       health numbers
-export const JUDGEMENT_KINDS = ['diff-review', 'technical-answer', 'done-return', 'design-scope'];
+export const JUDGEMENT_KINDS = ['diff-review', 'technical-answer', 'done-return', 'design-scope', 'over-cap'];
 export const AI_KINDS = [...JUDGEMENT_KINDS, 'ask-route'];
 
 export const DISK_ALERT_PCT = 90;
@@ -99,6 +99,10 @@ export function decideEvent(rec = {}, facts = {}) {
   // The four judgement kinds.
   if ((kind === 'integration' || kind === 'deploy') && /held|approve|approval|blocked/i.test(`${rec.state || ''} ${text(rec)}`)) return ai('diff-review', 'read the diff before approving a held merge or deploy');
   if (isSessionKind(kind, 'needs-manager')) return ai(DESIGN_RE.test(text(rec)) ? 'design-scope' : 'technical-answer', 'a session needs a decision from the manager');
+
+  // A session over its context cap (owner 2026-12-04, over-cap.js): the judge names the class (waste, guidance, handover,
+  // owner) and the code does the action. The owner is asked only for the class only the owner can decide.
+  if (kind === 'over-cap') return ai('over-cap', 'the session is over the context cap: judge what it needs');
 
   return { route: 'manager', why: `no rule for kind "${kind}"` };
 }
