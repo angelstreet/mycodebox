@@ -4,7 +4,7 @@ Scope: the AI-agent harness on codebox, meaning mycodebox (this repo, `ghosty-se
 (`vpt:` = `~/virtualpytest`) and the global Claude config (`~/.claude`). It changes no code and no rule.
 **[as-is]** = read in the code or measured on 2026-11-28, with `file:line`. **[proposal]** = not built, needs a decision.
 
-**Stale line numbers:** a citation written `AGENTS.md@2026-11-28:<line>` points at the 2026-11-28 version of this repo's `AGENTS.md` (about 190 lines, now a 56-line index): `git show` that day's commit to read it. The line numbers no longer exist in the current file; find a rule there by its name. `vpt:` citations are unchanged.
+**Citations of `AGENTS.md`:** the body names a rule by its section heading in the current `AGENTS.md` (an index since 2026-12-04), never by line number; the 2026-11-28 sheet had about 260 lines and no longer exists in that shape. `vpt:` line citations are unchanged.
 
 ## 0. What changed since this audit (as of 2026-12-04) [as-is]
 
@@ -65,10 +65,10 @@ STATUS: done ──> done-check (regex): closing review · release note · proof
 | Request | Who handles | Model | Gates that really run | How it ends |
 |---|---|---|---|---|
 | **Question** (owner → session) | The session it was typed into | That session's model | None | STATUS line |
-| **Question** (session → someone) | `needs-manager` → manager; floor topic → owner ask; manager-started sessions never ask the owner (`AGENTS.md@2026-11-28:149-157`) | Manager Sonnet; Opus via ask-opus on doubt (`TASK-44-MANAGER.md:208-218`) | Owner-floor regex (`owner-asks.js:270`) | Answer typed back |
+| **Question** (session → someone) | `needs-manager` → manager; floor topic → owner ask; manager-started sessions never ask the owner (`AGENTS.md` "Ask the owner only for the hard floor") | Manager Sonnet; Opus via ask-opus on doubt (`TASK-44-MANAGER.md:208-218`) | Owner-floor regex (`owner-asks.js:270`) | Answer typed back |
 | **Doc** | One session, `docs/` branch | Session model | Time box 30 min (`scripts/cbsession:264-274`); lane docs-only fast path: no CI, no deploy (`integration-lane.js:1147-1162`); no review | done-check; closing review lists docs |
-| **New task / feature** | One session, no workers unless `-K` (`AGENTS.md@2026-11-28:86-90`) | Sonnet by default (owner 2026-11-28) | Done when required (`cbsession:254-262`); touched tests (`scripts/test-run.js:1-8`); lane merge floor; **no code review**; VPT UI review on `frontend/src`; proof by risk; goal check; reflection | `done` + closing review; then suggestions; closed by manager or left open |
-| **Bug, inside own task** | The finder fixes it, never files it (`AGENTS.md@2026-11-28:51`) | Same | As feature | `bugs: fixed — <what>` |
+| **New task / feature** | One session, no workers unless `-K` (`AGENTS.md` "Session defaults") | Sonnet by default (owner 2026-11-28) | Done when required (`cbsession:254-262`); touched tests (`scripts/test-run.js:1-8`); lane merge floor; **no code review**; VPT UI review on `frontend/src`; proof by risk; goal check; reflection | `done` + closing review; then suggestions; closed by manager or left open |
+| **Bug, inside own task** | The finder fixes it, never files it (`AGENTS.md` "Bugs") | Same | As feature | `bugs: fixed — <what>` |
 | **Bug, unrelated** | Small: finder fixes it in its own worktree. Large: `found-bug` with proof (`scripts/found-bug:4-11`) → manager sends it back or starts a worker | Manager picks: "MiniMax with a Sonnet gate, else Sonnet" (`TASK-44-MANAGER.md:170`) | `--checked-main`, `--tried`, `--why-not-fixed` | `found-bug --resolve` |
 | **Bug drain** | Timer 5×/day | MiniMax ≤80% window, else Sonnet (`bug-drain-tick.js:26-27`) | - | **Dry: logs "started", starts nothing** |
 | **Small UI label / style** | One session | Same | proof-risk classifies `cosmetic` → no e2e (`proof-risk.js:56-58`); VPT UI review still runs (Haiku, advisory) | done |
@@ -81,8 +81,8 @@ STATUS: done ──> done-check (regex): closing review · release note · proof
 3. **"Run tests yourself" vs "run no tests".** The VPT ship rule says to run the touched tests yourself (`vpt:AGENTS.md:5`). VPT DECISIONS says a small change runs **no** tests by hand (`vpt:docs/agent/DECISIONS.md:101-103`).
 4. **Manager model.** Code runs Sonnet (`launch-config.js:45-47`). The manual says "Sonnet by default" (`TASK-44-MANAGER.md:3`) and also tells you to launch with `--model opus` and that "Opus 5.5 minimum" (`:11`, `:15`, `:24`).
 5. **Two defaults for a new session.** *Fixed 2026-11-28: cbsession and the dashboard both start on Sonnet.* Still open: Fable is gated in cbsession but not in the dashboard (`new-session.js` `CLAUDE_MODELS`).
-6. **Reflection rule differs per repo.** mycodebox has Opus triage and manager-answers-for-its-sessions (`AGENTS.md@2026-11-28:147`, `:149-157`). VPT still says "Only the owner answers ... a manager never does" (`vpt:AGENTS.md:118`).
-7. **Owner-started sessions never close.** No tick closes a session (`worker-auto-close.js:7-10`, `AGENTS.md@2026-11-28:180-184`). Only manager-started sessions get `ready-to-close`.
+6. **Reflection rule differs per repo.** mycodebox has Opus triage and manager-answers-for-its-sessions (`AGENTS.md` "Reflection after an accepted done" and "Ask the owner only for the hard floor"). VPT still says "Only the owner answers ... a manager never does" (`vpt:AGENTS.md:118`).
+7. **Owner-started sessions never close.** No tick closes a session (`worker-auto-close.js:7-10`, `AGENTS.md` "Product facts" (a session is closed only by the one that opened it)). Only manager-started sessions get `ready-to-close`.
 8. **Bug drain is shipped but dry.** The policy text reads as if it were live.
 
 ## 3. Proposed process [proposal]
@@ -163,14 +163,14 @@ The floor with no repo is 24.1k (107 `task263-night` sessions). **AGENTS.md is n
 
 | Rule | Copies |
 |---|---|
-| Ship rule | `AGENTS.md@2026-11-28:7-12`, `vpt:AGENTS.md:5-10`, `vpt:CLAUDE.md:23-25`, every brief (`cbsession:147`) |
-| Bug you find / found-bug | `AGENTS.md@2026-11-28:51-52` and `:126-133` (one ~400-word paragraph), `vpt:AGENTS.md:12-15` |
-| Closing review | `AGENTS.md@2026-11-28:134-145`, `vpt:AGENTS.md:105-116`, `docs/REFERENCE.md:2646` |
-| Reflection after done | `AGENTS.md@2026-11-28:146-148`, `vpt:AGENTS.md:118` (stale, see 2.6) |
-| STATUS words | `AGENTS.md@2026-11-28:18-30` (seven words), `vpt:AGENTS.md:83-103` (eight forms, incl. `handoff`), `docs/STATUS-TABLE.md` |
+| Ship rule | `AGENTS.md` "Ship rule", `vpt:AGENTS.md:5-10`, `vpt:CLAUDE.md:23-25`, every brief (`cbsession:147`) |
+| Bug you find / found-bug | `AGENTS.md` "Bugs" (one ~400-word paragraph), `vpt:AGENTS.md:12-15` |
+| Closing review | `AGENTS.md` "Closing review", `vpt:AGENTS.md:105-116`, `docs/REFERENCE.md:2646` |
+| Reflection after done | `AGENTS.md` "Reflection after an accepted done", `vpt:AGENTS.md:118` (stale, see 2.6) |
+| STATUS words | `AGENTS.md` "The eight STATUS words" (the audit saw seven), `vpt:AGENTS.md:83-103` (eight forms, incl. `handoff`), `docs/STATUS-TABLE.md` |
 | Worktree rule | `vpt:CLAUDE.md:20-25`, `vpt:AGENTS.md:28-36`, brief step 0 (`cbsession:148`) |
 
-**Is VPT AGENTS.md too big?** At 3.5k tokens it is not: the 2026-11-16 move already cut it to an index. One defect: cbsession decides "rules are in the repo" by grepping four phrases (`cbsession:132-135`), and VPT matches them on its **index line** (`vpt:AGENTS.md:43`), not on the rule text. A VPT session gets the short brief and is pointed to a file that points on to DECISIONS.md. **mycodebox AGENTS.md is too big** (6.6k): one-line paragraphs of 300-400 words (`:130-131`, `:146-147`) mix rule, rationale and history.
+**Is VPT AGENTS.md too big?** At 3.5k tokens it is not: the 2026-11-16 move already cut it to an index. One defect: cbsession decides "rules are in the repo" by grepping four phrases (`cbsession:132-135`), and VPT matches them on its **index line** (`vpt:AGENTS.md:43`), not on the rule text. A VPT session gets the short brief and is pointed to a file that points on to DECISIONS.md. **mycodebox AGENTS.md is too big** (6.6k): one-line paragraphs of 300-400 words (the Integration and Closing-review paragraphs of the old sheet) mix rule, rationale and history.
 
 ### 4.3 Trim list
 
@@ -196,8 +196,8 @@ T1 + T3 + T5 bring a VPT worker's first call from ~56k to about 42-45k plus guar
 | 4 | Conflicting test rule in VPT | `vpt:AGENTS.md:5` vs `DECISIONS.md:101-103` | Ship rule: "run the touched tests unless the change is small (DECISIONS)" | manager |
 | 5 | Manager model documented three ways | `launch-config.js:45-47`, `TASK-44-MANAGER.md:3,11,15` | Owner picks one; fix the manual | owner → manager |
 | 6 | Fable ungated in the dashboard (the split model default was fixed 2026-11-28) | `settings.json:12`, `new-session.js:14,17`, `cbsession:51-53` | Fable behind the same gate | code |
-| 7 | Reflection rule stale in VPT | `vpt:AGENTS.md:118` vs `AGENTS.md@2026-11-28:147-157` | Replace with a pointer to one text | manager |
-| 8 | Owner-started sessions are never closed; idle ones keep context, worktrees and leases | `worker-auto-close.js:7-10`, `AGENTS.md@2026-11-28:180-184` | Script close for accepted `done` with nothing open, as an owner opt-in per session | owner |
+| 7 | Reflection rule stale in VPT | `vpt:AGENTS.md:118` vs `AGENTS.md` "Reflection after an accepted done" | Replace with a pointer to one text | manager |
+| 8 | Owner-started sessions are never closed; idle ones keep context, worktrees and leases | `worker-auto-close.js:7-10`, `AGENTS.md` "Product facts" (a session is closed only by the one that opened it) | Script close for accepted `done` with nothing open, as an owner opt-in per session | owner |
 | 9 | Shipped-but-off components: V2 engine (3 tasks, last 2026-10-14), bug drain `dry`, `router.js` "SHADOW ONLY" (`:1-3`) but imported by `decide-policy.js:11`, `merge-policy.js:9` and `manager.js:56` | state dir, `docs/BUG-DRAIN.md:11` | Mark each "live / dry / retired" in MAP.md; retire V2 or route one task kind to it | owner + manager |
 | 10 | Waiting costs model calls: `manager-wait.sh` re-run 20-81 times per session; 10.8% of calls are sub-150-token polls | `docs/token-audit-20261128.md` (d) | Lane and done-check wake sessions (they already type the result back); stop polling `integrate wait`; longer manager batches | code + manager |
 
