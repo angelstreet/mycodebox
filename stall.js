@@ -1330,6 +1330,9 @@ export function outcomeKind(text) {
 // owner floor; other forbidden topics route to the manager, never auto-answered). The auto-answer safety filter is
 // FORBIDDEN_RE / forbiddenMatch and stays unchanged -- it still catches every topic it caught before.
 const CREDENTIALS_FOR_OWNER = String.raw`\.env\b|credential|password|passphrase|\bsecret|access token|${CRED_NAMED}|auth token|bearer\b|\bapi[_ -]?key|ssh key|private key|\brevo(?:k(?:e|es|ed|ing)|cation)\b|\brotat(?:e|es|ed|ing|ion)\b[^.\n]{0,20}\b(?:keys?|tokens?|certs?|certificates?)\b|\b(?:keys?|tokens?|certs?|certificates?)\b[^.\n]{0,20}\brotat(?:e|es|ed|ing|ion)\b`;
+// The credentials vocabulary on its own (the same words as the credentials topic of FORBIDDEN_PARTS):
+// a stop that asks for one of them is a token ask, not a decision (silent-stop.js).
+export const CREDENTIAL_RE = new RegExp(CREDENTIALS_FOR_OWNER, 'i');
 const GENERATED_SECRET = String.raw`\bgenerat\w*\b[^.\n?]{0,40}\b(?:secret|password|passphrase|token|key|cert)|(?:set|put|add|create)\b[^.\n?]{0,30}\b(?:CRON_|JWT_|SESSION_|APP_|INTERNAL_|DB_|DATABASE_)[A-Z_]+|\bgenerat(?:e|ing)\b[^.\n?]{0,20}\b(?:a |an |new |the )?(?:secret|password|passphrase|key|token|cert)`;
 const OWNER_FLOOR_PARTS = [
   // destructive data operations: shared-data delete

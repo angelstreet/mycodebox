@@ -95,8 +95,9 @@ export function createPush({ stateDir, fetchImpl = fetch, log = console, hidden 
   }
 
   // voiceId / actions (round 8): a needs-you stop the owner can answer by voice or from the notification buttons (voice.js); only set when present.
-  function record({ title, body = '', url = '/', tag = '', priority = 'default', voiceId, actions, kind, mockupId, deadlineAt, session }) {
-    const item = { id: nextId++, at: Date.now(), title, body: String(body).slice(0, 500), url, tag, priority, ...(session ? { session: String(session) } : {}), ...(voiceId ? { voiceId: String(voiceId) } : {}), ...(Array.isArray(actions) && actions.length ? { actions } : {}),
+  // silent (owner 2026-12-04): a token ask is recorded but never served to the phone (the hidden() predicate reads this flag).
+  function record({ title, body = '', url = '/', tag = '', priority = 'default', voiceId, actions, kind, mockupId, deadlineAt, session, silent }) {
+    const item = { id: nextId++, at: Date.now(), title, body: String(body).slice(0, 500), url, tag, priority, ...(session ? { session: String(session) } : {}), ...(silent ? { silent: true } : {}), ...(voiceId ? { voiceId: String(voiceId) } : {}), ...(Array.isArray(actions) && actions.length ? { actions } : {}),
       ...(kind === 'mockup' ? { kind, ...(mockupId ? { mockupId: String(mockupId) } : {}), ...(Number.isFinite(deadlineAt) ? { deadlineAt } : {}) } : {}) };   // a mockup for the owner to object to (mockups.js)
     feed.push(item);
     // hidden and shown notices are capped apart, so the hidden ones never push a shown one out of the feed
@@ -236,7 +237,7 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
   const sessionOf = (n) => n.session || (/^ask-Q\d+$/.test(n.tag || '') || /[?&]s=/.test(n.url || '') ? undefined : eventSessions({ key: n.key })[0]);
   const keep = (item) => { try { push?.record(item); } catch (e) { log.error('[push] keep', e.message); } };
 
-  function alert(key, { title, body = '', url = '/', tag = '', priority = 'default', ntfyTags = '', tier, pct, meta, blockedBy = null, turn = null, voiceId, actions, what } = {}, debounceMs = defaultDebounceMs) {
+  function alert(key, { title, body = '', url = '/', tag = '', priority = 'default', ntfyTags = '', tier, pct, meta, blockedBy = null, turn = null, voiceId, actions, what, silent = false } = {}, debounceMs = defaultDebounceMs) {
     if (tiering) {
       const head = String(key).split(':')[0];
       if ((tiering.managerSessions?.() || []).includes(head)) return false;   // the manager's own session never pushes the owner
@@ -253,7 +254,10 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
     const text = dashboardText(String(body || title), publicUrl, dashPort).slice(0, 500);
     const which = tiering ? defaultTier(key, { tier, priority, title, body, pct }, cfg()) : 'interrupt';
     const notice = { key, url, tag, ...(meta?.session ? { session: meta.session } : {}) };
-    if (hidden(notice)) keep({ title, body: text, url, tag, priority, session: sessionOf(notice) });
+    // A silent notice (a token ask, owner 2026-12-04) is recorded and never sent: no phone push, no ntfy, no digest slot.
+    // The manager event still fires below: the harness must know the session waits for the owner.
+    if (silent) keep({ title, body: text, url, tag, priority, session: sessionOf(notice), silent: true });
+    else if (hidden(notice)) keep({ title, body: text, url, tag, priority, session: sessionOf(notice) });
     else if (which === 'interrupt') deliver({ title, text, url, tag, priority, ntfyTags, voiceId, actions });
     else {
       pending = pending.filter((p) => p.key !== key);
