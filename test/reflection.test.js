@@ -511,16 +511,22 @@ test('owner-typed: what the server typed (however short), peers, hooks and notic
   for (const t of ['yes 1, no 2', '<pasted_content id="1">no all</pasted_content id="1">']) assert.equal(isOwnerTyped(t, typed.of('a')), true, t);
 });
 
-test('one rule text: AGENTS.md, REFERENCE, the cbsession preamble and the MAC-HOOK snippet carry it, and no old rule against it is left', () => {
+test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet carry it, and no old rule against it is left; the sheet carries the short form', () => {
   const ROOT = join(import.meta.dirname, '..');
-  const RULE = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8').split('\n').find((l) => l.startsWith('- **Reflection after an accepted done**')).slice(2);
+  const RULE = readFileSync(join(ROOT, 'docs/REFERENCE.md'), 'utf8').split('\n').find((l) => l.startsWith('**Reflection after an accepted done**'));
+  assert.ok(RULE, 'docs/REFERENCE.md holds the canonical reflection rule');
   for (const re of [/awaiting its first verdict is never done: any turn that lists one/, /the single line `no suggestions` only when there truly were none/, /A recorded list answers the reflection/, /Opus triages first/, /workers too/]) assert.match(RULE, re);
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
-  for (const f of ['AGENTS.md', 'docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
+  for (const f of ['docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
     const text = norm(readFileSync(join(ROOT, f), 'utf8'));
-    assert.ok(text.includes(RULE), f);
+    assert.ok(text.includes(norm(RULE)), f);
     assert.doesNotMatch(text, /file (?:each|them)(?: improvement idea)? (?:as|with) (?:a )?`?found-bug[^.]*idea|ideas are done or explained|file each improvement idea/i, f);
   }
+  // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole canonical text
+  const sheet = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(sheet, /suggestions beyond the goal are not leftovers/);
+  assert.match(sheet, /STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>\?/);
+  assert.match(sheet, /Only write `no suggestions` if none were proposed; once a recorded list is triaged/);
 });
 
 test('ambiguousAnswer: "do the 4" of a list of 4 is asked back, clear replies are not', () => {

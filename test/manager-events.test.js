@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { createAlerts } from '../push.js';
-import { createManagerEvents, classifyKey, FILE_NAME, FILE_NAME_OLD } from '../manager-events.js';
+import { createManagerEvents, classifyKey, FILE_NAME, FILE_NAME_OLD, DEFAULT_MAX_BYTES } from '../manager-events.js';
 import { eventDoubt } from '../doubt.js';
 import { tmp as mkTmp } from './helpers-tmp.js';
 
@@ -338,4 +338,8 @@ test('record: keeps `handled` (the lane delivered it to the session) and the ite
   assert.deepEqual(lines[1].progress, { kind: 'no-progress', workingMin: 90 });
   assert.equal(lines[2].handled, undefined, 'a non-string handled is dropped');
   assert.equal(lines[2].items, undefined, 'items only for the kinds that carry them');
+});
+
+test('retention: the default rotation size keeps a week in .1 (5 MB held 5.6 days, the rules evaluation needs 7)', () => {
+  assert.ok(DEFAULT_MAX_BYTES >= 8 * 1024 * 1024);
 });

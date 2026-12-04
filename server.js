@@ -228,10 +228,10 @@ import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
-import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
+import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
-import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
+import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -1090,7 +1090,17 @@ const rulesExec = createRulesExecutor({
     if (!r.ok) throw new Error(`send ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
   },
   ownerNotice: ({ title, body }) => alert('manager-rules:digest', { title, body, url: '/', priority: 'default' }, 0),
-  exec: async (args) => { await mkdir(rulesJudgeDir, { recursive: true }); return (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout; },
+  // On the usable Claude accounts in turn, like the triage calls: the service's default login can be at its weekly limit (every
+  // judgement failed with 429 on 2026-12-04 while team1 had room). A limit reply moves to the next account and marks this one.
+  exec: async (args) => {
+    await mkdir(rulesJudgeDir, { recursive: true });
+    const r = await onClaudeAccounts(usableAccounts(STATE_DIR), async (env) => {
+      try { return { ok: true, text: (await exec(rulesClaudeBin, args, { cwd: rulesJudgeDir, env, timeout: 180000, maxBuffer: 4 * 1024 * 1024 })).stdout }; }
+      catch (e) { let res = ''; try { res = JSON.parse(e.stdout || '{}').result || ''; } catch { /* not JSON */ } return { ok: false, error: `${res || String(e.stderr || '').slice(0, 200) || e.message}`.slice(0, 300) }; }
+    }, { onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'manager-rules-judge'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in a rules judgement' }).catch(() => {}); } });
+    if (!r.ok) throw new Error(r.error || 'judgement failed');
+    return r.text;
+  },
   facts: async (rec) => {
     const raw = String(rec.key || '');
     const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
@@ -2550,25 +2560,7 @@ async function unifiedStart(name, target) {
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
-  let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
-  const windowMs = verifyWindowMs();
-  let deadline = Date.now() + windowMs;
-  let extended = false;
-  while (Date.now() < deadline || (sawProcess && !extended && (extended = true, deadline += windowMs))) {
-    // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
-    // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
-    // reported as failed while the session already ran on the target account).
-    const id = await sessionExists(name) ? await unifiedIdentity(name) : null;
-    if (id?.processId) sawProcess = true;
-    if (id?.processId
-      && (!target?.account || id.account === target.account)
-      && (!target?.model || unifiedArg(id.args, '--model') === target.model)
-      && (!target?.effort || unifiedArg(id.args, '--effort') === target.effort)) {
-      return { ok: true, processId: id.processId, account: id.account, model: unifiedArg(id.args, '--model'), effort: unifiedArg(id.args, '--effort'), conversationId: id.conversationId };
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return { ok: false, reason: verifyTimeoutReason(sawProcess, extended ? windowMs * 2 : windowMs) };
+  return verifyTarget({ name, target, arg: unifiedArg, look: async (n) => (await sessionExists(n) ? await unifiedIdentity(n) : null) });
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;

@@ -338,6 +338,16 @@ test('docs: session rules say hand off, never merge / push the target / deploy',
   assert.match(rd('../docs/REFERENCE.md'), /## Integration lane/);
 });
 
+// A lane return that asks for a manager approval is a decision, not a fix: the session must stop with the STATUS word, or it loops
+// (a MiniMax session did, on 2026-12-04: the same paragraph four times, a context compaction, no end). Owner 2026-12-04.
+test('the approval return names the stop line: the sheet, the lane texts and REFERENCE all say STATUS: needs-manager', () => {
+  const rd = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.match(rd('../AGENTS.md'), /is a decision, not a fix: end the turn `STATUS: needs-manager: <what the manager must approve>`/);
+  assert.match(rd('../scripts/integrate'), /STATUS: needs-manager: <what the manager must approve>/);
+  assert.match(rd('../integration-notify.js'), /STATUS: needs-manager: <what the manager must approve>/);
+  assert.match(rd('../docs/REFERENCE.md'), /A return that asks for a manager approval is a decision, not a fix/);
+});
+
 test('deploy adapter: a deploy still queued at the timeout is cancelled before failure is reported; a running one is waited out', async () => {
   let t = 0; const calls = []; let state = 'queued';
   const registry = async (argv) => {
@@ -418,8 +428,10 @@ test('deploy adapter: onRequested fires once the deploy is queued, never for a r
 
 test('texts: a return waiting on an approval says only a manager session approves, and an ignored claim is named', () => {
   const plain = integrationText(req({ state: 'returned', outcome: 'needs_approval', reason: 'needs manager approval: touches CI/deploy/infra paths: ci.yml' }));
-  assert.match(plain, /returned: needs manager approval: touches CI\/deploy\/infra paths: ci\.yml\. Only a manager session can approve it, from its own session: integrate request feat\/x --repo demo-repo --approved-by manager\. Any other session: ask the manager, do not request it again yourself\. The owner can also approve it on the dashboard \(Integration\)\.$/);
+  assert.match(plain, /returned: needs manager approval: touches CI\/deploy\/infra paths: ci\.yml\. Only a manager session can approve it, from its own session: integrate request feat\/x --repo demo-repo --approved-by manager\. Any other session: ask the manager, do not request it again yourself\. The owner can also approve it on the dashboard \(Integration\)\. This is a decision, not a fix: end the turn with STATUS: needs-manager: <what the manager must approve>, and do not go looking for another fix for this branch\.$/);
   assert.doesNotMatch(plain, /Fix it on your branch|was ignored/);
+  // the stop line is named, so a session does not read the return as "something is still wrong" and loop (owner 2026-12-04)
+  assert.match(plain, /STATUS: needs-manager: <what the manager must approve>/);
   const refused = integrationText(req({ state: 'returned', outcome: 'needs_approval', reason: 'needs manager approval: x', origin: 'external', externalLabel: 'cloud-fix',
     approvalRefused: { by: 'manager', session: 'alpha', at: iso(0) } }));
   assert.match(refused, /Your --approved-by was ignored: alpha is not a manager session\. Only a manager session can approve it, from its own session: integrate request feat\/x --repo demo-repo --mac cloud-fix --approved-by manager\./);

@@ -57,7 +57,10 @@ const sessionOfEvent = (e) => {
 // a provider): a sweep that mentions "lease" or "quota" in passing is not an answer to that one event.
 const STOP = new Set(['released', 'narrowed', 'expired', 'lease', 'agent', 'quota', 'codebox', 'health', 'deploy', 'session', 'closed', 'manager', 'while', 'waiting', 'system', 'resolves', 'holds', 'node1-vpt', 'deployment', 'almost', 'plan', 'used']);
 export const tokensOfTitle = (title) => [...new Set(String(title || '').toLowerCase().split(/[^a-z0-9._-]+/).filter((w) => w.length >= 5 && !STOP.has(w) && !/^\d+%?$/.test(w)))];
-const namesEvent = (toks, text) => { if (!toks.length) return false; const t = String(text || '').toLowerCase(); const n = toks.filter((w) => t.includes(w)).length; return n >= Math.min(2, toks.length); };
+// Two distinctive words always (one shared host name matched every deploy and sweep line), and never a periodic sweep line:
+// a sweep reports on everything at once and answers no single event.
+const SWEEP_RE = /\b(?:hourly |daily )?sweep\b/i;
+const namesEvent = (toks, text) => { if (toks.length < 2 || SWEEP_RE.test(String(text || ''))) return false; const t = String(text || '').toLowerCase(); return toks.filter((w) => t.includes(w)).length >= 2; };
 
 // Pure. events + manager actions -> { window, total, byRule: { id: { n, agree, pct, classes } }, byKind: {...}, disagreements: [...] }
 export function agreement(events, actions, { windowMin = 60 } = {}) {
@@ -72,7 +75,9 @@ export function agreement(events, actions, { windowMin = 60 } = {}) {
     const toks = s ? null : tokensOfTitle(e.title);
     // a manager line naming other integration ids than the event's is about another request
     const ids = String(`${e.title || ''} ${e.body || ''}`).match(/int-[0-9a-f]{12,}/g) || [];
-    const otherInt = (a) => { const theirs = String(a.decision || '').match(/int-[0-9a-f]{12,}/g) || []; return ids.length > 0 && theirs.length > 0 && !theirs.some((x) => ids.includes(x)); };
+    // an event about an integration matches a manager line naming that integration, or naming none within 10 minutes (a line on
+    // the same session an hour later about something else, "APK scan gate merged", is not the answer)
+    const otherInt = (a) => { if (!ids.length) return false; const theirs = String(a.decision || '').match(/int-[0-9a-f]{12,}/g) || []; return theirs.length ? !theirs.some((x) => ids.includes(x)) : a.t - t > 10 * 60e3; };
     const hits = mine.filter((a) => a.t >= t && a.t - t <= W && !otherInt(a) && (s ? a.sessions.includes(s) || a.sessions.includes(s.replace(/^mac:/, '')) : namesEvent(toks, a.decision)));
     const cls = hits.length ? classOf(hits[0].decision) : 'none';
     const id = d.rule || d.kind || d.route;

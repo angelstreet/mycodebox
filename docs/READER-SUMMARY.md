@@ -202,7 +202,7 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 | `server.js` | `/api/reply/<s>` adds `summary` and `status`; reads the session file for a Claude session, else `closingLines` of the pane, else `remote.lastText` |
 | `done-check.js` | check (H) "summary missing or too long", message `summaryMessage()`, joined to the closing-review push |
 | `manager.json` switch | `summaryCheck` read by `done-check.js` like `doneCheck`; default `dry` for the first day, `live` since 2026-11-29 |
-| `AGENTS.md` | the rule text below, next to the STATUS table |
+| `AGENTS.md` | the rule text below (the sheet keeps the short form; the STATUS table lives in `docs/STATUS-TABLE.md`, owner 2026-12-04) |
 | `scripts/cbsession` | one line in the brief, below "End every turn with one STATUS line" (line 206 today) |
 | `docs/REFERENCE.md`, `docs/MAP.md`, `docs/USAGE.md`, `docs/RELEASE-NOTES.md` | reader views, summary rule, `/api/reply` fields, the new check; MAP row "Browser views, reader" names `public/reader-summary.js` |
 
@@ -219,7 +219,7 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 
 ## 7. Exact rule text for agents
 
-**AGENTS.md**, new paragraph right after the "Forms:" paragraph of the STATUS table:
+**AGENTS.md**, a paragraph of the sheet (the STATUS table moved to `docs/STATUS-TABLE.md`, owner 2026-12-04):
 
 > **Summary before the STATUS (owner 2026-11-28).** The final message of a turn that ends `done`, `failed`, `blocked`,
 > `needs-manager` or `needs-owner` carries a summary for the owner, placed after your answer and before `Verification:`
