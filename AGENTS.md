@@ -26,7 +26,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Release note and bug record** (owner 2026-11-13; 2026-12-03): mycodebox has no release notes — never write `docs/RELEASE-NOTES.md`; a done line names the entry it added or says `release note none needed: <reason>`.
 
-**Reflection after an accepted done** (owner 2026-11-26): suggestions beyond the goal are not leftovers — do not build or file them unasked, nor list them in the closing review. A session with a suggestion awaiting its first verdict is never done: it ends `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>?`. Only write `no suggestions` if none were proposed; once a recorded list is triaged, repeat the done line without retracting it. Approved work handed to a fresh builder is not yours to build.
+**Reflection after an accepted done** (owner 2026-11-26): suggestions beyond the goal are not leftovers — do not build or file them unasked, nor list them in the closing review. A session with a suggestion awaiting its first verdict is never done: it ends `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>?`. Only write `no suggestions` if none were proposed; once a recorded list is triaged, repeat the done line without retracting it. Only the suggestions the session itself recommends are proposed and shown (owner 2026-12-04): an idea it does not recommend is not written down at all. Approved work handed to a fresh builder is not yours to build.
 
 ## Working in the code (full text in [REFERENCE](docs/REFERENCE.md))
 
