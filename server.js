@@ -256,6 +256,7 @@ import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
+import { managerAvailable as managerAvailableFn } from './manager-available.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -5309,7 +5310,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   // only a manager session may pass --approved-by / --migration-applied; any other session's claim is ignored (2026-10-20)
   managerSessions: loadManagerSessions,
   // hold expiry (owner 2026-12-04): no live, unpaused manager session = nobody can give a manager approval; the hold goes to the owner
-  managerAvailable: async () => { const names = loadManagerSessions(); const panes = await listPanes(); return names.some((n) => { const p = panes.get(n); return !!p && !p.dead && !sessionMeta.isPaused(n); }); },
+  managerAvailable: managerAvailableFn({ names: loadManagerSessions, panes: listPanes, isPaused: (n) => sessionMeta.isPaused(n) }),
   ownerItem: (e) => alert(e.key, { ...e, ntfyTags: 'warning' }, 0),
   // a v2/task/<id> branch merges only at a SHA the owner granted an `integration:merge:*:<sha>` key for in the V2 store
   // GHOSTY_V2 off: no V2 store, so no grant and the V2 module is never imported
