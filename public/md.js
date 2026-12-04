@@ -62,7 +62,15 @@ export function renderMd(src, origin = readerOrigin()) {
         else if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1].t += ' ' + lines[i].trim(); i++; }
         else break;
       }
-      out.push(items.map((it) => `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t, origin)}</li>`).join(''));
+      // A list is a list element: a bare <li> has no marker, so the numbers and the bullets were lost on every page (owner 2026-12-04).
+      let html = '', run = null;
+      for (const it of items) {
+        const tag = it.num ? 'ol' : 'ul';
+        if (tag !== run) { if (run) html += `</${run}>`; html += `<${tag}>`; run = tag; }
+        html += `<li class="mdli d${it.d}${it.num ? ' num' : ''}">${mdInline(it.t, origin)}</li>`;
+      }
+      if (run) html += `</${run}>`;
+      out.push(html);
       continue;
     }
     para.push(l);
