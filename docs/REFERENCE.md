@@ -2252,6 +2252,16 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
   plan and the live 5 h / week / month quota % from `/api/quota` (OpenCode Go's windows are 5 h, week and month). MiniMax and
   OpenCode Go have no list price: cost shows `—` and tokens are shown, never `$0`
   (`costOrNull()`: cost 0 with unpriced turns, or a missing cost, = null).
+- **Sidebar footer: the four token numbers** (owner 2026-12-04): `day <today so far> vs <yesterday at the same hour>` and
+  `week <the last 7 days> vs <the 7 before>`, with the change in % (green when the tokens went down, red when they went
+  up). `GET /api/token-days` answers the four numbers (and `sameTime`); the page calls it once a minute, only while the
+  tab is visible, and hides the footer when there is no summary. The numbers come from the cached summary
+  (`usage-view.js`: `tokenDays()`), never from a file read of its own.
+  Every day is **cut at the same clock time**: the tailer buckets the tokens per hour (`perHour` in the summary,
+  `usage/ingest.js`), so the partial today is measured against yesterday at the same hour instead of yesterday's whole
+  day, which would read as a huge drop every morning. The days are UTC days and the week is a rolling 7 days (the 7
+  before), so the 14-day window fits exactly. An older tailer (no `perHour`) falls back to the day's totals and says
+  `sameTime: false`.
 - **Token chip** on every sidebar entry and board row (owner 2026-12-03): the session's tokens over the usage
   window, compact (`12.3M tok`), next to the elapsed time; the tooltip gives the window total and today's split
   (input / output / cache read / cache write). Nothing to show = the chip stays empty but keeps its slot, so the

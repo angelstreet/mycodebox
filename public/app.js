@@ -7098,10 +7098,20 @@ if ('serviceWorker' in navigator) {
 (function tokenDaysFooter() {
   const el = document.getElementById('tokenDays');
   if (!el) return;
-  const pair = (label, a, b) => `<span>${label} <b>${fmtTok(a)}</b> <span class="dim">vs ${fmtTok(b)}</span>${b > 0 ? ` <span class="${a > b ? 'up' : 'down'}">${a > b ? '+' : '\u2212'}${Math.round(Math.abs(a - b) / b * 100)}%</span>` : ''}</span>`;
+  // the change since the day before: the codebase's .up (red) for more tokens, .dn (green) for fewer
+  const pct = (a, b) => {
+    if (!(b > 0)) return '';
+    const d = Math.round((a - b) / b * 100);
+    if (d === 0) return ' <span class="same">0%</span>';
+    return ` <span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '\u2212'}${Math.abs(d)}%</span>`;
+  };
+  const row = (label, a, b) => `<span class="td-lbl">${label}</span><span class="td-val"><b>${fmtTok(a)}</b><span class="dim"> vs ${fmtTok(b)}</span>${pct(a, b)}</span>`;
   const tick = () => { if (document.hidden) return; fetch('/api/token-days').then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || d.today == null) { el.classList.add('hidden'); return; }
-    el.innerHTML = pair('day', d.today, d.yesterday) + pair('week', d.week, d.lastWeek);
+    el.innerHTML = row('day', d.today, d.yesterday) + row('week', d.week, d.lastWeek);
+    el.title = d.sameTime
+      ? 'Tokens (UTC days), cut at the same clock time: today so far vs yesterday at the same hour; the last 7 days vs the 7 before'
+      : 'Tokens (UTC days): today so far vs yesterday; the last 7 days vs the 7 before';
     el.classList.remove('hidden');
   }).catch(() => {}); };
   tick(); setInterval(tick, 60000);
