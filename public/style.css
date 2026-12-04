@@ -3260,7 +3260,7 @@ body.reading #diskBanner{ display:none !important; }
 .reader a.rd-path:hover{ text-decoration-style:solid; text-decoration-color:var(--accent); }
 .reader a.rd-url{ color:#9ab1ff; text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
 .fv-panel{ position:fixed; top:var(--top-h); right:0; bottom:0; width:min(48vw, 820px); min-width:360px; z-index:60; display:flex; flex-direction:column;
-  background:var(--bg-2); border-left:1px solid var(--line-2); box-shadow:-12px 0 32px rgba(0,0,0,0.35); color:var(--ink); }
+  background:var(--bg-2); border-left:1px solid var(--line-2); box-shadow:-12px 0 32px rgba(0,0,0,0.35); color:var(--ink); font-family:'JetBrains Mono', monospace; }
 .fv-panel[hidden]{ display:none; }
 .fv-panel.full{ top:0; left:0; width:auto; min-width:0; border-left:0; z-index:80; }
 .fv-head{ display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid var(--line); background:var(--bg-3); }
@@ -3274,11 +3274,16 @@ body.reading #diskBanner{ display:none !important; }
 .fv-btn:hover{ color:var(--ink); border-color:var(--ink-3); }
 .fv-btn.done{ color:var(--working); border-color:var(--working); }
 .fv-body{ flex:1; overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
-.fv-md{ padding:16px 22px 40px; max-width:var(--reader-measure); font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+/* the file panel uses the session's font and text size: the terminal's family (FONT_FAMILY in app.js)
+   and the S / M / L choice that sets --tf (owner 2026-12-04) */
+.fv-md{ padding:16px 22px 40px; max-width:var(--reader-measure); font-size:calc(var(--tf, 12) * 1px + 2px); line-height:1.6; overflow-wrap:anywhere; }
+/* full screen: centre the markdown on a wider reading column, like the reader (owner 2026-12-04) */
+.fv-panel.full .fv-md{ max-width:var(--measure); margin-inline:auto; }
+.fv-panel.fv-standalone .fv-md{ max-width:var(--measure); margin-inline:auto; }
 /* a markdown table in the file panel fits its column instead of scrolling sideways (owner 2026-12-04) */
 .fv-md .mdt{ overflow-x:hidden; }
 .fv-md .mdt table{ width:100%; table-layout:fixed; }
-.fv-code{ font-family:'JetBrains Mono', ui-monospace, monospace; font-size:12.5px; line-height:1.55; padding:8px 0 40px; min-width:max-content; }
+.fv-code{ font-family:'JetBrains Mono', monospace; font-size:calc(var(--tf, 12) * 1px); line-height:1.55; padding:8px 0 40px; min-width:max-content; }
 /* markdown shown as code (a line was asked for): wrap the prose inside the panel, never scroll sideways (owner 2026-12-04) */
 .fv-mdcode{ min-width:0; max-width:100%; }
 .fv-mdcode .fv-row{ white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
