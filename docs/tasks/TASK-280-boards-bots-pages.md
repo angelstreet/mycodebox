@@ -12,7 +12,7 @@ token or key ever reaches the browser, a log or this public repo.
 | Phase | What | State |
 |---|---|---|
 | 0 | Owner login, CSRF gate, secrets store, config validation | **Done** 2026-12-03 (live, landed) |
-| E | Evaluate each bot backend for real before the bot design is frozen | OpenClaw done (adopt); Grok, Hermes wait for the owner |
+| E | Evaluate each bot backend for real before the bot design is frozen | OpenClaw and Hermes done (adopt); Grok waits for the owner |
 | 1 | Boards (read GitHub issues of a sandbox repo) | Waits for the owner: a fine-grained GitHub token for a sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
@@ -43,13 +43,16 @@ in `docs/RELEASE-NOTES.md`.
 - **Grok:** waits for the owner: a throwaway webhook and key, and the reply channel. The dashboard is tailnet-only
   and the repo's rule forbids a public tunnel, so a Grok callback cannot reach it; recommended reply channel: issue
   comments in the sandbox repo.
-- **Hermes:** waits for the owner to say where it runs (not found on any box checked).
+- **Hermes:** adopt (owner's choice of host: the same VM as OpenClaw, in its own folder with its own home and Python).
+  Replies in about 2 s at about 2.5k input tokens per turn. Unlike OpenClaw, threads stay apart: one Hermes session
+  per bot thread, resumed by the session id Hermes reports in its usage file. One-shot mode approves tool actions by
+  itself, so a bot always runs with an explicit minimal toolset. Model is chosen per call. A timeout writes no usage
+  file and maps to a failure. Ticket T30c, criterion L7.
 
 ## Open for the owner
 
 - Fine-grained GitHub token for a sandbox repo, and the sandbox repo itself (Phase 1).
 - Grok throwaway webhook + key, and the reply channel choice (Phase E / 4B).
-- Where Hermes runs (Phase E).
 
 ## Notes
 

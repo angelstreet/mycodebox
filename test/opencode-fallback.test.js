@@ -61,7 +61,8 @@ test('choice(): a valid decision becomes a Jev-shaped reply, source opencode-fal
   assert.match(c.stdin, /cleanup of the cache code/); assert.ok(!c.args.some((a) => /cleanup of the cache/.test(a)), 'the prompt is on stdin, not in argv');
   assert.deepEqual(c.cwdFiles, [], 'an empty directory'); assert.ok(c.cwd.startsWith(tmpdir()) || c.cwd.startsWith('/tmp'), 'not the repo');
   assert.equal(c.args[c.args.indexOf('--dir') + 1], c.cwd);
-  assert.deepEqual(JSON.parse(c.cfg).permission, { '*': 'deny' }, 'every tool permission denied');
+  assert.deepEqual(JSON.parse(c.cfg).permission, { bash: 'deny', edit: 'deny', webfetch: 'deny', task: 'deny' }, 'no command, write, network or sub-agent');
+  assert.ok(!('*' in JSON.parse(c.cfg).permission) && !('read' in JSON.parse(c.cfg).permission), 'a blanket or read deny hangs opencode run');
   assert.deepEqual(c.leaked, [], 'no secrets in the environment');
 });
 

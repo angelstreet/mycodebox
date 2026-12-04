@@ -62,6 +62,9 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 
 ## The More menu
 
+- **Map**: the repository as a picture: the routines that run, the skills the agent owns, the files, the tests and the docs,
+  with the edges between them (a timer runs a script, a file imports another, a test covers a module, a doc documents a file).
+  The matrix rows are the areas of [MAP.md](MAP.md); pick a cell to see what links to what (`GET /api/map`).
 - **Rules**: AGENTS.md, the STATUS table and the contract, read-only (`GET /api/rules`).
 - **Session log**: the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.

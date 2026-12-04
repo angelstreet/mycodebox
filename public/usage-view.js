@@ -432,6 +432,16 @@ export function volumeHtml(u, tab, ui, rows) {
 
 // ---------- token speed over time: the average tok/s of every day, per provider or model ----------
 
+// The five providers of the speed chart (owner 2026-12-04: "i dont want to see other we have 5 provider claude codex
+// minimax opencode openrouter and each must show and the models we are using"): the service a call went through, read
+// from the model name. opencode/ and opencode-go/ = OpenCode; openrouter/ and any other vendor/model id = OpenRouter.
+export const SPEED_PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex'], ['minimax', 'MiniMax'], ['opencode', 'OpenCode'], ['openrouter', 'OpenRouter']];
+const SPEED_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencode: PAL[3], openrouter: PAL[4] };
+export const speedProvider = (m) => {
+  const p = providerOfModel(m);
+  return p === 'other' ? null : p;   // a name with no provider (unknown) is not drawn in the provider view
+};
+
 export function speedTimeHtml(u, tab, ui) {
   const today = tab === 'today';
   const days = today ? lastDays(1) : lastDays(ui.range);
@@ -439,19 +449,19 @@ export function speedTimeHtml(u, tab, ui) {
   if (!perDay) return `<section class="uv-sec"><h2>Token speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
   const block = (d) => (perDay[d] || {}).byModel || {};
-  // The provider split groups the day's models by the API that served them (the model name says which); the model
-  // split keeps every model apart.
-  const group = (m) => (dim === 'provider' ? providerOfModel(m) : m);
+  const group = (k) => (dim === 'provider' ? speedProvider(k) : k);
   // The numbers of one day, per group: the calls, the tokens and the generation time pooled, so a group that
-  // holds several agents keeps one honest speed (its tokens over its time), like the tailer's own overall.
+  // holds several models keeps one honest speed (its tokens over its time), like the tailer's own overall.
   const cache = new Map();
   const dayPool = (d) => {
     if (cache.has(d)) return cache.get(d);
     const m = new Map();
     for (const [k, e] of Object.entries(block(d))) {
       const g = group(k);
-      const c = m.get(g) || { calls: 0, tokens: 0, genMs: 0, avg: null };
+      if (!g) continue;
+      const c = m.get(g) || { calls: 0, tokens: 0, genMs: 0, avg: null, models: [] };
       c.calls += num(e.calls); c.tokens += num(e.tokens); c.genMs += num(e.genMs);
+      if (dim === 'provider') c.models.push({ name: k, calls: num(e.calls), avg: e.genMs ? Math.round(num(e.tokens) / (num(e.genMs) / 1000)) : null });
       m.set(g, c);
     }
     for (const c of m.values()) c.avg = c.genMs ? Math.round(c.tokens / (c.genMs / 1000)) : null;
@@ -464,15 +474,20 @@ export function speedTimeHtml(u, tab, ui) {
   for (const d of days) for (const [g, c] of dayPool(d)) totals.set(g, (totals.get(g) || 0) + c.tokens);
   const ranked = [...totals].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const series = dim === 'provider'
-    ? PROVIDER_KEYS.filter((k) => totals.has(k)).map((k) => ({ key: k, label: providerLabel(k), color: PROVIDER_COLOR[k] || OTHER_C }))
+    ? SPEED_PROVIDERS.map(([k, label]) => ({ key: k, label, color: SPEED_COLOR[k] }))   // all five, always
     : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: k, color: PAL[i] }));
   const valueOf = (d, k) => num(dayPool(d).get(k)?.avg);
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
   const left = dim === 'model' ? ranked.length - series.length : 0;
-  const vals = series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
+  const vals = dim === 'provider'
+    ? series.map((s) => ({ s, e: dayPool(sel).get(s.key) }))   // fixed order, a provider with no call that day still shows
+    : series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
-  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`).join('');
+  const models = (e) => (e && e.models.length ? `<div class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `${esc(m.name)} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b>`).join(' &middot; ')}</div>` : '');
+  const rows = vals.map((x) => (!x.e || x.e.avg == null
+    ? `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">no call</span></div>`
+    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${x.e.calls} call${x.e.calls === 1 ? '' : 's'} &middot; ${esc(fmtTok(x.e.tokens))} output tokens</span><span class="dim">avg</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>${models(x.e)}`)).join('');
   // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
   // not the volume"); the helper note is gone, so the two charts stand at the same height.
   const legend = `<div class="uv-legend uv-legend-num">

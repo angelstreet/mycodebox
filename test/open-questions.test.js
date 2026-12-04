@@ -46,6 +46,23 @@ test('a wrapped line is the tail of the line above, not a new question', () => {
   assert.equal(qs.items[0].what, 'Phone UI — accept overflow-only for the first cut, or require phone mockups + phone acceptance rows (repo is phone-first)?');
 });
 
+test('numbered suggestions and Q-labeled questions appear without an Open questions heading', () => {
+  const suggestions = openQuestionsOf('Suggestions:\nWorth doing:\n1. Cache repeated reads\n2. Bound each turn\nSmaller:\n3. Retry once\nSTATUS: needs-owner: should I do 1, 2, 3?');
+  assert.deepEqual(suggestions.items.map((q) => [q.n, q.what]), [['1', 'Cache repeated reads'], ['2', 'Bound each turn'], ['3', 'Retry once']]);
+  const labeled = openQuestionsOf('Q1 What should ship first?\nQ2 Which option is safer\n\nVerification:\n1. Can the test pass?\nSTATUS: needs-owner: answer both');
+  assert.deepEqual(labeled.items.map((q) => q.n), ['Q1', 'Q2']);
+});
+
+test('plain-word summary choices become separate panel questions', () => {
+  const reply = `Summary:\nWhat happened: the turn stopped at its cap.\nYou decide: which changes to build: 1 cache repeats, 2 cap retries, 3 switch provider, 4 retrain.\nChoice 1: a small change, followed by a check.\nChoice 2: works across models.\nI recommend: 1 and 2.\nIf you do nothing: nothing breaks.\n\nVerification:\n1. Calls were logged.\nSTATUS: needs-owner: improvement suggestions above — should I do 1, 2, 3, 4?`;
+  const qs = openQuestionsOf(reply);
+  assert.equal(qs.items.length, 4);
+  assert.deepEqual(qs.items.map((q) => q.n), ['1', '2', '3', '4']);
+  assert.match(qs.items[0].what, /a small change/);
+  assert.equal(qs.items[2].what, 'switch provider');
+  assert.equal(openQuestionsOf(reply.replace('needs-owner', 'done')), null, 'answered turns cannot show open questions');
+});
+
 test('no question block means no questions', () => {
   assert.equal(openQuestionsOf('All done.\n\nSTATUS: done — ok'), null);
   assert.equal(openQuestionsOf(''), null);

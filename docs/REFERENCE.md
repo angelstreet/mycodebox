@@ -2262,10 +2262,13 @@ cache writes and input never count. No provider API returns a duration, so each 
 | Claude Code | the `api-request` line before the reply (else the last user/tool-result line) | the LAST content-block line of the message (each block line repeats the final usage) |
 | Codex | the last input line (tool output, user message, task start) before the usage record | the usage record |
 | OpenCode | the message's `time_created` | the start of its LAST tool part (parallel tools start while the model still writes), else `time.completed` |
+| Manager (Jev, AI reviewer, judge) | the logged end time minus the logged call time `ms` | the logged end time (`managerTiming`) |
 | MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; else the next event of the session file (the first tool result of a background bash, task, skill, web_fetch, mcp tool: they answer in seconds). A call that ends the turn (the next event is the owner's message, minutes later), a call that waits on `task_output`, and a call with no next event yet are not measured (about 7 % of the calls of 50 tokens or more) |
 
 A call with fewer than 50 output tokens (`MIN_OUTPUT`: all time-to-first-token) or longer than 15 min (a lost start mark)
-is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy.
+is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy. The Claude start
+marks are saved in the offsets file (`claudeMarks`, marks older than 15 min dropped), so a tailer restart (every deploy)
+between a call's start and its answer keeps the call measured.
 
 **The numbers**, per group (a provider, a model, or everything together):
 
@@ -2296,7 +2299,13 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
   stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
-  both share the selected day and its panel. The volume split also offers project and agent.
+  both share the selected day and its panel. In the speed chart the provider view always shows **five providers**, each
+  with its models of the selected day and their speed (owner 2026-12-04: "i dont want to see other we have 5 provider claude
+  codex minimax opencode openrouter and each must show and the models we are using"): **Claude**, **Codex**, **MiniMax**,
+  **OpenCode**, **OpenRouter**, read from the model name (`speedProvider`): `opencode/` and `opencode-go/` = OpenCode,
+  `openrouter/` and any other `vendor/model` id (nvidia/…, qwen/…) = OpenRouter, `claude-*` = Claude, `gpt-*` = Codex,
+  `minimax*` = MiniMax (MiniMax-M3 under Claude Code counts as MiniMax). A provider with no call that day reads "no call";
+  there is no "Other" (a model name with no provider, `unknown`, is left out of the provider view). The volume split also offers project and agent.
 - **The Tokens tab layout** (owner 2026-12-03: "quickly to save space Token volume - badges to select model project agent in same
   line / then put in column both sections overtime and speeed side by side / rename to Token Speed to be coherent with token
   volume / ensure that we cache those info to not reload refresh and fetch all time"): the split badges (provider / model / project /
@@ -2312,8 +2321,9 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   mycodebox runs **unified Claude Code seats**, so one seat serves several providers at once (a Claude Code seat pointed at
   MiniMax bills MiniMax). The names are the seats of the New session dialog: **Claude** (Claude Max), **Codex** (ChatGPT Plus),
   **MiniMax**, **OpenCode** (Go), **OpenRouter** and **Other** — "Anthropic" and "Manager" are gone. The volume chart rolls
-  `perDayModel` up by provider, the speed chart rolls the day's `byModel` up the same way, and the providers table reads `perModel`
-  (or the filtered rows). Code: `public/usage.js` (`providerOfModel`, `providerLabel`, `PROVIDER_LABEL`).
+  `perDayModel` up by provider, the speed chart rolls the day's `byModel` up the same way (its five providers always show, the
+  idle ones with "no call"), and the providers table reads `perModel` (or the filtered rows). Code: `public/usage.js`
+  (`providerOfModel`, `providerLabel`, `PROVIDER_LABEL`).
 - **The "older usage code" note is gone** (owner 2026-12-04: "remove that sentence"): the page no longer shows the row about the
   tailer running older usage code (`public/usage-view.js`: `staleWriterHtml` is gone). `/api/usage` still answers `writer.behind`
   for anything else that reads it.
@@ -2421,6 +2431,24 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 ## Files
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
+
+## The map: files, skills, routines and how they link
+
+The **Map** entry of the More menu draws the repository: the routines that run on a timer, the skills the agent
+owns, the files, the tests and the docs, with the edges between them. Every edge is read out of the tree, so the
+map cannot drift from the code: a systemd `ExecStart` says a timer runs a script, an `import` says a file uses
+another, a test says which module it covers, a doc says which file it documents.
+
+| Piece | Rule |
+|---|---|
+| Builder | `brain.js` → `buildBrain({root})`: walks the checkout and returns `{nodes, links, areas, stats}`. No server needed, so a test asserts on it directly |
+| Route | `GET /api/map` → the map, cached 60 s (about 120 KB gzipped) |
+| Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
+| UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
+| Areas | the "Code ownership map" table of `docs/MAP.md`. A file the table does not claim shows under its own folder, marked "not in MAP.md" |
+| Never | the private keys, `.env`, the build trees and the test fixtures are not in the map |
+
+Tests: `test/brain.test.js`.
 
 ## A file an agent created is clickable (owner, 2026-12-03)
 
@@ -3578,7 +3606,7 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   `aiFallbackDailyCalls` (default 300). Every call writes `{type:'fallback', source:'minimax-fallback', cost:0}` to `stalls.jsonl`; triage and Jev records
   carry `source: 'minimax-fallback'` (the `model` field names the provider). `MCODE_BIN` / `MCODE_NODE_DIR` pick the binary.
   `aiFallback: "claude"` (owner switch, 2026-11-11; default unchanged) answers through headless `claude -p --model claude-haiku-5-5` on the plan instead (no tools, empty cwd, prompt on stdin, 45 s limit, `CLAUDE_CONFIG_DIR` only; `CLAUDE_BIN` picks the binary). Both providers share `extractJson()` (`triage.js`): think blocks, fences and braces in prose no longer give "answer is not JSON" (559 of 783 MiniMax triage calls failed that way).
-  `aiFallback: "opencode"` (owner 2026-12-03, while Jev is down; `OPENCODE_BIN` picks the binary) answers through headless `opencode run --pure --format json -m <model> --dir <empty temp dir>`: prompt on stdin, `OPENCODE_CONFIG_CONTENT` denies every tool permission, 30 s hard limit (`opencode run` never exits on a provider error, only the kill ends it), a `tool` part is an error, `XDG_*`/`OPENCODE_*` environment without keys. Model: `aiFallbackModel` in `manager.json`, default `opencode/nemotron-3.5-lightning-free` (OpenCode's free tier: cost 0, about 1 s; the Go plan hits its 5 h limit and the other free models refuse or hang, 2026-12-03). Records carry `source: 'opencode-fallback'`. It shares the daily cap, the 3-failures pause and the "never for merge / push / deploy" rule with the other providers.
+  `aiFallback: "opencode"` (owner 2026-12-03, while Jev is down; `OPENCODE_BIN` picks the binary) answers through headless `opencode run --pure --format json -m <model> --dir <empty temp dir>`: prompt on stdin, `OPENCODE_CONFIG_CONTENT` denies bash / edit / webfetch / task (a `*` or `read` deny makes `opencode run` hang silently, measured 2026-12-03), 45 s hard limit (`opencode run` never exits on a provider error, only the kill ends it), a `tool` part is an error, `XDG_*`/`OPENCODE_*` environment without keys. Model: `aiFallbackModel` in `manager.json`, default `opencode/nemotron-3.5-lightning-free` (OpenCode's free tier: cost 0, about 1 s; the Go plan hits its 5 h limit and the other free models refuse or hang, 2026-12-03). Records carry `source: 'opencode-fallback'`. It shares the daily cap, the 3-failures pause and the "never for merge / push / deploy" rule with the other providers.
   **Typesafe decisions** (`decision-schema.js`, owner 2026-12-03): every answer of Jev and of every fallback is validated against ONE strict schema before anything uses it: `{ case: continue|menu_recommended|owner_decision|done, confidence: number 0..1, reply: string <= 500, reason: string <= 500 }`, no other key, no coercion, no clamping, no JSON picked out of prose (one ``` fence is allowed). A failed validation is NO answer (the rules path decides, the fallback gets one retry) and is logged: `validation` on the `fallback` record, a `decision_invalid` record for Jev's own answer. Jev's wire answer (`choice`, `confidence`) maps onto the schema with `decisionFromJev()`. Tests: `test/decision-schema.test.js`, `test/opencode-fallback.test.js`.
   mcode 0.7 keeps its own agent identity and reads `--system-prompt` as background: MiniMax then answered the agent in prose (57 of 74 calls "answer is not JSON" on 2026-11-28). So the reviewer / choice instructions travel in the user turn, `--prompt-mode work` and `--output-schema` (the answer's JSON Schema, a file next to the empty cwd) are passed when `exec --help` lists them, an answer that does not parse gets one more try (never after a timeout or a failed run), and a triage call that finds the fallback busy waits up to 90 s instead of being skipped. The ask popup's Why section names the source of a suggestion ("by MiniMax, free fallback" / "by OpenRouter") and, when there is none, what happened: `failed: <short reason>`, `skipped: <reason>`, Jev `not needed: the rules decided` (stall `jevNote`). A fallback suggestion is advice like any other: the auto-answer gates are unchanged.
   **Judge-down alarm** (`judge-alarm.js`, state `judge-alarm.json`): router or triage failing for 1 h with no good answer between = ONE owner push per outage and judge (`judge-down-router` / `judge-down-triage`); a good answer re-arms it. It never adds credit or switches provider.
@@ -4872,8 +4900,9 @@ whole from its database (cached 4 s, the reader shares the read); a session with
 **The QUESTIONS section shows the questions the session asked itself** (owner, 2026-12-03: "here is 7 questions and it is not shown
 in the right side panel"). It read only the owner-asks ledger, so a session's own numbered list was invisible unless the manager
 filed it — and the manager was out of credits that day, so it never did, and the section read "No open question." next to seven
-questions on screen. The panel now reads them from the session's own last reply (`public/open-questions.js` `openQuestionsOf`: the
-`**Open questions**` block, its numbered items, the options under an item and the recommended one), so they show whatever the
+questions on screen. The panel reads them from the session's own last reply (`public/open-questions.js` `openQuestionsOf`):
+numbered or `Q1`/`Q2` questions, a `Suggestions:` list, or a plain-word `Summary:` with `You decide:` and numbered choices.
+The numbered options and any recommendation under an explicit question list are preserved, so they show whatever the
 manager is doing. The ledger's asks are listed under them, as "From the manager". A question stops being open when the owner replies
 after it, or when a later turn ends (a STATUS line) without asking again. Clicking one shows the reply that asked it
 (`onReply` -> `openAtQuestion`).

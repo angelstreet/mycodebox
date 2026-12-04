@@ -11,16 +11,19 @@ const num = (x) => (Number.isFinite(x) ? x : 0);
 // / Manager; it should show MiniMax, OpenRouter and Codex". The names are the seats of the New session dialog:
 // Claude (Claude Max), Codex (ChatGPT Plus), MiniMax, OpenCode (Go) and OpenRouter.
 export const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode', openrouter: 'OpenRouter', other: 'Other' };
+// A namespaced model ("vendor/model") names its vendor: the ones we know map to a provider, any other vendor id
+// is an OpenRouter model (owner 2026-12-04: "openrouter/ and any other vendor/model id = OpenRouter").
+const VENDOR = { anthropic: 'claude', openai: 'codex', minimax: 'minimax' };
 export function providerOfModel(m) {
   const s = String(m || '').trim().toLowerCase();
   if (!s) return 'other';
-  if (s.startsWith('openrouter/')) return 'openrouter';            // the OpenCode CLI on the OpenRouter config
   if (s.startsWith('opencode-go/') || s.startsWith('opencode/')) return 'opencode';
   if (s.startsWith('minimax/') || s.startsWith('minimax') || /^m\d/.test(s)) return 'minimax';
   if (s.startsWith('claude')) return 'claude';
   if (s.startsWith('gpt') || s.startsWith('codex') || /^o\d/.test(s)) return 'codex';
-  if (s.includes('/')) return 'openrouter';                         // a namespaced model (nvidia/…, qwen/…) comes from OpenRouter
-  return 'other';
+  const i = s.indexOf('/');
+  if (i > 0) return VENDOR[s.slice(0, i)] || 'openrouter';          // a vendor/model id: its vendor, or OpenRouter
+  return 'other';                                                   // a name with no provider (unknown)
 }
 export const providerLabel = (k) => PROVIDER_LABEL[k] || k;
 

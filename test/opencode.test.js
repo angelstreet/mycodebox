@@ -127,5 +127,5 @@ test('an upload reaches an OpenCode session as a plain path: its @-picker search
   assert.equal(mentionAsPath('see @/home/u/.ghosty/uploads/1-a.png'), 'see /home/u/.ghosty/uploads/1-a.png');
   const s = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(s, /if \(await agentOfPane\(session\) === 'opencode'\) text = mentionAsPath\(text\);/);   // a later message
-  assert.match(s, /agent === 'opencode' \? mentionAsPath\(prompt\) : prompt/);   // the first message
+  assert.match(s, /agent === 'opencode'[^?]*\? mentionAsPath\(prompt\) : prompt/);   // the first message
 });

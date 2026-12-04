@@ -6,9 +6,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { buildSpeed, callOf, appendSpeedLog, speedLogRecord, SPEED_UNIT, MIN_OUTPUT } from '../usage/speed.js';
-import { buildSummary, codexReader, minimaxEnds, minimaxSessionId, openCodeGenMs } from '../usage/ingest.js';
+import { buildSummary, codexReader, minimaxEnds, minimaxSessionId, openCodeGenMs, managerTiming, marksToSave } from '../usage/ingest.js';
 import { speedRows, speedByDay } from '../public/usage.js';
-import { speedHtml } from '../public/usage-view.js';
+import { speedHtml, speedTimeHtml, speedProvider } from '../public/usage-view.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -162,4 +162,33 @@ test('the speed log: one line per write, kept above its size cap', async () => {
   const rec = speedLogRecord(speed, NOW);
   assert.equal(rec.at, new Date(NOW).toISOString());
   assert.equal(rec.overall.calls, 5);
+});
+
+test('speedProvider: the five providers of the speed chart, read from the model name', () => {
+  const cases = { 'claude-opus-5-5': 'claude', 'anthropic/claude-sonnet-5-5': 'claude', 'MiniMax-M3': 'minimax', 'minimax/MiniMax-M3': 'minimax',
+    'minimax-m3': 'minimax', 'gpt-6.1-sol': 'codex', 'opencode/nemotron-3.5-lightning-free': 'opencode', 'opencode-go/minimax-m3': 'opencode',
+    'openrouter/nvidia/nemotron-3.5-super-vl:free': 'openrouter', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': 'openrouter',
+    'qwen/qwen3-vl-8b-instruct': 'openrouter', unknown: null };
+  for (const [m, p] of Object.entries(cases)) assert.equal(speedProvider(m), p, m);
+});
+
+test('speed chart, provider view: the five providers always show, each with its models, never "Other"', () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const e = (calls, tokens, genMs) => ({ calls, tokens, genMs, avg: Math.round(tokens / (genMs / 1000)) });
+  const u = { speed: { unit: 'tok/s', minOutput: 50, byAgent: {}, byModel: {}, perDay: { [day]: { overall: e(4, 4000, 40000),
+    byAgent: { claude: e(3, 3000, 30000), opencode: e(1, 1000, 10000) },
+    byModel: { 'claude-opus-5-5': e(1, 1000, 10000), 'MiniMax-M3': e(1, 1000, 5000), 'opencode/nemotron-3.5-lightning-free': e(1, 1000, 20000), unknown: e(1, 1000, 5000) } } } } };
+  const html = speedTimeHtml(u, 'today', { range: 14, dimSpeed: 'provider' });
+  for (const l of ['Claude', 'Codex', 'MiniMax', 'OpenCode', 'OpenRouter']) assert.match(html, new RegExp(`<span>${l}</span>`), l);
+  assert.doesNotMatch(html, /Other/);
+  assert.match(html, /claude-opus-5-5 <b>100<\/b>/, 'Claude lists its model with its speed');
+  assert.match(html, /opencode\/nemotron-3\.5-lightning-free <b>50<\/b>/, 'OpenCode lists nemotron');
+  assert.equal((html.match(/no call/g) || []).length, 2, 'Codex and OpenRouter show with no call');
+});
+
+test('managerTiming / marksToSave: the call time of a manager row; only recent Claude marks are kept', () => {
+  assert.deepEqual(managerTiming({ ts: 10000, ms: 4000 }), { ts: 10000, ms: 4000, gen_start: 6000, gen_ms: 4000 });
+  assert.deepEqual(managerTiming({ ts: 10000, ms: null }), { ts: 10000, ms: null });
+  const now = 20 * 60 * 1000;
+  assert.deepEqual(marksToSave(new Map([['a', { ts: now - 1000, api: true }], ['b', { ts: 0, api: false }]]), now), { a: { ts: now - 1000, api: true } });
 });
