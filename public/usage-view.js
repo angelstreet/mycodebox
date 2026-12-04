@@ -7,6 +7,7 @@
 //
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
+import { planFull } from './quota-level.js';
 import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel } from './usage.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -606,7 +607,7 @@ export function quotaHtml(quota, jev, ui = {}) {
   // a chosen agent narrows the quota section to that agent's plan (owner 2026-12-03: the filter applies to the whole page)
   const plans = (quota?.plans || []).filter((p) => !ui?.f?.agent || p.plan === ui.f.agent);
   const body = plans.map((p) => {
-    const head = `<div class="uv-qh"><i class="adot ${esc(p.plan)}"></i><b>${esc(p.label || p.plan)}</b><span class="grow"></span><span class="dim">${esc((SUBSCRIPTION[p.plan] || '').replace(/\s*\d+\s*EUR\/month/i, ''))}</span></div>`;
+    const head = `<div class="uv-qh"><i class="adot ${esc(p.plan)}${planFull(p) ? ' full' : ''}"${planFull(p) ? ' role="img" aria-label="full" title="full"' : ''}></i><b>${esc(p.label || p.plan)}</b><span class="grow"></span><span class="dim">${esc((SUBSCRIPTION[p.plan] || '').replace(/\s*\d+\s*EUR\/month/i, ''))}</span></div>`;
     if (!p.windows?.length) return `<div class="uv-plan">${head}<div class="uv-note dim">${esc(/login|expired/i.test(p.error || '') ? 'login expired, open mcode once to refresh' : (p.error || 'no reading yet'))}</div></div>`;
     const rows = p.windows.map((w) => {
       if (w.usedPercent == null) return `<div class="uv-qrow"><span class="dim">${esc(w.name)}</span><span class="grow"></span><span class="dim">${w.unlimited ? 'unlimited' : 'unknown'}</span></div>`;

@@ -11,7 +11,7 @@
 //
 // Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit, /api/credits, /api/runpod-credit),
 // so it is unit tested in node like usage-view.js. No DOM, no fetch.
-import { qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
+import { isFull, qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -83,7 +83,6 @@ const API_HEAD = [{ t: 'Item' }, { t: 'Value', num: true }, { t: 'Detail' }];
 // A plan or account is full when one of its windows is at 100% (or the payload says so). Codex and MiniMax report a
 // single plan with no per-account flag, so their dot was the default grey while the 5-hour window was used up
 // (owner 2026-12-04: "the small dot on the left is grey for a full account instead of red").
-const isFull = (a) => !!a.exhausted || (a.windows || []).some((w) => w.usedPercent != null && w.usedPercent >= 100);
 const statusDot = (a, label = '') => {
   const state = a.active ? label || 'active' : isFull(a) ? 'full' : label;
   return `<i class="qsdot${a.active ? ' on' : isFull(a) ? ' out' : ''}"${state ? ` role="img" aria-label="${esc(state)}" title="${esc(state)}"` : ' aria-hidden="true"'}></i>`;
