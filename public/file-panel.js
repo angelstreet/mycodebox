@@ -20,13 +20,16 @@ export function linkedBodyHtml(j, session, line = 0, line2 = 0) {
 }
 export function fileBodyHtml(j, line = 0, line2 = 0) {
   const cut = j.truncated ? `<div class="fv-note">first ${fmtSize(j.text.length)} of ${fmtSize(j.size)}</div>` : '';
-  if (MD.test(j.name) && !line) return `${cut}<div class="mdbody fv-md">${renderMd(j.text)}</div>`;
+  const md = MD.test(j.name);
+  if (md && !line) return `${cut}<div class="mdbody fv-md">${renderMd(j.text)}</div>`;
   const last = line2 || line;
   const rows = j.text.replace(/\n$/, '').split('\n').map((l, i) => {
     const n = i + 1, on = line && n >= line && n <= last;
     return `<div class="fv-row${on ? ' on' : ''}" data-n="${n}"><span class="fv-ln">${n}</span><span class="fv-tx">${esc(l) || ' '}</span></div>`;
   }).join('');
-  return `${cut}<div class="fv-code">${rows}</div>`;
+  // A markdown file shown as code (a line was asked for) wraps its lines: prose must not scroll sideways.
+  // A real code file keeps the horizontal scroll, where the line layout matters.
+  return `${cut}<div class="fv-code${md ? ' fv-mdcode' : ''}">${rows}</div>`;
 }
 export async function fetchFile(session, path, base = '') {
   const r = await fetch(`/api/file?s=${encodeURIComponent(session || '')}&p=${encodeURIComponent(path)}${base ? `&b=${encodeURIComponent(base)}` : ''}`);

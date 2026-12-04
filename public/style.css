@@ -3275,8 +3275,15 @@ body.reading #diskBanner{ display:none !important; }
 .fv-btn:hover{ color:var(--ink); border-color:var(--ink-3); }
 .fv-btn.done{ color:var(--working); border-color:var(--working); }
 .fv-body{ flex:1; overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
-.fv-md{ padding:16px 22px 40px; max-width:var(--reader-measure); font-size:14px; line-height:1.6; }
+.fv-md{ padding:16px 22px 40px; max-width:var(--reader-measure); font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+/* a markdown table in the file panel fits its column instead of scrolling sideways (owner 2026-12-04) */
+.fv-md .mdt{ overflow-x:hidden; }
+.fv-md .mdt table{ width:100%; table-layout:fixed; }
 .fv-code{ font-family:'JetBrains Mono', ui-monospace, monospace; font-size:12.5px; line-height:1.55; padding:8px 0 40px; min-width:max-content; }
+/* markdown shown as code (a line was asked for): wrap the prose inside the panel, never scroll sideways (owner 2026-12-04) */
+.fv-mdcode{ min-width:0; max-width:100%; }
+.fv-mdcode .fv-row{ white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; }
+.fv-mdcode .fv-tx{ flex:1 1 auto; min-width:0; }
 .fv-row{ display:flex; white-space:pre; }
 .fv-row.on{ background:rgba(232,154,74,0.16); }
 .fv-ln{ flex:none; width:4.5em; padding-right:12px; text-align:right; color:var(--ink-3); user-select:none; }
