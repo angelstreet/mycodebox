@@ -262,10 +262,13 @@ export function mergeSessions(map, sessions) {
     const id = `session:${name}`;
     const note = [s.agent, s.branch, s.state].filter(Boolean).join(' · ');
     addNode(id, 'session', { label: name, area: 'running now', note });
-    // the script this session runs, when its name says so
-    const script = scripts.find((n) => n.id.replace(/\.[a-z]+$/, '') === name.replace(/[.:]/g, '_'))
-      || scripts.find((n) => n.id.includes(`/${name}.`))
-      || scripts.find((n) => n.id.includes(`/${name}`));
+    // the script this session runs, when its name says so: the script carries the session's name
+    // (scripts/mm-manager.sh) or lives in a folder named after it (scripts/rtsp-nightly/run.sh).
+    // A mere substring is not enough: the session "manager" would then match manager-accounts-used-up.js
+    const stem = name.replace(/[.:]/g, '_');
+    const script = scripts.find((n) => basename(n.id).replace(/\.[a-z]+$/, '') === stem)
+      || scripts.find((n) => n.id.startsWith(`scripts/${name}/`) && /\/(run|main)\.[a-z]+$/.test(n.id))
+      || scripts.find((n) => n.id.startsWith(`scripts/${name}/`));
     if (script) addLink(id, script.id, 'runs');
     // the checkout it works in
     if (s.cwd || s.repo) addLink(id, ROOT_ID, 'works in');
