@@ -212,3 +212,25 @@ test('createUsage: the body carries a version, and the caller that holds it gets
   }
   assert.equal(sessionTokenChip({todayTokens: 50_000_000}).level, 'critical');
 });
+
+test('a reused session name: the token chip counts only conversations of the current tmux session', async (t) => {
+  // owner 2026-12-04: a session created a minute ago showed 69.1M tok, the tokens of yesterday's session of the same name
+  const dir = tmp(t);
+  const file = join(dir, 'usage-summary.json');
+  const row = (id, total, first, last, today) => ({ ...z, id, session: 'reused', total, cost: 1, first, last, today: today ? { ...z, total, cost: 1, turns: 1 } : null });
+  writeFileSync(file, JSON.stringify({ ...summary, perSession: [
+    row('old', 69_000_000, '2026-10-02T04:00:00Z', '2026-10-02T11:00:00Z', false),
+    row('new', 500_000, '2026-10-03T11:30:00Z', '2026-10-03T11:31:00Z', true),
+    row('resumed', 2_000_000, '2026-10-01T09:00:00Z', '2026-10-03T11:40:00Z', true),   // a parked conversation resumed in the new tmux session
+  ], outliers: [] }));
+  const u = createUsage({ file, now: () => NOW });
+  await u.get();
+  assert.equal(u.forSession('reused').totalTokens, 71_500_000);            // no creation time: every conversation of the name (old behaviour)
+  const created = Date.parse('2026-10-03T11:29:00Z');
+  const cur = u.forSession('reused', created);
+  assert.equal(cur.totalTokens, 2_500_000);                                  // yesterday's conversation is not counted
+  assert.equal(cur.todayTokens, 2_500_000);
+  assert.equal(cur.totalCost, 2);
+  assert.equal(u.forSession('reused', Date.parse('2026-10-03T11:50:00Z')), null);   // nothing in this tmux session yet: no chip
+  assert.equal(u.forSession('ghost', created), null);
+});

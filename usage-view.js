@@ -18,7 +18,7 @@ const contentHash = (summary) => {
 export const fingerprint = (o) => createHash('sha1').update(JSON.stringify(o)).digest('hex').slice(0, 12);
 
 export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}) {
-  let cached = null, at = 0, index = new Map(), inflight = null, hash = '';
+  let cached = null, at = 0, index = new Map(), inflight = null, hash = '', rowsOf = new Map(), since = new Map();
   async function load() {
     try {
       const raw = await fs.readFile(file, 'utf8');
@@ -28,6 +28,30 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     } catch { /* missing or half-written file: keep the last good summary in memory (null only if none was ever read) */ }
     at = now();
     index = usageByLabel(cached, now());
+    rowsOf = new Map(); since = new Map();
+    for (const r of cached?.perSession || []) rowsOf.set(r.session, [...(rowsOf.get(r.session) || []), r]);
+  }
+  // A tmux session name can be reused (owner 2026-12-04: a session created a minute ago showed 69.1M tok, the
+  // tokens of yesterday's session of the same name). Given the current tmux session's creation time, a conversation
+  // whose last turn came before it belongs to an earlier session of that name and is left out. A conversation that
+  // goes on after it (a parked session resumed in a new tmux session) still counts whole.
+  const fields = (u) => u && ({
+    todayCost: u.todayCost, todayTokens: u.todayTokens,
+    todayInput: u.todayInput, todayOutput: u.todayOutput,
+    todayCacheRead: u.todayCacheRead, todayCacheWrite: u.todayCacheWrite,
+    todayFresh: u.todayFresh,
+    totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
+  });
+  function sinceCreated(name, createdMs) {
+    const rows = rowsOf.get(name) || [];
+    const older = (r) => Number.isFinite(Date.parse(r.last)) && Date.parse(r.last) < createdMs;
+    if (!rows.some(older)) return index.get(name) || null;
+    const key = `${name}|${createdMs}`;
+    if (!since.has(key)) {
+      const kept = rows.filter((r) => !older(r));
+      since.set(key, kept.length ? usageByLabel({ ...cached, perSession: kept }, now()).get(name) || null : null);
+    }
+    return since.get(key);
   }
   const refresh = () => (inflight ||= load().finally(() => { inflight = null; }));
   return {
@@ -35,16 +59,9 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     async get() { if (!at || now() - at > ttlMs) await refresh(); return cached; },
     // sync, no I/O: the status payload field for one tmux session, or null. Call refresh via get() on a timer.
     // The token fields (today's split + the 14-day window total) are what the session list's token chip shows.
-    forSession(name) {
-      const u = index.get(name);
-      if (!u) return null;
-      return {
-        todayCost: u.todayCost, todayTokens: u.todayTokens,
-        todayInput: u.todayInput, todayOutput: u.todayOutput,
-        todayCacheRead: u.todayCacheRead, todayCacheWrite: u.todayCacheWrite,
-        todayFresh: u.todayFresh,
-        totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
-      };
+    // createdMs (optional): the current tmux session's creation time; conversations that ended before it are not counted.
+    forSession(name, createdMs = null) {
+      return fields(Number.isFinite(createdMs) && createdMs > 0 ? sinceCreated(name, createdMs) : index.get(name)) || null;
     },
     // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file.
     // `since` is the version the caller already holds: when nothing changed (the payload is ~2 MB), the answer is
