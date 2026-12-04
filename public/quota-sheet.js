@@ -80,6 +80,14 @@ const groupHead = (kind, src, right) => `<div class="qsg-h"><span class="qstag${
 
 // Accounts are horizontal rows; each distinct window gets its own percentage/reset column.
 const API_HEAD = [{ t: 'Item' }, { t: 'Value', num: true }, { t: 'Detail' }];
+// A plan or account is full when one of its windows is at 100% (or the payload says so). Codex and MiniMax report a
+// single plan with no per-account flag, so their dot was the default grey while the 5-hour window was used up
+// (owner 2026-12-04: "the small dot on the left is grey for a full account instead of red").
+const isFull = (a) => !!a.exhausted || (a.windows || []).some((w) => w.usedPercent != null && w.usedPercent >= 100);
+const statusDot = (a, label = '') => {
+  const state = a.active ? label || 'active' : isFull(a) ? 'full' : label;
+  return `<i class="qsdot${a.active ? ' on' : isFull(a) ? ' out' : ''}"${state ? ` role="img" aria-label="${esc(state)}" title="${esc(state)}"` : ' aria-hidden="true"'}></i>`;
+};
 const quotaCell = (w, now, missing = '') => {
   if (!w) return `<td class="qst-quota na" title="${esc(missing)}">—</td>`;
   const value = w.usedPercent == null ? (w.unlimited ? '∞' : '?') : `${Math.round(w.usedPercent)}%`;
@@ -112,7 +120,7 @@ const subscriptionGroup = (p, now) => {
     const missingWhy = (name) => (name === '5h' ? 'not reported: no open 5-hour window' : 'not reported');
     const cells = names.map((name) => { const w = a.windows?.find((x) => x.name === name); return quotaCell(w, now, w ? '' : missingWhy(name)); }).join('');
     const error = !a.windows?.length ? (p.error || 'no reading yet') : '';
-    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity">${status ? `<i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" role="img" aria-label="${status}" title="${status}"></i>` : ''}<b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
+    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity">${status ? statusDot(a, status) : ''}<b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
   }).join('');
   const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
   // A window the seat did not report: the 5-hour window opens with the seat's use and lives five hours, so a seat that
@@ -256,7 +264,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
       const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
       const detail = p.plan === 'claude' ? a.email : product;
       const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
-      rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
+      rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot(a)}<span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
     }
   }
   if (runpod?.ok && runpod.balance != null) { addProvider('runpod', 'RunPod'); moneyRows.push(usageMoney('RunPod', runpod.balance, null, 'runpod')); }
