@@ -234,6 +234,9 @@ test('only what the session recommends becomes an item: the rest is never propos
   assert.deepEqual(recommendedIn('Recommendation: 1 (and 6 is the same item) — it is the only one left. Should I do 1?'), [1]);
   assert.deepEqual(recommendedIn('Recommendation: 1 is the only one left to answer. Should I do 1?'), [1]);
   assert.deepEqual(recommendedIn('Recommendation: none.'), [], 'it recommends none of them');
+  assert.deepEqual(recommendedIn('Recommendation: none of them is worth it.'), [], 'the same, in a sentence');
+  assert.deepEqual(recommendedIn('Recommendation — 1 and 2. Should I do them?'), [1, 2], 'a dash instead of a colon reads the same');
+  assert.deepEqual(recommendedIn('Recommendation: the first one.'), null, 'a sentence we cannot read does not filter anything');
   assert.deepEqual(recommendedIn('Suggestions:\n1. a thing'), null, 'no recommendation: nothing is filtered');
   const list = ['Suggestions:', 'Worth doing:', '1. show the held host in the lease view (an owner could not tell why a claim waited)',
     '2. add a test for two catch-ups at once', 'Smaller:', '3. shorter journal rows', 'Recommendation: 1. Should I do them?', '',
@@ -256,6 +259,11 @@ test('only what the session recommends becomes an item: the rest is never propos
   const m = rig({ parts: PARTS });
   m.turn(mixed); m.read(mixed);
   assert.deepEqual(m.ledger.get('a').items.map((i) => i.n), [1, 2, 3]);
+  // a recommendation we cannot read (a sentence without numbers): the list stands too, a mis-read never loses a suggestion
+  const vague = list.replace('Recommendation: 1. Should I do them?', 'Recommendation: the first one.');
+  const v = rig({ parts: PARTS });
+  v.turn(vague); v.read(vague);
+  assert.deepEqual(v.ledger.get('a').items.map((i) => i.n), [1, 2, 3]);
 });
 
 test('the owner answers per item; a task, a question or a bare ok is not an answer', () => {
