@@ -2691,7 +2691,7 @@ function ownerSpoke(req, session, by, payload) {
   if (payload.key !== undefined || !fromOwnerUi(req, by)) return;
   askReply.heard(session, String(payload.keys || ''), 'dashboard');
   // The owner's "I approve" typed here approves the one held merge of this session or of a session it started (owner 2026-12-04).
-  approveFromChat({ text: payload.keys, session, lane: integrationLane, starterOf }).catch((e) => console.error('[owner-chat-approve]', e.message));
+  approveFromChat({ text: payload.keys, session, lane: integrationLane, starterOf, notify: (item) => push.record(item) }).catch((e) => console.error('[owner-chat-approve]', e.message));
 }
 // Asked of the record, not of the last status row: right after the owner's answer the row is still marked held, and the held push must go out.
 const heldDone = (session) => {

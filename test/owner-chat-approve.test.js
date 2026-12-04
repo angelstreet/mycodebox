@@ -30,3 +30,17 @@ test('approveFromChat: calls ownerApprove with the held sha; ignores non-approva
   const none = await approveFromChat({ text: 'approve', session: 'x', lane, starterOf: () => null, log });
   assert.match(none.reason, /no request/); assert.equal(calls.length, 1);
 });
+
+test('approveFromChat: a one-line notice on every outcome', async () => {
+  const notes = [];
+  const lane = { list: () => [held('i8', 'p'), held('i9', 'p')], ownerApprove: async () => ({ id: 'q2' }) };
+  const log = { log() {} };
+  await approveFromChat({ text: 'approve', session: 'p', lane, starterOf: () => null, log, notify: (n) => notes.push(n) });
+  assert.match(notes[0].title, /not applied/); assert.match(notes[0].body, /2 requests/);
+  const one = { ...lane, list: () => [held('i8', 'p')] };
+  await approveFromChat({ text: 'approve', session: 'p', lane: one, starterOf: () => null, log, notify: (n) => notes.push(n) });
+  assert.match(notes[1].title, /Approved in chat/); assert.match(notes[1].body, /q2/);
+  const bad = { ...one, ownerApprove: async () => { throw new Error('sha moved'); } };
+  await assert.rejects(approveFromChat({ text: 'approve', session: 'p', lane: bad, starterOf: () => null, log, notify: (n) => notes.push(n) }));
+  assert.match(notes[2].title, /failed/);
+});

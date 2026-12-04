@@ -23,12 +23,16 @@ export function pickHeld(requests, session, starterOf = () => null) {
 function safe(fn) { try { return fn(); } catch { return null; } }
 
 // lane: { list, ownerApprove }. -> { approved: id, queued } | { reason } | null (not an approval).
-export async function approveFromChat({ text, session, lane, starterOf, log = console }) {
+// notify(item): the owner's one-line notice (feed), sent on every outcome so a chat approval is never silent (owner 2026-12-04).
+export async function approveFromChat({ text, session, lane, starterOf, log = console, notify = null }) {
   if (!isApproval(text)) return null;
   const pick = pickHeld(lane.list({ limit: 500 }), session, starterOf);
-  if (!pick.request) { log.log?.(`[owner-chat-approve] ${session}: ${pick.reason}`); return { reason: pick.reason }; }
+  const tell = (title, body) => { try { notify?.({ session, title, body, url: `/?s=${encodeURIComponent(session)}`, tag: `chat-approve-${session}` }); } catch (e) { log.error?.('[owner-chat-approve] notice', e.message); } };
+  if (!pick.request) { log.log?.(`[owner-chat-approve] ${session}: ${pick.reason}`); tell(`Approval not applied: ${session}`, pick.reason); return { reason: pick.reason }; }
   const r = pick.request;
-  const out = await lane.ownerApprove(r.id, { sha: r.branchSha, identity: `dashboard-chat:${session}` });
+  let out;
+  try { out = await lane.ownerApprove(r.id, { sha: r.branchSha, identity: `dashboard-chat:${session}` }); } catch (e) { tell(`Approval failed: ${session}`, `${r.id} (${r.branch}): ${String(e.message).slice(0, 160)}`); throw e; }
   log.log?.(`[owner-chat-approve] ${session}: the owner approved ${r.id} (${r.branch} at ${r.branchSha.slice(0, 12)}) in chat; queued ${out.id}`);
+  tell(`Approved in chat: ${session}`, `${r.id} (${r.branch}) approved and queued as ${out.id}`);
   return { approved: r.id, queued: out.id };
 }

@@ -105,3 +105,8 @@ test('filed ids with a note in brackets are filed, not open leftovers (2026-11-1
   assert.equal(closingReviewOf(line('bug-12073c5a and run the stb4 check')).openLeftovers, 'bug-12073c5a and run the stb4 check', 'work named next to an id is still open');
   assert.equal(closingReviewOf(line('re-run stb4 (not done)')).openLeftovers, 're-run stb4 (not done)');
 });
+
+test('closingReviewMessage: one rewrite also covers the Summary and the Verification rows (no extra round trip)', () => {
+  const m = closingReviewMessage();
+  assert.match(m, /Summary:/); assert.match(m, /Verification:/); assert.match(m, /not asked again/);
+});
