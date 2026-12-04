@@ -13,6 +13,7 @@ import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('seatstart-'));
@@ -23,7 +24,7 @@ const TMUX_WRAPPER = path.join(TMP, 'tmux-wrapper.sh');
 fs.writeFileSync(TMUX_WRAPPER, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });
 const children = new Set();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'seat-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
+if (hasTmux) execFileSync(TMUX_WRAPPER, ['new-session', '-d', '-s', 'seat-fixture', '-x', '80', '-y', '20', 'sleep 3000']);
 
 after(async () => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
@@ -76,7 +77,7 @@ async function boot({ signedIn }) {
   return { api, home, state, ran, log: () => log };
 }
 
-test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the seat and carrying the prompt', async () => {
+test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the seat and carrying the prompt', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
   const r = await s.api('POST', '/api/sessions', { name: 'seat-mm', agent: 'minimax', model: 'MiniMax-M3', cwd: s.home, prompt: 'hello seat' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -94,7 +95,7 @@ test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the
   assert.match(JSON.parse(fs.readFileSync(settings, 'utf8')).apiKeyHelper, /mcode-token\.js/);
 });
 
-test('a seat that is not ready refuses the start with its reason; legacyAgent keeps the MiniMax CLI', async () => {
+test('a seat that is not ready refuses the start with its reason; legacyAgent keeps the MiniMax CLI', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
   const r = await s.api('POST', '/api/sessions', { name: 'seat-off', agent: 'minimax', cwd: s.home });
   assert.equal(r.status, 409);
@@ -107,7 +108,7 @@ test('a seat that is not ready refuses the start with its reason; legacyAgent ke
   assert.ok(await s.ran('minimax'), 'the MiniMax CLI runs');
 });
 
-test('an OpenRouter start runs Claude Code on the openrouter:main seat with the chosen model; no key file refuses it', async () => {
+test('an OpenRouter start runs Claude Code on the openrouter:main seat with the chosen model; no key file refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
   const r = await s.api('POST', '/api/sessions', { name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', cwd: s.home, prompt: 'hello router' });
   assert.equal(r.status, 200, JSON.stringify(r.body));

@@ -12,10 +12,11 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { parseCookies, clientOf, strictOriginOk } from '../auth.js';
 import { isGatedPath } from '../boards-bots-routes.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('pure helpers: gated paths, cookies, client, strict origin', () => {
+test('pure helpers: gated paths, cookies, client, strict origin', { skip: !hasTmux && 'no tmux' }, () => {
   for (const p of ['/api/auth/login', '/api/boards', '/api/boards/move', '/api/bots', '/api/bots/x/send', '/api/pages/refresh-ops']) assert.equal(isGatedPath(p), true, p);
   for (const p of ['/api/pages', '/api/botsx', '/api/sessions', '/api/authx', '/p/boards']) assert.equal(isGatedPath(p), false, p);
   assert.deepEqual(parseCookies('a=1; ghosty_auth=x.y%3D'), { a: '1', ghosty_auth: 'x.y=' });
@@ -38,7 +39,7 @@ after(() => {
 });
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('server: login, gate, CSRF, rate limit, permissions, redaction; existing routes unchanged', async () => {
+test('server: login, gate, CSRF, rate limit, permissions, redaction; existing routes unchanged', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort(), state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state); fs.mkdirSync(home);
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],

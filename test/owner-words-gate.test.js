@@ -12,6 +12,7 @@ import { createSuggestions, fromPerson } from '../suggestions.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(makeTmp('ownerwords-'));
@@ -32,14 +33,14 @@ after(() => {
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('fromPerson: only the keyboard, Remote Control, or an older plugin that says nothing', () => {
+test('fromPerson: only the keyboard, Remote Control, or an older plugin that says nothing', { skip: !hasTmux && 'no tmux' }, () => {
   for (const origin of ['composer', 'bridge', undefined]) assert.equal(fromPerson({ origin, headless: false }), true, String(origin));
   for (const origin of ['sdk', 'scheduled-trigger', 'task-notification', 'peer', 'peer-send-message', 'plugin', 'auto-continuation', 'unclassified', 'coordinator']) assert.equal(fromPerson({ origin }), false, origin);
   assert.equal(fromPerson({ headless: true }), false);
   assert.equal(fromPerson({ headless: true, origin: 'composer' }), false);
 });
 
-test('a headless or automatic prompt neither answers suggestions nor sets the goal; a typed one does both', async () => {
+test('a headless or automatic prompt neither answers suggestions nor sets the goal; a typed one does both', { skip: !hasTmux && 'no tmux' }, async () => {
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home'), name = 'demo-gate';
   fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(state, 'manager.json'), JSON.stringify({ suggestionTriage: 'off', askReply: 'off' }));

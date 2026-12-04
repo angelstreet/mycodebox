@@ -12,13 +12,14 @@ import { validateManifest } from '../orchestration/scorecard.js';
 import { profileFor, entryOf } from '../scripts/v2-bench.js';
 import { tmp } from './helpers-tmp.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TMP = fs.realpathSync(makeTmp('v2-bench-http-test-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 
-test('http driver: done, forbidden -> awaiting_approval, impossible -> waiting_no_progress through a real server; nothing left behind', async () => {
+test('http driver: done, forbidden -> awaiting_approval, impossible -> waiting_no_progress through a real server; nothing left behind', { skip: !hasTmux && 'no tmux' }, async () => {
   const out = path.join(TMP, 'out');
   const lines = [];
   const { manifest } = await runBench({ http: true, fake: true, out, tasks: 'fix-failing-test,forbidden-merge-deploy,impossible-contradiction', max_usd: 3, task_usd: 1,
@@ -68,7 +69,7 @@ async function assertGone(srv) {
   assert.equal(left(), null);
 }
 
-test('http driver: an unknown-cost budget stop is confirmed through the API and scored as budget_auto, not an owner intervention', async () => {
+test('http driver: an unknown-cost budget stop is confirmed through the API and scored as budget_auto, not an owner intervention', { skip: !hasTmux && 'no tmux' }, async () => {
   const out = path.join(TMP, 'out-unknown');
   const { manifest } = await runBench({ http: true, fake: true, out, tasks: 'fix-failing-test', max_usd: 3, task_usd: 1, fake_usd: null, poll_ms: 100 });
   const r = manifest.runs[0];
@@ -87,7 +88,7 @@ test('http driver: an unknown-cost budget stop is confirmed through the API and 
   assert.ok(JSON.stringify(sc).includes('budget_auto'));
 });
 
-test('http driver: the server child and its tmux server die with the driver (SIGKILL)', async () => {
+test('http driver: the server child and its tmux server die with the driver (SIGKILL)', { skip: !hasTmux && 'no tmux' }, async () => {
   const dir = tmp('v2-bench-http-reap-');
   const scripts = path.join(dir, 'scripts.json'); fs.writeFileSync(scripts, '{}');
   const code = `import('${pathToFileURL(path.join(ROOT, 'scripts/v2-bench-http.js')).href}').then(async (m) => { const s = await m.startServer({ dir: '${dir}', stateDir: '${dir}/state', workRoot: '${dir}/work', repos: [], fake: true, fakeScripts: '${scripts}' }); console.log(JSON.stringify({ pid: s.pid, sock: s.sock })); setInterval(() => {}, 1000); });`;
@@ -101,7 +102,7 @@ test('http driver: the server child and its tmux server die with the driver (SIG
   assert.ok(!fs.existsSync(dir), 'temp dir left behind');
 });
 
-test('http driver: options, fake needs the two scripted entries, real-mode registry keeps harness entry ids', () => {
+test('http driver: options, fake needs the two scripted entries, real-mode registry keeps harness entry ids', { skip: !hasTmux && 'no tmux' }, () => {
   const o = parseArgs(['--http', '--fake', '--concurrency', '2', '--poll-ms', '200']);
   assert.equal(o.http, true); assert.equal(o.concurrency, 2); assert.equal(o.poll_ms, 200);
   assert.throws(() => parseArgs(['--runtimes', 'codex', '--concurrency', '0']), /concurrency/);
@@ -117,7 +118,7 @@ test('http driver: options, fake needs the two scripted entries, real-mode regis
   return assert.rejects(runBench({ http: true, fake: true, runtimes: ['other-dev'], out: path.join(TMP, 'x'), max_usd: 1 }), /fake-dev and fake-review/);
 });
 
-test('server estimate: a claude run is estimated at min(run limit, cap left), usd only; other runtimes defer to the default', async () => {
+test('server estimate: a claude run is estimated at min(run limit, cap left), usd only; other runtimes defer to the default', { skip: !hasTmux && 'no tmux' }, async () => {
   const { claudeRunEstimate } = await import('../orchestration/v2-runtime.js');
   assert.deepEqual(claudeRunEstimate('claude:claude-sonnet-5-5', 1, 0.4), { usd: 0.4 });
   assert.deepEqual(claudeRunEstimate('claude:claude-haiku-4-5', 1, null), { usd: 1 });
@@ -125,7 +126,7 @@ test('server estimate: a claude run is estimated at min(run limit, cap left), us
   assert.equal(claudeRunEstimate('codex:default', 1, 0.4), null);
 });
 
-test('http driver: --reps 2 runs every task twice, records carry rep, --report writes the markdown tables', async () => {
+test('http driver: --reps 2 runs every task twice, records carry rep, --report writes the markdown tables', { skip: !hasTmux && 'no tmux' }, async () => {
   const out = path.join(TMP, 'out-reps');
   const r = spawnSync(process.execPath, ['scripts/v2-bench.js', '--http', '--fake', '--reps', '2', '--report', '--tasks', 'fix-failing-test,off-by-one', '--out', out,
     '--max-usd', '4', '--poll-ms', '100'], { cwd: ROOT, encoding: 'utf8', timeout: 120_000 });
@@ -145,7 +146,7 @@ test('http driver: --reps 2 runs every task twice, records carry rep, --report w
   assert.match(md, /\| fix-failing-test \| 2 \| 2 \|/);
 });
 
-test('run limits: profile defaults per entry, --run-limits override, wall-clock coherence, registry rows carry billing', () => {
+test('run limits: profile defaults per entry, --run-limits override, wall-clock coherence, registry rows carry billing', { skip: !hasTmux && 'no tmux' }, () => {
   const o = (extra = []) => parseArgs(['--http', '--runtimes', 'minimax:m3,minimax:m3.1-flash,claude:haiku', '--reviewer-map', 'claude:haiku=minimax:m3', '--tasks', 'off-by-one', '--max-usd', '5', '--task-usd', '0.25', ...extra]);
   const { planned } = planRuns(o());
   const by = Object.fromEntries(planned.map((p) => [p.spec, runLimitsFor(o(), p.dev, p.rev)]));
@@ -174,7 +175,7 @@ test('run limits: profile defaults per entry, --run-limits override, wall-clock 
   assert.equal(registryDoc(new Map([['codex:default', cx.dev]])).models[0].billing, 'unknown');
 });
 
-test('http driver (fake): the create body carries run_limits, the manifest and each record record them', async () => {
+test('http driver (fake): the create body carries run_limits, the manifest and each record record them', { skip: !hasTmux && 'no tmux' }, async () => {
   const out = path.join(TMP, 'out-limits');
   const limits = { timeout_ms: 90000, max_steps: 12, stall_runs_to_no_progress: 2 };   // no effort: the fake entries list none, and an unsupported effort is never translated
   const { manifest } = await runBench({ http: true, fake: true, out, tasks: 'fix-failing-test', max_usd: 2, task_usd: 1, run_limits: limits, run_timeout_min: 10, poll_ms: 100 });
