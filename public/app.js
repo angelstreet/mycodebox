@@ -7109,9 +7109,6 @@ if ('serviceWorker' in navigator) {
   const tick = () => { if (document.hidden) return; fetch('/api/token-days').then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || d.today == null) { el.classList.add('hidden'); return; }
     el.innerHTML = row('day', d.today, d.yesterday) + row('week', d.week, d.lastWeek);
-    el.title = d.sameTime
-      ? 'Tokens (UTC days), cut at the same clock time: today so far vs yesterday at the same hour; the last 7 days vs the 7 before'
-      : 'Tokens (UTC days): today so far vs yesterday; the last 7 days vs the 7 before';
     el.classList.remove('hidden');
   }).catch(() => {}); };
   tick(); setInterval(tick, 60000);

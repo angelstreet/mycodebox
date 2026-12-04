@@ -1377,10 +1377,11 @@ button.prio{ cursor:pointer; }
 .quota .qi.warn{ color:var(--accent); font-weight:700; margin:0; font-size:inherit; line-height:inherit; }
 .quota .qi.crit{ color:var(--waiting); font-weight:700; }
 .quota .qi.old{ opacity:.6; }
-/* one entry per Claude account: a dot marks the one in use, a used-up one has a red name */
-.quota .qa.on b{ color:var(--ink); font-weight:700; }
+/* one entry per Claude account: a dot marks the one in use. The name stays grey like every other provider:
+   only the value carries the colour code, so a used-up account says "full" in red and the name never turns
+   red (owner 2026-12-04: "the provider stay grey, only full goes red") */
+.quota .qa.on b{ font-weight:700; }
 .quota .qa.on b::before{ content:''; display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%; background:var(--working); vertical-align:1px; }
-.quota .qa.out b{ color:var(--waiting); }
 /* the accounts sit together, closer than two sources. Where the bar is narrow the return time goes (tooltip and sheet keep it):
    three lines do not fit the top bar and the first was cut off (2026-11-28) */
 .quota .qa-row{ display:inline-flex; align-items:baseline; gap:12px; flex-shrink:0; }

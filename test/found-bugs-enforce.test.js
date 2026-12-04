@@ -81,7 +81,9 @@ test('feed: an asks / waiting event that only acknowledges the re-read is droppe
 const home = tmp('cbp-b-'); const work = join(home, 'work'); fs.mkdirSync(work);
 const handover = join(home, 'h.md'); fs.writeFileSync(handover, '# h\nGoal: do it.\nDone when:\n1. the check passes with a run id\n'); const pfile = join(home, 'p.md'); fs.writeFileSync(pfile, 'do the thing\nDone when:\n1. the check passes with a run id\n');
 const bin = join(home, 'bin'); fs.mkdirSync(bin); for (const c of ['tmux', 'mcode']) fs.writeFileSync(join(bin, c), '#!/usr/bin/env bash\nexit 1\n', { mode: 0o755 });   // mcode stub: the minimax dry run looks for it
-const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: join(home, 'state') };
+// The provider gate (owner 2026-12-03) sends every new session to Claude Code; the legacy CLIs still render a prompt with
+// CBSESSION_LEGACY_PROVIDER=1, which is what this test checks (the bug rule in every provider's brief).
+const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: join(home, 'state'), CBSESSION_LEGACY_PROVIDER: '1' };
 const prompt = (name, ...a) => { const r = spawnSync('bash', [join(ROOT, 'scripts', 'cbsession'), '-x', '-n', name, '-d', work, ...a], { encoding: 'utf8', env }); assert.equal(r.status, 0, name + ': ' + r.stderr + r.stdout); return fs.readFileSync(join(home, 'handovers', `${name}.prompt.md`), 'utf8'); };
 
 test('cbsession: every provider and every prompt source (-H, -f, -t) gets the bug rule and the bugs: field', () => {
@@ -125,5 +127,12 @@ test('AGENTS.md: a cosmetic change needs no temporary dashboard, no deployed scr
   const a = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(a, /a cosmetic change \(wording, layout, CSS, spacing, docs\) needs no browser run: no temporary dashboard, no screenshot on the deployed URL, no release note/);
   assert.match(a, /one harness per project/);
-  for (const vpt of [/Fingerprint algorithm floor/, /vpt-lease claim <env> --any/, /GHOSTY_RESTART_UNITS/, /3D model is made with Forma/, /UI review is automatic/]) assert.doesNotMatch(a, vpt, `VirtualPyTest-only rule left in mycodebox AGENTS.md: ${vpt}`);
+  for (const vpt of [/Fingerprint algorithm floor/, /vpt-lease claim <env> --any/, /GHOSTY_RESTART_UNITS/, /3D model is made with Forma/, /UI review is automatic/,
+    /USB re-enumeration/, /allowlisted unit/, /plug a phone in/i, /units on hosts/, /host-unit-routine/, /routine lab restarts/,
+    /never blocks device or validation work/]) assert.doesNotMatch(a, vpt, `VirtualPyTest-only rule left in mycodebox AGENTS.md: ${vpt}`);
+});
+
+test('the AGENTS.md sheet stays small: the generic rules live in docs, the sheet keeps their short form (owner 2026-12-04)', () => {
+  const size = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
+  assert.ok(size < 40000, `AGENTS.md is ${size} bytes; the generic rules belong in docs/REFERENCE.md, not in every session's context`);
 });
