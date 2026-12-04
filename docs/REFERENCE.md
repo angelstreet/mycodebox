@@ -2412,6 +2412,24 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
 
+## The map: files, skills, routines and how they link
+
+The **Map** entry of the More menu draws the repository: the routines that run on a timer, the skills the agent
+owns, the files, the tests and the docs, with the edges between them. Every edge is read out of the tree, so the
+map cannot drift from the code: a systemd `ExecStart` says a timer runs a script, an `import` says a file uses
+another, a test says which module it covers, a doc says which file it documents.
+
+| Piece | Rule |
+|---|---|
+| Builder | `brain.js` → `buildBrain({root})`: walks the checkout and returns `{nodes, links, areas, stats}`. No server needed, so a test asserts on it directly |
+| Route | `GET /api/map` → the map, cached 60 s (about 120 KB gzipped) |
+| Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
+| UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
+| Areas | the "Code ownership map" table of `docs/MAP.md`. A file the table does not claim shows under its own folder, marked "not in MAP.md" |
+| Never | the private keys, `.env`, the build trees and the test fixtures are not in the map |
+
+Tests: `test/brain.test.js`.
+
 ## A file an agent created is clickable (owner, 2026-12-03)
 
 The owner clicks the blue file name an agent prints when it creates a picture ("Created  panel-questions-after.png ↗")

@@ -55,6 +55,8 @@
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
 //   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s)
+//   GET  /api/map/file?path=     → one file of the map, read-only (the card's "open" action; repo files only, never .env or certs)
 //   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
 //   POST /api/manager/decided/:id/revert {by?} → merge/push/deploy: sends the revert text to the session (409 unless it is stopped with no draft); other kinds: { draft }
@@ -213,6 +215,7 @@ import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
+import { buildBrain } from './brain.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
@@ -3870,6 +3873,22 @@ async function collectDirs() {
   return refreshDirs();
 }
 
+// The repository map (brain.js): the routines that run, the skills the agent owns and the files that make
+// them, with the edges read from the tree itself. Rebuilt at most once a minute: the tree moves with every
+// commit, and a map that is a minute old is still a map.
+let brainCache = { at: 0, data: null };
+function brainMap() {
+  const now = Date.now();
+  if (brainCache.data && now - brainCache.at < 60_000) return brainCache.data;
+  const root = dirname(fileURLToPath(import.meta.url));
+  try {
+    brainCache = { at: now, data: buildBrain({ root }) };
+  } catch (e) {
+    brainCache = { at: now, data: { error: String((e && e.message) || e), nodes: [], links: [], areas: [], stats: { nodes: 0, links: 0, byKind: {}, byArea: {} } } };
+  }
+  return brainCache.data;
+}
+
 function json(res, code, obj) {
   const text = JSON.stringify(obj);
   if (text.length < 1024 || !res.req) { res.writeHead(code, { 'content-type': 'application/json' }); res.end(text); return; }
@@ -4155,6 +4174,25 @@ async function handleHttp(req, res) {
     const f = files.find((x) => x.name === want) || files[0];
     if (!f) return json(res, 404, { ok: false, error: 'no task doc' });
     return json(res, 200, { session, name: f.name, text: (await readFile(f.path, 'utf8')).slice(0, 400000) });
+  }
+  if (req.method === 'GET' && p === '/api/map') {   // the repository map: what runs, what the agent owns, and how they link (brain.js), read-only
+    return json(res, 200, brainMap());
+  }
+  if (req.method === 'GET' && p === '/api/map/file') {   // one file of the map, read-only, for the card's "open" action
+    const want = new URL(req.url, 'http://x').searchParams.get('path') || '';
+    const root = dirname(fileURLToPath(import.meta.url));
+    const rel = normalize(want).replace(/^[/\\]+/, '');
+    const full = normalize(join(root, rel));
+    if (!full.startsWith(root) || rel.split(/[/\\]/).some((p) => p === 'certs' || p.startsWith('.env'))) {
+      return json(res, 400, { ok: false, error: 'path not readable' });
+    }
+    try {
+      const st = statSync(full);
+      if (!st.isFile()) return json(res, 404, { ok: false, error: 'not a file' });
+      return json(res, 200, { path: rel, text: (await readFile(full, 'utf8')).slice(0, 200000) });
+    } catch {
+      return json(res, 404, { ok: false, error: 'not found' });
+    }
   }
   if (req.method === 'GET' && p === '/api/rules') {   // the harness rules, read-only: AGENTS.md and the two docs it points to (the Rules entry of the More menu)
     const root = dirname(fileURLToPath(import.meta.url)), files = [];
