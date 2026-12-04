@@ -21,7 +21,7 @@ session decides only the four judgement kinds, with the event and the session's 
   `manager-actions.jsonl` with `by: "rules"` or `by: "judge"`, the rule id or kind, the event, the action taken, the reason
   and the tokens used: fields `by`, `route` (drop | rule | ai | manager | digest), `rule` or `judge` (the kind), `event`
   {at,key,kind,title}, `action`, `reason`, `decision` (one readable line), and for a judgement `model`, `verdict`, `message`,
-  `tokens`, `costUsd`. `jq -c 'select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them.
+  `tokens`, `costUsd`. `jq -cR 'fromjson? | select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them (`-R` + `fromjson?` skips two old October lines that are not valid JSON).
 - Switches in `manager.json` (read on every event, no restart): `rulesAct` (on/off; default off in code), `rulesActRules`
   (default `["*"]`: every rule and kind acts), `rulesJudgePerHour` (the cap, default 12 calls in any 60 min; over it the event goes
   to the digest), `rulesDigestHours` (owner digest at most every 3 h). Switch the executor off: set `rulesAct` to `false`.
