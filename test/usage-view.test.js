@@ -209,27 +209,27 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   assert.match(speedTimeHtml(usage(), '14d', ui(), []), /tailer/);
   // the speed graph stands on its own data: it draws without the volume split
   const noVolume = speedTimeHtml(usage({ perDayModel: null, speed: { unit: 'tok/s', minOutput: 50, perDay: {
-    [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byAgent: { claude: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
+    [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byModel: { 'claude-opus-5': { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
   } } }), '14d', ui(), []);
   assert.match(noVolume, /Token speed/);
   assert.match(noVolume, /Anthropic/);
   // a rate is a rate: 1500 tok/s is never shortened to "2k"
   const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
-    [day(0)]: { overall: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 }, byAgent: { claude: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 } } },
+    [day(0)]: { overall: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 }, byModel: { 'claude-opus-5': { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 } } },
   } } }), '14d', ui(), []);
   assert.match(fast, /<b>1500<\/b>/, 'the speed keeps its exact value');
   assert.doesNotMatch(fast, /<b>2k<\/b>/, 'a rate is never shortened like a token count');
 });
 
-test('output speed: an agent we do not name is "Other", with its own pooled speed', () => {
+test('output speed: a model maker we do not name is "Other", with its own pooled speed', () => {
   const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
-    [day(0)]: { overall: { calls: 2, tokens: 1500, genMs: 2000, avg: 750 }, byAgent: {
-      claude: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 },
-      gemini: { calls: 1, tokens: 500, genMs: 1000, avg: 500 },
+    [day(0)]: { overall: { calls: 2, tokens: 1500, genMs: 2000, avg: 750 }, byModel: {
+      'claude-opus-5': { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 },
+      'nvidia/nemotron-3-super': { calls: 1, tokens: 500, genMs: 1000, avg: 500 },
     } },
   } } });
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
-  assert.match(h, /Other/, 'the unnamed agent is listed as Other');
+  assert.match(h, /Other/, 'the unnamed maker is listed as Other');
   assert.match(h, /<b>500<\/b>/, 'and it keeps its own speed, not an empty series');
   assert.match(h, /<b>1000<\/b>/, 'the named provider keeps its own speed');
 });

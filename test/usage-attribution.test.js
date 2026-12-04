@@ -189,3 +189,29 @@ test('label: a live Claude session is labelled with its own tmux session (from ~
   const rows = await ledger(cfg);
   assert.equal(rows[rows.length - 1].label, 'manager');
 });
+
+test('token speed: a tailer restart between a Claude call start and its answer keeps the start (marks saved in the offsets file)', async () => {
+  const { cfg } = await setup();
+  await fs.mkdir(join(cfg.claudeDir, 'p'), { recursive: true });
+  const f = join(cfg.claudeDir, 'p', 'sess-r.jsonl');
+  await fs.writeFile(f, JSON.stringify({ type: 'api-request', timestamp: new Date(NOW - 20000).toISOString() }) + '\n');
+  const ing = createIngester(cfg, hooks); await ing.init(false);
+  await ing.tick();
+  assert.ok(JSON.parse(await fs.readFile(cfg.offsetsFile, 'utf8')).claudeMarks[f], 'the start is saved');
+  // restart: a fresh ingester reads the answer
+  await fs.appendFile(f, JSON.stringify({ type: 'assistant', sessionId: 'r', cwd: '/work/r', timestamp: new Date(NOW - 12000).toISOString(),
+    message: { id: 'msg_r', model: 'nvidia/nemotron-3', usage: { input_tokens: 1, output_tokens: 400 }, content: [] } }) + '\n');
+  const ing2 = createIngester(cfg, hooks); await ing2.init(false);
+  await ing2.tick();
+  const row = (await ledger(cfg)).find((r) => r.id === 'msg_r' || r.model === 'nvidia/nemotron-3');
+  assert.equal(row.gen_ms, 8000);
+});
+
+test('token speed: manager rows (judge via commitRows) get their timing from the logged call time', async () => {
+  const { cfg } = await setup();
+  const ing = createIngester(cfg, hooks); await ing.init(false);
+  await ing.commitRows([{ id: 'manager:judge:x1', agent: 'manager', session: 'manager', label: 'manager', ts: NOW, model: 'minimax/MiniMax-M3', name: 'manager.judge',
+    usage: { input: 10, output: 300, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }, ms: 6000 }]);
+  const [r] = await ledger(cfg);
+  assert.deepEqual([r.gen_ms, r.gen_start], [6000, NOW - 6000]);
+});

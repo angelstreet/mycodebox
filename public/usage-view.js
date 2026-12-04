@@ -31,6 +31,14 @@ const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencod
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
 
 export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
+// The company that made a model (the speed chart's provider view): a Claude Code session can run MiniMax-M3, so the
+// CLI is not the maker. "vendor/model" names use their vendor; unknown makers (Nvidia nemotron...) are "other".
+const VENDOR = { anthropic: 'claude', openai: 'codex', minimax: 'minimax' };
+export const modelMaker = (m) => {
+  const s = String(m || ''), i = s.indexOf('/');
+  const v = i > 0 ? VENDOR[s.slice(0, i).toLowerCase()] : null;
+  return v || modelAgent(i > 0 ? s.slice(i + 1) : s);
+};
 const num = (x) => (Number.isFinite(x) ? x : 0);
 const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
 const tokLine = (e) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)} &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}</span>`;
@@ -436,10 +444,10 @@ export function speedTimeHtml(u, tab, ui) {
   const perDay = speedByDay(u);
   if (!perDay) return `<section class="uv-sec"><h2>Token speed</h2><div class="uv-note dim">the per-day speed needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const dim = ui.dimSpeed === 'model' ? 'model' : 'provider';
-  const block = (d) => (perDay[d] || {})[dim === 'model' ? 'byModel' : 'byAgent'] || {};
-  const group = (k) => (dim === 'provider' && !PROVIDER_KEYS.includes(k) ? 'other' : k);   // an agent we do not name is "Other"
+  const block = (d) => (perDay[d] || {}).byModel || {};
+  const group = (k) => (dim === 'provider' ? modelMaker(k) : k);   // provider = who made the model, not the CLI that ran it
   // The numbers of one day, per group: the calls, the tokens and the generation time pooled, so a group that
-  // holds several agents keeps one honest speed (its tokens over its time), like the tailer's own overall.
+  // holds several models keeps one honest speed (its tokens over its time), like the tailer's own overall.
   const cache = new Map();
   const dayPool = (d) => {
     if (cache.has(d)) return cache.get(d);
