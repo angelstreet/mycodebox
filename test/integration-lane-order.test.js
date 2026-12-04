@@ -133,6 +133,16 @@ test('a hold that no manager can approve expires into the owner after 30 min; wi
   assert.equal(owner.length, 1, 'once'); assert.equal(items.length, before, 'no manager reminders after the expiry');
 });
 
+test('the hold expiry is a setting: a function holdExpireMs is read at each round (manager.json holdExpireMinutes)', async () => {
+  const owner = [];
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const exp = { m: 10 };
+  const { lane, clock } = mk(w, { managerAvailable: () => false, holdExpireMs: () => exp.m * 60e3, ownerItem: (e) => owner.push(e), log: () => {} });
+  add(lane, 'infra'); await lane.idle();
+  clock.t += 12 * 60e3; await lane.realertApprovals();
+  assert.equal(owner.length, 1, 'expired at 10 min, not 30');
+});
+
 test('reminders stop after 8 and never start for an ask older than a day', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
