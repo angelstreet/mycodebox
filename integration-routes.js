@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, readBody } from './lease-routes.js';
-import { FINAL } from './integration-lane.js';
+import { FINAL, isCloudRequest } from './integration-lane.js';
 import { integrationText, timeline } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
 import { approvalAheadOf, approvalAheadText } from './approval-ahead.js';
@@ -237,7 +237,9 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
         if (body.approvedBy == null) {
           const q = lane.get?.(out.id);
           const wt = q?.worktree || (who.loopback && typeof body.worktree === 'string' ? body.worktree : null);
-          if (q && wt) ahead = approvalAheadText(await Promise.resolve(approvalAhead({ worktree: wt, branch: q.branch, target: q.target, names: [out.repo, q.repo].filter(Boolean) })).catch(() => []), { branch: q.branch, repo: out.repo });
+          // owner 2026-12-04: an agent's own request merges without a manager, so this hint would send the session to wait for an
+          // approval nobody asks for. A cloud branch keeps the manager's read: the hint still fires there.
+          if (q && wt && isCloudRequest(q)) ahead = approvalAheadText(await Promise.resolve(approvalAhead({ worktree: wt, branch: q.branch, target: q.target, names: [out.repo, q.repo].filter(Boolean) })).catch(() => []), { branch: q.branch, repo: out.repo });
         }
         send(res, 200, { ok: true, ...out, ...(ahead ? { approvalAhead: ahead } : {}), flat: { id: out.id, position: out.position, repo: out.repo, ...(ahead ? { approvalAhead: ahead } : {}), clientScripts: clientScriptsVersion(), ...(out.task ? { task: out.task } : {}), ...(out.ignoredTask ? { ignoredTask: out.ignoredTask } : {}), ...externalKv(lane.get?.(out.id)), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
       } else if (req.method === 'GET' && sub === '/requests') {

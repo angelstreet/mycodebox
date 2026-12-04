@@ -162,7 +162,8 @@ async function cliWorld(w, boot_) {
   const b = boot_;
   writeFileSync(join(cfgDir, 'config'), `url = ${b.base}\n`);
   writeFileSync(join(cfgDir, 'token'), `${CLIENT}\n`); chmodSync(join(cfgDir, 'token'), 0o600);
-  return { env: { HOME: cfgDir, MYCODEBOX_CONFIG_DIR: cfgDir }, cwd: w.dev };
+  // the caller must be identifiable: the CLI refuses a request with no session (scripts/integrate, owner 2026-12-03)
+  return { env: { HOME: cfgDir, MYCODEBOX_CONFIG_DIR: cfgDir, MYCODEBOX_SESSION: 'mac:known-abc123' }, cwd: w.dev };
 }
 
 test('CLI: request --wait -> merged exits 0; status and cancel work', async () => {
@@ -185,12 +186,14 @@ test('CLI: request --wait -> merged exits 0; status and cancel work', async () =
 
 // Fail closed through the real route and CLI (manager review 2026-11-29): the --sha pin must reach the lane as approveSha, or a
 // re-approval after a push is refused forever, including with the --sha the refusal names.
+// The vehicle is a cloud branch (owner 2026-12-04): an agent's request merges without a manager, and the gate that still holds a
+// request for a manager's read is the cloud one (untrusted code the lane runs on this box).
 test('CLI: returned for approval -> push -> an unpinned approval is refused; --sha <new tip> is accepted and binds it', async () => {
   const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
   const b = await boot(w, { laneOpts: { managerItem: () => {}, journal: () => {} } });   // the route's manager-client gate is the one under test
   try {
     const c = await cliWorld(w, b);
-    const first = await cli(['request', 'infra', '--wait'], c);
+    const first = await cli(['request', 'infra', '--wait', '--mac', 'cloud-fix-foo'], c);
     assert.equal(first.code, 3, first.stdout + first.stderr); assert.match(first.stdout, /needs manager approval/);
     w.branch('infra', { 'scripts/update_core.sh': 'echo pushed after the return\n' });
     const tip = execFileSync('git', ['-C', w.remote, 'rev-parse', 'refs/heads/infra'], { encoding: 'utf8' }).trim();
@@ -416,8 +419,8 @@ test('CLI: a --mac / external request says nobody wakes that session and where t
   const b = await boot(w, { cfg: { test: 'fake' }, laneOpts: { run: () => new Promise(() => {}) } });
   try {
     const c = await cliWorld(w, b);
-    // with --mac, then a client request without it (external all the same, labelled by the client name)
-    for (const [args, label] of [[['request', 'feat', '--mac', 'mac-label'], 'mac-label'], [['request', 'feat'], '(?:mac-label|mac)']]) {
+    // with --mac, then a client request without it (external all the same, labelled by the caller's session)
+    for (const [args, label] of [[['request', 'feat', '--mac', 'mac-label'], 'mac-label'], [['request', 'feat'], 'mac:known-abc123']]) {
       const r = await cli(args, c);
       assert.equal(r.code, 0, r.stdout + r.stderr);
       const id = /Integration (int-\w+) (?:queued|updated)/.exec(r.stdout)[1];

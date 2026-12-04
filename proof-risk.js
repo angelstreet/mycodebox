@@ -62,6 +62,19 @@ export function classifyRisk({ files = [], patch = null, text = '' } = {}) {
   return { applies: true, risk, declared, reason };
 }
 
+// (owner 2026-12-04) The wake that asks a session for a browser check after a deploy: it fires only for a change that owes one. A
+// cosmetic change, or a change with no web UI file, owes none: the session is not woken (a browser run and a round trip for a wording
+// change is the waste the owner named). An unknown diff keeps the wake: the session decides.
+// proof = { files, patch } | null (what the merge changed) · note = the request's note (a declared risk).
+// -> { wake, why }
+export function needsBrowserProof({ proof = null, note = '' } = {}) {
+  if (!proof) return { wake: true, why: 'the diff is unknown: the session decides' };
+  const risk = classifyRisk({ files: proof.files || [], patch: proof.patch ?? null, text: String(note || '') });
+  if (!risk.applies) return { wake: false, why: risk.reason };
+  if (risk.risk === 'cosmetic') return { wake: false, why: risk.reason };
+  return { wake: true, why: risk.reason };
+}
+
 const LOCAL_HOST_RE = /^(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?)$/i;
 export const LOCAL_PREVIEW_RE = /\b(?:local(?:-|\s)?(?:worktree\s+)?preview|worktree preview|vite dev|preview (?:on|in) (?:a |the )?(?:local )?worktree)\b/i;
 export function deployedUrlsOf(text) {

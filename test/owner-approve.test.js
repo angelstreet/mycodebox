@@ -14,7 +14,10 @@ import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
 const REPORTER = 'rep-token-0123456789abcdef', MANAGER = 'manager-token-0123456789abcdef';
+// owner 2026-12-04: an agent's own request merges without a manager, so the requests the owner still holds are the destructive
+// migrations (the owner-only floor) and the cloud branches. This file is the first one: the owner alone may release it.
 const infra = { 'scripts/update_core.sh': 'echo\n' };
+const destructive = { 'db/migrations/004.sql': 'ALTER TABLE tasks DROP COLUMN name;\n' };
 
 async function boot(w, test_, cfg = {}, extra = {}) {
   const stateDir = tmp('lane-owner-');
@@ -38,7 +41,7 @@ async function boot(w, test_, cfg = {}, extra = {}) {
   });
   // the owner's browser as Tailscale Serve hands it on: local socket, marked as forwarded from another machine
   const browser = { 'sec-fetch-site': 'same-origin', 'user-agent': 'Mozilla/5.0 (iPhone) Safari', 'x-forwarded-for': '192.0.2.50' };
-  const held = async (branch = 'infra', files = infra, more = {}) => {
+  const held = async (branch = 'infra', files = destructive, more = {}) => {
     w.branch(branch, files);
     const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch, session: 'worker', ...more }).id, 30000);
     assert.equal(r.outcome, 'needs_approval', JSON.stringify(r));
@@ -115,10 +118,10 @@ test('a changed sha voids the approval: before the tap, and between the tap and 
   assert.equal(t.lane.list().length, 1);
 
   // the tip moves after the approval was accepted: the queued request loses it and is held again
-  const h2 = await t.held('infra2', { 'scripts/update_core.sh': 'echo two\n' });
+  const h2 = await t.held('infra2', { 'db/migrations/004.sql': 'ALTER TABLE tasks DROP COLUMN name;\n' });
   t.lane.stop();
   const q = await t.lane.ownerApprove(h2.id, { sha: h2.branchSha });
-  w.branch('infra2', { 'scripts/update_core.sh': 'echo three\n' });
+  w.branch('infra2', { 'db/migrations/004.sql': 'ALTER TABLE tasks DROP COLUMN name;\nALTER TABLE tasks DROP COLUMN other;\n' });
   t.lane.start();
   const r = await t.lane.wait(q.id, 30000);
   assert.equal(r.outcome, 'needs_approval', JSON.stringify(r));
@@ -131,7 +134,7 @@ test('a changed sha voids the approval: before the tap, and between the tap and 
 for (const external of ['mac-test', 'cloud-test']) {
   test(`the approved copy of an outside request (${external}) keeps its task and origin`, async (tc) => {
     const w = makeWorld(); const t = await boot(w, tc, {}, { taskOf: () => 'T-261130-0ther0' });
-    const h = await t.held('infra', infra, { external, task: 'T-261130-abc123' });
+    const h = await t.held('infra', destructive, { external, task: 'T-261130-abc123' });
     t.lane.stop();   // keeps the approved request queued
     const q = await t.lane.ownerApprove(h.id, { sha: h.branchSha });
     const r = t.lane.get(q.id);
@@ -141,7 +144,7 @@ for (const external of ['mac-test', 'cloud-test']) {
 
 test('a repeat request keeps the owner approval unless it carries a claim or changes the deploy', async (tc) => {
   const w = makeWorld(); const t = await boot(w, tc, { deploy: { env: 'env-a', cmd: 'true' } });
-  const h = await t.held('infra', infra, { task: 'T-261130-abc123' });
+  const h = await t.held('infra', destructive, { task: 'T-261130-abc123' });
   t.lane.stop();   // keeps the approved request queued
   const q = await t.lane.ownerApprove(h.id, { sha: h.branchSha });
   assert.equal(t.lane.get(q.id).task, 'T-261130-abc123', 'the approved request keeps the task');

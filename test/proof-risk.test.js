@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { classifyRisk, logicLinesOf, proofGapOf, ofThisRound, proofGapMessage, screenshotPathsOf, deployedUrlsOf, declaredRiskOf } from '../proof-risk.js';
+import { classifyRisk, logicLinesOf, proofGapOf, ofThisRound, proofGapMessage, screenshotPathsOf, deployedUrlsOf, declaredRiskOf, needsBrowserProof } from '../proof-risk.js';
 import { createDoneCheck } from '../done-check.js';
 
 const F = 'frontend/src/Page.tsx';
@@ -107,4 +107,21 @@ test('done-check (P) by round: an earlier round asks nothing; a new round closed
     await h.w.tick();
     assert.equal(h.sent.length, pushes, why);
   }
+});
+
+// owner 2026-12-04: the wake that asks a session for a browser check after a deploy fires only for a change that owes one. A cosmetic
+// change, or a change with no web UI file, owes none: the session is not woken (a browser run and a round trip for a wording change is
+// the waste the owner named). An unknown diff keeps the wake: the session decides.
+test('needsBrowserProof: a UI fix is woken for a browser check, a cosmetic change and a backend change are not', () => {
+  const fix = needsBrowserProof({ proof: { files: [F], patch: patch('+  const ids = items.map((i) => i.id);') } });
+  assert.equal(fix.wake, true, fix.why);
+  const cosmetic = needsBrowserProof({ proof: { files: ['frontend/src/a.css'], patch: '+++ b/frontend/src/a.css\n+.a { color: red; }' } });
+  assert.equal(cosmetic.wake, false, cosmetic.why);
+  const wording = needsBrowserProof({ proof: { files: [F], patch: patch('+  <Typography>New wording</Typography>') } });
+  assert.equal(wording.wake, false, wording.why);
+  const backend = needsBrowserProof({ proof: { files: ['server.js', 'integration-lane.js'], patch: '+const a = 1;' } });
+  assert.equal(backend.wake, false, backend.why);
+  assert.equal(needsBrowserProof({ proof: null }).wake, true, 'an unknown diff keeps the wake');
+  const declared = needsBrowserProof({ proof: { files: [F], patch: patch('+  <Typography>New wording</Typography>') }, note: 'risk: fix' });
+  assert.equal(declared.wake, true, 'a declared fix is woken even when the diff reads cosmetic');
 });

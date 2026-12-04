@@ -21,12 +21,16 @@ const mk = (w, o = {}, cfg = {}) => {
 };
 const add = (lane, branch, extra = {}) => lane.enqueue({ repo: 'env-a', branch, session: 's1', ...extra }).id;
 const approve = (lane, branch, extra = {}) => add(lane, branch, { approvedBy: 'manager', claimant: 'manager', ...extra });
+// owner 2026-12-04: an agent's request merges without a manager, so the gate that still holds a request for a manager's read is
+// the cloud one (untrusted code the lane runs on this box). It is the vehicle for every "returned for approval" case here.
+const CLOUD = 'cloud-fix-foo';
+const hold = (lane, branch, extra = {}) => add(lane, branch, { external: CLOUD, ...extra });
 
 test('an approval at the returned commit puts the request first, once; a new push since the ask loses it', async () => {
   const w = makeWorld(); w.branch('a', { 'a.js': 'x\n' }); w.branch('infra', infraFiles);
   const { lane } = mk(w);
   const a = add(lane, 'a');
-  const held = add(lane, 'infra'); await lane.idle();
+  const held = hold(lane, 'infra'); await lane.idle();
   assert.equal(lane.get(held).state, 'returned');
   const tip = git(w.remote, 'rev-parse', 'infra').trim();
   const ok = approve(lane, 'infra'); await lane.idle();
@@ -43,7 +47,7 @@ test('no priority: an approval given with a newer tip than the one returned, or 
   const w = makeWorld(); w.branch('a', { 'a.js': 'x\n' }); w.branch('infra', infraFiles);
   const { lane } = mk(w);
   const a = add(lane, 'a');
-  add(lane, 'infra'); await lane.idle();
+  hold(lane, 'infra'); await lane.idle();
   const ok = approve(lane, 'infra', { sha: 'deadbeef' }); await lane.idle();
   assert.equal(lane.get(ok).priority, undefined);
   assert.deepEqual(lane.queueOrder('env-a'), [a, ok]);
@@ -102,7 +106,7 @@ test('fast never starves the others: a request passed over 3 times goes next; th
 test('an unanswered approval is asked again at 2 min, then every 5 min, until it is answered', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
-  const held = add(lane, 'infra'); await lane.idle();
+  const held = hold(lane, 'infra'); await lane.idle();
   assert.equal(items.length, 1);
   const tick = async (min) => { clock.t += min * 60e3; await lane.realertApprovals(); };
   await tick(1.5); assert.equal(items.length, 1);
@@ -120,7 +124,7 @@ test('a hold that no manager can approve expires into the owner after 30 min; wi
   const w = makeWorld(); w.branch('infra', infraFiles);
   const up = { v: false };
   const { lane, items, clock } = mk(w, { managerAvailable: () => up.v, ownerItem: (e) => owner.push(e), log: () => {} });
-  const id = add(lane, 'infra'); await lane.idle();
+  const id = hold(lane, 'infra'); await lane.idle();
   clock.t += 29 * 60e3; await lane.realertApprovals();
   assert.equal(owner.length, 0, 'not yet 30 min');
   up.v = true; clock.t += 2 * 60e3; await lane.realertApprovals();
@@ -138,7 +142,7 @@ test('the hold expiry is a setting: a function holdExpireMs is read at each roun
   const w = makeWorld(); w.branch('infra', infraFiles);
   const exp = { m: 10 };
   const { lane, clock } = mk(w, { managerAvailable: () => false, holdExpireMs: () => exp.m * 60e3, ownerItem: (e) => owner.push(e), log: () => {} });
-  add(lane, 'infra'); await lane.idle();
+  hold(lane, 'infra'); await lane.idle();
   clock.t += 12 * 60e3; await lane.realertApprovals();
   assert.equal(owner.length, 1, 'expired at 10 min, not 30');
 });
@@ -146,12 +150,12 @@ test('the hold expiry is a setting: a function holdExpireMs is read at each roun
 test('reminders stop after 8 and never start for an ask older than a day', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
-  add(lane, 'infra'); await lane.idle();
+  hold(lane, 'infra'); await lane.idle();
   for (let i = 0; i < 20; i++) { clock.t += 6 * 60e3; await lane.realertApprovals(); }
   assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 8);
   const w2 = makeWorld(); w2.branch('infra', infraFiles);
   const old = mk(w2);
-  add(old.lane, 'infra'); await old.lane.idle();
+  hold(old.lane, 'infra'); await old.lane.idle();
   old.clock.t += 25 * 3600e3; await old.lane.realertApprovals();
   assert.equal(old.items.length, 1);
 });
@@ -161,7 +165,7 @@ test('advice: one model read of the held diff goes to the manager after the ask;
   const calls = [];
   const advise = async (a) => { calls.push(a); return { ok: true, text: 'SUMMARY: adds a CI trigger. FLAGS: ci' }; };
   const { lane, items } = mk(w, { advise });
-  const held = add(lane, 'infra'); await lane.idle();
+  const held = hold(lane, 'infra'); await lane.idle();
   assert.ok(await until(() => items.length === 2));
   const tip = git(w.remote, 'rev-parse', 'infra').trim();
   assert.equal(calls.length, 1); assert.equal(calls[0].sha, tip); assert.match(calls[0].diff, /ci\.yml/); assert.equal(calls[0].truncated, false);
@@ -174,7 +178,7 @@ test('advice: one model read of the held diff goes to the manager after the ask;
   // a failing model: the ask stands alone
   const w2 = makeWorld(); w2.branch('infra', infraFiles);
   const f = mk(w2, { advise: async () => ({ ok: false, error: 'limit' }), log: () => {} });
-  add(f.lane, 'infra'); await f.lane.idle(); await new Promise((res) => setTimeout(res, 200));
+  hold(f.lane, 'infra'); await f.lane.idle(); await new Promise((res) => setTimeout(res, 200));
   assert.equal(f.items.length, 1);
 });
 
@@ -183,7 +187,7 @@ test('no reminder when the asked commit is already in the target, the branch mov
   const waits = (items) => items.filter((i) => /approval-wait/.test(i.key || '')).length;
   const merged = makeWorld(); merged.branch('infra', infraFiles);
   const m = mk(merged, { log: () => {} });
-  const id = add(m.lane, 'infra'); await m.lane.idle();
+  const id = hold(m.lane, 'infra'); await m.lane.idle();
   assert.ok(m.lane.get(id).askedAt);
   git(merged.remote, 'update-ref', 'refs/heads/main', git(merged.remote, 'rev-parse', 'infra').trim());   // reached main another way
   m.clock.t += 6 * 60e3; await m.lane.realertApprovals();
@@ -192,14 +196,14 @@ test('no reminder when the asked commit is already in the target, the branch mov
 
   const moved = makeWorld(); moved.branch('infra', infraFiles);
   const v = mk(moved, { log: () => {} });
-  const id2 = add(v.lane, 'infra'); await v.lane.idle();
+  const id2 = hold(v.lane, 'infra'); await v.lane.idle();
   moved.branch('infra', { '.github/workflows/ci.yml': 'on: [push]\n' });
   v.clock.t += 6 * 60e3; await v.lane.realertApprovals();
   assert.equal(waits(v.items), 0); assert.match(v.lane.get(id2).realert.stop, /^branch moved to /);
 
   const gone = makeWorld(); gone.branch('infra', infraFiles);
   const g = mk(gone, { log: () => {} });
-  const id3 = add(g.lane, 'infra'); await g.lane.idle();
+  const id3 = hold(g.lane, 'infra'); await g.lane.idle();
   git(gone.remote, 'branch', '-D', 'infra');
   g.clock.t += 6 * 60e3; await g.lane.realertApprovals();
   assert.equal(waits(g.items), 0); assert.equal(g.lane.get(id3).realert.stop, 'branch deleted');
@@ -208,7 +212,7 @@ test('no reminder when the asked commit is already in the target, the branch mov
   const old = makeWorld(); old.branch('infra', infraFiles);
   const dir = tmp('lane-state-');
   const o1 = mk(old, { stateDir: dir });
-  const id4 = add(o1.lane, 'infra'); await o1.lane.idle(); o1.lane.stop();
+  const id4 = hold(o1.lane, 'infra'); await o1.lane.idle(); o1.lane.stop();
   const file = path.join(dir, 'integration', 'requests.jsonl');
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/"askedAt":"[^"]*",?/g, ''));
   const o = mk(old, { stateDir: dir });

@@ -1,5 +1,7 @@
 // An approval claim counts for the session the request comes from, and covers the commit the approver pinned (--sha), else the
 // commit that was returned for approval; an approval whose commit is not origin's tip (a push after the read) is refused.
+// The vehicle is a cloud branch (owner 2026-12-04): an infra path no longer asks for a manager (the agent integrates itself), and
+// the cloud gate is the floor that still returns a request for approval.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -19,11 +21,12 @@ const mk = (w) => {
   return { lane, stateDir, items };
 };
 const infra = { 'scripts/update_core.sh': 'echo\n' };
+const CLOUD = 'cloud-fix-foo';   // the label that makes a request a cloud one: the gate that still asks for a manager
 
 test('the identified session decides an approval claim, not the session named on the request', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane } = mk(w);
-  const q = lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'worker', approvedBy: 'manager' });
+  const q = lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'worker', approvedBy: 'manager', external: CLOUD });
   assert.equal(q.approvalIgnored, true);
   assert.equal(q.approvalRefused.session, 'worker');
   assert.equal((await lane.wait(q.id, 30000)).outcome, 'needs_approval');
@@ -33,7 +36,7 @@ test('the identified session decides an approval claim, not the session named on
 test('a request whose session could not be identified carries no approval', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane } = mk(w);
-  const q = lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: null, approvedBy: 'manager' });
+  const q = lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: null, approvedBy: 'manager', external: CLOUD });
   assert.equal(q.approvalIgnored, true);
   assert.equal((await lane.wait(q.id, 30000)).state, 'returned');
   lane.stop();
@@ -42,7 +45,7 @@ test('a request whose session could not be identified carries no approval', asyn
 test('an identified manager session approves, whatever name the request carries', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane } = mk(w);
-  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', claimant: 'manager', approvedBy: 'manager' }).id, 30000);
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', claimant: 'manager', approvedBy: 'manager', external: CLOUD }).id, 30000);
   assert.equal(r.state, 'merged', JSON.stringify(r));
   assert.equal(r.approvedBy, 'manager');
   lane.stop();
@@ -51,9 +54,9 @@ test('an identified manager session approves, whatever name the request carries'
 test('an approval covers the returned commit: the same tip merges', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane } = mk(w);
-  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
+  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', external: CLOUD }).id, 30000);
   assert.equal(first.outcome, 'needs_approval');
-  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager' }).id, 30000);
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', external: CLOUD }).id, 30000);
   assert.equal(r.state, 'merged', JSON.stringify(r));
   assert.equal(r.branchSha, first.branchSha);
   lane.stop();
@@ -62,11 +65,11 @@ test('an approval covers the returned commit: the same tip merges', async () => 
 test('an approval covers the returned commit: a tip that moved is returned for a new approval', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane, items } = mk(w);
-  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
+  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', external: CLOUD }).id, 30000);
   assert.equal(first.outcome, 'needs_approval');
   const before = w.main();
   w.branch('infra', { 'scripts/update_core.sh': 'echo changed\n' });   // the branch moves after it was returned
-  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager' }).id, 30000);
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', external: CLOUD }).id, 30000);
   assert.equal(r.state, 'returned', JSON.stringify(r));
   assert.equal(r.outcome, 'needs_approval');
   assert.notEqual(r.branchSha, first.branchSha);
@@ -75,7 +78,7 @@ test('an approval covers the returned commit: a tip that moved is returned for a
   assert.equal(w.main(), before, 'nothing merged');
   assert.match(items.filter((i) => i.kind === 'merge').at(-1).text, new RegExp(`covers commit ${r.branchSha.slice(0, 12)}`));
   // approving the new tip then merges it
-  const again = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager' }).id, 30000);
+  const again = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', external: CLOUD }).id, 30000);
   assert.equal(again.state, 'merged', JSON.stringify(again));
   lane.stop();
 });
@@ -83,7 +86,7 @@ test('an approval covers the returned commit: a tip that moved is returned for a
 test('an approval given before any return still merges (nothing to compare with)', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const { lane } = mk(w);
-  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager' }).id, 30000);
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', external: CLOUD }).id, 30000);
   assert.equal(r.state, 'merged', JSON.stringify(r));
   lane.stop();
 });
@@ -129,11 +132,11 @@ test('peerSession: the connection owner is followed up to its tmux pane', async 
 const tipOf = (w, b) => execFileSync('git', ['-C', w.remote, 'rev-parse', `refs/heads/${b}`], { encoding: 'utf8' }).trim();
 const queuedLane = (w, stateDir) => createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg() } }, notify: () => {}, managerItem: () => {}, journal: () => {},
   managerSessions: () => ['manager'], pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
-const mgr = { repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager' };
+const mgr = { repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', external: CLOUD };
 // The lane returns the branch for approval at its current tip, then stops: later requests stay queued, as behind a busy lane.
 const returnedAt = async (w, stateDir) => {
   const lane = queuedLane(w, stateDir); lane.start();
-  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', external: CLOUD }).id, 30000);
   lane.stop(); assert.equal(r.outcome, 'needs_approval'); return { held: lane, read: r.branchSha };
 };
 
@@ -177,7 +180,7 @@ test('an approval at the tip read, then a push with no new approval: returned ap
   const stateDir = tmp('lane-claim-');
   const held = queuedLane(w, stateDir);
   const tip1 = tipOf(w, 'infra');
-  const q = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: tip1 });
+  const q = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: tip1, external: CLOUD });
   assert.equal(held.get(q.id).approvedSha, tip1);
   const before = w.main();
   w.branch('infra', { 'scripts/update_core.sh': 'echo pushed after the approval\n' });
