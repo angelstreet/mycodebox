@@ -4041,9 +4041,12 @@ Top to bottom:
 - **The seat split** (`seatAt` in `usage/waste.js`): a session can only change seat when it is restarted, so the process start (the session file's `startedAt`) is the exact moment the rows moved; the tailer records it (`foldAccounts`, `usage/ingest.js`). Rows before the first sighting of a session are counted on no seat (they make every seat's sum a floor), rows after a sighting that is not a switch moment are marked approximate.
 
 `scripts/quota-sheet-check.py` opens the running dashboard in a browser, clicks the quota chip and checks that the sheet reads by
-provider (a section per provider, a Subscription group apart from an API group, a `$` on the API side and a `%` on the subscription
-side, no bar); it also clicks a filter badge and checks that only that provider's section is drawn, then clears it with **All**; it
-writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
+provider (a Subscription table with a `%` per window apart from a Pay-as-you-go table with a `$` per account, no bar); it also checks
+that the number under a percentage is of the same nature as that percentage (a Claude or Codex row shows the `fresh … · cache …` split,
+a MiniMax row shows its calls, an OpenCode Go row says `limit counts spend` and shows no token number); it clicks a filter badge and
+checks that only that provider's rows are drawn and that the panel does not move in y, then clears it with **All**; it writes a
+screenshot (the full sheet, the filtered one, the folded one and the phone one). It goes through `scripts/live_check.py`, so every write
+the page tries is answered by the gate and
 never reaches the server; the status socket is the real one, because the quota reading arrives on it. It runs the check twice: once wide
 (the chip) and once at 390 px (the phone), where the chip must be hidden and the More menu must open the sheet — that is how the phone
 entry is proven. The dashboard under test is `--url`, else `TEST_DASHBOARD_URL` (a throwaway dashboard of a worktree), else `GHOSTY_URL`,
