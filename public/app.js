@@ -3863,14 +3863,14 @@ function syncTitle() {
     els.appTitle.classList.remove('app-logo');
     return;
   }
-  // resources expanded: compact gold asterisk logo (topbar has less space); collapsed: full label
+  // resources expanded: compact gold box-prompt logo (topbar has less space); collapsed: full label
   if (document.body.classList.contains('res-hidden')) {
     els.appTitle.classList.remove('app-logo');
     els.appTitle.textContent = 'mycodebox';
   } else {
     els.appTitle.textContent = '';
     els.appTitle.classList.add('app-logo');
-    els.appTitle.innerHTML = icon('asterisk', 16);
+    els.appTitle.innerHTML = icon('logo', 20);
   }
 }
 function focusSession(name) {
