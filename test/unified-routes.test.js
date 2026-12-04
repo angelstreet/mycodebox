@@ -65,7 +65,7 @@ async function boot(unified) {
   return { api, state, log: () => log };
 }
 
-test('feature off: /api/providers is safe and the nine seats are listed with honest capabilities', { skip: !hasTmux && 'no tmux' }, async () => {
+test('feature off: /api/providers is safe and the nine seats are listed with honest capabilities', async () => {
   const s = await boot(null);
   const p = await s.api('GET', '/api/providers');
   assert.equal(p.status, 200);
@@ -124,7 +124,7 @@ test('feature on: a stale expectedRevision is refused and a missing one is a cle
   assert.match(String(stale.body.error || ''), /stale revision|unavailable|not present|login/);
 });
 
-test('feature on: move inspection and retry/cancel need a recorded move; retry revalidates the destination', { skip: !hasTmux && 'no tmux' }, async () => {
+test('feature on: move inspection and retry/cancel need a recorded move; retry revalidates the destination', async () => {
   const s = await boot({ enabled: true });
   const none = await s.api('GET', '/api/sessions/move-fixture/move');
   assert.equal(none.status, 404);

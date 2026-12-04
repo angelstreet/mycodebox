@@ -84,7 +84,7 @@ const worstOf = (disks, holdPct, warnPct) => {
   return worst;
 };
 
-test('the disk endpoint: the banner reading and the thresholds', { skip: !hasTmux && 'no tmux' }, async () => {
+test('the disk endpoint: the banner reading and the thresholds', async () => {
   const s = await boot({});
   const r = await s.api('GET', '/api/disk');
   assert.equal(r.status, 200);
@@ -135,7 +135,7 @@ test('the disk endpoint: with the policy off nothing is refused, whatever the di
   assert.equal(start.status, 200, 'the switch is what lifts the refusal');
 });
 
-test('the hold: new sessions and resumes are refused with 409 disk_low, running work is not', { skip: !hasTmux && 'no tmux' }, async () => {
+test('the hold: new sessions and resumes are refused with 409 disk_low, running work is not', async () => {
   // holdPct 0: every volume counts as full, whatever the machine really looks like.
   const s = await boot({ diskGuard: { holdPct: 0 } });
 

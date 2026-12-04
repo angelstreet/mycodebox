@@ -177,7 +177,7 @@ pristine `origin/main` checkout; the one that was not was mine. They fall into t
 
 | Failure | What the error says |
 |---|---|
-| `test/owner-words-gate.test.js`, `test/v2-server-wiring.test.js`, `test/viewer-snapshot-server.test.js`, `test/unified-routes.test.js`, `test/v2-r3-wire-verify.test.js`, `test/server-reply.test.js`, `test/send-confirm-wire.test.js`, `test/send-journal.test.js`, `test/disk-full-send.test.js`, `test/disk-guard-server.test.js`, `test/alt-scroll-server.test.js`, `test/new-session-seat-server.test.js` | `tmux: not found`, or the server is really started (10 whole files) |
+| `test/owner-words-gate.test.js`, `test/v2-server-wiring.test.js`, `test/viewer-snapshot-server.test.js`, `test/unified-routes.test.js`, `test/v2-r3-wire-verify.test.js`, `test/server-reply.test.js`, `test/send-confirm-wire.test.js`, `test/send-journal.test.js`, `test/disk-full-send.test.js`, `test/disk-guard-server.test.js`, `test/alt-scroll-server.test.js`, `test/new-session-seat-server.test.js` | `tmux: not found`. The guard is per test, not per file: the tests that need a tmux session skip where there is none, and the pure tests of the same file still run (a file that needed a tmux session crashed at import, so the whole file was red here) |
 | `test/safe-restart.test.js` (12 assertions) | the restart guard reads `/proc/uptime`, which does not exist on macOS |
 | `test/transcript-watch.test.js` | real `inotify`: macOS FSEvents arms its watcher a moment later, so the test waits for the watch to be live before the write |
 | `test/ask-reply.test.js`, `test/send-journal.test.js` (the event filter) | `awk: unknown option -W` — BSD awk, not GNU awk |

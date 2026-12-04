@@ -101,7 +101,7 @@ const CREATE = (w, over = {}) => ({ goal: 'Create src/hello.txt containing hello
 // `POST /api/v2/tasks` is gated only by the process-local `state === 'running'` flag: intake.createTask writes to the
 // raw store handle without the lease fence. Expected: 409/503, nothing written. Observed: 201, the task is created
 // by a process that is not the controller.
-test('probe: task create on a displaced controller is refused, not written (second live controller holds the lease)', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('probe: task create on a displaced controller is refused, not written (second live controller holds the lease)', { timeout: 60_000 }, async () => {
   const w = world();
   const a = await boot(w);
   let b = null;
@@ -140,7 +140,7 @@ test('probe: task create on a displaced controller is refused, not written (seco
 // `allowed(repo)` in v2-runtime.js realpaths the request's `repository` as given, so a relative path would resolve against
 // the server's cwd; the HTTP layer (http.js checkCreate) refuses non-absolute paths first, so this is not reachable via
 // the API. Pinned here so the HTTP check stays load-bearing.
-test('probe: a relative `repository` is refused even when the server cwd is the allowlisted repo', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('probe: a relative `repository` is refused even when the server cwd is the allowlisted repo', { timeout: 60_000 }, async () => {
   const w = world();
   const s = await boot(w, { cwd: w.repo });
   try {
@@ -159,7 +159,7 @@ test('probe: a relative `repository` is refused even when the server cwd is the 
   } finally { await term(s); }
 });
 
-test('probe: v2Config realpaths the allowlist and refuses symlinked overlap; fake adapter needs a readable JSON file', { skip: !hasTmux && 'no tmux' }, () => {
+test('probe: v2Config realpaths the allowlist and refuses symlinked overlap; fake adapter needs a readable JSON file', () => {
   const base = path.join(TMP, 'cfg');
   const state = path.join(base, 'state'), checkout = path.join(base, 'checkout'), work = path.join(base, 'work'), repo = path.join(base, 'repo');
   for (const d of [state, checkout, work, repo]) fs.mkdirSync(d, { recursive: true });
@@ -188,7 +188,7 @@ test('probe: v2Config realpaths the allowlist and refuses symlinked overlap; fak
 
 // ---- push gate -------------------------------------------------------------------------------------
 
-test('probe: the integrate hook pushes exactly one refspec (own branch, full SHA, compare-and-swap) and refuses anything else', { skip: !hasTmux && 'no tmux' }, async () => {
+test('probe: the integrate hook pushes exactly one refspec (own branch, full SHA, compare-and-swap) and refuses anything else', async () => {
   const calls = [];
   const remote = new Map();
   const git = async (args) => {
@@ -235,7 +235,7 @@ test('probe: the integrate hook pushes exactly one refspec (own branch, full SHA
 
 // ---- ops routes, origin and content-type -------------------------------------------------------------
 
-test('probe: ops routes are read-only / request-only and sit behind the Origin and content-type checks', { timeout: 60_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('probe: ops routes are read-only / request-only and sit behind the Origin and content-type checks', { timeout: 60_000 }, async () => {
   const w = world();
   const s = await boot(w);
   try {
