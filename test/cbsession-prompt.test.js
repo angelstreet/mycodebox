@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'cbsession');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { goalOf } = await import('../status-honesty.js');
 const { taskPartsOf, taskLinesOf, fullLinesOf } = await import('../goal-check.js');
 const { testerBrief } = await import('../tester-worker.js');
@@ -164,6 +165,19 @@ test('cbsession: a repo whose AGENTS.md carries the harness rules gets a pointer
     const p = promptOf(n);
     assert.match(p, /\| 8 \| `failed` \|/); assert.match(p, /\*\*Goal first, verification last \(owner/); assert.match(p, /cause: <what you found> · plan: <next approach, who does it>/);
   }
+});
+
+// Owner 2026-12-04: the detector matched the words "seven STATUS words", so the mycodebox sheet (which says "eight") was
+// not recognised and every brief repeated the rules the session reads in its AGENTS.md anyway (15.6 KB instead of 3.5 KB).
+test('cbsession: the mycodebox AGENTS.md itself is recognised whatever the word count says, so the brief points at it', () => {
+  const real = path.join(home, 'mycodebox'); fs.mkdirSync(real);
+  fs.copyFileSync(path.join(ROOT, 'AGENTS.md'), path.join(real, 'AGENTS.md'));
+  assert.equal(run('-x', '-N', '-n', 'cbr-real', '-d', real, '-H', handover).status, 0);
+  const p = promptOf('cbr-real');
+  assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
+  assert.doesNotMatch(p, /\| 8 \| `failed` \|/, 'the STATUS table is not repeated in the brief');
+  assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/, 'the goal rule is not repeated in the brief');
+  assert.ok(p.split(/\s+/).filter(Boolean).length <= 700, 'the brief stays short');
 });
 
 test('a brief for a session the manager started says needs-manager; an owner-started one does not (manager-owned.js)', () => {
