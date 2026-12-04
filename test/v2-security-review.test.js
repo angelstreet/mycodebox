@@ -147,7 +147,7 @@ test('T03: bypass flags are named only in launch-config (the default) and nowher
   for (const f of files) assert.doesNotMatch(src(f), BYPASS_RE, f);
   const server = src('server.js');
   assert.match(server, /const AGENT_CMDS = launch\.commands/);
-  assert.match(server, /const dir = await sessionDirectory\(cwd \|\| HOME, HOME\)/);
+  assert.match(server, /const given = await sessionDirectory\(cwd \|\| HOME, HOME\)/);
   assert.match(server, /validate: async \(r\) => \{ r\.cwd = await sessionDirectory\(r\.cwd, HOME\); \}/);
   assert.match(server, /trustFolder\(agent, dir\)/);
   assert.match(server, /trustFolder\(trustAgent, r\.cwd\)/);
