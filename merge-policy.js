@@ -1,6 +1,7 @@
 // Merge policy (round 7): the manager decides a session's "merge <branch>?" question itself when nothing argues
 // against it (OWNER_DECISIONS §14). Facts come from git without fetch, checkout, or any ref, index or work-tree change
 // (merge-tree --write-tree writes loose objects only); the floor lists reasons to escalate; Jev (or the manager's own reasoning) rates what is left.
+// Live drill 2026-12-04: an agent change to this file is read by the AI approver chain before it merges (comment only, reverted).
 // Deploy, deletions, credentials, money and customers stay hard floors (stall.js hardMatch): a merge+deploy question
 // is split, the merge decided here, the deploy escalated.
 import { execFile } from 'node:child_process';
