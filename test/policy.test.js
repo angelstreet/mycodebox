@@ -130,14 +130,17 @@ test('suggest P1: most headroom among known plans, Claude on ties', () => {
   assert.match(suggestAgent('P1', q(claude(50), cx(20))).reason, /Codex 5h 20%/);
 });
 
-test('limitStopNote: a Claude limit stop says when it resets, other stops say nothing', async () => {
+test('limitStopNote: every provider limit stop reads the same, with its reset time when the stop has one', async () => {
   const { limitStopNote } = await import('../public/policy.js');
-  assert.equal(limitStopNote({ case: 'error', question: "You've hit your limit · resets 2pm (UTC)" }), 'stopped: Claude limit, resets 2pm (UTC)');
-  assert.equal(limitStopNote({ case: 'error', question: 'Claude usage limit reached | resets Oct 24, 2pm' }), 'stopped: Claude limit, resets Oct 24, 2pm');
-  assert.equal(limitStopNote({ case: 'error', question: "You've hit your limit" }), 'stopped: Claude limit');
+  assert.equal(limitStopNote({ case: 'error', question: "You've hit your limit · resets 2pm (UTC)" }), 'stopped: session limit, resets 2pm (UTC)');
+  assert.equal(limitStopNote({ case: 'error', question: 'Claude usage limit reached | resets Oct 24, 2pm' }), 'stopped: session limit, resets Oct 24, 2pm');
+  assert.equal(limitStopNote({ case: 'error', question: "You've hit your limit" }), 'stopped: session limit');
   // the weekly stop of Claude Code 2.x names the window before "limit" (owner, 2026-11-19)
-  assert.equal(limitStopNote({ case: 'error', question: "You've hit your weekly limit · resets Nov 21, 2pm (UTC)" }), 'stopped: Claude limit, resets Nov 21, 2pm (UTC)');
-  assert.equal(limitStopNote({ case: 'error', question: "You've hit your Opus limit" }), 'stopped: Claude limit');
+  assert.equal(limitStopNote({ case: 'error', question: "You've hit your weekly limit · resets Nov 21, 2pm (UTC)" }), 'stopped: session limit, resets Nov 21, 2pm (UTC)');
+  assert.equal(limitStopNote({ case: 'error', question: "You've hit your Opus limit" }), 'stopped: session limit');
+  // MiniMax (mcode) and Codex stops carry the same one message as Claude (owner 2026-12-04)
+  assert.equal(limitStopNote({ case: 'error', question: 'Usage limit reached, your prompt is preserved.' }), 'stopped: session limit');
+  assert.equal(limitStopNote({ case: 'error', question: '■ usage limit reached, try again at 3pm' }), 'stopped: session limit');
   assert.equal(limitStopNote({ case: 'error', question: 'API Error: 500' }), '');
   assert.equal(limitStopNote({ case: 'continue', question: "You've hit your limit" }), '');
   assert.equal(limitStopNote(null), '');
