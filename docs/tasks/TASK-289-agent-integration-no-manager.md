@@ -36,8 +36,8 @@ A full session round trip costs about 150k cached tokens; the cheap resolver cos
 ### 1. The merge floor no longer asks for a manager on an agent's own request
 
 `merge-policy.js` keeps the floor as it was; the lane decides what it asks for. `floorOf()` passes
-`approveInfra: true` for a request that is not a cloud branch, which clears the approvable kinds
-(CI/deploy/infra, lane-control, guard/auth) and nothing else:
+`approveInfra: true` for a request that is not a cloud branch and that has no hold yet, which clears
+the approvable kinds (CI/deploy/infra, lane-control, guard/auth) and nothing else:
 
 - the owner's floor is untouched: a secret path, a migration, a sudoers file, a systemd unit and
   secret-looking content still return the request, and a destructive migration still waits for the
@@ -46,6 +46,10 @@ A full session round trip costs about 150k cached tokens; the cheap resolver cos
   the lane runs untrusted code on this box;
 - the merge is written down (`r.selfApproved`) and the owner is told once, as information. Nothing waits
   on that item.
+
+A request that already came back for approval keeps its hold (`heldForApproval`): the manager-free path
+never clears a hold that exists, and an approval is bound to the commit that was returned. The owner's
+pending tap is not lost to a new rule.
 
 The vehicle of every "returned for approval" test is now the cloud label: that is the gate that still
 asks.
@@ -82,10 +86,15 @@ review.
 The guard-rule request of that session (`int-1a2419eebbcefe708`) was returned because it touches
 `scripts/session-guard-hook.js`, a guard/auth path: an approvable kind, so the lane asked for a manager,
 the manager's read said "needs-owner", and it went to the owner's digest. Under this rule an agent's own
-request on that path merges by itself. The request that is already held stays held: the owner can
-release it with one tap on the dashboard (that path is unchanged), or the session asks again and the
-merge happens without any approval.
+request on that path merges by itself. The request that is already held stays held: the owner releases it
+with one tap on the dashboard (that path is unchanged), or a manager session approves it. The session
+asking again does not clear the hold - that is the point of the rule, and it is what keeps the owner's
+pending tap meaningful.
 
 ## Status
 
-Done: the branch `feat/integraitn-pingpong` carries the change and asks the lane for it.
+Done (2026-12-04): the branch `feat/integraitn-pingpong` was merged into `main` at `4061cfd3e21c` and
+deployed live (the dashboard runs that commit since 16:41:16 UTC). The live proof of the manager-free
+path: an ordinary request for a doc-only change queued with no approval line and no manager, and merged
+by itself. The bootstrap needed one approval from the owner, because the deployed lane was still the old
+code and held any branch that touches `merge-policy.js`.
