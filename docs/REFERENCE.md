@@ -2455,6 +2455,14 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 - `/ws/status` broadcasts status pills to everyone (drives the UI colours).
 - `POST /api/send/:session` runs `tmux send-keys -l "..."` then `Enter`.
 
+### Markdown on the dashboard (owner 2026-12-04)
+
+The dashboard renders markdown with `public/md.js` (the ask summaries, the ask popup, the file panel, the reader). A list is a list
+element: the lines of a list are wrapped in an `<ol>` or a `<ul>`, so the numbers and the bullets are drawn. The renderer used to
+write the lines of a list as bare `<li>` elements, which no browser gives a marker to, so every markdown list on the board read as
+plain lines ("1. do this" showed as "do this"). A run of list lines that mixes ordered and unordered lines is two lists.
+Code: `public/md.js`. Test: `test/md-lists.test.js`.
+
 ## Status pill heuristic
 
 | state | meaning |
