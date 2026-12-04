@@ -120,7 +120,7 @@ test('resume rejects shell and option injection in saved conversation ids', () =
 });
 
 test('directory validation rejects traversal and symlink escapes', async () => {
-  const { mkdir, symlink, rm } = await import('node:fs/promises');
+  const { mkdir, symlink, rm, realpath } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { sessionDirectory } = await import('../session-directory.js');
   const root = await makeTmpAsync('launch-path-');
@@ -129,7 +129,8 @@ test('directory validation rejects traversal and symlink escapes', async () => {
     const outside = join(root, 'outside');
     await mkdir(home); await mkdir(outside);
     await symlink(outside, join(home, 'escape'));
-    assert.equal(await sessionDirectory(home, home), home);
+    // the answer is the resolved path, so the symlinked temp folder of macOS (/var is /private/var) compares resolved too
+    assert.equal(await sessionDirectory(home, home), await realpath(home));
     for (const cwd of [join(home, '..', 'outside'), join(home, 'escape')]) {
       await assert.rejects(sessionDirectory(cwd, home), /under \$HOME/);
     }

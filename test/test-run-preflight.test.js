@@ -33,7 +33,7 @@ test('npm test without the packages stops before any test with the npm ci line a
   const d = repo({ 'no-such-pkg-preflight': '^1' });
   try {
     fs.mkdirSync(path.join(d, 'scripts')); fs.mkdirSync(path.join(d, 'test'));
-    for (const f of ['test-run.js', 'tmp-mark.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(d, 'scripts', f));
+    for (const f of ['test-run.js', 'tmp-mark.js', 'is-entry.js']) fs.copyFileSync(path.join(ROOT, 'scripts', f), path.join(d, 'scripts', f));
     fs.writeFileSync(path.join(d, 'test', 'a.test.js'), "import test from 'node:test'; test('ran', () => { console.log('A-TEST-RAN'); });\n");
     const r = spawnSync(process.execPath, ['scripts/test-run.js', 'test/a.test.js'], { cwd: d, encoding: 'utf8', timeout: 30000 });
     assert.equal(r.status, 1, r.stdout + r.stderr);
