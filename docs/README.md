@@ -15,6 +15,7 @@ Start here to choose the right guide. Examples use placeholders; replace them lo
 | Preserve sessions, logs and screenshots | [TASK-71 implementation task](tasks/TASK-71-session-archive-storage.md), [retention review](LOG-RETENTION-PLAN.md) | Full capture goal, 10 TB storage target, existing MinIO versus R2 costs, daily archiving and recovery acceptance |
 | Understand a session stuck on "waiting for integration" | [TASK-73 analysis](tasks/TASK-73-integration-wait-stuck.md) | Why a card keeps waiting on a lane request that already finished: the claim, the three delivery paths, the typing gates, the measured numbers and the options |
 | Find implementation code | [Repository map](MAP.md) | Components, data flow, state and test locations |
+| Read how the Map view is built | [Map view](MAP-VIEW.md) | The repository as a picture: the builder, the routes, what it shows, what is left and the next goals |
 | Work as an agent | [AGENTS.md](../AGENTS.md), then [agent contract](CONTRACT.md) | Safety invariants, workflow, completion evidence and the one rule text for merge, push, deploy, restart, closing sessions and the hard floor ([Who may do what](CONTRACT.md#who-may-do-what-one-rule-text)) |
 | Look up settings and behavior | [Technical reference](REFERENCE.md) | Environment settings, feature APIs and implementation details |
 | Work hands-free (phone, car, gym) | [Voice](VOICE.md) | Voice mode page, spoken digest, notification buttons, headset controls and platform limits |
