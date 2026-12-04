@@ -30,7 +30,10 @@ if ! flock -n "$LOCKFD"; then
   printf 'another manager-wait is running (pid %s)\n' "$(tr -dc 0-9 <"$STATE/manager-wait.lock" 2>/dev/null)" >&2
   exit 3
 fi
-printf '%s\n' "$$" >"$STATE/manager-wait.lock"              # we hold it: record our pid for the next loser
+printf '%s\n' "$$" >"$STATE/manager-wait.lock"
+# Owner pause (scripts/manager-pause.sh, bug-b3fc3c48): hold without delivering anything, so a paused manager is not
+# woken by its own wait (exiting would wake it, and it would re-arm the wait). The cursor is untouched: events wait.
+while jq -e .ownerPaused "$STATE/manager.json" >/dev/null 2>&1; do sleep 30; done              # we hold it: record our pid for the next loser
 exec python3 - "$1" <<'PY'
 import os, select, signal, subprocess, sys, time
 filt = sys.argv[1]
