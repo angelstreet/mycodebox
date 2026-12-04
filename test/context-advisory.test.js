@@ -126,3 +126,19 @@ test('a session with both findings (one shared trace id) gets both advisories, a
   assert.equal(await mk().tick(), 2);
   assert.equal(await mk().tick(), 0);
 });
+
+test('heavy-session finding becomes a warn-only heavy-advisory event, once per cooldown', async () => {
+  const f = { kind: 'heavy-session', id: 'th', session: 'w9', value: 3e8, lastCtx: 6e5, detail: '300M context tokens in 24 h (line 200M) over 50 calls', cost: 9 };
+  const e = advisoryEvent(f, 'owner');
+  assert.equal(e.key, 'w9:heavy-advisory');
+  assert.equal(e.priority, 'low');
+  assert.match(e.body, /^Warning only, nothing is changed/);
+  assert.equal(e.advisory.lastContext, 6e5);
+  assert.deepEqual(dueFindings([f, f], {}, NOW).map((x) => x.id), ['th']);
+  assert.deepEqual(dueFindings([f], { 'heavy-session:th': NOW - 1000 }, NOW), []);
+  const sentEvents = [];
+  const ca = createContextAdvisory({ stateDir: tmp('heavy-adv-'), getSummary: async () => ({ waste: { findings: [f] } }), record: async (x) => { sentEvents.push(x); }, now: () => NOW });
+  assert.equal(await ca.tick(), 1);
+  assert.equal(await ca.tick(), 0);
+  assert.equal(sentEvents[0].key, 'w9:heavy-advisory');
+});

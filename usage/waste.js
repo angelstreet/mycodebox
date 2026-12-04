@@ -14,6 +14,7 @@ export const WASTE_DEFAULTS = {
   churnWrite: 3e6,              // cache_creation tokens in the window at or above this = churn (context re-written, not re-read)
   subShare: 0.5, subMinCtx: 100e6,   // subagents read at least this share of the session's context, and this much in total
   pollMaxOut: 150, pollMinCtx: 100e3, pollShare: 0.2,   // calls under pollMaxOut output tokens on a big context: idle polling
+  heavyH: 24, heavyVol: 200e6, heavyCtx: 500e3,   // warn-only line (suggestion 2026-12-04): a session reading this much context in heavyH hours, or whose latest call already holds heavyCtx
   cheapMaxOut: 150, cheapMinShare: 0.15, cheapMinCost: 5,   // Opus / Fable calls this small are Sonnet/Haiku work
 };
 
@@ -70,7 +71,24 @@ export function buildWaste(records, now, opts = {}, accountMap = {}) {
     if (out < o.pollMaxOut && c >= o.pollMinCtx) { s.polls++; s.pollCtx += c; }
     if (isBig(r.model) && out < o.cheapMaxOut) { s.cheap++; s.cheapCost += costOf(r); }
   }
+  // 24 h volume / live context line, any agent (a non-minimax task session had no signal before; the manager's own 110k cap is separate)
+  const heavySince = now - o.heavyH * H, heavy = new Map();
+  for (const r of rows) {
+    if (r.ts < heavySince) continue;
+    const key = `${r.agent}|${r.session}`;
+    const h = heavy.get(key) || { trace: r.trace, agent: r.agent, session: nameOf(r), ctx: 0, turns: 0, lastTs: -1, lastCtx: 0, cost: 0 };
+    const c = ctxOf(r);
+    h.ctx += c; h.turns++; h.cost += costOf(r);
+    if (!r.subagent && r.ts >= h.lastTs) { h.lastTs = r.ts; h.lastCtx = c; }
+    heavy.set(key, h);
+  }
   const findings = [];
+  for (const h of heavy.values()) {
+    const vol = h.ctx >= o.heavyVol, line = h.lastCtx >= o.heavyCtx;
+    if (!vol && !line) continue;
+    const why = [vol && `${r1(h.ctx / 1e6)}M context tokens in ${o.heavyH} h (line ${o.heavyVol / 1e6}M)`, line && `latest call holds ${Math.round(h.lastCtx / 1e3)}k context (line ${o.heavyCtx / 1e3}k)`].filter(Boolean).join('; ');
+    findings.push({ kind: 'heavy-session', id: h.trace, session: h.session, agent: h.agent, account: accountOfRow({ agent: h.agent, session: h.session, ts: now }, accountMap), value: Math.round(h.ctx), lastCtx: h.lastCtx, detail: `${why} over ${h.turns} calls`, tokens: Math.round(h.ctx), cost: Math.round(h.cost * 100) / 100 });
+  }
   const add = (kind, s, value, detail, tokens) => findings.push({ kind, id: s.trace, session: s.session, agent: s.agent, account: s.account, value, detail, tokens: Math.round(tokens), cost: Math.round(s.cost * 100) / 100 });
   for (const s of bySession.values()) {
     if (s.turns < o.minTurns) continue;
@@ -91,7 +109,7 @@ export function buildWaste(records, now, opts = {}, accountMap = {}) {
     hourly: [...hourly.values()].sort((a, b) => a.hour - b.hour || a.account.localeCompare(b.account)).map(pr),
     findings,
     counts: findings.reduce((m, f) => { m[f.kind] = (m[f.kind] || 0) + 1; return m; }, {}),
-    thresholds: { avgCtx: o.avgCtx, hitBelow: o.hitBelow, churnWrite: o.churnWrite, subShare: o.subShare, pollShare: o.pollShare },
+    thresholds: { heavyVol: o.heavyVol, heavyCtx: o.heavyCtx, avgCtx: o.avgCtx, hitBelow: o.hitBelow, churnWrite: o.churnWrite, subShare: o.subShare, pollShare: o.pollShare },
   };
 }
 
