@@ -4131,6 +4131,10 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   list show each one (`public/suggestion-offer.js`), and the push body names them too. The items the triage parked with the owner are the
   ones shown (`pendingOf`, the `parked` state of `hold`); the answer buttons name those numbers, so a tap never approves an item the owner
   was not shown.
+- **A typed answer reaches a parked item (owner 2026-12-04):** the reply the owner types in the session window ("yes 2") is recorded for a
+  parked item too. The typed path (the reporter's prompt) and the Mac path count the **pending** items (`pendingOf`), not only the open
+  ones, so a typed answer is no longer a silent no-op. A bare `yes` still answers nothing: a parked item takes its number, `all` or `none`.
+  Code: `server.js` (the typed and Mac paths). Test: `test/suggestion-typed-answer.test.js`.
 - **Triaging state:** while the Opus call runs, the status row's `suggestions.state` is `triaging`: the session shows as working, is not
   the owner's turn and gets no answer buttons (a live prompt in the pane still wins). An Opus failure turns it back to `open`.
 - **The round's list is sent with the approval (2026-11-30):** an approval records the next round's "Done when" lines, one per
