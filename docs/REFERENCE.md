@@ -3854,7 +3854,10 @@ repository, run by the server in its own clone, one request at a time per repo (
   15 min, at most 8 times and not for an ask older than a day (`realertApprovals`, a 60 s timer; key `lane:approval-wait:<id>:<n>`, high
   priority, with the reason and the approve command). Only an ask the lane sent since the reminders exist (`askedAt`) is reminded; before
   each one the remote is read, and an asked commit already in the target, a branch moved or deleted since the ask stops them for good
-  (`realert.stop`); an unreadable remote skips the round. **Advice**: right after a CI/deploy/infra or cloud ask, one Opus read of the held
+  (`realert.stop`); an unreadable remote skips the round. **Hold expiry (owner 2026-12-04)**: an ask older than 30 min (`holdExpireMs`) while no
+  manager session is live and unpaused (`managerAvailable`) stops the manager reminders (`realert.stop: expired to owner`), sets `ownerEscalated`
+  and sends the owner one item (`lane:approval-expired:<id>`); the view shows `needsOwner` and the owner approves on the dashboard. A live
+  manager keeps the hold. **Advice**: right after a CI/deploy/infra or cloud ask, one Opus read of the held
   diff (capped at 60 000 characters, marked as untrusted data) is sent beside it (`lane:approval-advice:<id>:<sha12>`) and stored as
   `advice {sha, text}` on the request: a summary, risk flags and the one thing to check first. It never approves; the gate is unchanged.
   Once per request and commit; a failing model leaves the ask alone. `manager.json` `laneAdvice: "off"` turns it off. The fingerprint
