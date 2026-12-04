@@ -292,3 +292,21 @@ test('an injected shared lock is used and a rejection does not poison later oper
   assert.equal(out.ok, true);
   assert.ok(locks >= 2);
 });
+
+test('recovery reconciles a verify-failed record when the target is in fact attached', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', error: 'verification failed', target: { processId: 'p2' } }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [{ processId: 'p2' }] }) }, now: () => NOW });
+  const out = await tx.recover();
+  assert.deepEqual(out.committed.map((x) => x.session), ['task']);
+  assert.equal(tx.view('task').state, 'committed');
+  assert.equal(e.counts().starts, 0);
+});
+
+test('recovery leaves a verify-failed record alone when the target is not attached', async () => {
+  const e = rig();
+  seed(e.file, journalRecord({ state: 'failed', errorCode: 'verify-failed', target: { processId: 'p2' } }));
+  const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [] }) }, now: () => NOW });
+  await tx.recover();
+  assert.equal(tx.view('task').state, 'failed');
+});
