@@ -2964,6 +2964,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .iv-fold > summary > .lv-h{ flex:1; margin:0; }
 .iv-fold > summary::after{ content:'⌄'; color:var(--ink-2); font-size:15px; line-height:1; transition:transform .15s; }
 .iv-fold[open] > summary::after{ transform:rotate(180deg); }
+.iv-chip{ font-size:11px; padding:1px 7px; border:1px solid var(--line-2); border-radius:999px; white-space:nowrap; } .iv-chip.is-ok{ color:var(--ok,#4caf50); } .iv-chip.is-warn{ color:var(--warn,#e0a030); border-color:currentColor; }
+.iv-fold > summary{ flex-wrap:wrap; }
 .iv-fold > summary:hover{ color:var(--ink); }
 .iv-fold > summary:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
 .iv-fold.lv-sub > .iv-fold-body{ padding-left:12px; border-left:2px solid var(--line-2); }

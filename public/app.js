@@ -5274,7 +5274,7 @@ $('#cloudBtn').onclick = openCloudView;
 // ----- Integration (⋮ menu, /?integration=1): GET /api/integration/requests; public/integration-view.js is loaded on first use. Cancel of a queued request needs a second tap -----
 // Every section folds away (owner 2026-12-03: "all sections must be collapsible"); the folded keys stay folded across the 4 s
 // repaint and when the sheet is opened again (like the quota sheet).
-const ivFolded = new Set();
+const ivFolded = new Set(['stats']);   // the time stats start folded (owner 2026-12-04): the approvals stay at the top
 async function openIntegrationView(focus = null) {
   let iv;
   try { iv = await import('/integration-view.js'); } catch { toast('integration view unavailable', 2500); return; }
