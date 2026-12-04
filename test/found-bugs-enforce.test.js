@@ -109,17 +109,23 @@ test('AGENTS.md carries the rule, the field and the command', () => {
   assert.match(a, /bugs: none \| fixed <what> \| reported <id>/);
 });
 
-test('the canonical fix-first sentence is in AGENTS.md, the cbsession preamble and the MAC-HOOK snippet', () => {
+test('the canonical fix-first sentence is in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the short form', () => {
   const RULE = 'A bug you find (owner, 2026-11-25): inside your goal or task, never file it: fix it, or explain in one line why you cannot (owner floor, another host); file with `found-bug` only a bug unrelated to your goal or task (another area, a live session\'s task), and fix a small unrelated one yourself in its own worktree when you have the repro; ideas are never filed and never built unasked (they go in your reflection answer); never end a turn with "I filed X so someone will fix it".';
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\\`/g, '`').replace(/\s+/g, ' ');   // \` as the shell writes it
-  for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
-  assert.match(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'), /I filed X so someone will fix it/);
+  for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
+  // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole canonical text
+  const sheet = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(sheet, /never filed — fix it, or say in one line why you cannot/);
+  assert.match(sheet, /I filed X so someone will fix it/);
 });
 
-test('the release-note and bug-record sentence is identical in AGENTS.md, the cbsession preamble and the MAC-HOOK snippet (and carried by VirtualPyTest AGENTS.md)', () => {
+test('the release-note and bug-record sentence is identical in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the short form', () => {
   const RULE = '**Release note (VirtualPyTest only) and bug record for shipped code** (owner 2026-11-13; 2026-12-03): after you merge VirtualPyTest code (not docs-only), the closing review\'s `docs` names the release-note entry you added (`docs/release_note/README.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`; mycodebox has no release notes, never write its `docs/RELEASE-NOTES.md`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.';
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
-  for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
+  for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
+  const sheet = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(sheet, /mycodebox has no release notes — never write `docs\/RELEASE-NOTES\.md`/);
+  assert.match(sheet, /release note none needed: <reason>/);
   assert.ok(fs.existsSync(path.join(ROOT, 'docs/RELEASE-NOTES.md')));
 });
 
@@ -134,5 +140,6 @@ test('AGENTS.md: a cosmetic change needs no temporary dashboard, no deployed scr
 
 test('the AGENTS.md sheet stays small: the generic rules live in docs, the sheet keeps their short form (owner 2026-12-04)', () => {
   const size = fs.statSync(path.join(ROOT, 'AGENTS.md')).size;
-  assert.ok(size < 40000, `AGENTS.md is ${size} bytes; the generic rules belong in docs/REFERENCE.md, not in every session's context`);
+  // half of the VirtualPyTest sheet (20,517 B) is 10,258 B: this sheet must stay under it
+  assert.ok(size < 10500, `AGENTS.md is ${size} bytes; the generic rules belong in docs/REFERENCE.md, not in every session's context (half of the VirtualPyTest sheet is 10,258 B)`);
 });
