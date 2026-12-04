@@ -28,6 +28,8 @@ test('a configured path owns a file by its path, its basename or a pattern', () 
   assert.equal(isConvention('docs/agent/a/b/README.md', ['docs/agent/**/README.md']), true);      // ** is any number
   assert.equal(isConvention('docs/agent/README.md', ['docs/agent/**/README.md']), true);
   assert.equal(isConvention('docs/agent/devices/OTHER.md', ['docs/agent/*/README.md']), false);
+  assert.equal(isConvention('../README.md', ['**/README.md']), false);          // a pattern never reaches outside the repo
+  assert.equal(isConvention('docs/agent/../evil.md', ['docs/agent/**']), false);
 });
 
 // ---- testEvidence ----

@@ -301,6 +301,25 @@ writeFileSync('docs/agent/devices/README.md', '# devices\\n\\n- generated\\n');
   assert.match(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), /; resolved docs\/agent\/devices\/README\.md \(regenerate\)$/);
 });
 
+test('a regenerate pattern may only cover files the generator writes: the request comes back', async () => {
+  // The pattern covers a readme the generator does not own (its folder is not in the generator's topic list): the lane must not
+  // commit the target's copy of it, or the branch's edit is lost under a merge that claims the file was resolved.
+  const gen = `import { writeFileSync, mkdirSync } from 'node:fs';
+mkdirSync('docs/agent/devices', { recursive: true });
+writeFileSync('docs/agent/devices/README.md', '# devices\\n\\n- generated\\n');
+`;
+  const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'gen.mjs': gen,
+    'docs/agent/devices/README.md': '# devices\n\n- base\n', 'docs/agent/atlas/README.md': '# atlas\n\n- base\n' } });
+  w.branch('feat', { 'docs/agent/atlas/README.md': '# atlas\n\n- branch\n' });
+  w.moveMain({ 'docs/agent/atlas/README.md': '# atlas\n\n- target\n' });
+  const before = w.main();
+  const { lane } = mk(w, { cfg: { regenerate: [{ files: ['docs/agent/*/README.md'], cmd: 'node gen.mjs' }] } });
+  const r = await go(lane, { branch: 'feat' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.match(JSON.stringify(r), /did not rewrite docs\/agent\/atlas\/README\.md/);
+  assert.equal(w.main(), before);   // nothing merged: the branch's edit is not lost
+});
+
 test('a conflict outside union and regenerate files still returns the request', async () => {
   const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'docs/release_note/README.md': '# Release notes\n- base\n' } });
   w.branch('feat', { 'src.js': 'export const a = 1;\n', 'docs/release_note/README.md': '# Release notes\n- base\n- branch entry\n' });

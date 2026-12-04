@@ -133,8 +133,12 @@ const MEDIA_EXCLUDE = MEDIA_EXT.map((e) => `:(exclude,glob)**/*.${e}`);
 // topic folder readmes a docs generator writes, say) is a pattern, not a list of names that go stale. A pattern never
 // reaches git as a path: the lane resolves the concrete conflicting file it matched.
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A `.` or `..` segment names no file inside the repo: a pattern never reaches outside it (the file list comes from git, but
+// pathMatches is exported and a caller may hand it anything).
+const plainPath = (p) => !p.split('/').some((s) => s === '.' || s === '..');
 export const pathMatches = (pattern, file) => {
   if (typeof pattern !== 'string' || typeof file !== 'string' || !pattern.includes('*')) return false;
+  if (!plainPath(pattern) || !plainPath(file)) return false;
   const segs = pattern.split('/');
   let re = '';
   for (let i = 0; i < segs.length; i++) {

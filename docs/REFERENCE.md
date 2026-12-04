@@ -3885,7 +3885,10 @@ repository, run by the server in its own clone, one request at a time per repo (
   instead of one path per file, so a new folder needs no lane change and two sessions that both add a task document no longer collide inside one
   generated file. A pattern owns its files for the merge floor, the early conflict check and the resolver: the lane takes the target's version of the
   file that conflicted, runs the generator and stages what it wrote. The pattern itself never reaches git as a path; only the concrete conflicting file
-  does. A plain path keeps the old match (the exact path or its bare basename). Tests: `test/merge-policy.test.js`, `test/integration-lane.test.js`.
+  does. A plain path keeps the old match (the exact path or its bare basename). A pattern may only cover files the generator writes: a conflicting file
+  the generator did not rewrite would keep the target's version and lose the branch's edit, so the lane returns the request instead of claiming the
+  file was resolved. A `.` or `..` segment never matches (a pattern stays inside the repo), and a `conventions` entry takes no pattern (the restamp
+  rule reads one file by name; a pattern belongs to a regenerate or union group). Tests: `test/merge-policy.test.js`, `test/integration-lane.test.js`.
 - **Telling the session** (`integration-notify.js`, `notify(request, event)`): on a final state a feed notice (`kind: integration`) and a manager event;
   a codebox session that is stopped (done, no draft, no menu) also gets one line through the guarded send (`by: 'integration'`):
   `Integration <id>: merged <branch> into <target> at <sha12>[, deployed <version> to <env>].` or
