@@ -124,7 +124,7 @@ test('a hold that no manager can approve expires into the owner after 30 min; wi
   const w = makeWorld(); w.branch('infra', infraFiles);
   const up = { v: false };
   const { lane, items, clock } = mk(w, { managerAvailable: () => up.v, ownerItem: (e) => owner.push(e), log: () => {} });
-  const id = add(lane, 'infra'); await lane.idle();
+  const id = hold(lane, 'infra'); await lane.idle();
   clock.t += 29 * 60e3; await lane.realertApprovals();
   assert.equal(owner.length, 0, 'not yet 30 min');
   up.v = true; clock.t += 2 * 60e3; await lane.realertApprovals();
@@ -142,7 +142,7 @@ test('the hold expiry is a setting: a function holdExpireMs is read at each roun
   const w = makeWorld(); w.branch('infra', infraFiles);
   const exp = { m: 10 };
   const { lane, clock } = mk(w, { managerAvailable: () => false, holdExpireMs: () => exp.m * 60e3, ownerItem: (e) => owner.push(e), log: () => {} });
-  add(lane, 'infra'); await lane.idle();
+  hold(lane, 'infra'); await lane.idle();
   clock.t += 12 * 60e3; await lane.realertApprovals();
   assert.equal(owner.length, 1, 'expired at 10 min, not 30');
 });
