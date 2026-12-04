@@ -158,16 +158,14 @@ pristine `origin/main` checkout; the one that was not was mine. They fall into t
 | `test/idle-waiting-status.test.js` — "server.js promotes a recent idle pane ending on a waiting STATUS to done" | the test grepped `server.js` for a source pattern that the code no longer has | the rule still holds (the code now takes the codex slice into account); only the assertion was brittle |
 | `test/opencode.test.js` — "an upload reaches an OpenCode session as a plain path…" | the test grepped `server.js` for `agent === 'opencode' ? mentionAsPath(prompt) : prompt` | the rule still holds (openrouter got it too); only the assertion was brittle |
 
-**2. Still red on `main` (three assertions in `test/test-run.test.js`)**
+**2. Fixed since (they were real)**
 
-| Failure | What it tests |
-|---|---|
-| "plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly" | the plugin-test runner cuts a process that ignores the kill signal |
-| "npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run" | the plugin tests appear in the run summary |
-| "TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends" | the extra files run and the summary says so |
-
-All three spawn real processes and read the run summary, so they may be platform-sensitive; they need a
-decision on the box, where the runner really runs.
+| Failure | What it tests | Why it was real |
+|---|---|---|
+| "plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly" | the plugin-test runner cuts a process that ignores the kill signal | the assertion reads `/proc` to find the holder, and the runner reads it too; the test now skips where there is no `/proc`, like its sibling |
+| "npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run" | the plugin tests appear in the run summary | `scripts/test-run.js` compared its entry path raw: on macOS `/tmp` is `/private/tmp`, so the guard never matched and the script did nothing, printing no summary at all. It now compares the real path (`scripts/is-entry.js`) |
+| "TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends" | the extra files run and the summary says so | the same entry guard: the run printed nothing, so the summary line was never there |
+| "F8: no root module or script names a bypass flag (launch-config.js is the one detector)" | the bypass switches are named in one place only | `scripts/resume-lost.mjs` named them itself (it landed that way in the `resume-lost-seats` merge). `launch-config.js` exports them now and the script takes them from there |
 
 **3. Artefacts of running a Linux suite on this Mac — not product bugs**
 
@@ -175,15 +173,14 @@ decision on the box, where the runner really runs.
 |---|---|
 | `test/owner-words-gate.test.js`, `test/v2-server-wiring.test.js`, `test/viewer-snapshot-server.test.js`, `test/unified-routes.test.js`, `test/v2-r3-wire-verify.test.js`, `test/server-reply.test.js`, `test/send-confirm-wire.test.js`, `test/send-journal.test.js`, `test/disk-full-send.test.js`, `test/disk-guard-server.test.js`, `test/alt-scroll-server.test.js`, `test/new-session-seat-server.test.js` | `tmux: not found`, or the server is really started (10 whole files) |
 | `test/safe-restart.test.js` (12 assertions) | the restart guard reads `/proc/uptime`, which does not exist on macOS |
-| `test/transcript-watch.test.js` | real `inotify` |
+| `test/transcript-watch.test.js` | real `inotify`: macOS FSEvents arms its watcher a moment later, so the test waits for the watch to be live before the write |
 | `test/ask-reply.test.js`, `test/send-journal.test.js` (the event filter) | `awk: unknown option -W` — BSD awk, not GNU awk |
 | `test/found-bugs-enforce.test.js` | `${MODEL,,}` is a bash 4 substitution; this Mac has bash 3.2 |
 | `test/launch-config.test.js` | `/var` is a symlink to `/private/var`: the test compares a resolved path with the unresolved one |
 | `test/file-view.test.js` (2 assertions) | same `/private/var` cause, plus the macOS temp folder is not under `/tmp`: `realpath` moves the path out of `home` and `placeError` refuses it |
 
-So: **four real problems were found and fixed** (one of them mine, three already red on `main`), **three
-remain red on `main`** and want a decision on the box, and the rest are the suite meeting a Mac. **None of
-the failures is caused by the Map.**
+So: **every real problem that was found is fixed** (one of them mine, the rest already red on `main`), and
+what is left is the suite meeting a Mac. **None of the failures is caused by the Map.**
 
 ### C. The rules this feature has to keep
 
