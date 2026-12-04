@@ -2929,7 +2929,8 @@ function syncAsk(cell, n) {
   ask.innerHTML = `<button class="askchip" data-act="open-popup" aria-label="Open answer popup">
     asks you${aiStarred ? ' <i class="ai-star">\u2605</i>' : ''}
   </button>`;
-  ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (popupApi) popupApi.showFor(n); };
+  // A token ask has no answer popup (owner 2026-12-04): its chip opens the card, where the owner reads the ask and answers in the dock.
+  ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (st.silent) return openCard(n); if (popupApi) popupApi.showFor(n); };
 }
 // Why the card reads "needs manager". The header already says who, so the line is the reason only; the whole text is in the tooltip.
 function syncManagerWhy(el, n) {

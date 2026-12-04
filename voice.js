@@ -90,6 +90,7 @@ export function voiceQueue({ status = {}, ownerAsks = [], managerSessions = [], 
 export function stopItem(session, st, { mgrs = new Set(), isPaused = () => false, priority = () => null, now = Date.now() } = {}) {
   const stall = st?.stall;
   if (!stall || mgrs.has(session) || st.managerStarted || isPaused(session) || st.auto || st.state === 'working') return null;
+  if (st?.silent) return null;   // a token ask is quiet (owner 2026-12-04): it is never read aloud
   if (!needsOwner(st)) return null;
   if (!(stall.escalated || st.state === 'waiting' || stall.case === 'owner_decision' || st.suggestions?.state === 'open')) return null;
   const { kind, options } = stopOptions({ state: st.state, stall, triage: st.triage, suggestions: st.suggestions });

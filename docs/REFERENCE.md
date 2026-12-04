@@ -326,6 +326,9 @@ phone even with the app closed.
   own, with its tag, never inside a digest). A digest is one feed entry with the tag `ghosty-digest`.
 - **The feed is a 50-item ring**, so a routine notice that takes a slot evicts an older alert. Routine integration
   notices therefore do not go into it (see the integration lane below); only the alert the owner must act on does.
+- **A token ask is silent** (owner 2026-12-04): a notice whose session asks for a credential only the owner holds, or says
+  the session has no tokens left, is recorded in the feed but never sent, never digested and never served to the phone
+  (`/api/push/feed`); the manager event still fires. See "Silent stops" in the answer popup section above.
 - Code: `push.js` (VAPID, subscriptions, feed, `createAlerts().alert()` fan-out), `public/sw.js`, bell in `public/app.js`.
 
 ## AI manager
@@ -1083,6 +1086,18 @@ the same `/api/send` + confirm-on-forbidden path as the dock. Desktop keys: `1..
 `y`/`n` for yes/no, `Enter` the highlighted one, `Esc` minimises; the minimised pill bottom-right
 (`N need you`) reopens it (remembered in `sessionStorage`). Code: `public/ask-model.js` (pure queue /
 AI→button / jev line / jev-agreement mapping), `public/ask-popup.js`, CSS in `public/style.css`.
+
+**Silent stops (a token ask, owner 2026-12-04).** A stop whose ask names nothing but a credential the
+owner alone holds (a GitHub token, a key, a password, a secret) or says the session has no tokens left
+(a usage / quota limit) is **silent**: it never pushes to the phone (no web push, no ntfy, no digest
+slot), never slides up the answer popup and is never read aloud by the voice mode. The stop stays
+visible on the dashboard (the card is red, the NEEDS YOU strip lists it) and the manager still gets the
+event, so the ask is never lost; the card's "asks you" chip opens the card instead of the popup. A mixed
+ask (a deploy and a token) keeps its topics and stays loud. Rule: `silent-stop.js` (`credentialAsk`,
+`noTokensLeft`, `silentStop`) with the credentials vocabulary of `stall.js` (`CREDENTIAL_RE`); the status
+row carries `silent: true` (`server.js`), the notice carries `silent` (`push.js`
+`createAlerts().alert()`), the popup queue skips it (`public/ask-model.js` `buildQueue`), the voice queue
+skips it (`voice.js` `stopItem`). Tests: `test/silent-stop.test.js`.
 
 **Owner choice log.** Every owner tap in the popup posts `POST /api/manager/choice {id, session,
 kind:<yesno|menu|either|open>, owner:<button id|'reply'>, ownerText? (Reply only, 200 chars), ai:<button id|null>,

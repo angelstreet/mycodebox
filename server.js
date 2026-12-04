@@ -179,6 +179,7 @@ import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
+import { silentStop } from './silent-stop.js';
 import { liveState, nextWorkingSince } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -1006,8 +1007,8 @@ const sendJournal = createSendJournal({
   log: (r) => logEvent(r),
 });
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
-// what the owner is never told: anything about a throwaway zz- session
-const noticeHidden = (item) => noticeSkip(itemSession(item, { askSession: askSessionOf }));
+// what the owner is never told: anything about a throwaway zz- session, and any silent notice (a token ask, owner 2026-12-04)
+const noticeHidden = (item) => !!item?.silent || noticeSkip(itemSession(item, { askSession: askSessionOf }));
 const push = createPush({ stateDir: STATE_DIR, hidden: noticeHidden });
 const LINKS = publicLinks();   // langfuse / https PUBLIC_URL for the UI, from env only
 let assetlinks = null;         // /.well-known/assetlinks.json body from ANDROID_APP_* env or $STATE_DIR/assetlinks.json
@@ -2700,6 +2701,18 @@ const heldDone = (session) => {
   return pendingDone.has(session) || (remote.owns(session) && !!suggestionHold(session, remote.lastText(session) || ''));
 };
 const pendingDone = new Set();   // panes whose newest turn is a held done: known at the transition, before the status row is rebuilt
+// The asks of a stop, in the words the owner would answer: the STATUS claim, the stall's question, the error line.
+const askTextsOf = (stopLine, stall) => [
+  stopLine?.kind === 'needs-owner' ? headlineOf(String(stopLine.text || '')) : '',
+  stall?.status === 'needs-owner' ? headlineOf(String(stall.question || '')) : '',
+  stall?.case === 'error' ? String(stall.question || '') : '',
+].map((t) => String(t || '').trim()).filter(Boolean);
+// Silent when every ask of the stop is a token ask (silent-stop.js): a credential only the owner holds, or a session with no tokens
+// left. A mixed ask (a deploy and a token) keeps its topics, so it stays loud: only a pure token ask is quiet.
+const silentOfAsks = (texts) => {
+  const asks = (texts || []).map((t) => String(t || '').trim()).filter(Boolean);
+  return !!asks.length && asks.every((t) => silentStop(t));
+};
 function notifySession(session, kind, body, meta, stateHint = null, reviewed = false, stopChecked = false) {
   if ((kind === 'waiting' || kind === 'asks') && finalAccepted(session) && !suggestions.openOf(session).length) return;   // accepted final: no new ask, no push
   if (kind === 'done' && heldDone(session)) return;   // not done while the suggestions question is not answered (suggestions.js)
@@ -2718,6 +2731,10 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   const waiting = kind === 'waiting' || kind === 'asks';
   // what is asked, read before the body is rewritten below (its time and token line differs on every repeat)
   const what = waiting ? meta?.question || body : undefined;
+  // A token ask is silent (owner 2026-12-04): the owner has nothing to answer on the phone (a credential only they hold, a session
+  // with no tokens left), so the notice is recorded but never pushed, never digested and never read aloud. The manager event still
+  // fires (onFired) and the dashboard still shows the stop: only the interruption stops.
+  const silent = waiting ? silentOfAsks([headlineOf(String(meta?.question || ''))]) : false;
   // The agent's STATUS verdict + what the turn took (elapsed, tokens) + its own info, first in the body so every cut keeps it.
   const lt = turnMeter.get(session);
   const turn = suggestions.openOf(session).length ? null : lt && meta?.status ? { ...lt, status: meta.status, info: meta.info ?? lt.info } : lt;   // no "STATUS: done" line over open suggestions
@@ -2726,9 +2743,10 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   if (plain) body = plain;
   const line = turn && !plain ? statusMeterLine(turn) : null;
   if (line) body = [line, body && !/^\s*[*_`]*STATUS:/i.test(String(body)) ? body : null].filter(Boolean).join('\n');   // a body that is the STATUS line itself is replaced by the metered one
-  const vi = waiting ? voiceItemOf(session, kind, stateHint) : null;   // a stop the owner can answer by voice / from the notification buttons
+  const vi = waiting && !silent ? voiceItemOf(session, kind, stateHint) : null;   // a stop the owner can answer by voice / from the notification buttons
   alert(`${session}:${kind}`, {
     what,
+    silent,
     ...(vi ? { voiceId: vi.id, actions: feedActions(vi) || undefined } : {}),
     title: kind === 'asks' ? `${session} asks you` : waiting ? `${session} needs you` : `${session} is done`,
     priority: waiting ? 'high' : 'default',
@@ -2983,6 +3001,9 @@ async function pollOnce() {
     const held = isAgent && !offline && state !== 'working' ? suggestionHold(s.name, stallNow ? closingTextOf(stallNow) : doneText, t.doneAt) : null;
 
     const acceptedRec = isAgent && !offline && state !== 'working' ? finalAccept.get(s.name) : null;
+    // A stop that only needs the owner because a token is missing is silent (owner 2026-12-04): the card stays red and the NEEDS YOU
+    // strip lists it, but the answer popup never slides up for it and the phone is never pushed.
+    const silentNow = isAgent && !offline ? silentOfAsks(askTextsOf(stopLine, stallNow)) : false;
 
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
@@ -3004,6 +3025,7 @@ async function pollOnce() {
       // 'pending' (Opus checks it) | 'manager' (technical) | 'rewrite' (back for plain words) | 'answered' (its suggestion line is answered): not the owner's turn
       ...(() => { const v = suggLine && suggestions.allAnswered(s.name) ? 'answered' : ownerStopTriage.stateOf(s.name); return v ? { ownerStop: v } : {}; })(),
       ...(ownerStopTriage.plainOf(s.name) ? { ownerAsk: ownerStopTriage.plainOf(s.name) } : {}),   // what the owner reads instead of the STATUS line
+      ...(silentNow ? { silent: true } : {}),   // a token ask: quiet on the phone and in the answer popup (silent-stop.js)
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
       triage: triageOf(s.name),
