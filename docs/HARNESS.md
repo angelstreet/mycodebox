@@ -4,7 +4,7 @@ Scope: the AI-agent harness on codebox, meaning mycodebox (this repo, `ghosty-se
 (`vpt:` = `~/virtualpytest`) and the global Claude config (`~/.claude`). It changes no code and no rule.
 **[as-is]** = read in the code or measured on 2026-11-28, with `file:line`. **[proposal]** = not built, needs a decision.
 
-## 0. What changed since this audit (as of 2026-11-30) [as-is]
+## 0. What changed since this audit (as of 2026-12-04) [as-is]
 
 The sections below are the 2026-11-28 audit, kept as written. These changes landed since; where they differ, this section wins.
 
@@ -20,6 +20,7 @@ The sections below are the 2026-11-28 audit, kept as written. These changes land
 | Session guards | All kill rules live in the tested session guard (search-and-kill loops, `xargs`/`find -exec`/`stdbuf` forms, process groups, folder variables). The send route refuses any agent answer to a permission prompt or person-only confirm | `scripts/session-guard-hook.js`, `server.js` |
 | Who closes a session (owner 2026-11-29) | The requester closes it: an owner-requested session (`cbsession -O`) is closed by the owner or its starter; an agent's own session by that agent. Nothing closes one automatically; finished testers close themselves a few minutes after their verdict | `manager-owned.js`, `tester-worker.js` |
 | Suggestions (owner 2026-11-30) | Opus answers technical items itself; only a new feature, a visible frontend add or remove, or a floor item goes to the owner. Unanswered items of a stopped session are removed | `suggestion-triage.js` |
+| The rule sheet is an index (owner 2026-12-04) | `AGENTS.md` is now one line per rule: 7,698 B, half of the VirtualPyTest sheet (15,507 B). The full text lives in `docs/REFERENCE.md`, `docs/STATUS-TABLE.md`, `docs/GOAL-RULE.md`, `docs/CONTRACT.md` and `docs/READER-SUMMARY.md`; the sheet keeps the rules every turn needs. The `AGENTS.md:<line>` citations in the audit below no longer point at the sheet, and the "mycodebox AGENTS.md is too big" finding in 4.2 is closed. `test/found-bugs-enforce.test.js` keeps the sheet under 7,753 B, so a session that grows it past half is red on main | `AGENTS.md`, `docs/REFERENCE.md` |
 
 Gap 1 below ("no code review on the normal path") is now covered by the tester for VirtualPyTest and by the developer's self-review for mycodebox; the lane itself still calls no model on a diff.
 

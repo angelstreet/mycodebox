@@ -1,6 +1,6 @@
 # AGENTS.md
 
-For agents working in, or installing, the `mycodebox` repository. Mycodebox rules only (owner 2026-12-03: one harness per project): a VirtualPyTest rule belongs in that folder's `AGENTS.md`. A short index (owner 2026-12-04): the rule, then the file holding its full text; open it when the task touches it. The rules every turn needs stay in full here.
+For agents working in, or installing, the `mycodebox` repository. Mycodebox rules only (owner 2026-12-03: one harness per project): a VirtualPyTest rule belongs in that folder's `AGENTS.md`. An index (owner 2026-12-04): the rule, then the file holding its full text; open it when the task touches it.
 
 - Rules in full = [REFERENCE](docs/REFERENCE.md) · STATUS words = [STATUS-TABLE](docs/STATUS-TABLE.md) · goal rule = [GOAL-RULE](docs/GOAL-RULE.md) · who may do what = [CONTRACT](docs/CONTRACT.md) · owner wording = [READER-SUMMARY](docs/READER-SUMMARY.md) · install = [INSTALL](docs/INSTALL.md). [HANDOVER](HANDOVER.md) is context, not authority to deploy.
 
@@ -16,7 +16,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **The eight STATUS words** (owner 2026-11-11; `needs-starter` 2026-11-30) — take the first that is true: `done`, `running`, `waiting`, `needs-manager`, `needs-starter`, `needs-owner`, `blocked`, `failed`. The table is [STATUS-TABLE](docs/STATUS-TABLE.md).
 
-**Goal first, verification last** (owner 2026-11-11; full rule in [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>` and `Done when:` (1 to 5 checkable lines). **Time box**, the opening carries `Time box: <max duration>`; a conclusion reached three times is not a new finding — act on it or stop with `needs-manager`. **Last**, end with `Verification:` (one row per `Done when` line) and then the STATUS line; all `pass` = `done`, any `fail` is not `done`.
+**Goal first, verification last** (owner 2026-11-11; full rule in [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>`, `Done when:` (1 to 5 checkable lines) and `Time box: <max duration>`; a conclusion reached three times is not a new finding — act on it or stop with `needs-manager`. **Last**, end with `Verification:` (one row per `Done when` line) then the STATUS line; all `pass` = `done`, any `fail` is not `done`.
 
 **Summary before the STATUS** (owner 2026-11-28): a turn that ends `done`, `failed`, `blocked`, `needs-manager` or `needs-owner` carries a `Summary:` block — 1 to 10 short plain lines ([READER-SUMMARY](docs/READER-SUMMARY.md)).
 
@@ -30,7 +30,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 ## Working in the code (full text in [REFERENCE](docs/REFERENCE.md))
 
-- **Tests**: run only the files you touched, by file (`npm test -- test/a.test.js`) and they must pass; never plain `npm test`, never the full suite. Tests must not touch live state: point `GHOSTY_STATE_DIR` at a temp dir.
+- **Tests**: run only the files you touched, by file (`npm test -- test/a.test.js`) and they must pass; never plain `npm test`, never the full suite. They must not touch live state: point `GHOSTY_STATE_DIR` at a temp dir.
 - **Worktree and processes**: never write work-in-progress into the live checkout (`~/ghosty-sessions`); kill only your own processes, never `killall` or `pkill -f "node --test"`.
 - **Integration lane**: commit on your own branch, push it, then `integrate request <branch> [--deploy frontend|server|host|full]`; never merge into the target, push it or run the deploy script yourself. End `STATUS: waiting: integration <id>` when nothing is left that depends on it; to block, use one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop. **A return that asks for a manager approval** (guard / auth / deploy-script paths) is a decision, not a fix: end the turn `STATUS: needs-manager: <what the manager must approve>` and do not re-investigate the gate.
 - **No tester on mycodebox**: review your own code — read `git diff origin/main...HEAD` before `integrate request` and fix what you find; the closing text says `self-review: <what you checked>`.
@@ -47,10 +47,10 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 No credentials, tokens, API keys, `.env` content, ntfy topics or reporter tokens in any file or commit: they live in `.env` or the service env, never tracked. No real IP addresses, tailnet names, host names, e-mail addresses, customer names or captured session output — placeholders such as `<tailscale-ip>`. Never commit `certs/*.pem`, `.env` or state-dir files; read `git diff --staged` before every commit.
 
-**Language (owner 2026-12-03)**: every answer in English; another language only when the owner asks in that turn.
+**Language (owner 2026-12-03)**: every answer in English unless the owner asks otherwise in that turn.
 
 **Cloud sessions (claude.ai/code)**: code only — no secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug` or ghosty API; push only your own branch, never `main` ([CLOUD](docs/CLOUD.md)).
 
 ## Which rule wins
 
-The dated owner decisions in this file win over older task docs, handovers and session briefs; a task doc from before 2026-10-14 that says "no push / no merge / no deploy" is superseded by autonomy by default: commit, push your own branch and `integrate request` it. Never hand the owner commands to run; the product is `mycodebox`.
+The dated owner decisions in this file win over older task docs, handovers and session briefs; a task doc from before 2026-10-14 that says "no push / no merge / no deploy" is superseded by autonomy by default. Never hand the owner commands to run.
