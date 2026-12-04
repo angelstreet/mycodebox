@@ -12,7 +12,8 @@ session decides only the four judgement kinds, with the event and the session's 
   handling events by rules is better than handling none. The executor (built in the `manager-rules-live` session) runs even
   while the manager is paused.
 - What acts: every `rule` route does its action. Every `ai` route is one short `claude -p` call (Haiku for `ask-route`,
-  Sonnet for the four judgement kinds), with an hourly cap. `manager` routes (no rule matched) are never dropped: they stay in
+  Sonnet for the four judgement kinds), with an hourly cap, run on the usable Claude accounts in turn (a usage-limit reply moves
+  to the next account and marks this one; the service's default login was at its weekly limit on 2026-12-04). `manager` routes (no rule matched) are never dropped: they stay in
   the feed and go to the owner in a batched digest notice.
 - Safety that stays: code never accepts, closes or deletes any session and never approves a merge, deploy or permission prompt
   (those rule actions and every `diff-review` verdict go to the digest); a question in a session the manager did not start (the
