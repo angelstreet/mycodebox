@@ -488,12 +488,12 @@ export function speedTimeHtml(u, tab, ui) {
     ? series.map((s) => ({ s, e: dayPool(sel).get(s.key) }))   // fixed order, a provider with no call that day still shows
     : series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
   const overall = perDay[sel]?.overall;
-  // Short names under the provider row (owner 2026-12-04: the legend cannot hold that much text): the provider is
-  // already the row, so "claude-" and a "vendor/" path go; the full name stays in the tooltip.
-  const models = (e) => (e && e.models.length ? `<div class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `<span title="${esc(m.name)} · ${m.calls} call${m.calls === 1 ? '' : 's'}">${esc(shortModel(m.name))} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b></span>`).join(' &middot; ')}</div>` : '');
+  // One line per provider (owner 2026-12-04: "make it in one line for each"): the models sit between the provider and
+  // its numbers, cut with an ellipsis when the line is full; the provider is already the row, so "claude-" and a "vendor/" path go; the full name stays in the tooltip.
+  const models = (e) => (e && e.models.length ? `<span class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `<span title="${esc(m.name)} · ${m.calls} call${m.calls === 1 ? '' : 's'}">${esc(shortModel(m.name))} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b></span>`).join(' &middot; ')}</span>` : '<span class="grow"></span>');
   const rows = vals.map((x) => (!x.e || x.e.avg == null
     ? `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">no call</span></div>`
-    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim" title="${x.e.calls} calls · ${esc(fmtTok(x.e.tokens))} output tokens · avg ${esc(fmtSpeed(x.e.avg))} tok/s">${x.e.calls} &middot; ${esc(fmtTok(x.e.tokens))}</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>${models(x.e)}`)).join('');
+    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span>${models(x.e)}<span class="dim" title="${x.e.calls} calls · ${esc(fmtTok(x.e.tokens))} output tokens · avg ${esc(fmtSpeed(x.e.avg))} tok/s">${x.e.calls} &middot; ${esc(fmtTok(x.e.tokens))}</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`)).join('');
   // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
   // not the volume"); the helper note is gone, so the two charts stand at the same height.
   const legend = `<div class="uv-legend uv-legend-num">
