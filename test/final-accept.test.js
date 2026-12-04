@@ -32,7 +32,7 @@ const BLOCKED = 'STATUS: blocked — row 2 has no passing review because the rev
 
 test('the record is explicit: only the owner or the manager writes it; only their task text reopens', () => {
   const s = createFinalAccept({ stateDir: tmp('ghosty-final-store-') });
-  assert.throws(() => s.accept('a', { by: 'integration' }), /only the owner or the manager/);
+  assert.throws(() => s.accept('a', { by: 'integration' }), /only the owner, the manager or the session that started a/);
   assert.equal(s.has('a'), false);
   assert.equal(s.has('constructor'), false);
   s.accept('a', { by: 'manager-agent', note: 'row 2 stays failed' });
@@ -217,4 +217,21 @@ test('the manager\'s recorded acceptance is told to the session once, never over
   assert.equal(shouldTellAccepted({ by: 'manager-agent', remote: true }), false);
   assert.equal(shouldTellAccepted({ by: 'manager-agent', notify: false }), false);
   assert.equal(shouldTellAccepted({ by: 'owner' }), false, 'the owner sees their own click');
+});
+
+// owner 2026-12-04: the session's own live starter may record / reopen its acceptance; any other session may not.
+import { mayAcceptFinal } from '../final-accept.js';
+test('mayAcceptFinal: owner, manager or the session\'s starter; another session is refused', () => {
+  assert.equal(mayAcceptFinal('owner'), true);
+  assert.equal(mayAcceptFinal('manager-agent'), true);
+  assert.equal(mayAcceptFinal('lead', { starter: 'lead' }), true);
+  assert.equal(mayAcceptFinal('peer', { starter: 'lead' }), false);
+  assert.equal(mayAcceptFinal('lead'), false, 'no live starter: nobody but the owner and the manager');
+  assert.equal(mayAcceptFinal('', { starter: '' }), false);
+  const fa = createFinalAccept({ stateDir: tmp('ghosty-final-starter-') });
+  assert.throws(() => fa.accept('kid', { by: 'peer', starter: 'lead' }), /session that started kid/);
+  assert.equal(fa.accept('kid', { by: 'lead', starter: 'lead' }).by, 'lead');
+  assert.match(acceptedLine(fa.get('kid')), /session that started it \(lead\)/);
+  assert.equal(shouldTellAccepted({ by: 'lead', starter: 'lead' }), true);
+  assert.equal(shouldTellAccepted({ by: 'lead' }), false);
 });
