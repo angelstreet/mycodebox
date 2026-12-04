@@ -97,14 +97,16 @@ export function tokenDays(summary, nowMs) {
     const now = new Date(nowMs);
     const h = now.getUTCHours();
     const frac = (now.getUTCMinutes() * 60 + now.getUTCSeconds()) / 3600;   // how much of the current hour has passed
-    const upTo = (ms) => {
+    const upTo = (ms, whole = false) => {
       const day = new Date(ms).toISOString().slice(0, 10);
       let t = 0;
       for (let i = 0; i < h; i++) t += Number(hours[`${day}T${String(i).padStart(2, '0')}`]?.total) || 0;
-      // the current hour: today's is used whole (it holds only what happened so far), the other days pro rata
-      return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * frac;
+      // the current hour: today's holds only what happened so far, so it counts whole (the footer's "today" is the
+      // day-to-date, the same figure the usage page shows); the other days are pro rata, the same share of the hour
+      // as today has, so every day is cut at the same clock time
+      return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * (whole ? 1 : frac);
     };
-    const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY); return Math.round(t); };
+    const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY, i === 0); return Math.round(t); };
     return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true };
   }
   // An older tailer (no hourly buckets): the day's totals, so today is a partial day against yesterday's whole one.
