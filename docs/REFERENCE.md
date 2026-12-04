@@ -4885,8 +4885,9 @@ whole from its database (cached 4 s, the reader shares the read); a session with
 **The QUESTIONS section shows the questions the session asked itself** (owner, 2026-12-03: "here is 7 questions and it is not shown
 in the right side panel"). It read only the owner-asks ledger, so a session's own numbered list was invisible unless the manager
 filed it — and the manager was out of credits that day, so it never did, and the section read "No open question." next to seven
-questions on screen. The panel now reads them from the session's own last reply (`public/open-questions.js` `openQuestionsOf`: the
-`**Open questions**` block, its numbered items, the options under an item and the recommended one), so they show whatever the
+questions on screen. The panel reads them from the session's own last reply (`public/open-questions.js` `openQuestionsOf`):
+numbered or `Q1`/`Q2` questions, a `Suggestions:` list, or a plain-word `Summary:` with `You decide:` and numbered choices.
+The numbered options and any recommendation under an explicit question list are preserved, so they show whatever the
 manager is doing. The ledger's asks are listed under them, as "From the manager". A question stops being open when the owner replies
 after it, or when a later turn ends (a STATUS line) without asking again. Clicking one shows the reply that asked it
 (`onReply` -> `openAtQuestion`).

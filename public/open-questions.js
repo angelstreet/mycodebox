@@ -8,8 +8,8 @@
 // -> { items: [{ n, what, options: [{ n, label, rec }], rec }] } | null   (null: no such block in this text)
 import { unmark } from './status-line.js';
 
-const HEAD = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:open\s+questions?|questions(?:\s+for\s+(?:the\s+)?owner)?|waiting\s+for\s+you)\s*(?:\*\*|__)?\s*:?\s*$/i;
-const ITEM = /^(\d{1,2})[.)]\s+(.*)$/;
+const HEAD = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:open\s+questions?|questions(?:\s+for\s+(?:the\s+)?owner)?|waiting\s+for\s+you|suggestions)\s*(?:\*\*|__)?\s*:?\s*$/i;
+const ITEM = /^(Q\d{1,2}[.):]?|\d{1,2}[.)])\s+(.*)$/i;
 const END = /^(?:\W*status:|\W*verification:|\W*summary:|#{1,6}\s)/i;
 const REC = /\brecommendation\s*:\s*\(?([A-Za-z0-9]{1,2})\)?/i;
 
@@ -25,20 +25,50 @@ function bulletOf(t) {
   return inner ? { n: inner[1], label: inner[2] } : { n: '', label: m[1] };
 }
 
+function summaryChoicesOf(lines) {
+  const start = lines.findLastIndex((l) => /^\s*summary\s*:\s*$/i.test(l));
+  if (start < 0) return null;
+  const end = lines.findIndex((l, i) => i > start && /^(?:verification|status)\s*:/i.test(l.trim()));
+  const part = lines.slice(start + 1, end < 0 ? undefined : end);
+  const decide = part.find((l) => /^\s*you decide\s*:/i.test(l));
+  if (!decide) return null;
+  const what = decide.trim().replace(/^you decide\s*:\s*/i, '');
+  const choices = part.map((l) => /^\s*choice\s+(\d{1,2})\s*:\s*(.+)$/i.exec(l)).filter(Boolean);
+  const inline = what.match(/:\s*\d{1,2}\s+/)?.index;
+  const labels = inline == null ? [] : [...what.slice(inline + 1).matchAll(/(?:^|[,;])\s*(\d{1,2})\s+([^,;]+)/g)];
+  const options = (labels.length ? labels.map((m) => ({ n: m[1], label: m[2].trim() }))
+    : choices.map((m) => ({ n: m[1], label: m[2].trim() }))).map((o) => {
+    const detail = labels.length && choices.find((m) => m[1] === o.n)?.[2].trim();
+    return { ...o, label: detail ? `${o.label} — ${detail}` : o.label };
+  });
+  if (options.length < 2) return null;
+  return { items: options.map((o) => ({ n: o.n, what: o.label, options: [], rec: '' })) };
+}
+
 export function openQuestionsOf(text) {
   const lines = String(text || '').split('\n');
   let at = -1;
   lines.forEach((l, i) => { if (HEAD.test(l)) at = i; });   // the last such heading wins
-  if (at < 0) return null;
+  if (at < 0) {
+    if (!/\bSTATUS:\s*needs-(?:owner|manager|starter)\b/i.test(text)) return null;
+    const end = lines.findIndex((l) => /^\s*(?:verification|summary|status)\s*:/i.test(l));
+    const direct = (end < 0 ? lines : lines.slice(0, end)).filter((l) => /^(?:Q\d{1,2}[.):]?\s+.+|\d{1,2}[.)]\s+.*\?)/i.test(l.trim()));
+    if (direct.length >= 2) return { items: direct.map((l) => {
+      const m = ITEM.exec(l.trim());
+      return { n: m[1].replace(/[.):]$/, ''), what: unmark(m[2]).trim(), options: [], rec: '' };
+    }) };
+    return summaryChoicesOf(lines);
+  }
   const items = [];
   let cur = null, opt = null, itemIndent = -1, optIndent = -1;   // the list marker each line hangs on
   for (let i = at + 1; i < lines.length; i++) {
     const raw = lines[i], pad = raw.length - raw.trimStart().length, t = raw.trim();
     if (!t) { opt = null; continue; }                    // a blank line: the next line starts something new
     if (END.test(t)) break;                              // the STATUS line and the like end the block
+    if (/^(?:worth doing|smaller)\s*:\s*$/i.test(t)) continue; // suggestion groups share one list
     const im = ITEM.exec(t);
     if (im && pad <= 2) {                                // a new question
-      cur = { n: im[1], what: im[2], options: [], rec: '' };
+      cur = { n: im[1].replace(/[.):]$/, ''), what: im[2], options: [], rec: '' };
       items.push(cur); opt = null; itemIndent = pad; continue;
     }
     const bm = bulletOf(t);
