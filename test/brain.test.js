@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 import { fileURLToPath } from 'node:url';
-import { buildBrain, parseAreas, parseRoutines, importsOf, coveredBy, classify, shortLabel } from '../brain.js';
+import { buildBrain, mergeSessions, parseAreas, parseRoutines, importsOf, coveredBy, classify, shortLabel } from '../brain.js';
 import { indexMap, mapMatrixHtml, chainSvg, relationsHtml, areaColor, bucketOf, esc } from '../public/map-view.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,7 +12,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // A tiny repository, shaped like ours: a signpost with one ownership table, a timer that runs a service
 // that runs a script, a plugin (a skill), a module, a test and a doc that names the module.
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'brain-test-'));
+  const dir = makeTmp('brain-');
   const put = (rel, text = '') => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
   put('docs/MAP.md', [
     '# Repository map',
@@ -129,6 +129,33 @@ test('buildBrain on this repository: the map is real and every edge points at a 
   assert.ok(b.nodes.some((n) => n.kind === 'skill'), 'the reporter plugin must show up as a skill');
   assert.ok(!b.nodes.some((n) => n.id.startsWith('certs/')), 'the private keys are never in the map');
   assert.ok(!b.nodes.some((n) => n.id.includes('.env')), 'no .env in the map');
+});
+
+test('the live layer: a session links to the script it runs and to the checkout', () => {
+  const dir = fixture();
+  try {
+    const b = buildBrain({ root: dir });
+    assert.ok(b.nodes.some((n) => n.id === 'mycodebox' && n.kind === 'root'), 'the repository itself is a node');
+    mergeSessions(b, [{ name: 'daily-checks', agent: 'bash', cwd: '/home/<user>/ghosty-sessions', state: 'working' }]);
+    const s = b.nodes.find((n) => n.id === 'session:daily-checks');
+    assert.ok(s, 'the session is a node');
+    assert.equal(s.kind, 'session');
+    assert.equal(s.layer, 'runtime');
+    const links = b.links.filter((l) => l.s === 'session:daily-checks');
+    assert.ok(links.some((l) => l.t === 'scripts/daily-checks.js' && l.how === 'runs'), 'it runs that script');
+    assert.ok(links.some((l) => l.t === 'mycodebox' && l.how === 'works in'), 'it works in this checkout');
+    assert.ok(b.nodes.find((n) => n.id === 'mycodebox').degree > 0, 'the root counts its links');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a session whose name matches no script still shows up', () => {
+  const dir = fixture();
+  try {
+    const b = buildBrain({ root: dir });
+    mergeSessions(b, [{ name: 'somebody-else', agent: 'claude' }]);
+    assert.ok(b.nodes.some((n) => n.id === 'session:somebody-else'));
+    assert.ok(!b.links.some((l) => l.s === 'session:somebody-else' && l.how === 'runs'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the view: the matrix has a row per area and a column per kind', () => {

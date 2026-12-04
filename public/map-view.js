@@ -11,9 +11,9 @@ import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const KIND_ORDER = ['routine', 'skill', 'script', 'module', 'view', 'test', 'doc'];
-export const KIND_LABEL = { routine: 'Routines', skill: 'Skills', script: 'Scripts', module: 'Core', view: 'Views', test: 'Tests', doc: 'Docs' };
-export const HOW_LABEL = { runs: 'runs', ships: 'ships', imports: 'imports', covers: 'is covered by', documents: 'is documented by' };
+export const KIND_ORDER = ['routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session'];
+export const KIND_LABEL = { routine: 'Routines', skill: 'Skills', script: 'Scripts', module: 'Core', view: 'Views', test: 'Tests', doc: 'Docs', session: 'Running', root: 'Root' };
+export const HOW_LABEL = { runs: 'runs', ships: 'ships', imports: 'imports', covers: 'is covered by', documents: 'is documented by', 'works in': 'works in' };
 export const NOT_SIGNPOSTED = '(not in the signpost)';
 
 // A stable colour per area, so the same concern keeps the same colour in every picture.
@@ -47,6 +47,7 @@ export function indexMap(data) {
   }
   const buckets = new Map();
   for (const n of nodes) {
+    if (n.kind === 'root') continue;      // the repository itself is a hub, not a row of the matrix
     const b = bucketOf(n);
     if (!buckets.has(b)) buckets.set(b, { name: b, area: n.area || '', nodes: [], counts: {} });
     const e = buckets.get(b);

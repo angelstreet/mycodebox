@@ -215,7 +215,7 @@ import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
-import { buildBrain } from './brain.js';
+import { buildBrain, mergeSessions } from './brain.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
@@ -3882,7 +3882,12 @@ function brainMap() {
   if (brainCache.data && now - brainCache.at < 60_000) return brainCache.data;
   const root = dirname(fileURLToPath(import.meta.url));
   try {
-    brainCache = { at: now, data: buildBrain({ root }) };
+    const data = buildBrain({ root });
+    // the live layer: the sessions running right now, and the script each one runs
+    const sessions = Object.entries(latest?.status || {}).map(([name, st]) => ({
+      name, agent: st.agent, cwd: st.cwd, repo: st.repo, branch: st.branch, state: st.state,
+    }));
+    brainCache = { at: now, data: mergeSessions(data, sessions) };
   } catch (e) {
     brainCache = { at: now, data: { error: String((e && e.message) || e), nodes: [], links: [], areas: [], stats: { nodes: 0, links: 0, byKind: {}, byArea: {} } } };
   }

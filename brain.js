@@ -11,9 +11,9 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, basename, extname } from 'node:path';
 
-export const KINDS = ['routine', 'skill', 'script', 'module', 'view', 'test', 'doc'];
-export const LAYERS = ['routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs'];
-export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents'];
+export const KINDS = ['routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session', 'root'];
+export const LAYERS = ['routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs', 'runtime'];
+export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents', 'works in'];
 
 // Directories that never belong in the map: dependencies, build output, the private keys, the test
 // fixtures (sample data, not code) and the design images.
@@ -24,8 +24,10 @@ const KEEP_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.md', '.json', '.sh', '
 
 // The layer a node is drawn in. One band per layer, so the picture reads top to bottom: what runs, what the
 // agent owns, what the code does, and what proves it.
-const LAYER_OF = { routine: 'routines', skill: 'skills', script: 'scripts', module: 'core', view: 'views', test: 'tests', doc: 'docs' };
+const LAYER_OF = { routine: 'routines', skill: 'skills', script: 'scripts', module: 'core', view: 'views', test: 'tests', doc: 'docs', session: 'runtime', root: 'core' };
 const KIND_OF_DIR = { scripts: 'script', public: 'view', test: 'test', docs: 'doc', orchestration: 'module', usage: 'module', systemd: 'routine', 'claude-plugin': 'module' };
+
+export const ROOT_ID = 'mycodebox';
 
 const CODE_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g;
 const TOKEN_RE = /[\w@./-]*[\w-]+\.[A-Za-z0-9]{1,5}/g;
@@ -231,6 +233,61 @@ export function mentions(docRel, text, index) {
   return out;
 }
 
+// The live layer: the sessions that are running right now, and the script each one runs.
+//
+// A session is not a file, so it cannot be read out of the tree. What can be linked honestly is the script
+// whose name the session carries (a routine run by hand, a daily job) and the checkout it works in. A session
+// whose name matches no script of this repository still shows up: it is a session, and the owner should see it.
+export function mergeSessions(map, sessions) {
+  const nodes = map.nodes, links = map.links;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const scripts = nodes.filter((n) => n.kind === 'script');
+  const addNode = (id, kind, extra) => {
+    if (byId.has(id)) return byId.get(id);
+    const node = { id, kind, layer: LAYER_OF[kind], label: extra.label, area: extra.area || '', path: extra.path || null, note: extra.note || '', changed: null, degree: 0 };
+    nodes.push(node); byId.set(id, node);
+    return node;
+  };
+  const addLink = (s, t, how) => {
+    if (!s || !t || s === t) return;
+    if (!byId.has(s)) addNode(s, 'module', { label: s, path: s });
+    if (!byId.has(t)) addNode(t, 'module', { label: t, path: t });
+    if (links.some((l) => l.s === s && l.t === t && l.how === how)) return;
+    links.push({ s, t, how });
+  };
+
+  for (const s of sessions || []) {
+    const name = String(s.name || '').trim();
+    if (!name) continue;
+    const id = `session:${name}`;
+    const note = [s.agent, s.branch, s.state].filter(Boolean).join(' · ');
+    addNode(id, 'session', { label: name, area: 'running now', note });
+    // the script this session runs, when its name says so
+    const script = scripts.find((n) => n.id.replace(/\.[a-z]+$/, '') === name.replace(/[.:]/g, '_'))
+      || scripts.find((n) => n.id.includes(`/${name}.`))
+      || scripts.find((n) => n.id.includes(`/${name}`));
+    if (script) addLink(id, script.id, 'runs');
+    // the checkout it works in
+    if (s.cwd || s.repo) addLink(id, ROOT_ID, 'works in');
+  }
+
+  // degrees and the counts again: the live layer changed them
+  for (const n of nodes) n.degree = 0;
+  for (const l of links) {
+    const a = byId.get(l.s), b = byId.get(l.t);
+    if (!a || !b) continue;
+    a.degree++; b.degree++;
+  }
+  const byKind = {}, byArea = {};
+  for (const n of nodes) {
+    byKind[n.kind] = (byKind[n.kind] || 0) + 1;
+    const a = n.area || '(not in MAP.md)';
+    byArea[a] = (byArea[a] || 0) + 1;
+  }
+  map.stats = { nodes: nodes.length, links: links.length, byKind, byArea };
+  return map;
+}
+
 // The whole map. Nodes are files (and the routines and skills that are not files), links are the relations
 // between them, and every link says how it was found.
 export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks = 60 } = {}) {
@@ -287,24 +344,7 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
     links.push({ s, t, how });
   };
 
-  // 1. the routines: a timer and the service it fires, and the script the service runs
-  for (const r of routines) {
-    addNode(r.unit, 'routine', { path: r.unit, label: r.unit.replace(/^systemd\//, ''), note: `${r.description}${r.schedule ? ` · ${r.schedule}` : ''}` });
-    if (r.service) addLink(r.unit, r.service, 'runs');
-    if (r.target) {
-      const kind = kinds.get(r.target) || 'script';
-      addLink(r.unit, r.target, 'runs');
-      void kind;
-    }
-  }
-
-  // 2. the skills: a plugin directory and the files it ships
-  for (const [dir, owned] of skillDirs) {
-    addNode(dir, 'skill', { label: basename(dir), note: `${owned.length} files`, area: 'skills' });
-    for (const f of owned) { addNode(f, kinds.get(f) || 'module', { area: 'skills' }); addLink(dir, f, 'ships'); }
-  }
-
-  // 3. every file, with the imports between them
+  // 1. every file first, so a file that a routine or a skill links to keeps its own kind
   const texts = new Map();
   const readText = (f) => {
     if (!texts.has(f)) { try { texts.set(f, readFileSync(join(root, f), 'utf8')); } catch { texts.set(f, ''); } }
@@ -316,6 +356,24 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
     const isCode = CODE_EXT.has(extname(f));
     addNode(f, kind, { path: f, area: areaOf.get(f) || '', note: isCode ? headNote(f, root) : '' });
   }
+
+  // 2. the routines: a timer and the service it fires, and the script the service runs
+  for (const r of routines) {
+    addNode(r.unit, 'routine', { path: r.unit, label: r.unit.replace(/^systemd\//, ''), note: `${r.description}${r.schedule ? ` · ${r.schedule}` : ''}` });
+    if (r.service) addLink(r.unit, r.service, 'runs');
+    if (r.target) addLink(r.unit, r.target, 'runs');
+  }
+
+  // 3. the root of the map: the repository itself, the one thing every file belongs to
+  addNode(ROOT_ID, 'root', { path: null, label: 'mycodebox', area: 'the repository', note: 'this checkout' });
+
+  // 4. the skills: a plugin directory and the files it ships
+  for (const [dir, owned] of skillDirs) {
+    addNode(dir, 'skill', { label: basename(dir), note: `${owned.length} files`, area: 'skills' });
+    for (const f of owned) { addNode(f, kinds.get(f) || 'module', { area: 'skills' }); addLink(dir, f, 'ships'); }
+  }
+
+  // 5. the imports between the files
   for (const f of files) {
     const kind = kinds.get(f);
     if (!kind || !CODE_EXT.has(extname(f))) continue;
