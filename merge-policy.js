@@ -129,7 +129,25 @@ const DOC_IMAGE = /^(?:docs\/.*|frontend\/public\/project-pages\/[^/]+)\.(?:png|
 export const MEDIA_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'mp4', 'webm', 'woff', 'woff2', 'ttf', 'otf'];
 const MEDIA_PATHSPEC = MEDIA_EXT.map((e) => `:(glob)**/*.${e}`);
 const MEDIA_EXCLUDE = MEDIA_EXT.map((e) => `:(exclude,glob)**/*.${e}`);
-export const isConvention = (f, conv) => conv.some((c) => f === c || basename(f) === c);
+// A configured path may be a pattern: `*` is one path segment, `**` is any number of them. A generated file set (the
+// topic folder readmes a docs generator writes, say) is a pattern, not a list of names that go stale. A pattern never
+// reaches git as a path: the lane resolves the concrete conflicting file it matched.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const pathMatches = (pattern, file) => {
+  if (typeof pattern !== 'string' || typeof file !== 'string' || !pattern.includes('*')) return false;
+  const segs = pattern.split('/');
+  let re = '';
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i], prev = i > 0 ? segs[i - 1] : null, last = i === segs.length - 1;
+    if (s === '**') { re += last ? (i === 0 ? '.*' : '(?:/[^/]+(?:/[^/]+)*)?') : (i === 0 || prev === '**' ? '(?:[^/]+/)*' : '/(?:[^/]+/)*'); continue; }
+    if (i > 0 && prev !== '**') re += '/';
+    re += s.split('*').map(escapeRe).join('[^/]*');
+  }
+  try { return new RegExp('^' + re + '$').test(file); } catch { return false; }
+};
+// A file a configured list owns: the exact path, its bare basename, or a pattern that covers it.
+export const matchesAny = (list, f) => (list || []).some((c) => f === c || basename(f) === c || pathMatches(c, f));
+export const isConvention = (f, conv) => matchesAny(conv, f);
 const SENSITIVE_CONTENT = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key'], [/AKIA[0-9A-Z]{16}/, 'cloud access key'], [/ghp_[A-Za-z0-9]{30,}/, 'git host token'],
   [/xox[baprs]-[A-Za-z0-9-]{10,}/, 'chat token'], [/(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}/, 'api key'],

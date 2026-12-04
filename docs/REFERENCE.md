@@ -3880,6 +3880,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   request. The check while queued, the merge floor and the merge step use the same rule; the merge commit says `resolved <file> (union list)`. The file
   is still scanned like any changed file. Tests: `test/union-list-merge.test.js`.
   Other union files keep the plain line union; generated indexes (`docs/bugs/README.md` via `scripts/docs/build_bug_index.py`) belong in `regenerate`.
+  **A configured path may be a pattern** (`merge-policy.js` `pathMatches`, `matchesAny`; `integration-lane.js` `classify`): `*` is one path segment,
+  `**` is any number of them. A repo names a generated set as a pattern (`docs/agent/*/README.md`, the topic folder readmes a docs generator writes)
+  instead of one path per file, so a new folder needs no lane change and two sessions that both add a task document no longer collide inside one
+  generated file. A pattern owns its files for the merge floor, the early conflict check and the resolver: the lane takes the target's version of the
+  file that conflicted, runs the generator and stages what it wrote. The pattern itself never reaches git as a path; only the concrete conflicting file
+  does. A plain path keeps the old match (the exact path or its bare basename). Tests: `test/merge-policy.test.js`, `test/integration-lane.test.js`.
 - **Telling the session** (`integration-notify.js`, `notify(request, event)`): on a final state a feed notice (`kind: integration`) and a manager event;
   a codebox session that is stopped (done, no draft, no menu) also gets one line through the guarded send (`by: 'integration'`):
   `Integration <id>: merged <branch> into <target> at <sha12>[, deployed <version> to <env>].` or

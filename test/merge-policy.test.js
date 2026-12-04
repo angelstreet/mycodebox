@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { validateDecision } from '../orchestration/task-contract.js';
-import { MERGE_DEFAULTS, parseMergeAsk, testEvidence, gitFacts, mergeFloor, reasoningDecision, evaluateMerge, journalRecord, composeReply, migrationAdditive, migrationReasons, schemaReasons, schemaTables, schemaTreeCache } from '../merge-policy.js';
+import { MERGE_DEFAULTS, parseMergeAsk, testEvidence, gitFacts, mergeFloor, reasoningDecision, evaluateMerge, journalRecord, composeReply, migrationAdditive, migrationReasons, schemaReasons, schemaTables, schemaTreeCache, isConvention } from '../merge-policy.js';
 import { hardMatch } from '../stall.js';
 import { makeRepo, commit, git } from './helpers-git.js';
 
@@ -16,6 +16,18 @@ test('parseMergeAsk: branch tokens and targets', () => {
   assert.deepEqual(parseMergeAsk('merge it now'), { branch: null, target: null });
   assert.deepEqual(parseMergeAsk('merge this branch to main'), { branch: null, target: 'main' });
   assert.deepEqual(parseMergeAsk('nothing here'), { branch: null, target: null });
+});
+
+// ---- a configured path may be a pattern ----
+test('a configured path owns a file by its path, its basename or a pattern', () => {
+  assert.equal(isConvention('VERSION.txt', ['VERSION.txt']), true);
+  assert.equal(isConvention('a/b/VERSION.txt', ['VERSION.txt']), true);          // a bare basename
+  assert.equal(isConvention('docs/other.md', ['VERSION.txt']), false);
+  assert.equal(isConvention('docs/agent/devices/README.md', ['docs/agent/*/README.md']), true);   // * is one segment
+  assert.equal(isConvention('docs/agent/README.md', ['docs/agent/*/README.md']), false);
+  assert.equal(isConvention('docs/agent/a/b/README.md', ['docs/agent/**/README.md']), true);      // ** is any number
+  assert.equal(isConvention('docs/agent/README.md', ['docs/agent/**/README.md']), true);
+  assert.equal(isConvention('docs/agent/devices/OTHER.md', ['docs/agent/*/README.md']), false);
 });
 
 // ---- testEvidence ----

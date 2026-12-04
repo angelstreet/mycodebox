@@ -18,7 +18,7 @@ import { readRequests, createRequestWriter, compactRequests } from './integratio
 import { startDetached, waitDetached } from './lane-detached-run.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
+import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
@@ -1149,10 +1149,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   }
 
   // Which resolver owns a conflicting file: a repo-configured union file, a regenerate group, or none. A configured path
-  // matches the full repo path or a bare basename (like isConvention). Regenerate entries sharing a command run once.
+  // matches the full repo path, a bare basename or a pattern (`docs/agent/*/README.md`, the generated folder readmes).
+  // Regenerate entries sharing a command run once.
   // -> { union, regenerate: [{ cmd, files }], other }
   const classify = (c, files) => {
-    const hit = (list, f) => list.some((x) => f === x || path.basename(f) === x);
+    const hit = (list, f) => matchesAny(list, f);
     const union = [], groups = new Map(), other = [];
     for (const f of files) {
       const g = (c.regenerate || []).find((e) => hit(e.files, f));

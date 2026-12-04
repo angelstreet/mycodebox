@@ -285,6 +285,22 @@ writeFileSync('docs/agent/INDEX.md', '# Index\\n\\n' + files.map((f) => '- ' + f
   assert.match(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), /; resolved docs\/agent\/INDEX\.json \(regenerate\)$/);
 });
 
+test('regenerate conflict in a generated folder readme: the pattern takes it and the generator runs', async () => {
+  // a generator writes a readme in each topic folder: the lane entry names the set as a pattern, not as one file per folder
+  const gen = `import { writeFileSync, mkdirSync } from 'node:fs';
+mkdirSync('docs/agent/devices', { recursive: true });
+writeFileSync('docs/agent/devices/README.md', '# devices\\n\\n- generated\\n');
+`;
+  const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'gen.mjs': gen, 'docs/agent/devices/README.md': '# devices\n\n- base\n' } });
+  w.branch('feat', { 'docs/agent/devices/README.md': '# devices\n\n- branch\n' });
+  w.moveMain({ 'docs/agent/devices/README.md': '# devices\n\n- target\n' });
+  const { lane } = mk(w, { cfg: { regenerate: [{ files: ['docs/agent/*/README.md'], cmd: 'node gen.mjs' }] } });
+  const r = await go(lane, { branch: 'feat' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));   // the pattern is a resolvable file, so the floor does not return the request
+  assert.match(w.show('main', 'docs/agent/devices/README.md'), /- generated/);   // the generator's output, not either side's text
+  assert.match(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), /; resolved docs\/agent\/devices\/README\.md \(regenerate\)$/);
+});
+
 test('a conflict outside union and regenerate files still returns the request', async () => {
   const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'docs/release_note/README.md': '# Release notes\n- base\n' } });
   w.branch('feat', { 'src.js': 'export const a = 1;\n', 'docs/release_note/README.md': '# Release notes\n- base\n- branch entry\n' });
