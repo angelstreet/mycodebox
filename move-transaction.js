@@ -29,6 +29,28 @@ export function verifyWindowMs(env = process.env) {
   return Number.isFinite(n) && n >= 2000 && n <= 300000 ? n : 15000;
 }
 
+// Waits for the target agent to attach with the expected account/model/effort. look(name) -> identity | null,
+// arg(args, flag) -> value | null; now/sleep are injectable so a test needs no real waiting.
+export async function verifyTarget({ name, target, look, arg, windowMs = verifyWindowMs(), now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
+  let deadline = now() + windowMs;
+  let extended = false;
+  while (now() < deadline || (sawProcess && !extended && (extended = true, deadline += windowMs))) {
+    // Every miss waits before the next look: a look that skips the wait gives up before the agent appears
+    // (the live failure of 2026-12-04: the move was reported failed while the session already ran on the target account).
+    const id = await look(name);
+    if (id?.processId) sawProcess = true;
+    if (id?.processId
+      && (!target?.account || id.account === target.account)
+      && (!target?.model || arg(id.args, '--model') === target.model)
+      && (!target?.effort || arg(id.args, '--effort') === target.effort)) {
+      return { ok: true, processId: id.processId, account: id.account, model: arg(id.args, '--model'), effort: arg(id.args, '--effort'), conversationId: id.conversationId };
+    }
+    await sleep(500);
+  }
+  return { ok: false, reason: verifyTimeoutReason(sawProcess, extended ? windowMs * 2 : windowMs) };
+}
+
 const recordId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const errOf = (e) => String(e?.message || e || 'move failed').slice(0, 500);
 const httpErr = (status, message, reason) => Object.assign(new Error(message), { status, ...(reason ? { reason } : {}) });

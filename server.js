@@ -231,7 +231,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
-import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
+import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -2560,25 +2560,7 @@ async function unifiedStart(name, target) {
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
-  let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
-  const windowMs = verifyWindowMs();
-  let deadline = Date.now() + windowMs;
-  let extended = false;
-  while (Date.now() < deadline || (sawProcess && !extended && (extended = true, deadline += windowMs))) {
-    // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
-    // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
-    // reported as failed while the session already ran on the target account).
-    const id = await sessionExists(name) ? await unifiedIdentity(name) : null;
-    if (id?.processId) sawProcess = true;
-    if (id?.processId
-      && (!target?.account || id.account === target.account)
-      && (!target?.model || unifiedArg(id.args, '--model') === target.model)
-      && (!target?.effort || unifiedArg(id.args, '--effort') === target.effort)) {
-      return { ok: true, processId: id.processId, account: id.account, model: unifiedArg(id.args, '--model'), effort: unifiedArg(id.args, '--effort'), conversationId: id.conversationId };
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return { ok: false, reason: verifyTimeoutReason(sawProcess, extended ? windowMs * 2 : windowMs) };
+  return verifyTarget({ name, target, arg: unifiedArg, look: async (n) => (await sessionExists(n) ? await unifiedIdentity(n) : null) });
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;
