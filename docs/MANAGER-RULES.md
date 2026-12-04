@@ -4,6 +4,24 @@ Why: the manager made 1,815 logged decisions in 7 days in one long conversation 
 nothing). About 65-70 % of the decisions follow a fixed rule. The owner-approved fix: code answers those, and a fresh, short AI
 session decides only the four judgement kinds, with the event and the session's facts as its only context.
 
+## Status: the rules act, the AI manager is off (owner 2026-12-04)
+
+- The long-running AI manager is paused by the owner (token bleed) with `scripts/manager-pause.sh on`. The watchdog, the
+  nightly restart and the wait loop all respect that pause, so it does not come back by itself.
+- The owner chose to switch the rules engine on now, not shadow-only, and with no agreement gate: with the manager off,
+  handling events by rules is better than handling none. The executor (built in the `manager-rules-live` session) runs even
+  while the manager is paused.
+- What acts: every `rule` route does its action. Every `ai` route is one short `claude -p` call (Haiku for `ask-route`,
+  Sonnet for the four judgement kinds), with an hourly cap. `manager` routes (no rule matched) are never dropped: they stay in
+  the feed and go to the owner in a batched digest notice.
+- Safety that stays: never close or accept a session the owner started, never delete a session.
+- Every decision is logged for the owner's later evaluation: drop, rule action, judgement and digest each write one line to
+  `manager-actions.jsonl` with `by: "rules"` or `by: "judge"`, the rule id or kind, the event, the action taken, the reason
+  and the tokens used. `jq -c 'select(.by=="rules" or .by=="judge")' ~/.local/state/ghosty/manager-actions.jsonl` lists them.
+- The 7-day replay (rules against what the manager did) is the evaluation report, written below once measured, not a gate.
+- To bring the AI manager back: `scripts/manager-pause.sh off`, then `scripts/manager-fresh.sh --now`; switch the executor
+  off first if the two should not both act.
+
 ## Code
 
 - `manager-rules.js` — `decideEvent(rec, facts)` returns `drop` (do not wake), `rule` (code does `action`), `ai` (a judgement kind)
