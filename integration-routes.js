@@ -47,7 +47,7 @@ export const summary = (r) => ({ id: r.id, repo: r.repo, branch: r.branch, targe
   // waiting on the lane waits for that result instead of reading the status again (owner 2026-12-02).
   pending: r?.testAfter === 'pending' ? 1 : 0,
   exit: FINAL.includes(r.state) ? EXIT[r.state] : null, sha: r.sha || null, version: r.deployed?.version ?? null, reason: r.reason || null,
-  outcome: r.outcome || null, step: r.step || null, position: r.position ?? null, text: describe(r), timeline: timeline(r).text, times: { createdAt: r.createdAt || null, startedAt: r.startedAt || null, endedAt: r.endedAt || null, ...(r.times || {}) } });
+  outcome: r.outcome || null, aiApprover: r.aiApprover ? 1 : 0, step: r.step || null, position: r.position ?? null, text: describe(r), timeline: timeline(r).text, times: { createdAt: r.createdAt || null, startedAt: r.startedAt || null, endedAt: r.endedAt || null, ...(r.times || {}) } });
 const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
 // A Mac / cloud request: the CLI must not tell its reader "the lane wakes you" (external-result.js).
 const externalKv = (r) => (r?.origin === 'external' ? { external: r.externalLabel || 'external' } : {});
