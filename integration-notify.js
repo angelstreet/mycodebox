@@ -124,9 +124,12 @@ export function reviewCannotEvent(r) {
 // A return that waits on an approval: nothing to fix, and only a manager session's request carries one. A working session that
 // passed --approved-by itself was ignored (approvalRefused) and, told "run integrate request again", went round the queue a second
 // time for the same return (2026-11-28): say who approves and what to do instead.
+export const approvalNextText = (n) => approvalNext(n);
 function approvalNext(n) {
   // suggestion 2: a destructive migration waits on the owner's tap; a manager approval does not cover it
   if (Array.isArray(n.destructiveMigrations) && n.destructiveMigrations.length) return `Only the owner approves a destructive migration, on the dashboard (Integration), for this commit only; --approved-by manager does not cover it. Do not request it again: once approved it is queued by itself. To merge without the owner, make the migration additive.`;
+  // owner 2026-12-04: an infra hold the AI approver covers needs nothing from the session: the lane gets the approval itself
+  if (n.aiApprover && Array.isArray(n.infraPaths) && n.infraPaths.length) return `The lane gets this approval itself: a manager approves it, or, while no manager is available, a chain of AI reviewers (Opus, then Codex, MiniMax, OpenCode DeepSeek) reads this commit's diff and the first pass queues it again, approved for this commit only; if every reviewer refuses it goes to the owner with their reasons. Nothing to fix and nothing to ask: do not request it again and do not end needs-manager. End the turn STATUS: waiting: approval of ${one(n.branch) || 'the branch'}; you are told when it merges or comes back.`;
   const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}${deployFlag(n)}`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration). This is a decision, not a fix: end the turn with STATUS: needs-manager: <what the manager must approve>, and do not go looking for another fix for this branch.`;

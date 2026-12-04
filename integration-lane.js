@@ -30,6 +30,7 @@ import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from './conflict-resolver.js';
 import { isFrontendFile } from './proof-risk.js';
+import { approverPrompt } from './ai-approver.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 
@@ -666,6 +667,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // The cheap conflict resolver (owner 2026-12-04): conflictSteps() -> [{ name, model, ask(prompt) }]. Absent = the real chain
   // (MiniMax, then Claude Haiku, then OpenCode) is built on the first conflict. The answer is verified by script before it is used.
   conflictSteps = null,
+  // The AI approver (owner 2026-12-04, ai-approver.js): aiApproverSteps() -> [{ name, model, ask(prompt) -> { ok, text } }] in the order
+  // tried (server.js: manager.json aiApprover.chain, default Opus, Codex, MiniMax, OpenCode DeepSeek); aiApproverMode() -> 'on' | 'off'.
+  // Absent = no AI approver (a test injects its steps; a test never calls a model). It acts only while managerAvailable() is false.
+  aiApproverSteps = null, aiApproverMode = () => 'on',
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [],
@@ -842,7 +847,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         priority: 'default', url: '/?integration=1' });
     } catch (e) { log('manager item failed', e?.message); }
   };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); tellSelfApproved(r); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); tellSelfApproved(r); tellAiApproved(r); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
   // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
   // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
   // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
@@ -952,10 +957,15 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   async function realertApprovals() {
     if (realertBusy) return;
     realertBusy = true;
-    try { for (const r of [...reqs.values()]) await realertOne(r); } finally { realertBusy = false; }
+    try {
+      for (const r of [...reqs.values()]) {
+        if (aiEligible(r)) { const p = aiApproveOne(r).catch((e) => { log('ai approver failed', r.id, e?.message); return null; }); aiJobs.add(p); p.finally(() => aiJobs.delete(p)); }
+        await realertOne(r);
+      }
+    } finally { realertBusy = false; }
   }
   async function realertOne(r) {
-    if (!unanswered(r)) return;
+    if (!unanswered(r) || aiBusy.has(r.id)) return;   // the AI approver is reading it: no reminder, no expiry meanwhile
     const t = now();
     const asked = Date.parse(r.askedAt) || 0;
     const n = r.realert?.n || 0;
@@ -988,6 +998,97 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
+  // ---- AI approver (owner 2026-12-04: "the harness must approve on its own or ask a model: Opus first, fallback Codex, then MiniMax,
+  // then OpenCode DeepSeek; only when every reviewer fails does it go to the owner") ----
+  // A request returned for a manager approval of CI/deploy/infra, lane-control or guard/auth paths, while no manager is available, is
+  // read by the chain. The first pass (cloudVerdict: VERDICT pass, no flag, whole diff, no lock file) queues it again approved by
+  // `ai-review:<step>`, bound to the commit read. Every step refused or silent: the owner gets it with each reviewer's reason. The
+  // owner's floor never reaches here: a cloud branch, a destructive migration or the fingerprint floor is not an infra hold, and
+  // secrets, other migrations, sudoers and units return the request as an evaluation failure, never as an approval ask.
+  const aiBusy = new Set();   // request ids the chain is reading now
+  const aiJobs = new Set();   // their promises
+  const aiOn = () => { if (!aiApproverSteps) return false; let m; try { m = aiApproverMode(); } catch { m = 'on'; } return m !== 'off'; };
+  const managerDown = async () => !!managerAvailable && Promise.resolve().then(() => managerAvailable()).then((v) => v === false, () => false);
+  // A hold the chain may read: the latest request of its branch, returned for an infra approval only, asked by this code, not yet read
+  // at this commit. An ask already expired to the owner is read too (the owner item stays; a pass makes it moot).
+  const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
+    && Array.isArray(r.infraPaths) && r.infraPaths.length > 0 && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
+    && (!r.realert?.stop || r.realert.stop === 'expired to owner') && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
+    && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
+  // -> the queued request ({ id, ... }) on a pass, else null
+  async function aiApproveOne(r) {
+    if (stopped || !aiEligible(r)) return null;
+    aiBusy.add(r.id);
+    try {
+      if (!(await managerDown())) return null;   // a manager can answer: its approval, as before
+      const stop = await realertStop(r).catch(() => undefined);
+      if (stop === undefined || r.state !== 'returned') return null;   // cannot tell now: next round
+      if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return null; }
+      const c = repoCfg(r.repo);
+      if (!c) return null;
+      const sha = r.branchSha, range = `${c.remote}/${c.target}...${sha}`;
+      const names = await G(r, c, ['diff', '--name-only', range]);
+      const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
+      if ((names.code ?? 0) !== 0) return null;   // the diff cannot be read now: next round
+      const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      const diff = String(d.out || '');
+      const truncated = (d.code ?? 0) !== 0 || diff.length > ADVICE_DIFF_MAX;
+      let steps = [];
+      try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
+      const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason: r.reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated });
+      const tried = [];
+      let passed = null;
+      for (const s of steps) {
+        if (stopped) return null;
+        let a;
+        try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
+        if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
+        const v = cloudVerdict(a, { truncated, files });
+        tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ...(v.summary ? { summary: v.summary } : {}) });
+        log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
+        if (v.pass) { passed = s; break; }
+      }
+      if (r.branchSha !== sha || r.state !== 'returned') return null;
+      r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, steps: tried, at: iso() };
+      persist(r);
+      jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available? (${String(r.reason || '').slice(0, 200)})`,
+        chosen: passed ? 'approve' : 'owner', rationale: passed ? `${passed.name} passed it${tried.length > 1 ? ` after ${tried.slice(0, -1).map((t) => `${t.name}: ${t.why}`).join('; ')}` : ''}` : `every reviewer failed: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
+        evidence: [`files: ${files.length}`, ...tried.map((t) => `${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`)],
+        actor: { role: 'ai-approver', runtime: passed?.name || null, model: passed?.model || null }, confidence: null, rollback: 'integrate revert of the merge',
+        approvedBy: passed ? `ai-review:${passed.name}` : undefined, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+      if (passed) {
+        const again = await realertStop(r).catch(() => undefined);   // read the tip once more right before the approval is used
+        if (again !== null) { if (again) { r.realert = { ...(r.realert || { n: 0 }), stop: again, at: iso() }; } else delete r.aiReview; persist(r); return null; }
+        const out = api.enqueue({ repo: r.repo, branch: r.branch, session: r.session, claimant: null, forSession: r.forSession, external: r.origin === 'external' ? r.externalLabel : null,
+          worktree: r.worktree, deploy: r.deployExplicit ? r.deployScope : null, note: r.note, task: r.task, sha, by: `ai-review:${passed.name}` }, null, { by: `ai-review:${passed.name}`, sha, of: r.id, steps: tried });
+        r.realert = { ...(r.realert || { n: 0 }), stop: `approved by ai-review:${passed.name} (${out.id})`, at: iso() };
+        persist(r);
+        log(`ai approver: ${r.id} approved by ${passed.name}, queued as ${out.id}`);
+        return out;
+      }
+      r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+      const first = !r.ownerEscalated;
+      r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: Math.round((now() - (Date.parse(r.askedAt) || now())) / 60e3), sha };
+      persist(r);
+      try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: no AI reviewer passed it and no manager is available`,
+        body: `${String(r.reason || '').slice(0, 300)}. Commit ${sha.slice(0, 12)}. Reviewers:\n${tried.map((t) => `- ${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n') || '- none configured'}\nRead the diff and approve it on the integration dashboard, or tell the session why not.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      if (first) emit(r, { kind: 'owner_needed', final: false, reason: 'no AI reviewer passed the approval hold' });
+      return null;
+    } finally { aiBusy.delete(r.id); }
+  }
+  // Told once, as information, when the merge an AI reviewer approved lands (like tellSelfApproved).
+  const tellAiApproved = (r) => {
+    if (!r.aiApproved || r.aiApproved.told || r.alreadyMerged) return;
+    r.aiApproved.told = true;
+    persist(r);
+    try {
+      managerItem({ key: `lane:ai-approved:${r.id}:${String(r.aiApproved.sha).slice(0, 12)}`,
+        title: `${r.repo}: ${r.branch} merged on an AI approval (${r.aiApproved.by}): no manager was available`,
+        body: `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, held by ${r.aiApproved.of} for a manager approval. ${r.aiApproved.by} read the diff and passed it.\n${(r.aiApproved.steps || []).map((t) => `- ${t.name}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`).join('\n')}\nNothing waits on this item: it is here so the owner sees it.`,
+        priority: 'default', url: '/?integration=1' });
+    } catch (e) { log('manager item failed', e?.message); }
+  };
   let realertTimer = null, mainRedTimer = null, redRunTimer = null, retryDeployTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
   function picked(r) {
@@ -1491,7 +1592,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
     const reason = `needs manager approval: touches ${what}: ${paths.join(', ')}`;
-    return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons, ...(aiOn() && !isCloudRequest(r) ? { aiApprover: true } : {}) },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   // suggestion 2: held for the owner's approval on the dashboard (Integration), bound to this commit. Not a manager approval:
@@ -3775,6 +3876,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } if (retryDeployTimer) { clearInterval(retryDeployTimer); retryDeployTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
     realertApprovals, sweepRedRuns, retryRefusedDeploys,
+    aiIdle: () => Promise.all([...aiJobs]),   // the AI approver reads in flight (tests)
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
     checkMainRed,
     // Queue order of a repo's queued requests (ids), as the picker will take them.
@@ -3840,7 +3942,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
 
     // { repo?, branch, session?, deploy?, note?, by? } -> { id, position, repo }. Throws E_INVALID / E_NOT_FOUND.
     // `owner` is set by ownerApprove() only: no HTTP body reaches this argument.
-    enqueue(input = {}, owner = null) {
+    enqueue(input = {}, owner = null, ai = null) {
       const { repos } = cfgAll();
       const key = input.repo;
       if (!key || !repos[key]) throw coded(key ? 'E_NOT_FOUND' : 'E_INVALID', key ? `repo ${key} is not configured` : 'repo required');
@@ -3894,13 +3996,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         r.ownerApproval = { sha: owner.sha, request: owner.request, identity: owner.identity, at: iso() };
         r.approvedBy = 'owner'; r.approvedAt = r.ownerApproval.at; r.approvedSha = owner.sha;
       }
+      // the AI approver's pass (aiApproveOne only, never a caller's input): bound to the commit the reviewer read
+      if (ai && !owner) {
+        r.approvedBy = String(ai.by).slice(0, 80); r.approvedAt = iso(); r.approvedSha = ai.sha;
+        r.aiApproved = { by: r.approvedBy, sha: ai.sha, of: ai.of, steps: ai.steps || [], told: false };
+      }
       try {
         const prev = Math.max(0, ...[...reqs.values()].filter((x) => session && x.session === session).map((x) => Date.parse(x.createdAt) || 0));
         const to = now(); r.usage = usage({ stateDir, session, worktree: r.worktree, from: Math.max(prev, to - 864e5), to });
       } catch (e) { log('usage attribution failed', e?.message); }
       prioritise(r, /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null);
       reqs.set(r.id, r); markBehind(r); persist(r);
-      if (ap.honoured || owner) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
+      if (ap.honoured || owner || ai) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
       emit(r, { kind: 'queued', state: 'queued', final: false });
       const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(r.task ? { task: r.task } : {}), ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
       kick(key);

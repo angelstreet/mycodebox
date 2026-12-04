@@ -259,6 +259,7 @@ import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
 import { managerAvailable as managerAvailableFn } from './manager-available.js';
+import { createApproverChain } from './ai-approver.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -5397,6 +5398,10 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     return askOpusOnAccounts(prompt, { system: LANE_ADVICE_SYSTEM, accounts: () => usableAccounts(STATE_DIR),
       onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'lane-advice'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in lane advice' }).catch(() => {}); } });
   },
+  // AI approver (owner 2026-12-04): a hold for a manager approval, while no manager is available, is read by a model chain.
+  // manager.json aiApprover: { "mode": "on" | "off" (default on), "chain": ["opus", "codex", "minimax", "opencode-deepseek"] (default this order) }
+  aiApproverMode: () => (managerConfig().aiApprover?.mode === 'off' ? 'off' : 'on'),
+  aiApproverSteps: () => createApproverChain({ names: managerConfig().aiApprover?.chain, timeoutMs: Number(process.env.LANE_AI_APPROVER_TIMEOUT_MS || 180_000) }),
   // manager.json cloudReview: "off" | "shadow" (default: reviewed and journalled, the manager still approves) | "on"; cloudReviewModel (default opus)
   cloudReviewMode: () => managerConfig().cloudReview || 'shadow',
   // change 4: a branch the cloud session log names is a cloud branch whoever queues it (read per request: the log is small)

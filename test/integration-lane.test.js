@@ -889,3 +889,87 @@ test('without a cheap resolver a conflicting request comes back to its session',
   assert.match(r.reason, /conflicts outside convention: src\.js|merge conflict outside convention files: src\.js/);
   assert.equal(w.main(), before, 'nothing was merged');
 });
+
+// owner 2026-12-04: the manager is paused; a hold for a manager approval is read by the AI approver chain (Opus, Codex, MiniMax,
+// OpenCode DeepSeek). The chain is injected: a test never calls a model.
+const PASS = 'VERDICT: pass\nFLAGS: none\nSUMMARY: a coherent lane change';
+const aiChain = (answers, calls) => ['opus', 'codex', 'minimax', 'opencode-deepseek'].map((name) => ({ name, model: `m-${name}`, ask: async (prompt) => { calls.push({ name, prompt }); return answers[name] || { ok: false, error: `${name} gave no answer` }; } }));
+// a request returned for an infra approval: the first ask (a cloud one) holds the branch, the second request is held for the manager
+async function heldInfra(lane, w) {
+  w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
+  const first = await go(lane, { branch: 'lc', external: CLOUD });
+  assert.equal(first.outcome, 'needs_approval');
+  w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n# again\n' });
+  const held = await go(lane, { branch: 'lc', session: 'agent1' });
+  assert.equal(held.state, 'returned', JSON.stringify(held));
+  assert.equal(held.outcome, 'needs_approval');
+  assert.deepEqual(held.infraPaths, ['scripts/integrate']);
+  return held;
+}
+
+test('AI approver: no manager available, every reviewer fails -> chain in order Opus, Codex, MiniMax, OpenCode DeepSeek, then an owner item with their reasons', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  const calls = [], owner = [], journal = [];
+  const answers = { codex: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops a check' }, minimax: { ok: true, text: 'looks fine to me' }, 'opencode-deepseek': { ok: true, text: 'VERDICT: return\nFLAGS: none\nSUMMARY: unclear intent' } };
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const held = await heldInfra(lane, w);
+  const before = w.main();
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex', 'minimax', 'opencode-deepseek']);
+  assert.match(calls[0].prompt, /scripts\/integrate/, 'the reviewer reads the diff');
+  assert.match(calls[0].prompt, /untrusted data/);
+  const r = lane.get(held.id);
+  assert.equal(r.aiReview.pass, false); assert.equal(r.aiReview.sha, held.branchSha);
+  assert.equal(owner.length, 1, JSON.stringify(owner));
+  assert.match(owner[0].title, /no AI reviewer passed it/);
+  for (const why of [/opus: no answer/, /codex: flags: weakens-gate/, /minimax: unreadable answer/, /opencode-deepseek: the reviewer returned it/]) assert.match(owner[0].body, why);
+  assert.equal(journal.filter((j) => j.kind === 'ai_approval' && j.chosen === 'owner').length, 1);
+  assert.equal(w.main(), before, 'nothing merged');
+  // read once per commit: the next round asks no model again and sends no second owner item
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 4); assert.equal(owner.length, 1);
+});
+
+test('AI approver: the first pass approves bound to the held SHA and the request merges; the owner is told once', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  const calls = [], items = [], journal = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i), managerAvailable: () => false, ownerItem: () => assert.fail('no owner item on a pass'), journal: (j) => journal.push(j),
+    aiApproverSteps: () => aiChain({ codex: { ok: true, text: PASS }, minimax: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const held = await heldInfra(lane, w);
+  const before = w.main();
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex'], 'the chain stops at the first pass');
+  assert.ok(out?.id, 'queued again');
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:codex');
+  assert.equal(r.approvedSha, held.branchSha, 'bound to the commit the reviewer read');
+  assert.notEqual(w.main(), before, 'the branch landed');
+  assert.equal(lane.get(held.id).aiReview.by, 'codex');
+  assert.ok(journal.some((j) => j.kind === 'ai_approval' && j.chosen === 'approve' && j.approvedBy === 'ai-review:codex'));
+  const told = items.filter((i) => String(i.key || '').startsWith('lane:ai-approved:'));
+  assert.equal(told.length, 1); assert.match(told[0].title, /merged on an AI approval \(ai-review:codex\)/);
+});
+
+test('AI approver: a push after the hold voids nothing silently: the moved branch is not approved', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  const calls = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: () => {}, aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const held = await heldInfra(lane, w);
+  w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n# moved\n' });
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 0, 'a moved branch is not read');
+  assert.match(lane.get(held.id).realert.stop, /branch moved/);
+});
+
+test('AI approver: a manager available keeps the manager approval; mode off turns it off', async () => {
+  for (const o of [{ managerAvailable: () => true }, { managerAvailable: () => false, aiApproverMode: () => 'off' }]) {
+    const w = makeWorld({ name: 'mycodebox' });
+    const calls = [];
+    const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, ownerItem: () => {}, aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {}, ...o } });
+    await heldInfra(lane, w);
+    await lane.realertApprovals(); await lane.aiIdle();
+    assert.equal(calls.length, 0);
+  }
+});
