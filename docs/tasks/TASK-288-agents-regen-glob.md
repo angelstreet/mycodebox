@@ -33,6 +33,19 @@ the same way, one file by one.
 - The pattern never reaches git: `classify` keeps the concrete conflicting file it matched, and that is the
   file the resolver takes, runs the generator on and stages.
 
+## The repo entry
+
+The VirtualPyTest repo entry (`<state>/integration.json`) names the generated set as a pattern:
+
+```json
+{ "files": ["docs/agent/INDEX.json", "docs/agent/INDEX.md", "docs/agent/*/README.md"],
+  "cmd": "python3 scripts/gen_docs_index.py" }
+```
+
+`docs/agent/<topic>/README.md` is a folder readme the same generator writes; the pattern covers them all, so a
+new topic folder needs no lane change. The entry is read again on every request, so the pattern bites as soon
+as this change is live (the old code never matched a pattern: the gap stays a gap until the merge lands).
+
 ## Verification
 
 1. `npm test -- test/merge-policy.test.js` → pass (the pattern matcher: one segment with `*`, any number with `**`).
