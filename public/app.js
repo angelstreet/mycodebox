@@ -2610,7 +2610,9 @@ function syncSide() {
     dotEl.title = listStateOf(n) === 'waiting' ? 'needs you' : managerReasonOf(state.status[n]) || listStateOf(n);
     const ag = sideBadgeHtml(n);
     const agEl = li.querySelector('.ag');
-    if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
+    // compare the generated markup, not innerHTML: tip.js takes the hovered badge's title into data-tip, and that one
+    // difference rewrote the badge on every status tick, blinking its tooltip (owner 2026-12-04)
+    if (agEl.dataset.h !== ag) { agEl.dataset.h = ag; agEl.innerHTML = ag; }
     syncAgeCell(li.querySelector('.sst'), n);   // the dot's colour says the state (its tooltip names it); the row shows the session's age
     syncTokenChip(li.querySelector('.tok'), n);
     li.querySelector('.park').hidden = !parkable(n);
@@ -2998,7 +3000,7 @@ function syncCell(cell) {
   probeTaskDoc(cell, n);
   const ag = agentBadgeHtml(n);
   const agEl = cell.querySelector('.ag');
-  if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
+  if (agEl.dataset.h !== ag) { agEl.dataset.h = ag; agEl.innerHTML = ag; }   // dataset.h: tip.js's data-tip must not cause a rewrite (blinking tooltip)
   syncPrioPause(cell, n);
   const stw = cell.querySelector('.stw');
   const sk = s + '|' + deployWaitTip(n);
@@ -3744,7 +3746,7 @@ function syncList() {
     row.className = `row-item ${s}${n === state.active ? ' focus' : ''}`;
     const ag = agentBadgeHtml(n);
     const agEl = row.querySelector('.ag');
-    if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
+    if (agEl.dataset.h !== ag) { agEl.dataset.h = ag; agEl.innerHTML = ag; }   // dataset.h: tip.js's data-tip must not cause a rewrite (blinking tooltip)
     syncPrioPause(row, n);
     syncTokenChip(row.querySelector('.tok'), n);
     const stw = row.querySelector('.stw');
