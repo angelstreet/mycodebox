@@ -2323,7 +2323,11 @@ between a call's start and its answer keeps the call measured.
   of the day: its output tokens over the generation time of its calls / i should see in legend the speed not the volume"): both
   plots are 150 px tall (120 px on a narrow screen) and start at the same height — no row of text pushes one of them down; the
   helper note under the speed chart is gone; the speed chart's **legend** carries the numbers of the selected day
-  (`tokens per /s`, the calls, the output tokens and the average of every series, `.uv-legend-num`).
+  (`.uv-legend-num`). It is short, one line per series (owner 2026-12-04: "the legend cannot show that much text in several
+  lines" / "make it in one line for each"): the header `calls · out · tok/s` names the columns and a row reads
+  `Claude  opus-5-5 105 · sonnet-5-5 109     397 · 163k  107`: the models sit on the provider's own line, with the part the
+  row already says dropped (`shortModel`: `claude-`, any `vendor/` path, `:free`) and an ellipsis when the line is full;
+  the full wording and model name stay in the hover tooltip.
 - **The providers are the APIs that served the calls** (owner 2026-12-04: "why do i see Anthropic OpenCode Manager this is wrong
   should see minimax openrouter codex"): the provider is read from the **model name**, not from the CLI that ran the session —
   mycodebox runs **unified Claude Code seats**, so one seat serves several providers at once (a Claude Code seat pointed at

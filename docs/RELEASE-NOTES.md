@@ -2,18 +2,15 @@
 
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
-
-- **Manager rules engine, shadow only (owner-approved 2026-12-04)** — `manager-rules.js` answers the manager's rule-based events (about two thirds of its decisions) with no model call, and `manager-judgement.js` builds the short Haiku / Sonnet prompt for the four judgement kinds; nothing acts yet, and `MANAGER_RULES_SHADOW=1` only adds a `rules` field to feed lines. Code: `manager-rules.js`, `manager-judgement.js`, `manager-events.js`; test: `test/manager-rules.test.js`; doc: `docs/MANAGER-RULES.md` · area: harness
-
-- **New session offers gpt-6-luna again and up to five Codex models (owner 2026-12-03)** — newer models listed by the Codex CLI filled the four-model cap and pushed gpt-6-luna out of the dropdown; it is now always offered right after gpt-6.1-sol, and the cap is five so gpt-6.1-terra stays too. Code: `new-session.js`; test: `test/new-session.test.js`; doc: `docs/REFERENCE.md` · area: dashboard
-
-- **Claude subscription rows show their configured account email (2026-12-03)** — the compact usage table displays the subscription name above its email, keeping the three Claude subscriptions easy to identify. · area: dashboard
-
-- **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Manager rules engine, shadow only (owner-approved 2026-12-04)** — `manager-rules.js` answers the manager's rule-based events (about two thirds of its decisions) with no model call, and `manager-judgement.js` builds the short Haiku / Sonnet prompt for the four judgement kinds; nothing acts yet, and `MANAGER_RULES_SHADOW=1` only adds a `rules` field to feed lines. Code: `manager-rules.js`, `manager-judgement.js`, `manager-events.js`; test: `test/manager-rules.test.js`; doc: `docs/MANAGER-RULES.md` · area: harness
+- **New session offers gpt-6-luna again and up to five Codex models (owner 2026-12-03)** — newer models listed by the Codex CLI filled the four-model cap and pushed gpt-6-luna out of the dropdown; it is now always offered right after gpt-6.1-sol, and the cap is five so gpt-6.1-terra stays too. Code: `new-session.js`; test: `test/new-session.test.js`; doc: `docs/REFERENCE.md` · area: dashboard
+- **Claude subscription rows show their configured account email (2026-12-03)** — the compact usage table displays the subscription name above its email, keeping the three Claude subscriptions easy to identify. · area: dashboard
+- **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
+- **Shorter token-speed legend (owner 2026-12-04)** — the legend under the Token speed chart wrapped over several lines; each provider is now one line with its models and their speed (`Claude  opus-5-5 105 · sonnet-5-5 109   397 · 163k  107`, header `calls · out · tok/s`), the full text in the tooltip. Code: `public/usage-view.js`, `public/style.css`; test: `test/usage-speed.test.js`, `test/usage-view.test.js`; doc: `docs/REFERENCE.md` · area: usage
 - **Owner pause of the manager survives exit, watchdog and nightly restart (2026-12-04)** — `scripts/manager-pause.sh on|off|status` writes `ownerPaused` to manager.json; the watchdog does nothing, the fresh start refuses unless `MANAGER_FRESH_FORCE=1`, the wait holds without delivering. Before, a paused manager came back by itself. Code: scripts/manager-pause.sh, manager-watch.sh, manager-fresh.sh, manager-wait.sh; test: temp state dir (on/watch/fresh/wait/off); doc: docs/REFERENCE.md · area: manager
 - **The Rules page is the Harness now, and the harness is in the map (2026-12-04)** — the More-menu entry reads
   **Harness** and shows the same three documents (AGENTS.md, the STATUS words, the contract), read-only; the route
