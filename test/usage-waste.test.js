@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWaste, burnVsLimit, wasteLine, foldAccounts, accountAt, accountOfRow, ctxOf } from '../usage/waste.js';
+import { buildWaste, burnVsLimit, wasteLine, foldAccounts, accountAt, seatAt, accountOfRow, ctxOf } from '../usage/waste.js';
 
 const NOW = Date.parse('2026-11-28T00:00:00Z'), H = 3600000;
 const row = (o) => ({ agent: 'claude', session: 's1', label: 'sess', trace: 't1', model: 'claude-sonnet-5-5', ts: NOW - H, subagent: false,
@@ -55,6 +55,39 @@ test('account history: a swap appends, the row takes the account of its time, un
   const w = buildWaste(many(3, { session: 's1' }).map((r) => ({ ...r, ts: NOW - H })), NOW, {}, { s1: [{ account: 'team2', at: 0 }] });
   assert.equal(w.perAccount.team2.turns, 3);
   assert.equal(ctxOf(row({})), 100002);
+});
+
+// The seat history must say when a session moved to another seat: the process start is that moment (the env of a
+// live process never changes), so the entry is exact and the rows before it belong to the previous seat for certain.
+test('account history: a switch recorded with its moment is exact, a plain sighting is not', () => {
+  let m = foldAccounts({}, { s1: { account: 'default', at: 1000, exact: true } }, 5000);
+  assert.deepEqual(m.s1, [{ account: 'default', at: 1000, exact: true }]);
+  m = foldAccounts(m, { s1: { account: 'team1', at: 2000, exact: true } }, 5000);
+  assert.deepEqual(m.s1, [{ account: 'default', at: 1000, exact: true }, { account: 'team1', at: 2000, exact: true }]);
+  assert.deepEqual(seatAt(m, 's1', 1500), { account: 'default', uncertain: false, reason: '' });
+  assert.deepEqual(seatAt(m, 's1', 2500), { account: 'team1', uncertain: false, reason: '' });
+  // the session ran before we first saw it: the seat of those rows is unknown, so they are counted on no seat
+  assert.deepEqual(seatAt(m, 's1', 500), { account: null, uncertain: true, reason: 'unseen' });
+  assert.deepEqual(seatAt(m, 'nope', 2500), { account: null, uncertain: false, reason: 'unknown' });
+  // a sighting without a moment: the switch happened somewhere before it, so the rows around it are uncertain
+  const s = foldAccounts({}, { s2: 'default' }, 1000);
+  const s2 = foldAccounts(s, { s2: 'team1' }, 2000);
+  assert.deepEqual(seatAt(s2, 's2', 1500), { account: 'default', uncertain: true, reason: 'switch' });
+  assert.deepEqual(seatAt(s2, 's2', 2500), { account: 'team1', uncertain: false, reason: '' });
+  // a sighting cannot move the past: the history stays ordered
+  const o = foldAccounts({ s3: [{ account: 'a', at: 5000 }] }, { s3: { account: 'b', at: 1000, exact: true } }, 6000);
+  assert.equal(o.s3[1].at, 5001);
+  assert.equal(o.s3[1].exact, undefined);
+  // the same seat seen again, with the process start known and earlier than the sighting: the start is the truth, so the
+  // entry becomes exact at that moment (the rows from it on belong to this seat for certain)
+  const r = foldAccounts({ s4: [{ account: 'default', at: 5000 }] }, { s4: { account: 'default', at: 3000, exact: true } }, 6000);
+  assert.deepEqual(r.s4, [{ account: 'default', at: 3000, exact: true }]);
+  // a start before the previous entry would move the past: the entry stays as it was
+  const p = foldAccounts({ s5: [{ account: 'a', at: 1000 }, { account: 'b', at: 4000 }] }, { s5: { account: 'b', at: 500, exact: true } }, 6000);
+  assert.deepEqual(p.s5, [{ account: 'a', at: 1000 }, { account: 'b', at: 4000 }]);
+  // a start after the previous entry moves the seat to the moment it really changed
+  const q = foldAccounts({ s6: [{ account: 'a', at: 1000 }, { account: 'b', at: 4000 }] }, { s6: { account: 'b', at: 2000, exact: true } }, 6000);
+  assert.deepEqual(q.s6, [{ account: 'a', at: 1000 }, { account: 'b', at: 2000, exact: true }]);
 });
 
 test('burn vs limit: average pace, time to 100 %, hits before reset', () => {

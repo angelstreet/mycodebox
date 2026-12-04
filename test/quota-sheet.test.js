@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quotaSheetHtml, esc, usd, when, rel, tokText } from '../public/quota-sheet.js';
+import { quotaSheetHtml, esc, usd, when, rel } from '../public/quota-sheet.js';
 
 const NOW = Date.UTC(2026, 11, 3, 3, 0, 0);
 const quota = { plans: [
@@ -50,28 +50,71 @@ test('keeps percentage and reset together without a visualization bar', () => {
   assert.match(html, /class="qst-quota na">—<\/td>/);
 });
 
-test('shows the tokens our ledger recorded in each window, per plan and per Claude seat', () => {
+test('shows what our ledger recorded in each window, per plan and per Claude seat', () => {
   const q = { ...quota, tokens: { plans: {
-    codex: { windows: { week: { tokens: 316_600_000 } } },
+    codex: { windows: { week: { tokens: 316_591_586, fresh: 15_780_769, cache: 628_804_608, calls: 4463 } } },
     claude: { accounts: {
-      max: { windows: { '5h': { tokens: 63_900_000, since: NOW - 3600000 } } },
-      team2: { windows: { week: { tokens: 1_200_000_000, partial: true } } },
+      max: { windows: { '5h': { tokens: 63_900_000, fresh: 1_200_000, cache: 62_700_000, calls: 810, since: NOW - 3600000 } } },
+      team2: { windows: { week: { tokens: 1_200_000_000, fresh: 3_000_000, cache: 1_197_000_000, calls: 900, partial: true } } },
     } },
   } } };
   const html = quotaSheetHtml({ quota: q, now: NOW });
   const body = html.split('<tbody>')[1] || '';
   const row = (name) => body.split('<tr>').find((s) => s.includes(`>${name}<`)) || '';
-  assert.match(row('ChatGPT Plus'), /class="qst-tok"[^>]*>317M tok<\/span>/);
-  assert.match(row('Claude Max'), /class="qst-tok"[^>]*>63\.9M tok<\/span>/);
-  assert.match(row('Claude Max'), /title="63,900,000 tokens recorded in this window since [^"]+"/);
-  assert.match(row('Claude Team 2'), /class="qst-tok"[^>]*>≥1\.2B tok<\/span>/);
+  assert.match(row('ChatGPT Plus'), /class="qst-tok"[^>]*>fresh 15\.8M · cache 629M<\/span>/);
+  assert.match(row('Claude Max'), /class="qst-tok"[^>]*>fresh 1\.2M · cache 62\.7M<\/span>/);
+  assert.match(row('Claude Max'), /title="fresh 1,200,000 tokens \(input and output\) and cache 62,700,000 tokens \(read or written\) recorded in this window, counted from [^"]+"/);
+  assert.match(row('Claude Team 2'), /class="qst-tok"[^>]*>≥fresh 3M · cache 1\.2B<\/span>/);
   assert.doesNotMatch(row('Claude Team 1'), /qst-tok/);   // no count for that seat's window
 });
 
+// The number under a percentage must be of the same nature as that percentage: MiniMax counts calls, OpenCode Go
+// counts money, so a token count cannot be read against it (owner 2026-12-04).
+test('each cell shows the measure its own share counts', () => {
+  const q = { plans: [
+    { plan: 'minimax', label: 'MiniMax', windows: [{ name: '5h', usedPercent: 38 }] },
+    { plan: 'opencode', label: 'OpenCode', windows: [{ name: 'week', usedPercent: 81 }] },
+  ], tokens: { plans: {
+    minimax: { windows: { '5h': { tokens: 76_705_968, fresh: 3_594_892, cache: 73_111_076, calls: 807 } } },
+    opencode: { windows: { week: { tokens: 581_816_264, fresh: 7_260_847, cache: 121_664_896, calls: 1893 } } },
+  } } };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.match(html, /class="qst-tok"[^>]*>807 calls<\/span>/);
+  assert.match(html, /MiniMax&#39;s share counts calls, not tokens/);
+  assert.match(html, /class="qst-tok qst-why"[^>]*>limit counts spend<\/span>/);
+  assert.match(html, /OpenCode Go&#39;s limit counts money, not tokens/);
+  assert.doesNotMatch(html, /581\.8M/);   // the token total is not read against a spend limit
+});
+
+// A seat switched inside the window: the split is not exact, and the cell says so instead of showing a near-correct
+// number (owner 2026-12-04).
+test('a seat switched inside the window: the number is marked approximate and the bound is in the tooltip', () => {
+  const week = { tokens: 662_100_432, fresh: 3_118_583, cache: 658_981_849, calls: 6181, approx: true, approxTokens: 147_050_859 };
+  const q = {
+    plans: [{ plan: 'claude', accounts: [{ id: 'team2', label: 'Claude Team 2', windows: [{ name: 'week', usedPercent: 100, resetsAt: (NOW + 4 * 86400000) / 1000 }] }] }],
+    tokens: { plans: { claude: { accounts: { team2: { windows: { week } } } } } },
+  };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.match(html, /class="qst-tok"[^>]*>≈fresh 3\.1M · cache 659M<\/span>/);
+  assert.match(html, /up to 147,050,859 tokens may sit on another seat/);
+});
+
+test('a window that opened before the ledger range, or rows with no seat, are floors', () => {
+  const week = { tokens: 431_694_068, fresh: 2_347_811, cache: 429_710_274, calls: 4501, partial: true, unattributed: 370_644 };
+  const q = {
+    plans: [{ plan: 'claude', accounts: [{ id: 'team1', label: 'Claude Team 1', windows: [{ name: 'week', usedPercent: 74, resetsAt: (NOW + 4 * 86400000) / 1000 }] }] }],
+    tokens: { plans: { claude: { accounts: { team1: { windows: { week } } } } } },
+  };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.match(html, /class="qst-tok"[^>]*>≥fresh 2\.3M · cache 430M<\/span>/);
+  assert.match(html, /window opened before the ledger&#39;s 14-day range/);
+  assert.match(html, /370,644 tokens in this window could not be attributed to a seat/);
+});
+
 test('a token count alone never invents a plan cap', () => {
-  const html = quotaSheetHtml({ quota: { ...quota, tokens: { plans: { codex: { windows: { week: { tokens: 42_000_000 } } } } } }, now: NOW });
-  assert.match(html, /42\.0M tok/);
-  assert.match(html, /the plan reports a share, not a token cap/);
+  const html = quotaSheetHtml({ quota: { ...quota, tokens: { plans: { codex: { windows: { week: { tokens: 42_000_000, fresh: 4_000_000, cache: 38_000_000, calls: 10 } } } } } }, now: NOW });
+  assert.match(html, /fresh 4M · cache 38M/);
+  assert.match(html, /The plan reports a share, not a token cap/);
   assert.doesNotMatch(html, /cap of 42M|max 42M/i);
 });
 
@@ -95,11 +138,6 @@ test('escapes account labels and preserves unknown windows', () => {
 test('helpers remain stable', () => {
   assert.equal(esc('<a "x">'), '&lt;a &quot;x&quot;&gt;');
   assert.equal(usd(2.43), '$2.43');
-  assert.equal(tokText(38_900_000), '38.9M tok');
-  assert.equal(tokText(5_842_000_000), '5.8B tok');
-  assert.equal(tokText(950), '950 tok');
-  assert.equal(tokText(0), '0 tok');
-  assert.equal(tokText(null), '');
   assert.equal(when(NOW), `Thu 3 Dec ${String(new Date(NOW).getHours()).padStart(2, '0')}:00`);   // when() reads the host's timezone
   assert.equal(rel(NOW + 2 * 86400000 + 21 * 3600000, NOW), '2d 21h');
 });

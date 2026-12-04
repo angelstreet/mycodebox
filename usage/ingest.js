@@ -863,17 +863,32 @@ export function createIngester(cfg, hooks = {}) {
   }
 
   // Live Claude sessions -> account (the process env, GHOSTY_CLAUDE_ACCOUNT), folded into the persisted history.
+  // The session file also carries the start of the process, and that is the moment a session moves to another seat:
+  // the env of a live process never changes, so a seat switch is always a restart. Recording the start (not the moment
+  // we noticed it) is what lets the usage tailer split a window between the seats exactly (owner 2026-12-04).
   async function scanAccounts() {
     let map = {};
     try { map = JSON.parse(await fs.readFile(cfg.accountsFile, 'utf8')); } catch { /* first run */ }
-    const seen = {};
+    const seen = new Map();
     try {
       for (const n of await fs.readdir(cfg.claudeSessionsDir)) {
         if (!n.endsWith('.json')) continue;
-        try { const j = JSON.parse(await fs.readFile(join(cfg.claudeSessionsDir, n), 'utf8')); if (j.sessionId && j.pid) seen[j.sessionId] = accountOfPid(j.pid); } catch { /* gone */ }
+        try {
+          const j = JSON.parse(await fs.readFile(join(cfg.claudeSessionsDir, n), 'utf8'));
+          if (!j.sessionId || !j.pid) continue;
+          const account = accountOfPid(j.pid);
+          if (!account) continue;                                  // the process is gone: nothing to read
+          const startedAt = Number(j.startedAt) > 0 ? Number(j.startedAt) : 0;
+          const prev = seen.get(j.sessionId);
+          // a session can have one file per process (a resume starts a new one): the newest process is the seat in force
+          if (!prev || startedAt >= prev.started) seen.set(j.sessionId, { account, started: startedAt });
+        } catch { /* gone */ }
       }
     } catch { /* no dir */ }
-    const next = foldAccounts(map, seen, cfg.now());
+    const now = cfg.now();
+    const next = foldAccounts(map, Object.fromEntries([...seen].map(([sid, s]) => [sid, s.started
+      ? { account: s.account, at: s.started, exact: true }
+      : { account: s.account, at: now }])), now);
     if (JSON.stringify(next) !== JSON.stringify(map)) await atomicWrite(cfg.accountsFile, JSON.stringify(next));
     return next;
   }

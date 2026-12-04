@@ -232,30 +232,78 @@ const providerSection = (g, apiCredit, now, folded) => {
 // `provider` is the filter: null (or '') shows every section, an id shows only that one; the filter bar is always drawn
 // with every provider, so the reader can switch back without losing the way out.
 // OpenRouter and RunPod come last: they have no flat monthly fee, only money that drains with use, so they are API only.
-// Tokens burned in a window, compact: 38.9M tok, 5.8B tok, 950 tok. '' for a missing count (no reading yet).
-export const tokText = (n) => {
+// A bare count, no unit: 38.9M, 5.8B, 950. The unit is in the label around it ("fresh 38.9M", "807 calls").
+// A round number keeps its round shape (3M, not 3.0M): the cell is read at a glance.
+export const numText = (n) => {
   if (!Number.isFinite(n) || n < 0) return '';
-  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B tok`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M tok`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}k tok`;
-  return `${Math.round(n)} tok`;
+  const trim = (v, unit) => `${v.toFixed(1).replace(/\.0$/, '')}${unit}`;
+  if (n >= 1e9) return n >= 1e10 ? `${Math.round(n / 1e9)}B` : trim(n / 1e9, 'B');
+  if (n >= 1e6) return n >= 1e8 ? `${Math.round(n / 1e6)}M` : trim(n / 1e6, 'M');
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
+  return `${Math.round(n)}`;
 };
 
-// One window's cell: the provider's percentage and its reset, and under them the tokens our ledger recorded inside
-// that window (owner 2026-12-04). The token count is not the plan's cap: the providers publish a share only, so the
-// tooltip says what the number is instead of pretending to know the ceiling. A partial sum (the ledger keeps 14 days,
-// a monthly window can open earlier) is a floor, written "≥".
-const usageMetric = (w, now, tok = null) => {
+// What each plan's share counts, so the number under it is of the same nature (owner 2026-12-04). The providers measure
+// different things: Claude and Codex count tokens (with their own weighting of the cache), MiniMax counts calls, and
+// OpenCode Go counts money -- there is no token count that can be compared with that share, so the cell says so.
+const MEASURE = {
+  claude: { kind: 'split', note: 'Anthropic counts cache reads lightly in its own limits, so this total is not the same measure as the share above' },
+  codex: { kind: 'split', note: 'Codex weights the tokens it counts (cached ones count for less), so this total is not the same measure as the share above' },
+  minimax: { kind: 'calls', note: "MiniMax's share counts calls, not tokens: these are the calls the ledger recorded in this window" },
+  opencode: { kind: 'spend', note: "OpenCode Go's limit counts money, not tokens, so no token count can be read against this share" },
+};
+const MEASURE_DEFAULT = { kind: 'tokens', note: '' };
+
+// What the number under the percentage is, in words: the counts, then what the plan measures, then why the marker is
+// there. The share above is the provider's own; nothing here claims to know the cap.
+const tokTip = (m, tok) => {
+  const since = tok?.since ? `, counted from ${when(tok.since)}` : '';
+  const parts = [];
+  if (m.kind === 'calls') parts.push(`${(tok?.calls || 0).toLocaleString('en-GB')} calls recorded in this window${since}`);
+  else if (m.kind === 'split') parts.push(`fresh ${(tok?.fresh || 0).toLocaleString('en-GB')} tokens (input and output) and cache ${(tok?.cache || 0).toLocaleString('en-GB')} tokens (read or written) recorded in this window${since}`);
+  else if (m.kind !== 'spend') parts.push(`${(tok?.tokens || 0).toLocaleString('en-GB')} tokens recorded in this window${since} (input, output and cache)`);
+  if (m.note) parts.push(m.note);
+  // why the marker is there: the gaps that make the count a floor, and the seat switch that makes it approximate
+  const gaps = [];
+  if (tok?.partial) gaps.push(`the window opened before the ledger's ${tok.retentionDays || 14}-day range`);
+  if (tok?.unattributed) gaps.push(`${tok.unattributed.toLocaleString('en-GB')} tokens in this window could not be attributed to a seat`);
+  if (gaps.length) parts.push(gaps.join('; '));
+  if (tok?.approx) parts.push(`a session changed seat inside this window: up to ${(tok.approxTokens || 0).toLocaleString('en-GB')} tokens may sit on another seat`);
+  // A seat switch breaks the floor claim (the tokens may sit on the other seat), so the marker is then ≈, not ≥.
+  if (tok?.approx) parts.push('so the split between the seats is not exact');
+  else if (gaps.length) parts.push('so this is at least what was recorded');
+  parts.push('The plan reports a share, not a token cap');
+  return `${parts.map((p, i) => (i ? p.charAt(0).toUpperCase() + p.slice(1) : p)).join('. ')}.`;
+};
+
+// The line under a percentage: a number of the same nature as the share above it, or the one line that says why there
+// is none. Never a cap -- the providers publish a share only.
+// The marker says how exact the number is: "≥" a floor (the window opened before the ledger's range, or rows could
+// not be attributed to a seat), "≈" a seat switched inside the window, so up to that many tokens may sit on the
+// neighbouring seat.
+const measureLine = (measure, tok) => {
+  const m = measure || MEASURE_DEFAULT;
+  if (m.kind === 'spend') return `<span class="qst-tok qst-why" title="${esc(tokTip(m, tok))}">limit counts spend</span>`;
+  if (!tok || !Number.isFinite(tok.tokens)) return '';
+  const mark = tok.approx ? '≈' : (tok.partial || tok.unattributed) ? '≥' : '';
+  const value = m.kind === 'calls'
+    ? `${(tok.calls || 0).toLocaleString('en-GB')} calls`   // calls are counted one by one: the exact number is the point
+    : m.kind === 'split'
+      ? `fresh ${numText(tok.fresh)} · cache ${numText(tok.cache)}`
+      : `${numText(tok.tokens)} tok`;
+  return `<span class="qst-tok" title="${esc(tokTip(m, tok))}">${mark}${value}</span>`;
+};
+
+// One window's cell: the provider's percentage and its reset, and under them what our ledger recorded inside that
+// window (owner 2026-12-04).
+const usageMetric = (w, now, tok = null, measure = null) => {
   if (!w) return '<td class="qst-quota na">—</td>';
   if (w.usedPercent == null) return `<td class="qst-quota"><strong>—</strong><span class="qst-reset">${w.unlimited ? 'unlimited' : 'unknown'}</span></td>`;
   const pct = Math.max(0, Math.min(100, Number(w.usedPercent)));
   const level = qLevel(pct);
   const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : 'unknown';
   const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
-  const tokTip = tok && Number.isFinite(tok.tokens)
-    ? `${tok.partial ? 'at least ' : ''}${tok.tokens.toLocaleString('en-GB')} tokens recorded in this window${tok.since ? ` since ${when(tok.since)}` : ''} (input, output and cache); the plan reports a share, not a token cap`
-    : '';
-  const tokLine = tok && Number.isFinite(tok.tokens) ? `<span class="qst-tok" title="${esc(tokTip)}">${tok.partial ? '≥' : ''}${tokText(tok.tokens)}</span>` : '';
+  const tokLine = measureLine(measure, tok);
   return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-meta"><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span>${tokLine}</span></div></td>`;
 };
 
@@ -284,10 +332,11 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
     const providerId = PROVIDER_OF[p.plan] || `plan:${p.plan}`;
     addProvider(providerId, PROVIDERS.find((x) => x.id === providerId)?.label || p.label || p.plan);
     const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
+    const measure = MEASURE[p.plan] || null;
     for (const a of accounts) {
       const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
       const detail = p.plan === 'claude' ? a.email : product;
-      const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now, tokenOf(p.plan, p.accounts?.length ? a.id : null, name))).join('');
+      const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now, tokenOf(p.plan, p.accounts?.length ? a.id : null, name), measure)).join('');
       rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot(a)}<span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
     }
   }
