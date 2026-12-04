@@ -1994,7 +1994,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   #askPopup .ap-nav:hover, #askPopup .ap-x:hover { color: var(--ink); }
 }
 #askPopup .ap-nav:active, #askPopup .ap-x:active { color: var(--ink); }
-#askPopup .ap-q { font-size: 13px; color: var(--ink); line-height: 1.4; max-height: 14em; overflow-y: auto; overflow-wrap: anywhere; }
+#askPopup .ap-q { font-size: 13px; color: var(--ink); line-height: 1.4; max-height: 6.5em; overflow-y: auto; overflow-wrap: anywhere; }
 #askPopup .ap-q.plain { max-height: 46vh; }   /* the whole plain question is read before answering, down to "If you do nothing" */
 #askPopup .ap-q.whole { max-height: none; overflow: visible; flex-shrink: 0; }   /* a manager question has no box of its own: only the popup scrolls (bug-a7ee2cdb) */
 #askPopup .ap-btns { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2038,7 +2038,8 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 #askPopup .ap-ex:active { background: var(--line-2); color: var(--ink); }
 #askPopup .ap-b.yn.has-ex .ap-ex { color: var(--ink-3); }
 #askPopup .ap-b.hl.has-ex .ap-ex { color: rgba(4,23,11,0.7); }
-#askPopup .ap-desc { font-size: 12px; line-height: 1.4; color: var(--ink-2); padding: 0 4px 2px 8px; overflow-wrap: anywhere; }
+#askPopup .ap-desc { font-size: 12px; line-height: 1.4; color: var(--ink-2); padding: 0 4px 2px 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#askPopup .ap-desc b { color: var(--ink); font-weight: 600; }
 #askPopup .ap-det { align-self: flex-start; background: none; border: 0; padding: 2px 0; min-height: 28px; font-size: 11px; color: var(--ink-3); cursor: pointer; }
 @media (hover:hover) and (pointer:fine){
   #askPopup .ap-det:hover { color: var(--ink-2); }
