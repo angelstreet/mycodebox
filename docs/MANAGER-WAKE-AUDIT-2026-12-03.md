@@ -108,3 +108,20 @@ task that does can still be started without it. Trimming tools and skills is not
 VPT skills of their topic (stb-orchtnet, deploy, vpt-headless-verify ...) and tools like Grep, Glob, Monitor or
 NotebookEdit vary by task. The skill listing could instead be cut per topic, where cbsession knows the topic.
 `--strict-mcp-config` would remove the VPT MCP that device sessions need, so it must stay manager-only.
+
+## OpenCode fallback replay (2026-12-04, `aiFallback: "opencode"`)
+
+Replay of the last 24 h of stops through the real fallback decider (`opencode/nemotron-3.5-lightning-free`, 45 s limit, fresh
+decider per stop, read-only; raw output `docs/replays/opencode-fallback-replay-2026-12-04.txt`, command
+`node scripts/replay-opencode-fallback.mjs 24`). 90 stops (13 ambiguous, 77 rule stops that escalated to the manager).
+
+| | stops | valid answer | would decide itself (conf >= 0.85, continue/menu) | answer but still escalates | no answer |
+|---|---|---|---|---|---|
+| all | 90 | **50 (56 %)** | **1** | 49 | 40 |
+| ambiguous | 13 | 9 | 0 | 9 | 4 |
+| rule-escalated | 77 | 41 | 1 | 40 | 36 |
+
+Every one of the 40 failures is `timeout after 45s` (median answer 10.6 s). All 50 answers that came back passed the strict
+schema (100 % valid when answered), but only 56 % of attempts answered, below the 90 % bar. And only 1 of 90 stops would have been
+decided without the Claude manager. **Decision: `aiFallback` stays `"off"` in the live manager.json.** Re-run the replay (or try
+another free model with `aiFallbackModel`) before switching it on.
