@@ -15,7 +15,7 @@ export const AI_APPROVER_STEPS = {
   opus: { name: 'opus', runtime: 'claude', model: 'claude-opus-5-5' },
   codex: { name: 'codex', runtime: 'codex', model: null },   // the account's default Codex model
   minimax: { name: 'minimax', runtime: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' },
-  'opencode-deepseek': { name: 'opencode-deepseek', runtime: 'opencode', model: 'opencode/deepseek-v4.1-flash-free' },
+  'opencode-deepseek': { name: 'opencode-deepseek', runtime: 'opencode', model: 'opencode-go/deepseek-v4.1-flash' },   // the free -free model hangs headless (measured 2026-12-04)
 };
 export const AI_APPROVER_ORDER = ['opus', 'codex', 'minimax', 'opencode-deepseek'];
 
