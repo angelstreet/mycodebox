@@ -2166,7 +2166,7 @@ with the next wake. Tests: `test/context-advisory.test.js`, `test/manager-event-
 log first. Advisory only, same 24 h cooldown. Usage page: `.uv-root` is `width:100%` and `.spark` shrinks so no tab overflows a 390 px phone.
 
 **One list of advisory kinds, a phone-width check, the restart log line, last fired (2026-11-28 follow-up).**
-`advisory-kinds.js` is the single list of advisory kinds (`context-advisory`, `subagent-advisory`, `manager-restart-advisory`);
+`advisory-kinds.js` is the single list of advisory kinds (`context-advisory`, `subagent-advisory`, `manager-restart-advisory`, `heavy-advisory`);
 `context-advisory.js` and `manager-events.js` import it, and `test/advisory-kinds.test.js` fails when `scripts/manager-event-filter.sh`
 or the feed drifts from it (two bugs of the token audit were a kind added in one place and missed in another).
 `scripts/ui-pages.json` is the page map of the dashboard's deep-linked views; `scripts/ui-overflow-check.js` opens each at 390 px
@@ -5074,3 +5074,9 @@ result, outcome, confidence). The New session project list is the same idea: an 
 pushed the fields down. `startDropdowns()` (called in `public/app.js`) enhances the selects that arrive later (a view redraws its
 filters); the module is in the app shell (`public/sw.js`). The small inline selects (the "wrong case" pick, the markdown file pick, the
 review page) keep the native control.
+
+**Heavy-session warning (2026-12-04, suggestion of the capsesison session).** `usage/waste.js` adds a `heavy-session` finding for any
+agent (a non-minimax task session had no signal before; the manager's own cap is `scripts/manager-context-cap.js`, 110k): at least
+`heavyVol` (200M context tokens in the last `heavyH` = 24 h) or a latest main-conversation call of at least `heavyCtx` (500k), with no
+minimum call count. `context-advisory.js` turns it into `<session>:heavy-advisory` (priority low, "Warning only", 24 h cooldown), deferred
+by `scripts/manager-event-filter.sh` like the other advisories. Nothing is restarted: the owner or the manager decides. Lines are in `WASTE_DEFAULTS`.

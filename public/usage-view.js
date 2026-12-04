@@ -647,7 +647,7 @@ export function minimaxHtml(mm) {
 }
 
 // ---------- Waste (owner 2026-11-28): where the tokens go and what is waste; data = usage-summary `waste`, `perAccount`, `burn`, `loops` ----------
-const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
+const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'heavy-session': 'heavy session', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
 const hrs = (h) => (h == null ? 'n/a' : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
 // The share of the counted context that was a cached read (session-minimax review 2026-12-03, point 3): the bar counts every
 // token the model read, cached or not; a cached read is far cheaper, so the split is what turns the volume into a price.
@@ -674,7 +674,7 @@ export function wasteHtml(u) {
   const finds = (w.findings || []).slice(0, 30).map((f) => row(f.kind, f.session, f.agent, f.detail, f.cost ? `<span class="grow"></span><span class="dim">$${Math.round(f.cost)}</span>` : '')).join('') || '<div class="dim">no waste found in this window</div>';
   const loops = (u.loops || []).slice(0, 15).map((l) => row(l.kind, l.label || l.session, 'claude', `${l.count}× ${l.sample}`)).join('') || '<div class="dim">no repeated commands or prompts</div>';
   const rts = (u.toolRoundTrips || []).slice(0, 15).map((r) => row('single-call-turns', r.label || r.session, 'minimax', r.detail)).join('') || '<div class="dim">no session issues one call per turn</div>';
-  const ADV = [['context-advisory', 'context'], ['subagent-advisory', 'subagent'], ['manager-restart-advisory', 'manager restart']];
+  const ADV = [['context-advisory', 'context'], ['subagent-advisory', 'subagent'], ['manager-restart-advisory', 'manager restart'], ['heavy-advisory', 'heavy session']];
   const adv = u.advisories?.kinds ? ADV.map(([k, l]) => { const a = u.advisories.kinds[k]; const ms = a ? Date.now() - new Date(a.at).getTime() : 0;
     return `<div class="urow"><div class="u1"><b>${esc(l)}</b><span class="grow"></span><span class="dim">${a ? `${esc(hrs(ms / 3600e3))} ago${a.session ? ` &middot; ${esc(a.session)}` : ''}` : `never${u.advisories.since ? ` since ${esc(String(u.advisories.since).slice(5, 10))}` : ''}`}</span></div></div>`; }).join('') : '';
   const th = w.thresholds || {};
