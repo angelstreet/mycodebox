@@ -18,7 +18,7 @@ const panesOf = (t) => PANES[t] || PANES[t.replace(/^=/, '').split(':')[0].repla
 const env = { HOME: '/home/x', TMUX_PANE: '%1' };
 const guard = (cmd, o = {}) => guardCommand(cmd, { session: 'me-fix', env, panesOf, ...o });
 
-test('typing into another agent session is refused in every form the command line shows', { skip: !hasTmux && 'no tmux' }, () => {
+test('typing into another agent session is refused in every form the command line shows', () => {
   for (const cmd of [
     "tmux send-keys -t other-work -l 'yes 1'",
     "tmux send-keys -t other-work -l 'note'; sleep 1; tmux send-keys -t other-work C-m",
@@ -51,7 +51,7 @@ test('typing into another agent session is refused in every form the command lin
   }
 });
 
-test('a target that cannot be read before the command runs is refused', { skip: !hasTmux && 'no tmux' }, () => {
+test('a target that cannot be read before the command runs is refused', () => {
   for (const cmd of [
     'for s in $(tmux ls -F "#S"); do tmux send-keys -t "$s" Enter; done',
     'tmux send-keys -t "$(cat /tmp/name)" hi',
@@ -60,7 +60,7 @@ test('a target that cannot be read before the command runs is refused', { skip: 
   ]) assert.match(guard(cmd)?.why || '', /cannot be read before the command runs/, cmd);
 });
 
-test('own pane, helpers, private servers, zz- sessions, other boxes and mere mentions pass', { skip: !hasTmux && 'no tmux' }, () => {
+test('own pane, helpers, private servers, zz- sessions, other boxes and mere mentions pass', () => {
   for (const cmd of [
     'tmux send-keys -t me-fix Enter',
     'tmux send-keys -t =me-fix: Enter',
@@ -90,7 +90,7 @@ test('own pane, helpers, private servers, zz- sessions, other boxes and mere men
   ]) assert.equal(guard(cmd), null, cmd);
 });
 
-test('wrapper options, a substitution in quotes and a script fed to a shell are refused', { skip: !hasTmux && 'no tmux' }, () => {
+test('wrapper options, a substitution in quotes and a script fed to a shell are refused', () => {
   for (const cmd of [
     // timeout and sudo with their own options
     'timeout -k 2 5 tmux send-keys -t other hi', 'timeout -s KILL 5s tmux send-keys -t other hi', 'timeout --kill-after 2 --foreground 5 tmux send-keys -t other hi',
@@ -109,7 +109,7 @@ test('wrapper options, a substitution in quotes and a script fed to a shell are 
   ]) assert.equal(guard(cmd)?.rule, 'send-keys', cmd);
 });
 
-test('the same shapes pass when nothing types into another agent session', { skip: !hasTmux && 'no tmux' }, () => {
+test('the same shapes pass when nothing types into another agent session', () => {
   for (const cmd of [
     'timeout -k 2 5 tmux send-keys -t helper ls', 'sudo -u demo tmux -L probe send-keys -t other hi', 'timeout -k 2 5 npm test', 'sudo -u demo grep -r "send-keys" docs',
     "echo '$(tmux send-keys -t other hi)'", 'echo "\\$(tmux send-keys -t other hi)"', '# $(tmux send-keys -t other hi)\nls',
@@ -121,14 +121,14 @@ test('the same shapes pass when nothing types into another agent session', { ski
   ]) assert.equal(guard(cmd), null, cmd);
 });
 
-test('the owner override is read from the session environment only', { skip: !hasTmux && 'no tmux' }, () => {
+test('the owner override is read from the session environment only', () => {
   const cmd = 'tmux send-keys -t other hi';
   assert.equal(guard(cmd, { override: 'send-keys' }), null);
   assert.equal(guard(cmd, { override: 'sql' })?.rule, 'send-keys');
   assert.deepEqual(rawTyping(cmd).map((c) => [c.verb, c.target]), [['send-keys', 'other']]);
 });
 
-test('a failure inside this rule skips only this rule: the SQL, host-config and restart rules still refuse', { skip: !hasTmux && 'no tmux' }, () => {
+test('a failure inside this rule skips only this rule: the SQL, host-config and restart rules still refuse', () => {
   let asked = 0;
   const broken = () => { asked++; throw new Error('ps timed out'); };
   const typing = 'tmux send-keys -t other hi; ';

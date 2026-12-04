@@ -36,7 +36,7 @@ after(() => {
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('isDiskFull / failureOf: by code or by a child process message; other errors keep their status and words', { skip: !hasTmux && 'no tmux' }, async () => {
+test('isDiskFull / failureOf: by code or by a child process message; other errors keep their status and words', async () => {
   assert.ok(isDiskFull({ code: 'ENOSPC' }));
   assert.ok(isDiskFull({ stderr: 'fatal: No space left on device' }));
   assert.ok(!isDiskFull(new Error('no such session')));

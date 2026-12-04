@@ -33,7 +33,7 @@ after(() => {
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('fromPerson: only the keyboard, Remote Control, or an older plugin that says nothing', { skip: !hasTmux && 'no tmux' }, () => {
+test('fromPerson: only the keyboard, Remote Control, or an older plugin that says nothing', () => {
   for (const origin of ['composer', 'bridge', undefined]) assert.equal(fromPerson({ origin, headless: false }), true, String(origin));
   for (const origin of ['sdk', 'scheduled-trigger', 'task-notification', 'peer', 'peer-send-message', 'plugin', 'auto-continuation', 'unclassified', 'coordinator']) assert.equal(fromPerson({ origin }), false, origin);
   assert.equal(fromPerson({ headless: true }), false);
