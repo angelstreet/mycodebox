@@ -13,6 +13,7 @@ session decides only the four judgement kinds, with the event and the session's 
   facts, nothing else), `modelFor(kind)` (Haiku for `ask-route`, Sonnet for the four kinds; `MANAGER_JUDGE_MODEL=haiku` trials all on
   Haiku first), `parseVerdict`, `runJudgement({ kind, event, facts, exec })`. The one-shot call is `claude -p` with no tools; `exec`
   is injected, so nothing runs until a caller supplies it (no caller does yet).
+- `scripts/manager-rules-replay.js` — the replay CLI (coverage of a past day, see "Replay a past day"). Test: `test/manager-rules-replay.test.js`.
 - Shadow: with `MANAGER_RULES_SHADOW=1` the dashboard adds `rules: { route, rule|kind }` to each line of `manager-events.jsonl`
   (computed from the line alone; nothing acts on it). Off by default, so the paused manager is not touched.
 
@@ -36,6 +37,14 @@ session decides only the four judgement kinds, with the event and the session's 
 `diff-review` (held merge or deploy), `technical-answer` (a needs-manager stop), `done-return` (check passed but the evidence may not
 prove the claim), `design-scope` (a needs-manager stop that asks for a design or scope call). Plus the tiny Haiku check `ask-route`
 for an unclear ask (owner or manager).
+
+## Replay a past day
+
+`node scripts/manager-rules-replay.js [--day YYYY-MM-DD|today|all] [--state DIR] [--file FILE]... [--json]` runs `decideEvent` over that
+UTC day of `manager-events.jsonl(.1)` (default yesterday; read-only; no facts, the line alone decides) and prints the no-model share,
+the routes, rules, judgement kinds and the kinds that still fall to the manager. Re-checked 2026-12-04: the 63 % below came from a
+383-line sample; the full day 2026-12-03 (1,378 events) gives 52.5 % and the whole retained feed (9,704 events) 56.1 %. Most of the
+gap is `minimax-poll`, `shared-checkout-dirty`, `deploy` and `orphaned-task` lines, which have no rule yet.
 
 ## Measured and not measured
 
