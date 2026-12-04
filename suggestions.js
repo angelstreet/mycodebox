@@ -206,6 +206,9 @@ const openOf = (r) => (r?.items || []).filter((i) => !i.answer);
 // An owner-parked item whose proposed answer Opus gave as 'no' is not shown: 'no clear answer' (no verdict line) stays visible.
 // (an approval taken back for the owner stays visible whatever the proposed answer: it was a yes, hiding it would revoke it in silence)
 const hiddenNo = (i) => !i.reopened && i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
+// The items the owner is still being asked about (owner 2026-12-04): nobody answered them yet, or the triage parked them with the owner.
+// The ones Opus judged (yes / no) and the ones parked with the manager are not the owner's, and a hidden parked one is not shown either.
+const pendingRec = (r) => (r?.items || []).filter((i) => !i.answer || (i.answer === 'owner' && !hiddenNo(i)));
 // the owner rule every parked item is judged under once (suggestion-triage.js SYSTEM, owner 2026-11-30)
 const RULE = '2026-11-30';
 // when that rule went live: a model's approval before it was made under the old one
@@ -596,11 +599,15 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const pick = a || b || onlyOpen(answersOf(t, (r?.items || []).map((i) => i.n), { bare }));   // last: a reply that also names closed items
     return pick ? answer(name, pick, opts) : null;
   }
-  // -> null (nothing holds it) | { state: 'open', open: n, items } | { state: 'pending' } for a session whose latest turn is `text`
+  // -> null (nothing holds it) | { state: 'open', open: n, items } | { state: 'parked', open: 0, items } | { state: 'pending' } for a session whose latest turn is `text`
   function hold(name, text, { at = null } = {}) {
     const r = rec(name), open = openOf(r);
     if (open.length) return { state: 'open', open: open.length, items: open.map((i) => ({ n: i.n, tier: i.tier, text: i.text })) };
     const ls = lastStatus(text);
+    // The offer is still the owner's: the items the triage parked with the owner wait for their yes / no (owner 2026-12-04).
+    // The items travel with the offer, so the owner reads them where the offer is shown, not above in the closing text.
+    const parked = pendingRec(r).filter((i) => i.answer === 'owner');
+    if (parked.length && active() && ls && !r?.clear && !(at && at < st.since) && /^improvement suggestions\b/i.test(ls.text || '')) return { state: 'parked', open: 0, items: parked.map((i) => ({ n: i.n, tier: i.tier, text: i.text })) };
     if (!active() || !ls || !DONE_WORDS.has(ls.kind) || r?.clear || (at && at < st.since)) return null;
     return { state: 'pending' };
   }
@@ -754,7 +761,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

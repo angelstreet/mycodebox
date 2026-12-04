@@ -1997,7 +1997,7 @@ function relayBody(session, text) {
   const tail = ' [UNDELIVERED until this session itself has it: SendMessage it (full text: GET /api/suggestions .undelivered), then POST /api/suggestions/delivered {session,n,how,by}]';
   return `${String(text).slice(0, 300 - tail.length)}${tail}`;
 }
-const heldLine = (h) => (h.state === 'open' ? `${h.open} improvement suggestion(s) to answer: yes or no each` : 'checking for improvement suggestions');
+const heldLine = (h) => (h.state === 'open' ? `${h.open} improvement suggestion(s) to answer: yes or no each` : h.state === 'parked' ? `${h.items.length} improvement suggestion(s) to answer: yes or no each` : 'checking for improvement suggestions');
 // A hand-over turn was read: new suggestions become items; a list under a line that is not needs-owner is pushed to the owner at once.
 function noteSuggestions(name, text, doneAt = null) {
   if (loadOwnerHiddenSessions().includes(name)) return;
@@ -5654,7 +5654,9 @@ server.listen(PORT, HOST, async () => {
     },
     managerSessions: loadManagerSessions,
     credits: () => credits.peek(),
-    onOwnerNeeded: (session, stall, reason, state) => notifySession(session, 'asks', [reason, isReflectionAsk(stall.excerpt || stall.question) ? plainSuggestionAsk(stall.question, suggestions.openOf(session)) : stall.question || stall.case, stall.aiLine ? `AI ${stall.aiLine}` : null].filter(Boolean).join('\n'), { closing: closingTextOf(stall), case: stall.case, question: stall.question || reason, answer: stall.aiLine, status: stall.status, info: stall.status ? stall.question : undefined }, state),
+    // The owner's push carries the numbered items of the offer (owner 2026-12-04): the parked ones too, so the list is there
+    // and the owner never has to go and find what 1, 2, 3 are.
+    onOwnerNeeded: (session, stall, reason, state) => notifySession(session, 'asks', [reason, isReflectionAsk(stall.excerpt || stall.question) ? plainSuggestionAsk(stall.question, suggestions.pendingOf(session)) : stall.question || stall.case, stall.aiLine ? `AI ${stall.aiLine}` : null].filter(Boolean).join('\n'), { closing: closingTextOf(stall), case: stall.case, question: stall.question || reason, answer: stall.aiLine, status: stall.status, info: stall.status ? stall.question : undefined }, state),
     context: (session) => ({ priority: sessionMeta.priority(session), quota: quotaLine(quota.get()), leases: leasesLine(leaseSource.peek()), deploys: deploysLine(deployRunner.snapshot()) }),
     sendKey: guardSendKey, sendKeys: guardSendKeys, paused: (n) => sessionMeta.isPaused(n),
     policy: (n, agent) => evaluatePolicy({ priority: sessionMeta.priority(n), agent, quota: quota.get(), billing: (latest || lastPolled)?.status?.[n]?.apiKeyBilling ? 'api_key' : undefined, now: Date.now(), config: policyConfig() }),
