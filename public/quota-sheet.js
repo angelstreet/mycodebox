@@ -232,14 +232,31 @@ const providerSection = (g, apiCredit, now, folded) => {
 // `provider` is the filter: null (or '') shows every section, an id shows only that one; the filter bar is always drawn
 // with every provider, so the reader can switch back without losing the way out.
 // OpenRouter and RunPod come last: they have no flat monthly fee, only money that drains with use, so they are API only.
-const usageMetric = (w, now) => {
+// Tokens burned in a window, compact: 38.9M tok, 5.8B tok, 950 tok. '' for a missing count (no reading yet).
+export const tokText = (n) => {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)}B tok`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M tok`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k tok`;
+  return `${Math.round(n)} tok`;
+};
+
+// One window's cell: the provider's percentage and its reset, and under them the tokens our ledger recorded inside
+// that window (owner 2026-12-04). The token count is not the plan's cap: the providers publish a share only, so the
+// tooltip says what the number is instead of pretending to know the ceiling. A partial sum (the ledger keeps 14 days,
+// a monthly window can open earlier) is a floor, written "≥".
+const usageMetric = (w, now, tok = null) => {
   if (!w) return '<td class="qst-quota na">—</td>';
   if (w.usedPercent == null) return `<td class="qst-quota"><strong>—</strong><span class="qst-reset">${w.unlimited ? 'unlimited' : 'unknown'}</span></td>`;
   const pct = Math.max(0, Math.min(100, Number(w.usedPercent)));
   const level = qLevel(pct);
   const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : 'unknown';
   const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
-  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span></div></td>`;
+  const tokTip = tok && Number.isFinite(tok.tokens)
+    ? `${tok.partial ? 'at least ' : ''}${tok.tokens.toLocaleString('en-GB')} tokens recorded in this window${tok.since ? ` since ${when(tok.since)}` : ''} (input, output and cache); the plan reports a share, not a token cap`
+    : '';
+  const tokLine = tok && Number.isFinite(tok.tokens) ? `<span class="qst-tok" title="${esc(tokTip)}">${tok.partial ? '≥' : ''}${tokText(tok.tokens)}</span>` : '';
+  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-meta"><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span>${tokLine}</span></div></td>`;
 };
 
 const usageMoney = (name, left, spent = null, provider = '') => ({ provider, html: `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : usd(left)}</td><td class="qst-money">${spent == null ? '—' : usd(spent)}</td></tr>` });
@@ -255,6 +272,14 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const moneyRows = [];
   const available = [];
   const addProvider = (id, label) => { if (!available.some((x) => x.id === id)) available.push({ id, label }); };
+  // The tokens burned in one window, from the usage summary (`quota.tokens`, see usage/window-tokens.js): per account
+  // for a Claude plan (the seats are separate limits), per plan for the others. null when that window has no count.
+  const tokenOf = (plan, accountId, name) => {
+    const t = quota?.tokens?.plans?.[plan];
+    if (!t) return null;
+    const e = (accountId != null ? t.accounts?.[accountId]?.windows : t.windows)?.[name];
+    return e && Number.isFinite(e.tokens) ? e : null;
+  };
   for (const p of plans) {
     const providerId = PROVIDER_OF[p.plan] || `plan:${p.plan}`;
     addProvider(providerId, PROVIDERS.find((x) => x.id === providerId)?.label || p.label || p.plan);
@@ -262,7 +287,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
     for (const a of accounts) {
       const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
       const detail = p.plan === 'claude' ? a.email : product;
-      const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
+      const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now, tokenOf(p.plan, p.accounts?.length ? a.id : null, name))).join('');
       rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot(a)}<span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
     }
   }

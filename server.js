@@ -2649,6 +2649,9 @@ const quota = createQuota({
     claudeFile: () => { const id = claudeAccounts.config().active; return id === CLAUDE_DEFAULT_ACCOUNT ? defaultClaudeRateFile : claudeRateFile(STATE_DIR, id); },
     claudeAccounts: () => (claudeAccounts.config().accounts.length > 1 ? claudeAccounts.view() : null) },
   alert, onChange: (q) => broadcastStatus({ type: 'quota', quota: q }),
+  // the tokens burned inside each window, summed by the usage tailer (usage/window-tokens.js) and carried in the
+  // summary; the sheet shows them beside the provider's own percentage
+  readTokens: async () => (await usage.get())?.windowTokens || null,
 });
 // Per-session MiniMax calls in the plan's 5h window and the last 24 h, from the ledger (minimax-meter.js); read-only.
 const minimaxMeterConfig = () => { try { return meterConfig(readManagerConfig()); } catch { return meterConfig({}); } };
