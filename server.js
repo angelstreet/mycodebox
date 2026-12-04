@@ -1807,7 +1807,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   mode: () => (suggestionTriageMode() === 'live' && reflectionMode() === 'live' ? 'live' : 'off'),
   goalOf: (name) => goalForSession(name).catch(() => ''),
   apply: async (name, decisions, opts = {}) => {
-    const r = suggestions.triaged(name, decisions);
+    const r = suggestions.triaged(name, decisions, { delegated: opts.skipRound });
     if (!r.answered.length) return;
     logEvent({ type: 'suggestions-answered', session: name, via: 'triage', by: 'opus', answered: r.answered.map((i) => `${i.n}:${i.answer}`), open: r.open });
     const decided = r.answered.filter((i) => i.answer !== 'owner');
