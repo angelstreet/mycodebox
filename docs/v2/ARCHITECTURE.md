@@ -10,7 +10,7 @@ signatures; a change needs a coordinator decision recorded in `V2_PROGRESS.md`. 
    orchestrated to claim, hold, queue and release leases, and to push and deploy, so that other agents can work. A
    blocked agent waits in the queue, or the orchestrator asks the holder to release or narrow its lease. The owner is
    never asked. The lease authority is [LEASES-CENTRAL](LEASES-CENTRAL.md).
-2. Autonomy by default and a hands-free voice loop ([GOALS](../GOALS.md)).
+2. Autonomy by default and a hands-free voice loop ([goals](../goals/README.md)).
 
 ## Ground rules for every module
 

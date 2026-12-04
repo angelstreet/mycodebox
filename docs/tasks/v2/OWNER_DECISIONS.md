@@ -356,7 +356,7 @@ yes merge, yes push, yes deploy, yes do the recommended one. Very rarely I corre
 come at the end, because when waiting for me we stop developing. Another issue: I need to be behind my laptop or phone.
 I need a better ability to hear and engage by voice. My goal: I go to the gym or drive and can still work."
 
-- **G1 autonomy by default** ([GOALS](../../GOALS.md)): push and deploy questions are decided by the manager like merges
+- **G1 autonomy by default** ([GOAL-02](../../goals/GOAL-02-autonomy-by-default.md)): push and deploy questions are decided by the manager like merges
   (§14): evaluated, journaled in `manager-decisions.jsonl`, shown as a feed notice, vetoable. A deploy is answered only
   when it goes through the repo's normal procedure (the deploy queue, run by the deploy runner), the target platform is
   free in the lease registry (or held by the asking session), tests are green on the deployed ref, and the change carries

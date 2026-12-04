@@ -280,7 +280,7 @@ Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames
 STATUS_TABLE
 fi
 printf '\n%s\n' 'Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else is fixing it).'; } >> "$P"
-# Goal, Done when, Time box (owner 2026-11-11, docs/GOAL-RULE.md): a task opens and closes with the same list. The Done-when lines and the time box come from -D / -T,
+# Goal, Done when, Time box (owner 2026-11-11, docs/goals/README.md): a task opens and closes with the same list. The Done-when lines and the time box come from -D / -T,
 # else from the brief (`Done when:` numbered lines, `Time box:`); they go into the prompt, and the server stores them with the goal in goals.json (outside the worktree).
 # A start with no checkable Done-when line is REFUSED (exit 2). Exceptions that get one auto line instead (and a warning): a -t one-liner, and -A (automation: generated
 # prompts of the lane, bug-drain, nightly jobs). The auto line is "the goal is reached and the result carries evidence another party can open".
@@ -338,7 +338,7 @@ if [ "$HAVE_GOAL" = 0 ] && ! grep -qiE '^[*_#> ]*goal ?:' "$P"; then
   echo "cbsession: warning: the brief has no 'Goal:' line (or -g); the goal check will use the first task line. Add 'Goal: <one line>'." >&2
   printf '\n%s\n' 'No `Goal:` line came with this brief: write it yourself as the first thing you say (`Goal: <one sentence>`, then `Done when:` and `Time box:`), then work.' >> "$P"
 fi
-# the rule text (docs/GOAL-RULE.md), verbatim, for every prompt and provider
+# the rule text (docs/goals/README.md), verbatim, for every prompt and provider
 { if [ "$RULES_IN_REPO" = 0 ]; then printf '\n'; cat <<'GOAL_RULE'
 **Goal first, verification last (owner 2026-11-11).** A task opens and closes with the same list.
 
