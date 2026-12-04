@@ -4078,6 +4078,7 @@ function pushHist(text) {
 function syncPill(pp, n) {
   const t = holdPill(n);
   pp.classList.toggle('hidden', !t);
+  pp.classList.toggle('limit', !!t && !pausedOf(n));   // the session-limit note alone survives at phone width (CSS)
   if (t && pp.textContent !== t) pp.textContent = t;
   pp.title = pausedOf(n) ? 'Paused (click to resume, sends "continue")' : String(state.status[n]?.stall?.question || '');
   pp.dataset.pause = n;   // the badge is a resume button: the delegated click handler toggles the pause

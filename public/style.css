@@ -2557,7 +2557,9 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 @media (hover:hover) and (pointer:fine){
   .pp:hover{ background:var(--accent); color:#1a1206; }
 }
-.pp:active{ background:var(--accent); color:#1a1206; }   /* the PAUSED badge is a resume button */
+.pp:active{ background:var(--accent); color:#1a1206; }
+/* phones (owner 2026-12-04): the header hides every pill, but the session-limit note shows in the focused card only (not in the list, not PAUSED) */
+@media (max-width: 720px){ .card-pane .cell .h .pp.limit:not(.hidden){ display:inline-block; min-width:0; max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } }   /* the PAUSED badge is a resume button */
 
 /* Manager panel: status and review first, settings and history in readable sections. */
 .sheet.manager-sheet{ width:min(100%, 820px); max-width:820px; max-height:94dvh; height:min(94dvh, 920px); }
