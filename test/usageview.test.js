@@ -4,7 +4,7 @@ import { writeFileSync, rmSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { fmtTok, fmtUsd, costOrNull, usageByLabel, sessionDays, sessionRows, topEntries, dayBars, summaryFresh, sessionTokenChip } from '../public/usage.js';
-import { createUsage } from '../usage-view.js';
+import { createUsage, tokenDays } from '../usage-view.js';
 import { buildSummary } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -176,6 +176,44 @@ test('createUsage: missing file -> null / null body (404-safe); present file is 
   t += 31_000;
   assert.equal((await u.get()).total.cost, 30); // file gone: still the last summary (not a 404)
   assert.ok(await u.body(['busy']));
+});
+
+test('the footer numbers (owner 2026-12-04): every day cut at the same clock time', () => {
+  // 14 days of hourly buckets (day 0 = today): 100 tokens an hour today, 200 yesterday, 50 on the older days
+  const hours = {};
+  const dayOf = (n) => new Date(NOW - n * 86400000).toISOString().slice(0, 10);
+  const base = [100, 200, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50];
+  for (let d = 0; d < base.length; d++) for (let h = 0; h < 24; h++) hours[`${dayOf(d)}T${String(h).padStart(2, '0')}`] = { total: base[d] };
+  const t = tokenDays({ perHour: hours }, NOW);   // 12:00:00Z: the hours 00..11, nothing of the current hour yet
+  assert.equal(t.sameTime, true);
+  assert.equal(t.today, 1200);                    // a partial today, not a whole day
+  assert.equal(t.yesterday, 2400);                // yesterday at the same hour, not yesterday's whole day
+  assert.equal(t.week, 12 * (100 + 200 + 50 * 5));
+  assert.equal(t.lastWeek, 12 * (50 * 7));
+  // half an hour later: today's current hour counts as it is, yesterday's pro rata
+  const half = tokenDays({ perHour: hours }, NOW + 30 * 60000);
+  assert.equal(half.today, 1250);
+  assert.equal(half.yesterday, 2500);
+});
+
+test('the footer numbers without the tailer hourly buckets: the plain day totals (today is a partial day)', () => {
+  const t = tokenDays({ perDay: { '2026-10-03': { total: 1000 }, '2026-10-02': { total: 2000 } } }, NOW);
+  assert.equal(t.sameTime, false);
+  assert.equal(t.today, 1000);
+  assert.equal(t.yesterday, 2000);
+  assert.equal(t.week, 3000);
+  assert.equal(t.lastWeek, 0);
+});
+
+test('createUsage: the footer numbers come from the cached summary', async () => {
+  const dir = tmp('gd-');
+  const file = join(dir, 'usage-summary.json');
+  const hours = { '2026-10-03T05': { total: 700 }, '2026-10-03T06': { total: 300 } };
+  writeFileSync(file, JSON.stringify({ ...summary, perHour: hours }));
+  const u = createUsage({ file, now: () => NOW });
+  await u.get();
+  assert.deepEqual(u.tokenDays(), tokenDays({ ...summary, perHour: hours }, NOW));
+  assert.equal(u.tokenDays().today, 1000);
 });
 
 test('createUsage: the body carries a version, and the caller that holds it gets "unchanged" (no data)', async () => {

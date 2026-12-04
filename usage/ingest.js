@@ -268,11 +268,12 @@ function add(t, r) {
 }
 const round = (t) => ({ ...t, cost: Math.round(t.cost * 1e6) / 1e6 });
 const dayOf = (ts) => new Date(ts).toISOString().slice(0, 10);
+const hourOf = (ts) => new Date(ts).toISOString().slice(0, 13);   // 'YYYY-MM-DDTHH', the UTC hour
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 export function buildSummary(records, now, days = 14) {
   const since = now - days * DAY_MS, today = dayOf(now);
-  const by = { session: new Map(), project: new Map(), agent: new Map(), model: new Map(), day: new Map(), dayModel: new Map() };
+  const by = { session: new Map(), project: new Map(), agent: new Map(), model: new Map(), day: new Map(), dayModel: new Map(), hour: new Map() };
   const tdy = { total: zero(), agent: new Map(), project: new Map(), model: new Map() };   // today (UTC day) only
   const total = zero();
   const modelAgent = new Map();
@@ -285,6 +286,7 @@ export function buildSummary(records, now, days = 14) {
     add(get(by.model, r.model, zero), r);
     modelAgent.set(r.model, r.agent);
     add(get(by.day, dayOf(r.ts), zero), r);
+    add(get(by.hour, hourOf(r.ts), zero), r);
     add(get(get(by.dayModel, dayOf(r.ts), () => new Map()), r.model, zero), r);
     const s = get(by.session, r.trace, () => ({ ...zero(), id: r.trace, session: r.label, agent: r.agent, project: r.project || 'unknown', first: r.ts, last: r.ts, models: new Set(), days: new Map(), slots: new Set(), today: { ...zero(), slots: new Set() } }));
     add(s, r);
@@ -325,6 +327,10 @@ export function buildSummary(records, now, days = 14) {
     generatedAt: new Date(now).toISOString(), windowDays: days, total: round(total),
     perAgent: obj(by.agent), perProject: obj(by.project), perModel: Object.fromEntries(Object.entries(obj(by.model)).map(([k, v]) => [k, { ...v, agent: modelAgent.get(k) }])),
     perDay: Object.fromEntries([...by.day].sort().map(([k, v]) => [k, round(v)])),
+    // per hour, per UTC day ('YYYY-MM-DDTHH'): the tokens of that hour, so the sidebar footer can cut every day at the
+    // same clock time (a partial today against yesterday at the same hour, not against yesterday's whole day).
+    // Only the total is kept: 14 days x 24 hours of small entries, the shape the footer needs.
+    perHour: Object.fromEntries([...by.hour].sort().map(([k, v]) => [k, { total: v.total }])),
     // per day, per model: { total tokens, cost (null-ish 0 when unpriced), unpriced } for the usage view's token chart
     perDayModel: Object.fromEntries([...by.dayModel].sort().map(([d, m]) => [d, Object.fromEntries([...m].map(([k, v]) => [k, { total: v.total, cost: Math.round(v.cost * 1e6) / 1e6, unpriced: v.unpriced }]))])),
     // today = the UTC day's totals, per agent / project / model (the usage view's "Today" tab).
