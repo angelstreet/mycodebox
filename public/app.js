@@ -20,6 +20,7 @@ import { fitAction, fitSatisfied } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
+import { mountMap } from '/map-view.js';
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
@@ -33,12 +34,13 @@ import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
+import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
-import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, listBadgeLabel } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -64,6 +66,7 @@ const $$ = (q) => Array.from(document.querySelectorAll(q));
 const phoneView = matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse)');
 
 hydrateIcons();
+startDropdowns();   // every list is a dropdown that opens downwards (public/dropdown.js)
 wireCopyPrompt();
 wireReaderCopy({
   replyOf: (n) => state.replies.get(n)?.text || '',
@@ -325,6 +328,28 @@ function fmtShort(sec) {
 // card / board badge: the pulsing dot already says "working", so show only the elapsed time
 // the dot's colour says the state; the badge only carries the time ("7m"), the word is in the tooltip
 function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you|manager|starter) ?/, ''); }
+
+// The left list's time column: the session's own age, the same number the single card's header shows
+// (owner 2026-12-03: the column carried the state's own timer, which restarts whenever the pane goes quiet
+// for a moment, so a session working for half an hour read "14s" while its card said "27m"). The state's own
+// time moves into the row's tooltip. A session the dashboard never saw open keeps the old text.
+function sessionAgeText(name) {
+  const at = (state.status[name] || {}).openedAt;
+  return at ? fmtAgeShort((Date.now() - at) / 1000) : badgeText(name);
+}
+function sessionAgeTip(name) {
+  const at = (state.status[name] || {}).openedAt;
+  const st = stateText(name);
+  return at ? `open since ${new Date(at).toLocaleString()} · ${st}` : st;
+}
+function syncAgeCell(el, name) {
+  if (!el) return;
+  el.textContent = sessionAgeText(name);
+  const tip = sessionAgeTip(name);
+  // the framed tooltip (tip.js) took the title away while the pointer rests on the cell: keep its copy in step
+  if (el.dataset.tip != null) el.dataset.tip = tip;
+  else if (el.title !== tip) el.title = tip;
+}
 function stateText(name) {
   const st = state.status[name] || {};
   const s = vstateOf(name);   // a done session waiting on a loop / wakeup reads as working
@@ -366,15 +391,17 @@ function agentBadgeHtml(name, { model = true } = {}) {
   return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${AGENT_LABEL[a] || a}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(m)}</span>` : ''}${reporterMarkHtml(name)}`;
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
-// runs Claude Code, so the word "claude" says nothing). The provider's colour stays; the tooltip names the model, the CLI and the
-// account. A session whose model is not known yet keeps its CLI name.
+// runs Claude Code, so the word "claude" says nothing). The colour follows the model, not the CLI: a MiniMax model on the Claude
+// CLI wore the Claude orange, and the colour code says MiniMax is purple (owner 2026-12-03). The tooltip names the model, the CLI
+// and the account. A session whose model is not known yet keeps its CLI name.
 function sideBadgeHtml(name) {
   const a = agentOf(name);
   const st = state.status[name] || {};
   const label = listBadgeLabel(st.model, AGENT_LABEL[a] || a);
+  const p = modelProvider(st.model) || a;   // the model's provider keeps its colour
   const acctTip = acctLabelOf(name);
   const tip = [st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
-  return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
+  return `<span class="agent ${p}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
 }
 // Claude account rotation (claude-accounts.js): which account a Claude session runs on, shown once there is more than one.
 const claudeAccountsOf = () => state.quota?.plans?.find((p) => p.plan === 'claude')?.accounts || null;
@@ -2582,7 +2609,7 @@ function syncSide() {
     const ag = sideBadgeHtml(n);
     const agEl = li.querySelector('.ag');
     if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
-    li.querySelector('.sst').textContent = badgeText(n);   // the dot's colour says the state (its tooltip names it); the row shows only the time
+    syncAgeCell(li.querySelector('.sst'), n);   // the dot's colour says the state (its tooltip names it); the row shows the session's age
     syncTokenChip(li.querySelector('.tok'), n);
     li.querySelector('.park').hidden = !parkable(n);
     li.querySelector('.acct').hidden = !canSwitchAccount(n);
@@ -2603,7 +2630,7 @@ function syncSide() {
 function tickSide() {
   for (const li of els.sessionList.children) {
     const st = li.querySelector('.sst');
-    if (st && li.dataset.session && !li.classList.contains('editing')) st.textContent = badgeText(li.dataset.session);
+    if (st && li.dataset.session && !li.classList.contains('editing')) syncAgeCell(st, li.dataset.session);
   }
 }
 
@@ -4777,7 +4804,7 @@ function openUsage() {
     let tab = 'today', data = null;
     body.innerHTML = `<div class="utabs"><button class="sbtn on" data-tab="today">Today</button><button class="sbtn" data-tab="14d">14 days</button></div>
       <div class="uviews"><button data-view="overview">Overview</button><button data-view="time">Over time</button><button data-view="trend">Trending</button><button data-view="sessions">Sessions</button><button data-io-toggle>in + out only</button></div>
-      <div class="ufilters"><select data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select><select data-f="project" aria-label="Filter by project"><option value="">all projects</option></select><div class="ucombo"><button type="button" class="ucb" data-combo aria-label="Filter by session"><span class="ucl">all sessions</span></button><div class="ucpanel hidden"><input class="ucs" type="search" placeholder="search session…" aria-label="Search sessions"><div class="uclist"></div></div></div></div>
+      <div class="ufilters"><select data-dd data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select><select data-dd data-f="project" aria-label="Filter by project"><option value="">all projects</option></select><div class="ucombo"><button type="button" class="ucb" data-combo aria-label="Filter by session"><span class="ucl">all sessions</span></button><div class="ucpanel hidden"><input class="ucs" type="search" placeholder="search session…" aria-label="Search sessions"><div class="uclist"></div></div></div></div>
       <div class="ucontent"><div class="sheet-empty">loading…</div></div>`;
     const content = body.querySelector('.ucontent');
     const fillOptions = () => {
@@ -4883,7 +4910,9 @@ async function openUsagePage() {
       open: new Set(lsGet('ghosty.usageOpen', ['models', 'speed'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
-    const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
+    // the page keeps the last usage payload: it paints those numbers at once and refreshes them behind (owner 2026-12-03)
+    const cached = uv.cachedUsage();
+    const v = { usage: cached?.data || null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false, loaded: !!cached?.data };
 
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
@@ -4913,7 +4942,7 @@ async function openUsagePage() {
       fillOptions();
     };
 
-    const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null));
+    const getJson = (url) => fetch(url).then((r) => (r.status === 304 ? uv.NOT_MODIFIED : (r.ok ? r.json() : null)));
     // the scorecard and the Jev tab feed the quality and credits rows; either may be missing or slow, and neither holds back the page
     const load = () => uv.loadFeeds(getJson, v, () => { v.quota = state.quota; if (body.isConnected) paint(); });
 
@@ -4949,7 +4978,8 @@ async function openUsagePage() {
 
     paint();
     load();
-    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 30000);
+    // the summary is rewritten every minute: a poll a minute is enough, and it asks conditionally (304 = nothing new)
+    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 60000);
   });
 }
 
@@ -5896,7 +5926,7 @@ function addRecentDir(d) { lsSet(LS_RECENT, JSON.stringify([d, ...recentDirs().f
 function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop() || ''; }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
-const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
+const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3', 'MiniMax-M3.1-Flash'], default: 'MiniMax-M3' },
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
   openrouter: { models: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
@@ -6396,6 +6426,21 @@ function openRules() {
   });
 }
 $('#rulesBtn').onclick = openRules;
+// The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
+// signpost across the kinds of thing; picking a cell shows what links to what around it.
+function openMap() {
+  openSheet('Map', ({ body }) => {
+    body.closest('.sheet').classList.add('uv-sheet');
+    body.innerHTML = '<div class="sheet-empty">reading the tree…</div>';
+    getJson('/api/map', 30000).then((data) => {
+      const open = (path) => getJson(`/api/map/file?path=${encodeURIComponent(path)}`, 15000)
+        .then((f) => { body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`); body.scrollTop = body.scrollHeight; })
+        .catch(() => { body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>'); });
+      mountMap(body, data, { onOpen: open });
+    }).catch(() => { body.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+  });
+}
+$('#mapBtn').onclick = openMap;
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
 
 // ----- Session log (⋮ menu): one session's stats, the owner's prompts, its STATUS lines and the manager's events in time order -----

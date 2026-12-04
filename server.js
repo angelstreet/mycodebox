@@ -55,6 +55,8 @@
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
 //   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s)
+//   GET  /api/map/file?path=     → one file of the map, read-only (the card's "open" action; repo files only, never .env or certs)
 //   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
 //   POST /api/manager/decided/:id/revert {by?} → merge/push/deploy: sends the revert text to the session (409 unless it is stopped with no draft); other kinds: { draft }
@@ -176,7 +178,7 @@ import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
-import { liveState } from './pane-state.js';
+import { liveState, nextWorkingSince } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
@@ -213,6 +215,7 @@ import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
+import { buildBrain, mergeSessions } from './brain.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
@@ -232,7 +235,7 @@ import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
 import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
-import { createUsage, usageFile } from './usage-view.js';
+import { createUsage, usageFile, fingerprint } from './usage-view.js';
 import { createBehindCheck } from './usage/code-version.js';
 import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
@@ -315,6 +318,10 @@ const TICK_MS = Number(process.env.TICK_MS || 1000);
 // How long a pane that changed recently still reads as working (pane-state.js). The env is for the tests: they run the server on a
 // scaled clock (scripts/test-clock.js), and this window is the server's own observation delay.
 const WORKING_HOLD_MS = Number(process.env.WORKING_HOLD_MS || 4000);
+// How long a pane may stay quiet and still read as the same working turn (owner 2026-12-03: a busy pane flickers
+// between working and done every few seconds — a repaint, a long tool call — and each flicker restarted the turn's
+// timer, so a session working for half an hour showed "14s").
+const WORKING_GAP_MS = Number(process.env.WORKING_GAP_MS || 60000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
@@ -2835,8 +2842,12 @@ async function pollOnce() {
     else if (spinning) t.realWork = true;
     if (state !== 'waiting') waitReason = null;
     if (state === 'waiting') t.realWork = true;
-    if (state === 'working') { t.lastWorkAt = now; if (!t.workingSince) t.workingSince = now; }
-    else t.workingSince = null;
+    // The turn's working timer. A pane that goes quiet for a moment (a repaint, a long tool call) is the same turn,
+    // not a new one: the timer used to restart on every flicker, so a session working for half an hour read "14s"
+    // (owner 2026-12-03). A quiet gap longer than WORKING_GAP_MS ends the timer, and the turn that follows starts
+    // its own. The last send is no help here: it is stamped for every key typed into the pane, not for a prompt.
+    if (state === 'working') t.lastWorkAt = now;
+    t.workingSince = nextWorkingSince({ state, now, workingSince: t.workingSince, lastWorkAt: t.lastWorkAt, gapMs: WORKING_GAP_MS });
 
     // Parse once per tick; cheap (<=300 lines).
     const end = bodyEnd(plain);
@@ -3862,6 +3873,27 @@ async function collectDirs() {
   return refreshDirs();
 }
 
+// The repository map (brain.js): the routines that run, the skills the agent owns and the files that make
+// them, with the edges read from the tree itself. Rebuilt at most once a minute: the tree moves with every
+// commit, and a map that is a minute old is still a map.
+let brainCache = { at: 0, data: null };
+function brainMap() {
+  const now = Date.now();
+  if (brainCache.data && now - brainCache.at < 60_000) return brainCache.data;
+  const root = dirname(fileURLToPath(import.meta.url));
+  try {
+    const data = buildBrain({ root });
+    // the live layer: the sessions running right now, and the script each one runs
+    const sessions = Object.entries(latest?.status || {}).map(([name, st]) => ({
+      name, agent: st.agent, cwd: st.cwd, repo: st.repo, branch: st.branch, state: st.state,
+    }));
+    brainCache = { at: now, data: mergeSessions(data, sessions) };
+  } catch (e) {
+    brainCache = { at: now, data: { error: String((e && e.message) || e), nodes: [], links: [], areas: [], stats: { nodes: 0, links: 0, byKind: {}, byArea: {} } } };
+  }
+  return brainCache.data;
+}
+
 function json(res, code, obj) {
   const text = JSON.stringify(obj);
   if (text.length < 1024 || !res.req) { res.writeHead(code, { 'content-type': 'application/json' }); res.end(text); return; }
@@ -4147,6 +4179,25 @@ async function handleHttp(req, res) {
     const f = files.find((x) => x.name === want) || files[0];
     if (!f) return json(res, 404, { ok: false, error: 'no task doc' });
     return json(res, 200, { session, name: f.name, text: (await readFile(f.path, 'utf8')).slice(0, 400000) });
+  }
+  if (req.method === 'GET' && p === '/api/map') {   // the repository map: what runs, what the agent owns, and how they link (brain.js), read-only
+    return json(res, 200, brainMap());
+  }
+  if (req.method === 'GET' && p === '/api/map/file') {   // one file of the map, read-only, for the card's "open" action
+    const want = new URL(req.url, 'http://x').searchParams.get('path') || '';
+    const root = dirname(fileURLToPath(import.meta.url));
+    const rel = normalize(want).replace(/^[/\\]+/, '');
+    const full = normalize(join(root, rel));
+    if (!full.startsWith(root) || rel.split(/[/\\]/).some((p) => p === 'certs' || p.startsWith('.env'))) {
+      return json(res, 400, { ok: false, error: 'path not readable' });
+    }
+    try {
+      const st = statSync(full);
+      if (!st.isFile()) return json(res, 404, { ok: false, error: 'not a file' });
+      return json(res, 200, { path: rel, text: (await readFile(full, 'utf8')).slice(0, 200000) });
+    } catch {
+      return json(res, 404, { ok: false, error: 'not found' });
+    }
   }
   if (req.method === 'GET' && p === '/api/rules') {   // the harness rules, read-only: AGENTS.md and the two docs it points to (the Rules entry of the More menu)
     const root = dirname(fileURLToPath(import.meta.url)), files = [];
@@ -4804,9 +4855,22 @@ async function handleHttp(req, res) {
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/usage') {
-    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}));
-    if (b?.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
-    return b ? json(res, 200, { ...b, minimax: minimaxMeter.snapshot(), advisories: await advisoryLastFired() }) : json(res, 404, { error: 'no usage summary yet' });
+    const minimax = minimaxMeter.snapshot();
+    const advisories = await advisoryLastFired();
+    // the meter and the advisories ride in the same payload, so they are part of the version. Their own clock
+    // fields (the snapshot time, the window start) and the plan percent are left out: they move with the wall
+    // clock and with the quota source, not with the numbers of the ledger.
+    const mm = { ...(minimax || {}) };
+    delete mm.at;
+    delete mm.plan;
+    if (mm.window) { mm.window = { ...mm.window }; delete mm.window.start; }
+    const extra = `${fingerprint(mm)}|${fingerprint(advisories)}`;
+    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}), url.searchParams.get('since'), extra);
+    if (!b) return json(res, 404, { error: 'no usage summary yet' });
+    // the caller already holds this version: nothing changed, so no data is sent (the payload is ~2 MB)
+    if (b.unchanged) { res.writeHead(304, { 'x-usage-version': b.version, 'cache-control': 'no-store' }); return res.end(); }
+    if (b.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
+    return json(res, 200, { ...b, minimax, advisories });
   }
   if (req.method === 'GET' && p === '/api/deploys') return json(res, 200, deployRunner.snapshot());
   const dm = p.match(/^\/api\/deploys\/([0-9a-f]+)\/(approve|cancel|log)$/);

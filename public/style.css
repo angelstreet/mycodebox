@@ -2364,7 +2364,8 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess .nsfree input{ appearance:none; -webkit-appearance:none; display:grid; place-content:center; width:18px; height:18px; margin:0; border-radius:5px; background:var(--bg-3); border:1px solid var(--line-2); cursor:pointer; }
 .newsess .nsfree input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
 .newsess .nsfree input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
-.newsess .nsproj .ucpanel{ position:static; margin-top:6px; box-shadow:none; }
+/* the project list opens downwards like the model list: an overlay under the field, so it no longer pushes the fields down (owner 2026-12-03) */
+.newsess .nsproj .ucpanel{ left:0; right:0; width:auto; top:calc(100% + 4px); z-index:30; }
 .newsess .nsproj .uclist{ max-height:min(32dvh, 300px); }
 .newsess .nsprompt{ position:relative; }
 .newsess .nsprompt textarea{ width:100%; min-height:calc(5 * 1.4em + 22px); resize:vertical; padding-right:40px; font:inherit; font-size:13px; line-height:1.4; }
@@ -3008,14 +3009,16 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uvvp{ color:var(--accent); }
 
 /* sections */
+/* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both
+   sections over time and speed side by side"); one column on a narrow screen */
+.uv-cols{ display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start; }
+@media (max-width: 900px){ .uv-cols{ grid-template-columns:1fr; } }
 .uv-sec{ margin:0 0 26px; }
 .uv-sec h2{ display:flex; align-items:baseline; gap:10px; margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-2); }
 .uv-sec h2[data-section]{ cursor:pointer; }
 .uv-sec h2 .dim{ font-weight:400; letter-spacing:0; text-transform:none; }
 .uv-sec.collapsed .uv-sec-body{ display:none; }
 .uv-note{ font-size:11px; color:var(--ink-3); padding:4px 2px; }
-/* a note right above a chart: the room the chart's top axis label needs */
-.uv-note-chart{ margin-bottom:10px; }
 .uv-stale{ color:var(--warn, #d9a441); border-left:2px solid var(--warn, #d9a441); padding-left:8px; margin:4px 0; }
 
 /* quality */
@@ -3062,7 +3065,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-ctrl .grow{ flex:1; }
 .uv-chip{ background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line-2); border-radius:999px; padding:4px 12px; font:inherit; font-size:11px; }
 .uv-chip.on{ border-color:var(--accent); color:var(--accent); }
-.uv-plot{ position:relative; height:190px; margin:0 0 10px; padding-left:52px; }
+.uv-plot{ position:relative; height:150px; margin:0 0 10px; padding-left:52px; }
 .uv-grid{ position:absolute; inset:11px 0 20px 0; }
 .uv-grid span{ position:absolute; left:0; transform:translateY(-50%); font-size:10px; color:var(--ink-3); }
 .uv-bars{ position:absolute; inset:11px 0 0 52px; display:flex; align-items:flex-end; gap:4px; }
@@ -3075,6 +3078,11 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-col.sel .uv-grow i{ outline:1px solid var(--accent); outline-offset:-1px; }
 .uv-x{ font-size:9px; color:var(--ink-3); height:18px; line-height:18px; text-align:center; }
 .uv-legend{ display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--ink-2); margin-bottom:10px; }
+/* the legend that carries the numbers of the selected day (the speed chart): one row per series, under a header */
+.uv-legend-num{ display:block; }
+.uv-lg-h{ display:flex; align-items:baseline; gap:10px; margin-bottom:2px; padding-bottom:5px; border-bottom:1px solid var(--line); font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); }
+.uv-lg-h .grow{ flex:1; }
+.uv-lg-h b{ color:var(--ink-2); font-size:11px; font-weight:700; letter-spacing:0; text-transform:none; }
 .uv-lg{ display:inline-flex; align-items:center; gap:5px; } .uv-lg i{ width:9px; height:9px; border-radius:2px; }
 .uv-panel{ background:var(--bg-2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
 .uv-ph{ display:flex; align-items:baseline; gap:10px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--line); }
@@ -3112,7 +3120,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
   .uv-qrow .dim{ grid-column:1 / -1; text-align:left; }
   .uv-trow{ grid-template-columns:10px minmax(0,1fr) 84px; }
   .uv-trow .uv-tv{ grid-column:2 / -1; align-items:flex-start; }
-  .uv-plot{ height:150px; }
+  .uv-plot{ height:120px; }
 }
 
 /* the session table has 4 columns: give the token split room so it stays on one line */
@@ -3503,3 +3511,85 @@ body:has(.main.sp-closed) #dock{ margin-right:46px; }
 /* a cloud card has no terminal, rename, priority or pause (cloud-remote.js) */
 .cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio,
 [data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz{ display:none !important; }
+
+/* the shared dropdown (public/dropdown.js): a native select marked data-dd stays in the page but is hidden; a button and a panel
+   take its place, and the panel always opens downwards, under the field (owner 2026-12-03: one list, one place, everywhere). */
+.dd-native{ display:none !important; }
+.ddcombo{ position:relative; min-width:0; }
+.ddb{ width:100%; height:34px; display:flex; align-items:center; justify-content:space-between; gap:6px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:0 8px; font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.ddb::after{ content:''; width:6px; height:6px; border-right:2px solid var(--ink-3); border-bottom:2px solid var(--ink-3); transform:rotate(45deg); margin:-3px 2px 0 0; flex-shrink:0; }
+.ddb.sel{ border-color:var(--accent); color:var(--accent); }
+.ddb:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.ddl{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ddpanel{ position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:30; max-height:min(40dvh, 320px); overflow-y:auto; display:flex; flex-direction:column; background:var(--bg-2); border:1px solid var(--frame); border-radius:10px; padding:6px; box-shadow:0 10px 28px rgba(0,0,0,.6); }
+.ddpanel.hidden{ display:none; }
+.ddrow{ text-align:left; background:transparent; border:0; color:var(--ink); padding:7px 8px; border-radius:6px; font:inherit; font-size:12px; }
+.ddrow:hover, .ddrow.on{ background:var(--bg-3); } .ddrow.on{ color:var(--accent); }
+/* each filter keeps the width its native select had */
+.ufilters .ddcombo{ flex:1 1 0; }
+.uv-filters .ddcombo{ flex:1 1 160px; }
+.uv-filters .ddb{ height:36px; font-size:13px; border-radius:9px; padding:0 10px; }
+.hs-f .ddcombo{ flex:none; width:100%; }
+.dfilters .ddcombo{ width:100%; }
+
+/* ---- the Map view (map-view.js): the repository as a matrix and a chain ---- */
+.map{ min-width:0; max-width:100%; overflow-x:hidden; }
+.map-head, .map-matrix-wrap, .map-focus, .map-sel{ min-width:0; max-width:100%; }
+.map-head{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+.map-q{
+  flex:1 1 200px; min-width:160px; background:var(--bg-in); color:var(--ink);
+  border:1px solid var(--line-2); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px;
+}
+.map-kinds{ display:flex; flex-wrap:wrap; gap:5px; }
+.map-kind{
+  background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line); border-radius:999px;
+  padding:4px 9px; font:inherit; font-size:11px; cursor:pointer;
+}
+.map-kind.on{ background:var(--accent); color:#1a1206; border-color:transparent; font-weight:700; }
+.map-stats{ color:var(--ink-3); font-size:11px; margin-bottom:8px; }
+.map-matrix-wrap{ overflow-x:auto; max-width:100%; }
+.map-chain-wrap{ overflow-x:auto; max-width:100%; }
+.map-matrix{ width:max-content; min-width:100%; border-collapse:collapse; font-size:12px; }
+.map-matrix th, .map-matrix td{ padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+.map-matrix thead th{ color:var(--ink-3); font-weight:600; font-size:10px; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.map-matrix thead th.k-routine{ color:var(--accent); }
+.map-matrix thead th.k-skill{ color:var(--manager); }
+.map-matrix thead th.k-test{ color:var(--done); }
+.map-area{ text-align:left; font-weight:400; color:var(--ink-2); max-width:230px; }
+.map-area .map-aname{ display:inline-block; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px; }
+.map-swatch{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+.map-n{ color:var(--ink-3); font-size:10px; margin-left:6px; font-weight:400; }
+.map-cell{ cursor:pointer; white-space:nowrap; }
+.map-cell.dim{ opacity:.22; }
+.map-cell.empty{ cursor:default; }
+.map-dot{ display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:2px; opacity:.85; }
+.map-cell:hover .map-dot{ opacity:1; }
+.map-focus{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.map-empty{ color:var(--ink-3); font-size:12px; padding:14px 4px; }
+.map-chain{ width:100%; min-width:520px; max-width:860px; height:auto; background:var(--bg-in); border:1px solid var(--line); border-radius:10px; }
+.map-edge{ fill:none; stroke:var(--line-2); stroke-width:1; }
+.map-how{ fill:var(--ink-3); font-size:10px; text-anchor:middle; }
+.map-node{ cursor:pointer; }
+.map-node circle{ stroke:var(--bg); stroke-width:1.5; }
+.map-node:hover circle{ stroke:var(--accent); }
+.map-nlabel{ fill:var(--ink-2); font-size:13px; }
+.map-clabel{ fill:var(--ink); font-size:17px; font-weight:700; }
+.map-ckind{ fill:var(--ink-3); font-size:12px; }
+.map-sel-h{ font-size:13px; font-weight:700; margin-top:10px; }
+.map-meta{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+.map-badge{ border:1px solid var(--line-2); border-radius:999px; padding:2px 8px; font-size:10px; color:var(--ink-2); }
+.map-note{ color:var(--ink-3); font-size:11px; margin:4px 0 8px; }
+.map-rel-h{ color:var(--ink-3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 4px; }
+.map-rels{ list-style:none; margin:0; padding:0; }
+.map-more{ color:var(--ink-3); font-size:11px; }
+.map-rel{ display:flex; flex-wrap:wrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
+.map-rel > *{ min-width:0; }
+.map-rel .map-path{ flex:1 1 140px; }
+.map-dir{ color:var(--ink-3); }
+.map-rel .map-how{ font-size:10px; text-anchor:start; fill:var(--ink-3); }
+.map-link{ color:var(--accent); cursor:pointer; text-decoration:none; }
+.map-link:hover{ text-decoration:underline; }
+.map-path{ color:var(--ink-3); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-file{ margin-top:12px; border-top:1px solid var(--line); padding-top:8px; }
+.map-file-h{ font-size:11px; color:var(--ink-2); margin-bottom:6px; }
+.map-pre{ background:var(--bg-in); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11px; line-height:1.45; max-height:50vh; overflow:auto; white-space:pre-wrap; word-break:break-word; }

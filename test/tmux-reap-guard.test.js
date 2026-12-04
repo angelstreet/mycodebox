@@ -14,15 +14,31 @@ const DIR = dirname(SELF);
 // together at run time, a shortened command name, a start inside a helper file.
 const START = /(?<![\w./-])(?:new-session|start-server)(?![\w.-])|['"`]new['"`]\s*,\s*['"`]-|\btmux\b[^\n]*?\snew\s+-/;
 const DATA = /^.*\/\/ not a tmux start\s*$/gm;
-// a private server by name or socket path, as an argument ('-L', name) or in a command string (tmux -L name)
-const NAMED = /['"`]-[LS]['"`]\s*,|-L \$\{|-L "\$|\btmux\b[^\n]*?\s-[LS]\s/;
+// a private server by name or socket path: tmux's socket flag ('-L' name, '-S' path), as an argument or inside a command string.
+// The flag counts only when tmux is the program that gets it: '-L' and '-S' are tmux's flags, but another program may use the
+// same letter (cbsession's '-S SEAT' is a unified seat, 2026-12-03) and that is no tmux server. So the flag is read in the
+// statement it stands in: tmux there (the call, or the argument list built for it) means a private server, another program
+// there means nothing.
+const SOCKET_FLAG = /['"`]-[LS]['"`]\s*,/g;
+const TMUX_TOKEN = /\w*TMUX\b|\btmux\b/;
+const NAMED_TEXT = /-L \$\{|-L "\$|\btmux\b[^\n]*?\s-[LS]\s/;   // a socket flag inside a command string
+function namedServer(s) {
+  if (NAMED_TEXT.test(s)) return true;
+  for (const m of s.matchAll(SOCKET_FLAG)) {
+    const before = s.slice(0, m.index);
+    const stmt = before.slice(before.lastIndexOf(';') + 1);   // the statement the flag stands in
+    if (TMUX_TOKEN.test(stmt)) return true;                   // tmux gets the flag
+    if (!stmt.includes('(')) return true;                      // the flag stands alone: tmux is called with it elsewhere
+  }
+  return false;
+}
 const CALL = /reapTmuxWhenGone\(/;
 
 // -> what is wrong with a test file's source, or null. Order is read by position in the file, so a start wrapped in a function
 // has to be defined below the call too.
 function problem(source) {
   const s = source.replace(DATA, '').replace(/^\s*\/\/.*$/gm, '');   // a comment naming either is not code
-  const named = NAMED.test(s);
+  const named = namedServer(s);
   const ownDir = /TMUX_TMPDIR/.test(s) && /\/usr\/bin\/tmux|command -v tmux|which tmux/.test(s);   // a stub tmux names neither
   if (!START.test(s) || !(named || ownDir)) return null;
   const at = (re, text) => text.search(re);
@@ -51,6 +67,16 @@ test('the guard fails on a missing call and on a call that comes after the start
   assert.match(problem(head + start + call), /before the reapTmuxWhenGone call/);
   assert.match(problem(`${head}// reapTmuxWhenGone(SOCK) comes later\n${start}${call}`), /before the reapTmuxWhenGone call/);
   assert.match(problem(head + inTest(call + start) + inTest(start + call)), /before the reapTmuxWhenGone call/);
+});
+
+test('a socket flag another program gets is not a private tmux server', () => {
+  const shim = "fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\\n[ \"$1\" = new-session ] && exit 1\\n`);\n";
+  const seat = "spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-seat', '-S', 'minimax:main']);\n";
+  assert.equal(problem(shim + seat), null, 'cbsession -S names a unified seat, not a tmux socket');
+  // tmux is the program that gets the flag: that file needs the reaper
+  assert.match(String(problem("execFileSync('tmux', ['-L', SOCK, 'new-session']);\n")), /no reapTmuxWhenGone call/);
+  // the flag stands alone and tmux is called with it elsewhere: still a private server
+  assert.match(String(problem("const args = ['-L', SOCK, 'new-session'];\nexecFileSync('tmux', args);\n")), /no reapTmuxWhenGone call/);
 });
 
 test('the guard reads a start however it is written, also with a later plain one after the call', () => {

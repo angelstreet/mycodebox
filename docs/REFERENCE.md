@@ -1406,7 +1406,7 @@ sends `continue`. A held session that moves on by itself loses the hold. Cards, 
 
 **New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
 model (a dropdown under the field, always opening downwards, owner 2026-12-03; at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
-other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
+other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3 and MiniMax-M3.1-Flash; `GET /api/new-session/models`), project (a dropdown under the field like the model list, opening downwards, owner 2026-12-03), an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
 starts the CLI with the model flag and the prompt as its first message (read from `<state>/prompts/<name>-<ms>.txt`, so the
@@ -2298,14 +2298,31 @@ between a call's start and its answer keeps the call measured.
 - **The Tokens tab** (owner 2026-12-03: "lets rename Over time token / for the grah dont stack / lets have a second graph with
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
-  stacked) and **Output speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
+  stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
   both share the selected day and its panel. In the speed chart a provider is **who made the model** (`modelMaker`: a
   `vendor/` prefix, else the model name), never the CLI that ran it: owner 2026-12-03 "why don we see all providers model
   ued ?" — MiniMax-M3 under Claude Code counts as MiniMax, `nvidia/nemotron-*` as Other. The volume split also offers project and agent.
+- **The Tokens tab layout** (owner 2026-12-03: "quickly to save space Token volume - badges to select model project agent in same
+  line / then put in column both sections overtime and speeed side by side / rename to Token Speed to be coherent with token
+  volume / ensure that we cache those info to not reload refresh and fetch all time"): the split badges (provider / model / project /
+  agent) and the range badges (7d / 14d) sit on **one line**; the two sections stand **side by side in two columns**
+  (`.uv-cols`, one column under 900 px); the speed section reads **Token speed**, coherent with **Token volume**.
+- **The two charts, aligned** (owner 2026-12-03: "both graph should be aligned reduce height also / remove helper the average speed
+  of the day: its output tokens over the generation time of its calls / i should see in legend the speed not the volume"): both
+  plots are 150 px tall (120 px on a narrow screen) and start at the same height — no row of text pushes one of them down; the
+  helper note under the speed chart is gone; the speed chart's **legend** carries the numbers of the selected day
+  (`tokens per /s`, the calls, the output tokens and the average of every series, `.uv-legend-num`).
+- **The usage payload is cached** (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"):
+  the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the hash of the
+  summary's content (the write time apart: the tailer rewrites the file every minute even when the numbers did not move), the live
+  session names (sorted) and a fingerprint of the meter and the advisories that ride along; the page keeps the payload it has
+  (`public/usage-view.js`: `cachedUsage`, `cacheUsage`, `clearUsageCache`, `NOT_MODIFIED`), paints it right away, asks the server
+  conditionally, and polls once a minute (the summary is rewritten every minute).
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
-  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`), `public/app.js` (the classic sheet).
-  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`.
+  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`, the page cache), `usage-view.js` (server side: `body` and its
+  `version` / `unchanged`), `public/app.js` (the classic sheet, the conditional fetch and the poll).
+  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`, `test/usageview.test.js`.
 
 The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
 (`restart-check.js`) and the numbers are there within a minute. A summary without the block (an older tailer) shows
@@ -2399,6 +2416,24 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 ## Files
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
+
+## The map: files, skills, routines and how they link
+
+The **Map** entry of the More menu draws the repository: the routines that run on a timer, the skills the agent
+owns, the files, the tests and the docs, with the edges between them. Every edge is read out of the tree, so the
+map cannot drift from the code: a systemd `ExecStart` says a timer runs a script, an `import` says a file uses
+another, a test says which module it covers, a doc says which file it documents.
+
+| Piece | Rule |
+|---|---|
+| Builder | `brain.js` → `buildBrain({root})`: walks the checkout and returns `{nodes, links, areas, stats}`. No server needed, so a test asserts on it directly |
+| Route | `GET /api/map` → the map, cached 60 s (about 120 KB gzipped) |
+| Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
+| UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
+| Areas | the "Code ownership map" table of `docs/MAP.md`. A file the table does not claim shows under its own folder, marked "not in MAP.md" |
+| Never | the private keys, `.env`, the build trees and the test fixtures are not in the map |
+
+Tests: `test/brain.test.js`.
 
 ## A file an agent created is clickable (owner, 2026-12-03)
 
@@ -2913,7 +2948,9 @@ Call the helper (`test/helpers/reap-tmux.js`) before the first `new-session`: a 
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it, or calls it after the start (the file as a whole and each top-level test,
 read by position) (bug-bf40f5b6, 2026-11-30). The guard reads a start however it is written: `new-session` as any argument or in a command
 string, the `new` alias, `start-server`; a line holding such text as data that never runs ends in `// not a tmux start`. It does not read a
-command put together at run time, a shortened command name or a start inside a helper file. A test's own cleanup of a `default` server
+command put together at run time, a shortened command name or a start inside a helper file. The socket flag (`-L` name, `-S` path)
+counts only when tmux is the program that gets it, read in the statement it stands in: another program may use the same letter
+(`cbsession -S SEAT` is a unified seat, 2026-12-03), and that is no tmux server. A test's own cleanup of a `default` server
 names the socket path too (`tmux -S <dir>/tmux-<uid>/default kill-server`), for the same fallback.
 
 **A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
@@ -3554,7 +3591,7 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   `aiFallbackDailyCalls` (default 300). Every call writes `{type:'fallback', source:'minimax-fallback', cost:0}` to `stalls.jsonl`; triage and Jev records
   carry `source: 'minimax-fallback'` (the `model` field names the provider). `MCODE_BIN` / `MCODE_NODE_DIR` pick the binary.
   `aiFallback: "claude"` (owner switch, 2026-11-11; default unchanged) answers through headless `claude -p --model claude-haiku-5-5` on the plan instead (no tools, empty cwd, prompt on stdin, 45 s limit, `CLAUDE_CONFIG_DIR` only; `CLAUDE_BIN` picks the binary). Both providers share `extractJson()` (`triage.js`): think blocks, fences and braces in prose no longer give "answer is not JSON" (559 of 783 MiniMax triage calls failed that way).
-  `aiFallback: "opencode"` (owner 2026-12-03, while Jev is down; `OPENCODE_BIN` picks the binary) answers through headless `opencode run --pure --format json -m <model> --dir <empty temp dir>`: prompt on stdin, `OPENCODE_CONFIG_CONTENT` denies every tool permission, 30 s hard limit (`opencode run` never exits on a provider error, only the kill ends it), a `tool` part is an error, `XDG_*`/`OPENCODE_*` environment without keys. Model: `aiFallbackModel` in `manager.json`, default `opencode/nemotron-3.5-lightning-free` (OpenCode's free tier: cost 0, about 1 s; the Go plan hits its 5 h limit and the other free models refuse or hang, 2026-12-03). Records carry `source: 'opencode-fallback'`. It shares the daily cap, the 3-failures pause and the "never for merge / push / deploy" rule with the other providers.
+  `aiFallback: "opencode"` (owner 2026-12-03, while Jev is down; `OPENCODE_BIN` picks the binary) answers through headless `opencode run --pure --format json -m <model> --dir <empty temp dir>`: prompt on stdin, `OPENCODE_CONFIG_CONTENT` denies bash / edit / webfetch / task (a `*` or `read` deny makes `opencode run` hang silently, measured 2026-12-03), 45 s hard limit (`opencode run` never exits on a provider error, only the kill ends it), a `tool` part is an error, `XDG_*`/`OPENCODE_*` environment without keys. Model: `aiFallbackModel` in `manager.json`, default `opencode/nemotron-3.5-lightning-free` (OpenCode's free tier: cost 0, about 1 s; the Go plan hits its 5 h limit and the other free models refuse or hang, 2026-12-03). Records carry `source: 'opencode-fallback'`. It shares the daily cap, the 3-failures pause and the "never for merge / push / deploy" rule with the other providers.
   **Typesafe decisions** (`decision-schema.js`, owner 2026-12-03): every answer of Jev and of every fallback is validated against ONE strict schema before anything uses it: `{ case: continue|menu_recommended|owner_decision|done, confidence: number 0..1, reply: string <= 500, reason: string <= 500 }`, no other key, no coercion, no clamping, no JSON picked out of prose (one ``` fence is allowed). A failed validation is NO answer (the rules path decides, the fallback gets one retry) and is logged: `validation` on the `fallback` record, a `decision_invalid` record for Jev's own answer. Jev's wire answer (`choice`, `confidence`) maps onto the schema with `decisionFromJev()`. Tests: `test/decision-schema.test.js`, `test/opencode-fallback.test.js`.
   mcode 0.7 keeps its own agent identity and reads `--system-prompt` as background: MiniMax then answered the agent in prose (57 of 74 calls "answer is not JSON" on 2026-11-28). So the reviewer / choice instructions travel in the user turn, `--prompt-mode work` and `--output-schema` (the answer's JSON Schema, a file next to the empty cwd) are passed when `exec --help` lists them, an answer that does not parse gets one more try (never after a timeout or a failed run), and a triage call that finds the fallback busy waits up to 90 s instead of being skipped. The ask popup's Why section names the source of a suggestion ("by MiniMax, free fallback" / "by OpenRouter") and, when there is none, what happened: `failed: <short reason>`, `skipped: <reason>`, Jev `not needed: the rules decided` (stall `jevNote`). A fallback suggestion is advice like any other: the auto-answer gates are unchanged.
   **Judge-down alarm** (`judge-alarm.js`, state `judge-alarm.json`): router or triage failing for 1 h with no good answer between = ONE owner push per outage and judge (`judge-down-router` / `judge-down-triage`); a good answer re-arms it. It never adds credit or switches provider.
@@ -4828,6 +4865,12 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 
 On a computer (721 px and wider) the single card's header shows how long the session has been open (`2d 4h 12m`; the tooltip gives the date). It is not shown in the grid, the board or on a phone. `openedAt` in `/ws/status` is the earliest start of that name in `session-history.jsonl` (`firstStarts()`; `tmux_created` for a session older than the log), else the tmux creation time, so a reopen under the same name keeps counting. A reopen under a new name starts its own clock, and a name used again for unrelated work counts from its first use. A header short of room drops the model, then the project chip, then the age (`fitHead`), so the name and the buttons stay.
 
+## The left list shows the session's age (owner, 2026-12-03)
+
+The time column of the left list is the session's age — the same number the single card's header shows — and not the state's own timer. It used to show that timer, which restarts whenever the pane goes quiet for a moment, so a session working for half an hour read `14s` while its card said `27m` (owner, 2026-12-03). `public/state.js` `fmtAgeShort` writes it for the 38 px column: the card's own words up to an hour (`40s`, `27m`), then `3h05` and `2d04h`. The state's own time (`working 27m`, `done 4m`) moved into the row's tooltip, next to the date the session was opened; a session the dashboard never saw open keeps the old text.
+
+The turn's timer behind that tooltip no longer restarts on every flicker either. A busy pane reads working, then done a few seconds later, then working again, and each change restarted the timer, so the board and the tooltip read seconds for a turn of minutes. `pane-state.js` `nextWorkingSince` keeps the timer through a quiet gap of up to `WORKING_GAP_MS` (60 s) and ends it after that; the turn that follows starts its own. The server passes its own `WORKING_GAP_MS` (the env var of the same name) to it. The last send is no help in telling turns apart: it is stamped for every key typed into the pane, not for a prompt.
+
 ## The single card's right panel (owner, 2026-11-30)
 
 `GET /api/session-panel/<session>` reads the record the session writes itself, so every agent kind gets the same panel
@@ -4952,3 +4995,14 @@ the grok-bot pane showed another session's `.html` upload work while its own sev
 *after* the process started is that pane's (`findOpencodeSession`, `opencode-log.js`); a session created before it belongs to another
 pane. `-s <id>` still wins, and a session resumed by hand (created long before) still falls back to the folder's newest.
 
+
+**One dropdown for every list (owner 2026-12-03: "open all models dropdown to the bottom to be uniform").** A native `<select>` opens its
+popup up or down by the browser's whim, so the same list landed in a different place from one view to the next (the New session model list
+opened upwards, over the top bar). `public/dropdown.js` replaces every select marked `data-dd` with a button and a panel that always opens
+downwards, under the field: the native select stays in the page but is hidden (`.dd-native`), so the code that fills it (`innerHTML`) and
+reads it (`.value`, `change`) keeps working unchanged, and a pick sets `selectedIndex` and fires the page's own `change` handler. It is
+used by the usage filters (agent, project, session), the history filters (provider, model, started by, status) and the Jev filters (use,
+result, outcome, confidence). The New session project list is the same idea: an overlay under the field instead of an inline list that
+pushed the fields down. `startDropdowns()` (called in `public/app.js`) enhances the selects that arrive later (a view redraws its
+filters); the module is in the app shell (`public/sw.js`). The small inline selects (the "wrong case" pick, the markdown file pick, the
+review page) keep the native control.

@@ -125,7 +125,22 @@ export function listBadgeLabel(model, agentLabel, max = 12) {
   const m = String(model || '').trim();
   if (!m || pathLikeModel(m)) return agentLabel || '';
   const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m.replace(/^claude-/, '');   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
-  return bare.length > max ? `${bare.slice(0, max - 1)}…` : bare;
+  // A bare MiniMax id says nothing on its own: the mcode footer reads "✦ M3" and the badge said just "M3" (owner 2026-12-03).
+  const label = /^m\d/i.test(bare) ? `minimax-${bare}` : bare;
+  return label.length > max ? `${label.slice(0, max - 1)}…` : label;
+}
+
+// The provider a model belongs to, for the colour code of a badge. It follows the model, not the CLI: with the unified
+// seats a MiniMax model runs on the Claude CLI and wore the Claude orange (owner 2026-12-03: "minimax should be purple").
+// '' when the model names no provider we know, so the CLI keeps its colour.
+export function modelProvider(model) {
+  const m = String(model || '').trim().toLowerCase();
+  if (!m || pathLikeModel(m)) return '';
+  if (/minimax|(^|\/)m\d/.test(m)) return 'minimax';
+  if (/^(claude|opus|sonnet|haiku|fable)/.test(m)) return 'claude';
+  if (/^(gpt|codex|o\d)/.test(m)) return 'codex';
+  if (/^opencode\//.test(m)) return 'opencode';
+  return '';
 }
 
 // A session's full age for the single card's header: "40s", "12m", "3h 05m", "2d 4h 12m".
@@ -134,4 +149,15 @@ export function fmtAge(sec) {
   if (t < 60) return `${t}s`;
   if (d) return `${d}d ${h}h ${String(m).padStart(2, '0')}m`;
   return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+// The same age for the narrow left list, where the header's "3h 05m" does not fit the 38 px column
+// (owner 2026-12-03: the list showed "14s" where the card said "27m"). Below an hour both read the same
+// ("42s", "27m"); from an hour on the list drops the unit words: "3h05", "2d04h".
+export function fmtAgeShort(sec) {
+  const t = Math.max(0, Math.floor(sec)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
+  if (t < 60) return `${t}s`;
+  if (t < 3600) return `${m}m`;
+  if (t < 86400) return `${h}h${String(m).padStart(2, '0')}`;
+  return `${d}d${String(h).padStart(2, '0')}h`;
 }

@@ -56,9 +56,9 @@ const refHtml = (label, v) => (v ? `<span class="hs-ref"><span class="hs-k">${la
 
 export function filtersHtml(f, seen = {}) {
   const opts = (vals, cur) => ['<option value="">all</option>', ...[...new Set([...vals, cur].filter(Boolean))].map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`)].join('');
-  const sel = (k, label, vals) => `<label class="hs-f">${label}<select data-hs-f="${k}">${opts(vals, f[k])}</select></label>`;
+  const sel = (k, label, vals) => `<label class="hs-f">${label}<select data-dd data-hs-f="${k}">${opts(vals, f[k])}</select></label>`;
   return `<div class="hs-filters">${sel('provider', 'provider', [...PROVIDERS, ...(seen.provider || [])])}${sel('model', 'model', seen.model || [])}${sel('started_by', 'started by', STARTED_BY)}`
-    + `<label class="hs-f">status<select data-hs-f="status"><option value="">all</option><option value="running"${f.status === 'running' ? ' selected' : ''}>running</option><option value="ended"${f.status === 'ended' ? ' selected' : ''}>ended</option></select></label>`
+    + `<label class="hs-f">status<select data-dd data-hs-f="status"><option value="">all</option><option value="running"${f.status === 'running' ? ' selected' : ''}>running</option><option value="ended"${f.status === 'ended' ? ' selected' : ''}>ended</option></select></label>`
     + `<label class="hs-f">from<input type="date" data-hs-f="from" value="${esc(f.from || '')}"></label><label class="hs-f">to<input type="date" data-hs-f="to" value="${esc(f.to || '')}"></label>`
     + `<button class="sbtn" data-hs-clear>clear</button></div>`;
 }
