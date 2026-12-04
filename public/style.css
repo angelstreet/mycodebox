@@ -3531,3 +3531,65 @@ body:has(.main.sp-closed) #dock{ margin-right:46px; }
 .uv-filters .ddb{ height:36px; font-size:13px; border-radius:9px; padding:0 10px; }
 .hs-f .ddcombo{ flex:none; width:100%; }
 .dfilters .ddcombo{ width:100%; }
+
+/* ---- the Map view (map-view.js): the repository as a matrix and a chain ---- */
+.map{ min-width:0; max-width:100%; overflow-x:hidden; }
+.map-head, .map-matrix-wrap, .map-focus, .map-sel{ min-width:0; max-width:100%; }
+.map-head{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+.map-q{
+  flex:1 1 200px; min-width:160px; background:var(--bg-in); color:var(--ink);
+  border:1px solid var(--line-2); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px;
+}
+.map-kinds{ display:flex; flex-wrap:wrap; gap:5px; }
+.map-kind{
+  background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line); border-radius:999px;
+  padding:4px 9px; font:inherit; font-size:11px; cursor:pointer;
+}
+.map-kind.on{ background:var(--accent); color:#1a1206; border-color:transparent; font-weight:700; }
+.map-stats{ color:var(--ink-3); font-size:11px; margin-bottom:8px; }
+.map-matrix-wrap{ overflow-x:auto; max-width:100%; }
+.map-chain-wrap{ overflow-x:auto; max-width:100%; }
+.map-matrix{ width:max-content; min-width:100%; border-collapse:collapse; font-size:12px; }
+.map-matrix th, .map-matrix td{ padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+.map-matrix thead th{ color:var(--ink-3); font-weight:600; font-size:10px; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+.map-matrix thead th.k-routine{ color:var(--accent); }
+.map-matrix thead th.k-skill{ color:var(--manager); }
+.map-matrix thead th.k-test{ color:var(--done); }
+.map-area{ text-align:left; font-weight:400; color:var(--ink-2); max-width:230px; }
+.map-area .map-aname{ display:inline-block; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px; }
+.map-swatch{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+.map-n{ color:var(--ink-3); font-size:10px; margin-left:6px; font-weight:400; }
+.map-cell{ cursor:pointer; white-space:nowrap; }
+.map-cell.dim{ opacity:.22; }
+.map-cell.empty{ cursor:default; }
+.map-dot{ display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:2px; opacity:.85; }
+.map-cell:hover .map-dot{ opacity:1; }
+.map-focus{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.map-empty{ color:var(--ink-3); font-size:12px; padding:14px 4px; }
+.map-chain{ width:100%; min-width:520px; max-width:860px; height:auto; background:var(--bg-in); border:1px solid var(--line); border-radius:10px; }
+.map-edge{ fill:none; stroke:var(--line-2); stroke-width:1; }
+.map-how{ fill:var(--ink-3); font-size:10px; text-anchor:middle; }
+.map-node{ cursor:pointer; }
+.map-node circle{ stroke:var(--bg); stroke-width:1.5; }
+.map-node:hover circle{ stroke:var(--accent); }
+.map-nlabel{ fill:var(--ink-2); font-size:13px; }
+.map-clabel{ fill:var(--ink); font-size:17px; font-weight:700; }
+.map-ckind{ fill:var(--ink-3); font-size:12px; }
+.map-sel-h{ font-size:13px; font-weight:700; margin-top:10px; }
+.map-meta{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+.map-badge{ border:1px solid var(--line-2); border-radius:999px; padding:2px 8px; font-size:10px; color:var(--ink-2); }
+.map-note{ color:var(--ink-3); font-size:11px; margin:4px 0 8px; }
+.map-rel-h{ color:var(--ink-3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 4px; }
+.map-rels{ list-style:none; margin:0; padding:0; }
+.map-more{ color:var(--ink-3); font-size:11px; }
+.map-rel{ display:flex; flex-wrap:wrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
+.map-rel > *{ min-width:0; }
+.map-rel .map-path{ flex:1 1 140px; }
+.map-dir{ color:var(--ink-3); }
+.map-rel .map-how{ font-size:10px; text-anchor:start; fill:var(--ink-3); }
+.map-link{ color:var(--accent); cursor:pointer; text-decoration:none; }
+.map-link:hover{ text-decoration:underline; }
+.map-path{ color:var(--ink-3); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-file{ margin-top:12px; border-top:1px solid var(--line); padding-top:8px; }
+.map-file-h{ font-size:11px; color:var(--ink-2); margin-bottom:6px; }
+.map-pre{ background:var(--bg-in); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11px; line-height:1.45; max-height:50vh; overflow:auto; white-space:pre-wrap; word-break:break-word; }

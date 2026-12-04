@@ -20,6 +20,7 @@ import { fitAction, fitSatisfied } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
+import { mountMap } from '/map-view.js';
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
@@ -6425,6 +6426,21 @@ function openRules() {
   });
 }
 $('#rulesBtn').onclick = openRules;
+// The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
+// signpost across the kinds of thing; picking a cell shows what links to what around it.
+function openMap() {
+  openSheet('Map', ({ body }) => {
+    body.closest('.sheet').classList.add('uv-sheet');
+    body.innerHTML = '<div class="sheet-empty">reading the tree…</div>';
+    getJson('/api/map', 30000).then((data) => {
+      const open = (path) => getJson(`/api/map/file?path=${encodeURIComponent(path)}`, 15000)
+        .then((f) => { body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`); body.scrollTop = body.scrollHeight; })
+        .catch(() => { body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>'); });
+      mountMap(body, data, { onOpen: open });
+    }).catch(() => { body.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+  });
+}
+$('#mapBtn').onclick = openMap;
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
 
 // ----- Session log (⋮ menu): one session's stats, the owner's prompts, its STATUS lines and the manager's events in time order -----
