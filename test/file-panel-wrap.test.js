@@ -38,3 +38,18 @@ test('fileBodyHtml marks a markdown-with-line body, never a code file body', () 
   assert.match(fileBodyHtml({ name: 'a.js', text: 'a\nb', size: 3 }, 1), /class="fv-code"/);
   assert.doesNotMatch(fileBodyHtml({ name: 'a.js', text: 'a\nb', size: 3 }, 1), /fv-mdcode/);
 });
+
+test('the file panel uses the session font family and the S / M / L text size (--tf)', () => {
+  assert.match(rule('.fv-panel'), /font-family:\s*'JetBrains Mono',\s*monospace/, 'the terminal family, not the page fallback list');
+  assert.match(rule('.fv-code'), /font-family:\s*'JetBrains Mono',\s*monospace/);
+  assert.match(rule('.fv-code'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\)/, 'code text follows S / M / L');
+  assert.match(rule('.fv-md'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\s*\+\s*2px\)/, 'rendered markdown follows S / M / L');
+});
+
+test('a full-screen file panel centres the markdown on a wider column', () => {
+  for (const sel of ['.fv-panel.full .fv-md', '.fv-panel.fv-standalone .fv-md']) {
+    const r = rule(sel);
+    assert.match(r, /max-width:\s*var\(--measure\)/, `${sel} uses the shared reading measure`);
+    assert.match(r, /margin-inline:\s*auto/, `${sel} is centred`);
+  }
+});
