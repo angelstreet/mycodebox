@@ -102,22 +102,25 @@ export function contextOf(text) {
 
 // The recommendation the session makes of its own list (owner 2026-12-04: only the suggestions the agent recommends are proposed and shown; an
 // idea it does not recommend is not even mentioned). Its `Recommendation:` line names the numbers it stands behind.
-// Pure. text -> the numbers the recommendation names ([] when it names none), or null when the text carries no recommendation line at all.
+// Pure. text -> the numbers the recommendation names ([] when it recommends none), or null when it names none we can read (no line at all,
+// or a sentence without numbers): the list then stands, because a mis-read must never lose a suggestion.
 export function recommendedIn(text) {
   for (const raw of unmark(agentWords(text)).split('\n')) {
     const l = raw.trim().replace(/^[#>⏺●]+\s*/, '');
     const m = /^recommendation\b\s*:?\s*(.*)$/i.exec(l);
     if (!m) continue;
-    const head = m[1].split(/[.?!()—–:]/)[0];   // the numbers it names, before the sentence goes on ("1 and 2. Should I do them?")
+    const rest = m[1].replace(/^[\s:—–-]+/, '');   // "Recommendation — 1 and 2" reads like "Recommendation: 1 and 2"
+    const head = rest.split(/[.?!()—–:]/)[0];   // the numbers it names, before the sentence goes on ("1 and 2. Should I do them?")
     const nums = [...head.matchAll(/\b(\d{1,2})\b/g)].map((x) => Number(x[1]));
+    if (!nums.length) return /\b(?:none|nothing)\b/i.test(head) ? [] : null;   // "none" rejects the list; a sentence we cannot read does not
     return [...new Set(nums)];
   }
   return null;
 }
 
 // The recommendation is the authority (owner 2026-12-04): a listed item the session does not recommend is never proposed, never shown and never
-// asked about. It names none of them ("Recommendation: none"): none of them is an item. It names numbers that are not in the list (a numbering
-// mix-up): the list stands as written, the session's numbering and the ledger's can differ.
+// asked about. It recommends none ("Recommendation: none"): none of them is an item. It names numbers that are not in the list (a numbering
+// mix-up), or names none we can read: the list stands as written, the session's numbering and the ledger's can differ.
 // Pure. listed + recommended -> the numbers of the list to keep, or null for all of them.
 function recommendedKeep(listed, recommended) {
   if (recommended === null) return null;
