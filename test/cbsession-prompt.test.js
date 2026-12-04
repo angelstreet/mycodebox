@@ -78,6 +78,16 @@ test('a -f brief that already is ~/handovers/<NAME>.prompt.md keeps its text (bu
   assert.match(p, /review the thing, read-only\nDone when:\n1\. the report exists with a run id/);
 });
 
+// Owner 2026-12-04: "opencode deepseek is too wordy"; the rule travels in every prompt kind, like the Summary rule.
+test('every prompt kind (-H, -t, -f) carries the answer-at-the-size rule (owner 2026-12-04)', () => {
+  const pf = path.join(home, 'p2.md'); fs.writeFileSync(pf, 'do the thing\nDone when:\n1. the check passes with a run id\n');
+  for (const [n, args] of [['cba-s1', ['-H', handover]], ['cba-s2', ['-t', 'do the thing']], ['cba-s3', ['-f', pf]]]) {
+    const r = run('-x', '-n', n, '-d', work, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(promptOf(n), /Answer at the size of the question \(owner 2026-12-04\): a simple question gets one to three sentences/);
+  }
+});
+
 test('the handover prompt has one merge rule: ship through integrate request, never "merge your own tested work" (2026-11-11)', () => {
   const r = run('-x', '-n', 'cbp-m', '-d', work, '-H', handover);
   assert.equal(r.status, 0, r.stderr);

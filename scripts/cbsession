@@ -280,6 +280,9 @@ Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames
 STATUS_TABLE
 fi
 printf '\n%s\n' 'Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else is fixing it).'; } >> "$P"
+# Answer at the size of the question (owner 2026-12-04): the opencode seats answered a simple question with a wall of
+# bullets, so the rule travels in every prompt of every provider, next to the Summary rule it does not replace.
+printf '\n%s\n' 'Answer at the size of the question (owner 2026-12-04): a simple question gets one to three sentences and no headings; add detail only when the answer needs it. Do not restate the question, explain background nobody asked for, or end with an offer or a list of next steps; bullets only when the answer is a list. This does not replace the Summary of a closing turn.' >> "$P"
 # Goal, Done when, Time box (owner 2026-11-11, docs/GOAL-RULE.md): a task opens and closes with the same list. The Done-when lines and the time box come from -D / -T,
 # else from the brief (`Done when:` numbered lines, `Time box:`); they go into the prompt, and the server stores them with the goal in goals.json (outside the worktree).
 # A start with no checkable Done-when line is REFUSED (exit 2). Exceptions that get one auto line instead (and a warning): a -t one-liner, and -A (automation: generated
