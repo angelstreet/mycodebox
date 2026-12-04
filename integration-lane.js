@@ -661,7 +661,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   cloudBranch = () => null,
   settleQuietMs = DEFAULT_SETTLE_QUIET_MS,   // 0 = every request settles (the first of a branch included)
   // The cheap conflict resolver (owner 2026-12-04): conflictSteps() -> [{ name, model, ask(prompt) }]. Absent = the real chain
-  // (MiniMax, OpenCode, Haiku) is built on the first conflict. The answer is verified by script before it is used.
+  // (MiniMax, then Claude Haiku, then OpenCode) is built on the first conflict. The answer is verified by script before it is used.
   conflictSteps = null,
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
@@ -829,7 +829,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // owner 2026-12-04: an agent's own request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges
   // without a manager. The owner is told once, as information, when the merge lands: nothing waits on this item.
   const tellSelfApproved = (r) => {
-    if (!r.selfApproved || r.selfApproved.told) return;
+    if (!r.selfApproved || r.selfApproved.told || r.alreadyMerged) return;   // nothing was merged: nothing to tell
     r.selfApproved.told = true;
     persist(r);
     try {
