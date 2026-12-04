@@ -14,6 +14,13 @@ export function sessionKillRefusedDuringMove({ moveActive = false, internalMoveS
   return moveActive && !internalMoveStop;
 }
 
+// The message for an expired confirmation window: it says which case it was and that the switch may have happened anyway.
+export function verifyTimeoutReason(sawProcess) {
+  return sawProcess
+    ? 'the target agent started but was not confirmed on the expected account/model within 15 s (it may still be booting); the conversation may have switched anyway: check the seat list'
+    : 'no target agent attached within 15 s; the conversation may have switched anyway: check the seat list';
+}
+
 const recordId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const errOf = (e) => String(e?.message || e || 'move failed').slice(0, 500);
 const httpErr = (status, message, reason) => Object.assign(new Error(message), { status, ...(reason ? { reason } : {}) });

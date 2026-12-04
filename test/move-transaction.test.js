@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -309,4 +309,12 @@ test('recovery leaves a verify-failed record alone when the target is not attach
   const tx = createMoveTransaction({ file: e.file, effects: { ...e.effects, snapshot: async () => ({ processes: [] }) }, now: () => NOW });
   await tx.recover();
   assert.equal(tx.view('task').state, 'failed');
+});
+
+test('verify timeout message tells never-attached from still-booting and warns the switch may have happened', () => {
+  const never = verifyTimeoutReason(false);
+  const booting = verifyTimeoutReason(true);
+  assert.match(never, /no target agent attached/);
+  assert.match(booting, /may still be booting/);
+  for (const m of [never, booting]) assert.match(m, /may have switched anyway/);
 });
