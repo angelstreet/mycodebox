@@ -42,18 +42,33 @@ export function integrationStats(requests, { now = Date.now(), windows = [1, 7] 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const m = (x) => (x == null ? '—' : x < 60 ? `${x}m` : `${Math.floor(x / 60)}h${String(Math.round(x % 60)).padStart(2, '0')}`);
 
-// One compact table per window: a row per repo and measure. "90%" = nine in ten took at most that long.
-// Every section folds away (owner 2026-12-03: "all sections must be collapsible"): the whole block, then each window;
-// `collapsed` is the set (or array) of folded keys the caller remembers across repaints.
+// One compact block, folded by default (owner 2026-12-04: "more compact, to see if we have a bottleneck, collapsed by default so
+// the approvals stay fast"). The folded line already answers the question: per window, "ok" or where the time goes (queue wait or
+// lane work, from the averages). Open: ONE table, a row per window and repo, wait and work side by side (median / 90%).
+// `collapsed` is the set (or array) of keys the caller remembers; the caller seeds it with 'stats' so the block starts folded.
+const BIG = 1;   // minutes of average wait or work below which a window is "ok" (nothing to chase)
+export function bottleneck(w) {
+  let worst = null;
+  for (const g of w.repos) {
+    const q = g.queue?.avg ?? 0, k = g.work?.avg ?? 0, t = Math.max(q, k);
+    if (t >= BIG && (!worst || t > worst.t)) worst = { repo: g.repo, kind: q >= k ? 'queue' : 'work', q, k, t };
+  }
+  return worst;
+}
 export function statsHtml(stats, { collapsed = null } = {}) {
   if (!stats?.windows?.length) return '';
-  const isFolded = (key) => (collapsed instanceof Set ? collapsed.has(key) : Array.isArray(collapsed) ? collapsed.includes(key) : false);
-  const fold = (key, cls, head, body) => `<details class="${cls} iv-fold" data-iv-fold="${esc(key)}"${isFolded(key) ? '' : ' open'}><summary class="iv-fold-sum">${head}</summary><div class="iv-fold-body">${body}</div></details>`;
-  const rows = (w) => w.repos.flatMap((g) => [['total', g.total], ['queue wait', g.queue], ['lane work', g.work]].map(([label, s], i) =>
-    `<tr${i ? '' : ' class="is-first"'}><td>${i ? '' : `${esc(g.repo)}<br><span class="dim">${g.n} done, ${g.n ? Math.round((100 * g.merged) / g.n) : 0}% merged</span>`}</td>`
-    + `<td>${label}</td><td>${m(s?.min)}</td><td>${m(s?.median)}</td><td>${m(s?.avg)}</td><td>${m(s?.p90)}</td><td>${m(s?.max)}</td></tr>`)).join('');
-  return fold('stats', 'lv-env is-stats', `<h3 class="lv-h">${icon('timer', 13)} integration time</h3>`,
-    stats.windows.map((w) => fold(`stats:${w.days}`, 'lv-sub', `<h4 class="lv-h">last ${w.days === 1 ? '24 h' : `${w.days} days`}</h4>`,
-      w.repos.length ? `<div class="iv-stats-wrap"><table class="iv-stats"><thead><tr><th>repo</th><th></th><th>min</th><th>median</th><th>avg</th><th>90%</th><th>max</th></tr></thead><tbody>${rows(w)}</tbody></table></div>`
-        : '<div class="sheet-empty">no integration ended in this window</div>')).join(''));
+  const folded = collapsed instanceof Set ? collapsed.has('stats') : Array.isArray(collapsed) ? collapsed.includes('stats') : false;
+  const label = (w) => (w.days === 1 ? '24h' : `${w.days}d`);
+  const chips = stats.windows.map((w) => {
+    if (!w.repos.length) return `<span class="iv-chip dim">${label(w)} none</span>`;
+    const b = bottleneck(w);
+    return b ? `<span class="iv-chip is-warn" title="${esc(b.repo)}: average wait ${b.q}m, lane work ${b.k}m">${label(w)} ${b.kind === 'queue' ? 'queue-bound' : 'work-bound'} ${esc(b.repo)} ${b.kind === 'queue' ? b.q : b.k}m</span>`
+      : `<span class="iv-chip is-ok">${label(w)} ok</span>`;
+  }).join('');
+  const rows = stats.windows.flatMap((w) => w.repos.map((g, i) =>
+    `<tr${i ? '' : ' class="is-first"'}><td>${i ? '' : label(w)}</td><td>${esc(g.repo)}<br><span class="dim">${g.n} done, ${g.n ? Math.round((100 * g.merged) / g.n) : 0}% merged</span></td>`
+    + `<td>${m(g.queue?.median)} / ${m(g.queue?.p90)}</td><td>${m(g.work?.median)} / ${m(g.work?.p90)}</td><td>${m(g.total?.avg)}</td><td>${m(g.total?.max)}</td></tr>`)).join('');
+  const body = rows ? `<div class="iv-stats-wrap"><table class="iv-stats"><thead><tr><th></th><th>repo</th><th>wait med / 90%</th><th>work med / 90%</th><th>avg</th><th>max</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    : '<div class="sheet-empty">no integration ended in these windows</div>';
+  return `<details class="lv-env is-stats iv-fold" data-iv-fold="stats"${folded ? '' : ' open'}><summary class="iv-fold-sum"><h3 class="lv-h">${icon('timer', 13)} integration time</h3>${chips}</summary><div class="iv-fold-body">${body}</div></details>`;
 }

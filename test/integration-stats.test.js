@@ -1,7 +1,7 @@
 // Integration time statistics (owner 2026-11-29): pure numbers and the view block, then the route through the real lane routes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { integrationStats, summarize, statsHtml } from '../public/integration-stats.js';
+import { integrationStats, summarize, statsHtml, bottleneck } from '../public/integration-stats.js';
 
 const NOW = Date.parse('2026-11-29T16:00:00Z');
 const at = (minAgo) => new Date(NOW - minAgo * 60000).toISOString();
@@ -32,28 +32,29 @@ test('integrationStats: per repo and window, by end time; cancelled and unfinish
   assert.deepEqual(d7.repos.map((g) => [g.repo, g.n, g.merged]), [['a', 3, 2]]);
 });
 
-test('statsHtml: one table per window, the repo once with its count, minutes and hours; nothing when no stats', () => {
+test('statsHtml: one table for both windows, wait and work side by side; nothing when no stats', () => {
   const html = statsHtml(integrationStats([req('<x>', 'merged', 100, 30, 10)], { now: NOW }));
   assert.match(html, /integration time/);
-  assert.match(html, /last 24 h/); assert.match(html, /last 7 days/);
+  assert.equal((html.match(/<table/g) || []).length, 1);
   assert.match(html, /&lt;x&gt;<br><span class="dim">1 done, 100% merged<\/span>/);
-  assert.match(html, /<td>total<\/td><td>1h30<\/td>/);
-  assert.match(html, /<td>queue wait<\/td><td>1h10<\/td>/);
+  assert.match(html, /<td>1h10 \/ 1h10<\/td><td>20m \/ 20m<\/td><td>1h30<\/td>/);
   assert.equal(statsHtml(null), '');
-  assert.match(statsHtml(integrationStats([], { now: NOW })), /no integration ended in this window/);
+  assert.match(statsHtml(integrationStats([], { now: NOW })), /no integration ended in these windows/);
 });
 
-test('statsHtml: every section folds; the collapsed keys the caller remembers stay folded', () => {
+test('statsHtml: the folded line names the bottleneck, or says ok', () => {
+  const slow = statsHtml(integrationStats([req('a', 'merged', 100, 30, 10)], { now: NOW }));
+  assert.match(slow, /24h queue-bound a 70m/);
+  const fast = statsHtml(integrationStats([req('a', 'merged', 1, 0.5, 0.1)], { now: NOW }));
+  assert.match(fast, /24h ok/);
+  assert.deepEqual(bottleneck({ repos: [{ repo: 'a', queue: { avg: 0.2 }, work: { avg: 3 } }] }), { repo: 'a', kind: 'work', q: 0.2, k: 3, t: 3 });
+  assert.equal(bottleneck({ repos: [{ repo: 'a', queue: { avg: 0.2 }, work: { avg: 0.3 } }] }), null);
+});
+
+test('statsHtml: one fold, open unless the caller remembers it folded', () => {
   const s = integrationStats([req('a', 'merged', 30, 20, 10)], { now: NOW });
-  const open = statsHtml(s);
-  assert.match(open, /<details class="lv-env is-stats iv-fold" data-iv-fold="stats" open>/);
-  assert.match(open, /<details class="lv-sub iv-fold" data-iv-fold="stats:1" open>/);
-  assert.match(open, /data-iv-fold="stats:7" open>/);
-  const folded = statsHtml(s, { collapsed: new Set(['stats:1']) });
-  assert.match(folded, /data-iv-fold="stats" open>/, 'the outer block stays open');
-  assert.doesNotMatch(folded, /data-iv-fold="stats:1" open>/);
-  assert.match(folded, /data-iv-fold="stats:1">/);
-  assert.match(folded, /data-iv-fold="stats:7" open>/);
+  assert.match(statsHtml(s), /<details class="lv-env is-stats iv-fold" data-iv-fold="stats" open>/);
+  assert.match(statsHtml(s, { collapsed: new Set(['stats']) }), /data-iv-fold="stats">/);
 });
 
 test('GET /api/integration/stats: through the lane routes; the real lane exposes its records', async () => {
