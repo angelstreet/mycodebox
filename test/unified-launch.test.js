@@ -44,9 +44,10 @@ test('gatewayCommand tags the seat, writes the helper settings (0600) and never 
   const seat = (id) => reg.seats.find((s) => s.id === id);
 
   const mm = gatewayCommand({ seat: seat('minimax:main'), name: 's1', model: 'minimax/MiniMax-M3', stateDir, claudeCommand: 'claude', extraArgs: ' "$(cat /p)"', home, nodePath: '/usr/bin/node' });
-  assert.equal(mm.model, 'MiniMax-M3');
+  assert.equal(mm.model, 'MiniMax-M3[1m]');   // the 1M tag: Claude Code then uses the real window
   assert.match(mm.cmd, /GHOSTY_UNIFIED_SEAT='minimax:main'/);
-  assert.match(mm.cmd, /--model 'MiniMax-M3' "\$\(cat \/p\)"$/);
+  assert.match(mm.cmd, /--model 'MiniMax-M3\[1m\]' "\$\(cat \/p\)"$/);
+  assert.match(mm.cmd, /CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000 /);
   const helper = JSON.parse(readFileSync(join(stateDir, 'unified-s1.settings.json'), 'utf8')).apiKeyHelper;
   assert.match(helper, /^MCODE_TOKEN_REGION=en "\/usr\/bin\/node" ".*scripts\/mcode-token\.js"$/);
 
