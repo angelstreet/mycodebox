@@ -639,6 +639,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
+  // Hold expiry (owner 2026-12-04): () => boolean|Promise<boolean>, false when no manager can answer an approval ask now (paused,
+  // no live session). Unwired = a manager is assumed available, so nothing expires. `ownerItem` tells the owner (dashboard + push).
+  managerAvailable = null, ownerItem = null, holdExpireMs = 30 * 60e3,
   sandboxBin = 'bwrap',
   testAfterDelayMs = 15_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy): 60 s cost every
   // request 60 s of pure waiting (2026-12-03: the run itself is minutes; the burst is already formed by the batch merge)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
@@ -839,6 +842,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const l = live.get(r.id); if (l && r.state === 'running') o.live = { ...l };
     if (r.state === 'queued') o.position = ahead(r) + 1;
     if (awaitsApproval(r)) o.ownerApprovable = true;
+    if (r.ownerEscalated && awaitsApproval(r)) o.needsOwner = true;
     return o;
   }
   // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
@@ -909,7 +913,22 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const t = now();
     const asked = Date.parse(r.askedAt) || 0;
     const n = r.realert?.n || 0;
-    if (!asked || t - asked > REALERT_WITHIN_MS || n >= REALERT_MAX) return;
+    if (!asked || t - asked > REALERT_WITHIN_MS) return;
+    // a hold nobody can approve must not wait forever: past holdExpireMs with the manager paused or gone it becomes the owner's
+    if (t - asked >= holdExpireMs && managerAvailable && !r.ownerEscalated && await Promise.resolve(managerAvailable()).then((v) => v === false, () => false)) {
+      const stop = await realertStop(r).catch(() => undefined);
+      if (stop === undefined || !unanswered(r)) return;
+      if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return; }
+      const mins = Math.round((t - asked) / 60e3);
+      r.ownerEscalated = { at: iso(), mins, sha: r.branchSha }; r.realert = { ...(r.realert || { n: 0 }), stop: 'expired to owner', at: iso() };
+      persist(r); log(`approval hold ${r.id} expired to the owner after ${mins} min: no manager available`);
+      try { ownerItem?.({ key: `lane:approval-expired:${r.id}`, title: `${r.repo}: ${r.branch} needs you: no manager can approve it (${mins} min)`,
+        body: `${String(r.reason || '').slice(0, 300)}. Held ${mins} min at commit ${r.branchSha.slice(0, 12)} and the manager is paused or not running. Read the diff and approve it on the integration dashboard, or tell the session why not.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      emit(r, { kind: 'owner_needed', final: false, reason: 'approval hold expired: no manager available' });
+      return;
+    }
+    if (n >= REALERT_MAX) return;
     if (t - (n ? Date.parse(r.realert.at) || 0 : asked) < (n ? REALERT_EVERY_MS : REALERT_FIRST_MS)) return;
     const stop = await realertStop(r).catch(() => undefined);
     if (stop === undefined || !unanswered(r)) return;

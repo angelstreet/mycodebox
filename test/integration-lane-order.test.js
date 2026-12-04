@@ -115,6 +115,24 @@ test('an unanswered approval is asked again at 2 min, then every 5 min, until it
   await tick(30); assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 2, 'answered: no more reminders');
 });
 
+test('a hold that no manager can approve expires into the owner after 30 min; with a manager it only reminds (owner 2026-12-04)', async () => {
+  const owner = [];
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const up = { v: false };
+  const { lane, items, clock } = mk(w, { managerAvailable: () => up.v, ownerItem: (e) => owner.push(e), log: () => {} });
+  const id = add(lane, 'infra'); await lane.idle();
+  clock.t += 29 * 60e3; await lane.realertApprovals();
+  assert.equal(owner.length, 0, 'not yet 30 min');
+  up.v = true; clock.t += 2 * 60e3; await lane.realertApprovals();
+  assert.equal(owner.length, 0, 'a live manager keeps the hold');
+  up.v = false; clock.t += 60e3; await lane.realertApprovals();
+  assert.equal(owner.length, 1); assert.equal(owner[0].key, `lane:approval-expired:${id}`); assert.match(owner[0].title, /needs you/);
+  assert.equal(lane.get(id).ownerEscalated.sha, lane.get(id).branchSha);
+  const before = items.length;
+  clock.t += 20 * 60e3; await lane.realertApprovals();
+  assert.equal(owner.length, 1, 'once'); assert.equal(items.length, before, 'no manager reminders after the expiry');
+});
+
 test('reminders stop after 8 and never start for an ask older than a day', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);

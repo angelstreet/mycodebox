@@ -5308,6 +5308,9 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   sessionAlive: async (name) => { const p = (await listPanes()).get(name); return !!p && !p.dead && !!agentPidFromTree(p.pid, await processTable()); },
   // only a manager session may pass --approved-by / --migration-applied; any other session's claim is ignored (2026-10-20)
   managerSessions: loadManagerSessions,
+  // hold expiry (owner 2026-12-04): no live, unpaused manager session = nobody can give a manager approval; the hold goes to the owner
+  managerAvailable: async () => { const names = loadManagerSessions(); const panes = await listPanes(); return names.some((n) => { const p = panes.get(n); return !!p && !p.dead && !sessionMeta.isPaused(n); }); },
+  ownerItem: (e) => alert(e.key, { ...e, ntfyTags: 'warning' }, 0),
   // a v2/task/<id> branch merges only at a SHA the owner granted an `integration:merge:*:<sha>` key for in the V2 store
   // GHOSTY_V2 off: no V2 store, so no grant and the V2 module is never imported
   taskGrant: async (id, sha) => { if (!V2_ON || !v2) return false; const { effectiveGrants } = await import('./orchestration/task-contract.js');
