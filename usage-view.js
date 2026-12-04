@@ -82,6 +82,14 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
       return { ...summary, sessions, version };
     },
     invalidate() { at = 0; },
+    // The four token numbers of the sidebar footer (owner 2026-12-04), from the cached summary's perDay (the tailer writes it every
+    // minute): no I/O, no new scan. day = UTC day, as the tailer buckets them; week = the last 7 days, last week = the 7 before.
+    // Needs the 14-day window: both weeks fit exactly. -> { today, yesterday, week, lastWeek } (tokens), or null without a summary.
+    tokenDays() { return cached ? tokenDays(cached, now()) : null; },
   };
+}
+export function tokenDays(summary, nowMs) {
+  const DAY = 86400000, sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += Number(summary.perDay?.[new Date(nowMs - i * DAY).toISOString().slice(0, 10)]?.total) || 0; return t; };
+  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14) };
 }
 export const usageFile = (env = process.env, stateDir) => env.USAGE_SUMMARY || join(stateDir, 'usage-summary.json');

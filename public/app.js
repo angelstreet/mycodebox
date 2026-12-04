@@ -7093,3 +7093,16 @@ if ('serviceWorker' in navigator) {
   setInterval(fetchLeases, 60000);
   fetchParking(); setInterval(fetchParking, 20000);
 })();
+
+// ---------- sidebar footer: tokens today vs yesterday, this week vs last week (one ~100-byte call a minute) ----------
+(function tokenDaysFooter() {
+  const el = document.getElementById('tokenDays');
+  if (!el) return;
+  const pair = (label, a, b) => `<span>${label} <b>${fmtTok(a)}</b> <span class="dim">vs ${fmtTok(b)}</span>${b > 0 ? ` <span class="${a > b ? 'up' : 'down'}">${a > b ? '+' : '\u2212'}${Math.round(Math.abs(a - b) / b * 100)}%</span>` : ''}</span>`;
+  const tick = () => { if (document.hidden) return; fetch('/api/token-days').then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d || d.today == null) { el.classList.add('hidden'); return; }
+    el.innerHTML = pair('day', d.today, d.yesterday) + pair('week', d.week, d.lastWeek);
+    el.classList.remove('hidden');
+  }).catch(() => {}); };
+  tick(); setInterval(tick, 60000);
+})();
