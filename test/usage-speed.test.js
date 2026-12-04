@@ -6,9 +6,9 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { buildSpeed, callOf, appendSpeedLog, speedLogRecord, SPEED_UNIT, MIN_OUTPUT } from '../usage/speed.js';
-import { buildSummary, codexReader, minimaxEnds, minimaxSessionId, openCodeGenMs } from '../usage/ingest.js';
+import { buildSummary, codexReader, minimaxEnds, minimaxSessionId, openCodeGenMs, managerTiming, marksToSave } from '../usage/ingest.js';
 import { speedRows, speedByDay } from '../public/usage.js';
-import { speedHtml } from '../public/usage-view.js';
+import { speedHtml, speedTimeHtml, modelMaker } from '../public/usage-view.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -162,4 +162,31 @@ test('the speed log: one line per write, kept above its size cap', async () => {
   const rec = speedLogRecord(speed, NOW);
   assert.equal(rec.at, new Date(NOW).toISOString());
   assert.equal(rec.overall.calls, 5);
+});
+
+test('modelMaker: the speed chart provider is who made the model, not the CLI that ran it', () => {
+  assert.equal(modelMaker('claude-opus-5-5'), 'claude');
+  assert.equal(modelMaker('anthropic/claude-sonnet-5-5'), 'claude');
+  assert.equal(modelMaker('MiniMax-M3'), 'minimax');
+  assert.equal(modelMaker('gpt-5.5'), 'codex');
+  assert.equal(modelMaker('openai/gpt-oss-120b'), 'codex');
+  assert.equal(modelMaker('nvidia/nemotron-3-super'), 'other');
+});
+
+test('speed chart, provider view: a Claude Code session on MiniMax-M3 counts as MiniMax, nemotron as Other', () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const e = (calls, tokens, genMs) => ({ calls, tokens, genMs, avg: Math.round(tokens / (genMs / 1000)) });
+  const u = { speed: { unit: 'tok/s', minOutput: 50, byAgent: {}, byModel: {}, perDay: { [day]: { overall: e(3, 3000, 30000),
+    byAgent: { claude: e(3, 3000, 30000) },
+    byModel: { 'claude-opus-5-5': e(1, 1000, 10000), 'MiniMax-M3': e(1, 1000, 5000), 'nvidia/nemotron-3-super': e(1, 1000, 20000) } } } } };
+  const html = speedTimeHtml(u, 'today', { range: 14, dimSpeed: 'provider' });
+  for (const l of ['Anthropic', 'MiniMax', 'Other']) assert.ok(html.includes(l), l);
+  assert.match(html, /<b>100<\/b>/, 'Anthropic = only the claude model: 1000 tokens in 10 s');
+});
+
+test('managerTiming / marksToSave: the call time of a manager row; only recent Claude marks are kept', () => {
+  assert.deepEqual(managerTiming({ ts: 10000, ms: 4000 }), { ts: 10000, ms: 4000, gen_start: 6000, gen_ms: 4000 });
+  assert.deepEqual(managerTiming({ ts: 10000, ms: null }), { ts: 10000, ms: null });
+  const now = 20 * 60 * 1000;
+  assert.deepEqual(marksToSave(new Map([['a', { ts: now - 1000, api: true }], ['b', { ts: 0, api: false }]]), now), { a: { ts: now - 1000, api: true } });
 });

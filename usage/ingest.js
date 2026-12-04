@@ -491,6 +491,21 @@ export function openCodeGenMs(row) {
   return ms > 0 ? ms : null;
 }
 
+// A manager call (Jev, AI reviewer, judge) logs its duration `ms` with `ts` taken when it ended: its generation
+// started ms earlier. Rows that already carry a timing are left alone.
+export function managerTiming(r) {
+  if (r && r.gen_ms == null && Number.isFinite(r.ts) && Number.isFinite(r.ms) && r.ms > 0) { r.gen_start = r.ts - r.ms; r.gen_ms = r.ms; }
+  return r;
+}
+
+// The Claude call-start marks kept in the offsets file: a tailer restart mid-call keeps the start. Marks older
+// than 15 min are dropped (a longer call is not counted for speed anyway).
+export function marksToSave(marks, now) {
+  const out = {};
+  for (const [p, m] of marks) if (now - m.ts <= 15 * 60 * 1000) out[p] = { ts: m.ts, api: m.api };
+  return out;
+}
+
 export function createIngester(cfg, hooks = {}) {
   const projectOf = hooks.projectOf || gitProject;
   const panesOf = hooks.tmuxPanes || tmuxPanes;
@@ -498,7 +513,7 @@ export function createIngester(cfg, hooks = {}) {
   const history = hooks.history || createSessionHistory({ file: cfg.historyFile || join(cfg.stateDir, 'session-history.jsonl'), readOnly: true });   // the dashboard process writes it: re-read as it grows   // absent file = empty history
   let state = null;            // { files:{path:offset}, minimaxLastId, cwdProject, traceLabel }
   const byId = new Map();      // committed records within the window, by record id
-  const claudeMarks = new Map();   // transcript path -> { ts, api }: the start of the call in flight (token speed; lost on restart = one call)
+  const claudeMarks = new Map();   // transcript path -> { ts, api }: the start of the call in flight (token speed; saved in the offsets file, so a restart keeps it)
   const minimaxDirs = new Map();   // MiniMax session id -> its messages.jsonl (token speed)
   const traces = new Map();    // trace -> { first, models:Set, days:Set }
 
@@ -507,6 +522,8 @@ export function createIngester(cfg, hooks = {}) {
     await fs.mkdir(cfg.stateDir, { recursive: true });
     state = { files: {}, minimaxLastId: null, cwdProject: {}, traceLabel: {} };
     if (!forceBackfill) { try { state = { ...state, ...JSON.parse(await fs.readFile(cfg.offsetsFile, 'utf8')) }; } catch {} }
+    claudeMarks.clear();
+    for (const [p, m] of Object.entries(state.claudeMarks || {})) if (m && Number.isFinite(m.ts)) claudeMarks.set(p, { ts: m.ts, api: !!m.api });
     const since = cfg.now() - cfg.backfillDays * DAY_MS;
     // later lines for the same id are updates (a message's output_tokens grows while it streams): last one wins
     // Round 6b: rows older than the window are kept (deduped by id, last wins), never dropped: the ledger is the only
@@ -675,7 +692,7 @@ export function createIngester(cfg, hooks = {}) {
         for (const l of completeLines(buf, off)) {
           end = l.end;
           if (!l.text.includes('"jev"') && !l.text.includes('"triage"')) continue;
-          try { push(parseManagerLine(JSON.parse(l.text))); } catch {}
+          try { push(managerTiming(parseManagerLine(JSON.parse(l.text)))); } catch {}
         }
         nextFiles[cfg.stallsFile] = end;
       }
@@ -802,7 +819,7 @@ export function createIngester(cfg, hooks = {}) {
     if (!rows.length) return 0;
     if (!state) await init(false);
     const nextState = { ...state, traceLabel: { ...state.traceLabel } };
-    const fresh = rows.filter((r) => r && r.id && !byId.has(r.id)).sort((a, b) => a.ts - b.ts);
+    const fresh = rows.filter((r) => r && r.id && !byId.has(r.id)).map(managerTiming).sort((a, b) => a.ts - b.ts);
     await enrich(fresh, nextState);
     await send(fresh);
     state = nextState;
@@ -813,7 +830,7 @@ export function createIngester(cfg, hooks = {}) {
   async function tick() {
     if (!state) await init(false);
     const { fresh, nextFiles, minimaxLastId, opencodeCursor } = await collect();
-    const nextState = { ...state, files: nextFiles, minimaxLastId, opencodeCursor, cwdProject: { ...state.cwdProject }, traceLabel: { ...state.traceLabel } };
+    const nextState = { ...state, files: nextFiles, minimaxLastId, opencodeCursor, cwdProject: { ...state.cwdProject }, traceLabel: { ...state.traceLabel }, claudeMarks: marksToSave(claudeMarks, cfg.now()) };
     fresh.sort((a, b) => a.ts - b.ts);
     await enrich(fresh, nextState);
     await send(fresh);

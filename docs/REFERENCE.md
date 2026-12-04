@@ -2262,10 +2262,13 @@ cache writes and input never count. No provider API returns a duration, so each 
 | Claude Code | the `api-request` line before the reply (else the last user/tool-result line) | the LAST content-block line of the message (each block line repeats the final usage) |
 | Codex | the last input line (tool output, user message, task start) before the usage record | the usage record |
 | OpenCode | the message's `time_created` | the start of its LAST tool part (parallel tools start while the model still writes), else `time.completed` |
+| Manager (Jev, AI reviewer, judge) | the logged end time minus the logged call time `ms` | the logged end time (`managerTiming`) |
 | MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; else the next event of the session file (the first tool result of a background bash, task, skill, web_fetch, mcp tool: they answer in seconds). A call that ends the turn (the next event is the owner's message, minutes later), a call that waits on `task_output`, and a call with no next event yet are not measured (about 7 % of the calls of 50 tokens or more) |
 
 A call with fewer than 50 output tokens (`MIN_OUTPUT`: all time-to-first-token) or longer than 15 min (a lost start mark)
-is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy.
+is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy. The Claude start
+marks are saved in the offsets file (`claudeMarks`, marks older than 15 min dropped), so a tailer restart (every deploy)
+between a call's start and its answer keeps the call measured.
 
 **The numbers**, per group (a provider, a model, or everything together):
 
@@ -2296,7 +2299,9 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
   stacked) and **Output speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
-  both share the selected day and its panel. The volume split also offers project and agent.
+  both share the selected day and its panel. In the speed chart a provider is **who made the model** (`modelMaker`: a
+  `vendor/` prefix, else the model name), never the CLI that ran it: owner 2026-12-03 "why don we see all providers model
+  ued ?" — MiniMax-M3 under Claude Code counts as MiniMax, `nvidia/nemotron-*` as Other. The volume split also offers project and agent.
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
   `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`), `public/app.js` (the classic sheet).
