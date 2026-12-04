@@ -231,7 +231,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, seatRefusal } from './unified-launch.js';
-import { createMoveTransaction, verifyTimeoutReason, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
+import { createMoveTransaction, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -2551,7 +2551,10 @@ async function unifiedStart(name, target) {
 }
 async function unifiedVerify(name, target) {
   let sawProcess = false;   // an agent process was seen but did not match yet (still booting, or another account)
-  for (let i = 0; i < 30; i++) {
+  const windowMs = verifyWindowMs();
+  let deadline = Date.now() + windowMs;
+  let extended = false;
+  while (Date.now() < deadline || (sawProcess && !extended && (extended = true, deadline += windowMs))) {
     // The new agent needs a moment to boot and to write its session file, so every miss waits before the next look.
     // A look that skips the wait gives up before the agent appears (the live failure of 2026-12-04: the move was
     // reported as failed while the session already ran on the target account).
@@ -2565,7 +2568,7 @@ async function unifiedVerify(name, target) {
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  return { ok: false, reason: verifyTimeoutReason(sawProcess) };
+  return { ok: false, reason: verifyTimeoutReason(sawProcess, extended ? windowMs * 2 : windowMs) };
 }
 function unifiedSameSource(a, source) {
   if (!a?.processId || !source) return false;
@@ -2612,7 +2615,7 @@ const unifiedMoves = createMoveTransaction({
   log: (m) => console.log(m),
 });
 // A parked move is retried only when the session is free; run() revalidates the source before any side effect.
-const unifiedRetryTimer = setInterval(() => { try { if (!unifiedRegistry().featureEnabled) return; } catch { return; } unifiedMoves.retryWaiting().catch((e) => console.error('[unified-move] retry', e.message)); }, 5000);
+const unifiedRetryTimer = setInterval(() => { try { if (!unifiedRegistry().featureEnabled) return; } catch { return; } unifiedMoves.retryWaiting().catch((e) => console.error('[unified-move] retry', e.message)); unifiedMoves.reconcileFailed().catch((e) => console.error('[unified-move] reconcile', e.message)); }, 5000);
 unifiedRetryTimer.unref?.();
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
 const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
