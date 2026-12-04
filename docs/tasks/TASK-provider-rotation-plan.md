@@ -22,7 +22,7 @@ and a **Move** button on every dashboard session (provider / seat / model / effo
 | Quota readings | `quota.js` | Codex (app-server JSON-RPC), Claude (per-account status-line files), MiniMax (coding_plan/remains). | Read-only; Codex/MiniMax readings feed no rotation. |
 | Session start | `scripts/cbsession -p claude|codex|minimax|opencode -m MODEL -b sub|<key>` | Starts any provider with a brief / handover (`-H`), worktree, goal, Done-when. `-b <key>` = API key via `apiKeyHelper`. | API key + interactive Claude Code is refused by the API ("Credit balance too low"); only `claude -p` works on that key. |
 | Park / resume | `parking.js` | Claude (`--resume <id>`), Codex (`codex resume <id>`), MiniMax (`mcode -c`) in the same folder and tmux name. | Resume is same provider only. |
-| Ghosty's own AI | `triage.js`, `router.js`, Jev, `minimax-fallback.js`, `judge-alarm.js` | OpenRouter first; no credit / breaker open → `mcode exec` (default) or `claude -p --model haiku` (`aiFallback`). | No API-key step; the ladder is two rungs. The dashboard itself (node) needs no LLM to run. |
+| Ghosty's own AI | `triage.js`, `router.js`, Jev, `minimax-fallback.js`, `judge-alarm.js` | OpenRouter first; no credit / breaker open → `mcode exec` (default) or `claude -p --model haiku` or `opencode run` free model (`aiFallback`, opencode added 2026-12-04, live default still off). | No API-key step; the ladder is two rungs. The dashboard itself (node) needs no LLM to run. |
 | Effort | `conversation.js` `effortOf`, `server.js` `effortCached` | Read from the transcript, shown in the dock. | Read-only; no way to set it from the dashboard. |
 
 ## 2. Gaps
