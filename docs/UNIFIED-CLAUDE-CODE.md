@@ -34,7 +34,7 @@ provider response or full acceptance.
   it has expired, runs one tiny `mcode exec` so mcode refreshes its own login. Claude Code re-runs the helper every
   5 minutes (`CLAUDE_CODE_API_KEY_HELPER_TTL_MS`) and on a 401. Checked: with the helper set, only the helper token is
   sent (the default account's Claude login is not), and a live Claude Code run on `MiniMax-M4` read and wrote a file.
-  Models: `MiniMax-M4`, `MiniMax-M3`, `MiniMax-M3.1-Flash`. The key-file executor (`anthropic-compatible-key`) remains
+  Models: `MiniMax-M4`, `MiniMax-M3[1m]`, `MiniMax-M3.1-Flash`. M3 is listed with the `[1m]` tag (a request for plain `MiniMax-M3` resolves to it): Claude Code then uses M3's real 1M window and the launch sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` (other models keep 524288), so M3 sessions no longer auto-compact at ~166K. The key-file executor (`anthropic-compatible-key`) remains
   for a MiniMax platform API key, set explicitly in the registry.
 
 State: `$GHOSTY_STATE_DIR/unified-sessions.json` (registry) and `$GHOSTY_STATE_DIR/unified-moves.json` (journal). Both
