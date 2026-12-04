@@ -20,6 +20,7 @@ const mk = (w, o = {}) => {
   return { lane, stateDir, events };
 };
 const go = async (lane, input, ms = 30000) => { const q = lane.enqueue({ repo: 'env-a', ...input }); return lane.wait(q.id, ms); };
+const CLOUD = 'cloud-fix-foo';   // the label that makes a request a cloud one: the gate that still asks for a manager (owner 2026-12-04)
 
 test('buildNumber: the build line of a version stamp; nothing in a file that has no number to move', () => {
   assert.equal(buildNumber('current:main-2026.10.23-89724\nprevious:main-2026.10.23-89723-01d9a70\n').value, 89724);
@@ -656,7 +657,9 @@ test('red node tests: the reason names the failing tests and the tail keeps the 
   assert.match(r.tail, /ℹ fail 2/); assert.doesNotMatch(r.tail, /node:internal/);
 });
 
-test('floor: a test file named *deploy* merges; real infra paths return needs_approval and raise a manager item', async () => {
+// owner 2026-12-04 ("agent dont require manager to integrate"): an agent's own request that touches an approvable path merges
+// without a manager. The owner is told once, as information; nothing waits on that item.
+test('floor: a test file named *deploy* merges; a real infra path merges without a manager and the owner is told once', async () => {
   const w = makeWorld(); w.branch('t', { 'test/foo-deploy.test.js': 'x\n', 'docs/deploy.md': 'd\n' });
   const items = [];
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i) } });
@@ -665,12 +668,15 @@ test('floor: a test file named *deploy* merges; real infra paths return needs_ap
   w.branch('infra', { 'scripts/deploy.sh': 'echo\n', 'ok.js': 'y\n' });
   const before = w.main();
   const r = await go(lane, { branch: 'infra' });
-  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
-  assert.deepEqual(r.infraPaths, ['scripts/deploy.sh']);
-  assert.equal(w.main(), before);
-  assert.equal(items.length, 1);
-  assert.equal(items[0].kind, 'merge'); assert.equal(items[0].branch, 'infra'); assert.deepEqual(items[0].paths, ['scripts/deploy.sh']);
-  assert.match(items[0].diffStat, /scripts\/deploy\.sh/);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.notEqual(w.main(), before, 'the branch landed: no manager in the path');
+  assert.equal(r.outcome, undefined, 'no approval was asked');
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 0, 'no approval item');
+  const told = items.filter((i) => String(i.key || '').startsWith('lane:self-approved:'));
+  assert.equal(told.length, 1, JSON.stringify(items.map((i) => i.key)));
+  assert.match(told[0].title, /merged without a manager/);
+  assert.match(told[0].body, /without a manager approval/);
+  assert.match(told[0].body, /scripts\/deploy\.sh/);
 });
 
 test('floor: a manager approval skips only the infra reason, is recorded and journaled', async () => {
@@ -752,27 +758,28 @@ test('a v2/task/<id> branch merges only with the owner grant for its exact SHA (
   assert.equal((await go(granted.lane, { branch: 'v2/task/t-1' })).state, 'merged');
 });
 
-test('floor: a lane-control file in mycodebox returns needs_approval with its own ask text; approved it merges; virtualpytest is not floored', async () => {
+// owner 2026-12-04: the lane-control kind is approvable, so an agent's request merges without a manager and the owner is told once.
+test('floor: a lane-control file in mycodebox merges without a manager and the owner is told once; virtualpytest is not floored', async () => {
   const w = makeWorld({ name: 'mycodebox' }); w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
   const items = [];
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i) } });
   const r = await go(lane, { branch: 'lc' });
-  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
-  assert.deepEqual(r.infraPaths, ['scripts/integrate']);
-  assert.match(r.reason, /^needs manager approval: touches CI\/deploy\/infra, lane-control or guard\/auth paths: scripts\/integrate$/);
-  assert.equal(items.length, 1);
-  w.branch('lc2', { 'scripts/integrate': '#!/bin/sh\necho\n' });
-  assert.equal((await go(lane, { branch: 'lc2', approvedBy: 'manager' })).state, 'merged');
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.outcome, undefined, 'no approval was asked');
+  const told = items.filter((i) => String(i.key || '').startsWith('lane:self-approved:'));
+  assert.equal(told.length, 1, JSON.stringify(items.map((i) => i.key)));
+  assert.match(told[0].body, /scripts\/integrate/);
   const v = makeWorld({ name: 'virtualpytest' }); v.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
   assert.equal((await go(mk(v, { lane: { mergeEval: undefined } }).lane, { branch: 'lc' })).state, 'merged');
 });
 
 // suggestion 4 (2026-12-03): a redundant returned request (the same fix merged from another branch) could not be closed.
+// The vehicle is a cloud branch (owner 2026-12-04): the gate that still returns a request for a manager's read.
 test('cancel closes a returned request (nothing merged); merged code is refused', async () => {
   const w = makeWorld({ name: 'mycodebox' }); w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {} } });
-  const r = await go(lane, { branch: 'lc' });
-  assert.equal(r.state, 'returned');
+  const r = await go(lane, { branch: 'lc', external: CLOUD });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
   const c = lane.cancel(r.id, { by: 'dev' });
   assert.equal(c.state, 'cancelled'); assert.match(c.reason, /cancelled by dev/);
   assert.equal(lane.get(r.id).state, 'cancelled');
@@ -780,4 +787,54 @@ test('cancel closes a returned request (nothing merged); merged code is refused'
   const m = await go(lane, { branch: 'ok' });
   assert.equal(m.state, 'merged');
   assert.throws(() => lane.cancel(m.id), /request is merged: only a queued or returned request can be cancelled/);
+});
+
+// owner 2026-12-04: a conflict the cheap resolver can settle merges by itself: no manager, no session round trip. The prompt carries
+// the conflicting regions only, and the answer is verified by script before it is staged.
+test('a conflict a cheap model resolves merges without a session round trip (owner 2026-12-04)', async () => {
+  const w = makeWorld();
+  w.branch('feat', { 'src.js': 'export const a = 1;\n' });
+  w.moveMain({ 'src.js': 'export const a = 2;\n' });
+  const asked = [];
+  const { lane } = mk(w, { lane: { conflictSteps: () => [{ name: 'test-model', model: 'test/model', ask: async (prompt) => { asked.push(prompt); return { text: '<<<RESOLVED 1>>>\nexport const a = 3;\n' }; } }] } });
+  const r = await go(lane, { branch: 'feat', session: 's1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.early, undefined, 'the conflict was not returned while queued');
+  assert.equal(w.show('main', 'src.js'), 'export const a = 3;\n', 'the resolution landed');
+  assert.match(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), /conflict resolved by the cheap resolver \(test-model\)/);
+  assert.equal(asked.length, 1, 'the cheap model was asked once');
+  assert.ok(asked[0].length < 2000, `the prompt is small: ${asked[0].length}`);
+  assert.match(asked[0], /FILE: src\.js/);
+  assert.match(asked[0], /<<<OURS \(the target branch\)>>>/);
+  assert.match(asked[0], /<<<THEIRS \(the branch being merged\)>>>/);
+  assert.doesNotMatch(asked[0], /<<<<<<</, 'the prompt never carries a raw conflict marker');
+  const merge = r.steps.find((s) => s.name === 'merge');
+  assert.equal(merge.info.model, 'test-model');
+});
+
+// the fallback: no model answers, the request comes back to the session that asked for it, exactly as before.
+test('a conflict no cheap model can resolve comes back to the session that asked for it', async () => {
+  const w = makeWorld();
+  w.branch('feat', { 'src.js': 'export const a = 1;\n' });
+  w.moveMain({ 'src.js': 'export const a = 2;\n' });
+  const before = w.main();
+  const { lane } = mk(w, { lane: { conflictSteps: () => [{ name: 'test-model', model: 'test/model', ask: async () => ({ text: 'I am afraid I cannot do that' }) }] } });
+  const r = await go(lane, { branch: 'feat', session: 's1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.match(r.reason, /merge conflict outside convention files: src\.js/);
+  assert.deepEqual(r.conflicts, ['src.js']);
+  assert.equal(w.main(), before, 'nothing was merged');
+});
+
+// without a cheap resolver the request comes back as before (the early check returns it while queued, the floor refuses it otherwise).
+test('without a cheap resolver a conflicting request comes back to its session', async () => {
+  const w = makeWorld();
+  w.branch('feat', { 'src.js': 'export const a = 1;\n' });
+  w.moveMain({ 'src.js': 'export const a = 2;\n' });
+  const before = w.main();
+  const { lane } = mk(w);
+  const r = await go(lane, { branch: 'feat', session: 's1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.match(r.reason, /conflicts outside convention: src\.js|merge conflict outside convention files: src\.js/);
+  assert.equal(w.main(), before, 'nothing was merged');
 });

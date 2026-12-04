@@ -28,6 +28,8 @@ import { attribute, createLedgerTailReader, rowCwdMatchesWorktree } from './usag
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
+import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from './conflict-resolver.js';
+import { isFrontendFile } from './proof-risk.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 // A request is settled when it is final AND the lane has no work left for it: a request that is deployed but whose test
@@ -575,15 +577,15 @@ export const defaultHealth = (base = `http://127.0.0.1:${Number(process.env.PORT
 // Q199: a migration merges by EFFECT. An additive-only migration (CREATE TABLE / CREATE INDEX / ADD COLUMN) merges with the manager's
 // approval AND the --migration-applied attestation (the lane cannot read the target DB, so the manager says the objects are there);
 // a destructive one is held for the owner's approval with the construct that makes it so (suggestion 2: no longer only returned).
-export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, listMerges = null, approveInfra = false, migrationApplied = false, optOut = [] }) {
+export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, listMerges = null, approveInfra = false, migrationApplied = false, optOut = [], resolveConflicts = false }) {
   const found = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
   // a conflict inside a marked list is no floor reason (the file is still scanned: it is not a convention file)
   const listed = listMerges && found.ok && found.conflicts.length ? await listMerges(found.conflicts, found.targetSha, found.branchSha) : [];
   const facts = listed.length ? { ...found, conflicts: found.conflicts.filter((f) => !listed.includes(f)) } : found;
   const files = (facts.sensitive || []).filter((s) => APPROVABLE.has(s.why)).map((s) => s.file);
-  const rest = mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut });
+  const rest = mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut, resolveConflicts });
   // image/video files (facts.media) are no floor reason since 2026-11-17; other binaries never merge
-  const base = approveInfra ? mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut }) : mergeFloor(facts, { state: 'green' }, { conventionFiles, optOut });
+  const base = approveInfra ? mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut, resolveConflicts }) : mergeFloor(facts, { state: 'green' }, { conventionFiles, optOut, resolveConflicts });
   // the path-based migration reasons become the effect-based ones (or vanish when the attestation allows the merge)
   const mig = migrationReasons(facts, { approvedBy: approveInfra, migrationApplied });
   const reasons = base.filter((x) => !MIGRATION_REASON.test(x)).concat(mig);
@@ -651,6 +653,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // cloudBranch(repo, branch) -> the label scripts/cloud-start logged for that branch, or null (server.js: cloud-sessions.jsonl)
   cloudBranch = () => null,
   settleQuietMs = DEFAULT_SETTLE_QUIET_MS,   // 0 = every request settles (the first of a branch included)
+  // The cheap conflict resolver (owner 2026-12-04): conflictSteps() -> [{ name, model, ask(prompt) }]. Absent = the real chain
+  // (MiniMax, OpenCode, Haiku) is built on the first conflict. The answer is verified by script before it is used.
+  conflictSteps = null,
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [],
@@ -779,6 +784,15 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
 
   const cfgAll = () => (config ? validateConfig(typeof config === 'function' ? config() : config) : loadConfig(stateDir));
   const repoCfg = (key) => cfgAll().repos[key] || null;
+  // The cheap models the conflict resolver asks (owner 2026-12-04). Built on the first conflict, not at boot.
+  const conflictCache = new Map();   // sha1(file + conflict text) -> the resolved text: the same conflict is resolved once (test while queued, then the real merge)
+  let cheapChain = null;
+  const cheapSteps = () => {
+    // A test run never calls a model: it would cost tokens and make the suite slow and flaky. A test injects its own chain with
+    // the conflictSteps option; without one, a conflict is a conflict (the request comes back to the session that asked for it).
+    if (!cheapChain) cheapChain = process.env.NODE_TEST_CONTEXT ? [] : createCheapChain({ timeoutMs: Number(process.env.LANE_CONFLICT_TIMEOUT_MS || 60_000) });
+    return cheapChain;
+  };
   // ---- docs side lane (manager 2026-11-29: docs-only VPT requests waited 46 to 91 min behind code turns for 1 min of work) ----
   // A queued request whose every changed file is a .md doc merges beside a running code turn, in its own clone (no git lock shared
   // with the turn). Only repos that do not deploy themselves; `docsSide: false` (or `fastLane: false`) turns it off.
@@ -1294,7 +1308,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       rationale: ok ? 'the merge floor passed on the current target; the lane tests the merge before it pushes' : reasons.join('; ') || 'not mergeable',
       evidence: [`branch ${r.branch}@${String(r.branchSha || '').slice(0, 12)} -> ${c.target}`, `floor: ${ok ? 'passed' : reasons.join('; ') || 'failed'}`, `files: ${f.files?.length ?? 0}${f.docsOnly ? ' (docs-only)' : ''}`,
         // who let an approval-gated item through, and how many image/video files it carried (owner 2026-11-15)
-        ...(r.approvedBy ? [`approved by ${r.approvedBy}`] : []), ...(f.media?.length ? [`image/video files: ${f.media.length}`] : [])],
+        ...(r.approvedBy ? [`approved by ${r.approvedBy}`] : []),
+        ...(r.selfApproved ? [`approved by the requesting agent (owner 2026-12-04): ${r.selfApproved.paths.join(', ')}`] : []),
+        ...(f.media?.length ? [`image/video files: ${f.media.length}`] : [])],
       confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, rollback: 'git revert -m 1 <merge commit> on the target branch (queued through the lane)',
       session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id,
       // the approver is in evidence only: a top-level approvedBy marks the approval record itself (merge-approval-<id>)
@@ -1431,7 +1447,21 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nOnly the owner approves a destructive migration: Approve on the dashboard (Integration), for commit ${String(r.branchSha).slice(0, 12)} only. --approved-by manager does not cover it; do not request it again.` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
-  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
+  // Is a cheap conflict resolver available for this request? (owner 2026-12-04) An injected chain (a test) counts; a test run without
+  // one has no chain (a test never calls a model), so a conflict goes back to the session exactly as before. A cloud branch keeps the
+  // manager's read, so it never reaches the resolver.
+  const resolverOn = (r) => {
+    if (isCloudRequest(r)) return false;
+    if (conflictSteps) { try { return (conflictSteps() || []).length > 0; } catch { return false; } }
+    return !process.env.NODE_TEST_CONTEXT;
+  };
+  // The merge floor, with the approvable kinds (CI/deploy/infra, lane-control, guard/auth) cleared for an agent's own request
+  // (owner 2026-12-04: "agent dont require manager to integrate"): the agent merges, or the conflict goes to the cheap resolver, or
+  // the request comes back to the agent that asked for it. The owner's floor is untouched: secrets, migrations, sudoers and systemd
+  // units are not approvable, and a cloud branch (untrusted code the lane runs on this box) keeps the manager's read.
+  // `resolveConflicts`: the lane resolves a conflict itself (conventions, union, list files, then the cheap model), so a conflict is
+  // not a floor reason: the merge is tried and the request comes back to its session only if the resolution fails.
+  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || !isCloudRequest(r), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
 
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
@@ -1455,12 +1485,19 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const ok = e?.verdict === 'merge' || ownerOk;
       // The evaluation is the lane's review: recorded as evidence (source: floor, or jev/reasoning when mergeEval reports its decision).
       recordReview(r, ownerOk ? { ...e, verdict: 'merge' } : e);
+      // owner 2026-12-04: an agent's request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges without a
+      // manager. It is written down here (the journal, the request record) and the owner is told once, as information: nothing waits on it.
+      const touched = (e?.facts?.sensitive || []).filter((s) => APPROVABLE.has(s.why));
+      if (!r.approvedBy && !isCloudRequest(r) && touched.length) {
+        r.selfApproved = { at: iso(), paths: touched.map((s) => s.file), kinds: [...new Set(touched.map((s) => s.why))] };
+        persist(r);
+      }
       journalVerdict(r, c, e, reasons);
       if (e?.verdict === 'merge') journalMigration(r, c, e);
       if (ownerOk) journalDestructive(r, c, e, destructive);
       // suggestion 3: the migration files this merge brings, which the lane never applies (reported after the push)
       if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
-      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
+      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null, sensitive: e?.facts?.sensitive || [] } };
     });
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
@@ -1469,11 +1506,20 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
+    // The owner is told once, as information, that an agent merged a change touching an approvable path. Nothing waits on this item.
+    if (r.selfApproved && !r.selfApproved.told) {
+      r.selfApproved.told = true;
+      persist(r);
+      try { managerItem({ key: `lane:self-approved:${r.id}:${String(r.branchSha || '').slice(0, 12)}`, title: `${r.repo}: ${r.branch} merged without a manager (touches ${r.selfApproved.kinds.join(', ')})`,
+        body: `Integration ${r.id} merged ${String(r.branchSha || '').slice(0, 12)} without a manager approval (owner 2026-12-04: the agent integrates itself).\nIt touches: ${r.selfApproved.paths.join(', ')}\nNothing waits on this item: it is here so the owner sees it.`,
+        priority: 'default', url: '/?integration=1' }); } catch (e) { log('manager item failed', e?.message); }
+    }
   }
 
   // The lane's merge of branchSha onto the target checked out in wt (convention, union and regenerate files resolved).
   // -> the merge step's { ok, tail, info }. Shared by the real merge and the test run while queued (same rules, same tree).
-  async function mergeOnto(r, c, wt, branchSha, targetSha, msg) {
+  // `resolve: false` (a prediction): no cheap model is called, a conflict is just a conflict there.
+  async function mergeOnto(r, c, wt, branchSha, targetSha, msg, { resolve = true } = {}) {
     const x = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
     if (x.code === 0) {
       const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
@@ -1512,8 +1558,80 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!un.ok && un.tail) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: un.tail, info: { releaseNote: un.tail, conflicts: groups.union } }; }
       if (!reg.ok) return { ok: false, tail: reg.tail, info: { error: true, regenerate: groups.regenerate.flatMap((g) => g.files) } };
     }
+    // owner 2026-12-04: a conflict a cheap model can resolve does not cost a session round trip (a full session ping-pong costs ~150k
+    // cached tokens). Only the conflicting regions go into the prompt, and the answer is verified by script before it is staged.
+    // A failure is today's behaviour: the request returns to the session that asked for it.
+    if (resolve !== false) {
+      // The lane resolves what it owns first (convention, union, regenerate, list files): the model only ever sees what is left.
+      const own = new Set();
+      const abort = async (info, tail) => { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: tail || files.join('\n'), info: { conflicts: files, ...info } }; };
+      if (conv.length) {
+        if (!(await resolveConventions(r, c, wt, conv))) return abort({ conflicts: conv }, 'could not resolve a convention file');
+        conv.forEach((f) => own.add(f));
+      }
+      if (groups.union.length) {
+        const un = await resolveUnion(wt, groups.union);
+        if (!un.ok) return abort({ releaseNote: un.tail, conflicts: groups.union }, un.tail);
+        groups.union.forEach((f) => own.add(f));
+      }
+      if (groups.regenerate.length) {
+        const reg = await resolveRegenerate(c, wt, groups.regenerate);
+        if (!reg.ok) return abort({ error: true, regenerate: groups.regenerate.flatMap((g) => g.files) }, reg.tail);
+        groups.regenerate.flatMap((g) => g.files).forEach((f) => own.add(f));
+      }
+      for (const [f, text] of lists) {
+        if (!files.includes(f)) continue;
+        fs.writeFileSync(path.join(wt, f), text);
+        if ((await git(['add', '--', f], { cwd: wt })).code !== 0) return abort({ error: true }, `could not stage ${f}`);
+        own.add(f);
+      }
+      const left = files.filter((f) => !own.has(f));
+      const ownLabels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
+        groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`,
+        lists.size && `${[...lists.keys()].filter((f) => own.has(f)).join(', ')} (union list)`].filter(Boolean);
+      const solved = await cheapResolve(r, c, wt, left, branchSha);
+      if (solved.ok) {
+        const note = `${msg}; conflict resolved by the cheap resolver (${solved.model})${ownLabels.length ? `; ${ownLabels.join(', ')}` : ''}`;
+        const cm = await git([...ident, 'commit', '--no-edit', '-m', note], { cwd: wt });
+        if (cm.code === 0) {
+          const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
+          if (!d.ok) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: d.tail, info: { error: true } }; }
+          const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a convention file may have merged cleanly
+          if (!e.ok) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: e.tail, info: { error: true, convention: e.files } }; }
+          return { ok: true, info: { conflicts: files, resolved: `cheap resolver (${solved.model})`, fixed: e.files, model: solved.model } };
+        }
+        solved.why = `the merge commit failed (${cm.err || cm.out || cm.code})`;
+      }
+      if (solved.why) log('conflict resolver', solved.why);
+      return abort({ resolver: solved.why || null });
+    }
     await git(['merge', '--abort'], { cwd: wt });
     return { ok: false, tail: files.join('\n'), info: { conflicts: files } };
+  }
+
+  // The cheap resolution of the files a merge in progress left conflicted. -> { ok, model } | { ok: false, why }
+  async function cheapResolve(r, c, wt, files, branchSha) {
+    if (!files.length) return { ok: false, why: 'no file to resolve' };
+    const steps = conflictSteps ? conflictSteps() : cheapSteps();
+    if (!steps.length) return { ok: false, why: 'no cheap model is configured' };
+    const subjects = [];
+    const lg = await git(['log', '--format=%s', '-n', '2', branchSha], { cwd: wt });
+    if (lg.code === 0) subjects.push(...String(lg.out || '').split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 2));
+    const list = [];
+    for (const f of files.slice(0, MAX_CHEAP_FILES)) {
+      try { list.push({ file: f, text: fs.readFileSync(path.join(wt, f), 'utf8') }); } catch { /* the file is gone: nothing to resolve */ }
+    }
+    if (!list.length) return { ok: false, why: 'the conflicted files could not be read' };
+    const res = await resolveConflicts({ files: list, steps, subjects, cache: conflictCache });
+    if (!res.ok) return res;
+    for (const f of res.files) {
+      fs.writeFileSync(path.join(wt, f.file), f.text);
+      if ((await git(['add', '--', f.file], { cwd: wt })).code !== 0) return { ok: false, why: `could not stage ${f.file}` };
+    }
+    const left = await git(['diff', '--name-only', '--diff-filter=U'], { cwd: wt });
+    const still = String(left.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    if (still.length) return { ok: false, why: `still conflicted: ${still.join(', ')}` };
+    return { ok: true, model: res.model };
   }
 
   // ---- doc reads (manager 2026-11-29: a doc reader is a test that really opens the file at run time) ----------------------
@@ -3073,7 +3191,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       for (const [x, [, xsha]] of ahead.map((y, i) => [y, plan[i]])) {
         if (stopped || r.state !== 'queued') return;
         const onto = await rev(r, c, 'HEAD', wt);
-        if (!(await mergeOnto(x, c, wt, xsha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`)).ok) return;   // no prediction
+        if (!(await mergeOnto(x, c, wt, xsha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`, { resolve: false })).ok) return;   // no prediction
       }
       const stackBase = await rev(r, c, 'HEAD', wt);
       if (!stackBase) return;
@@ -3213,7 +3331,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       for (const [x, [, sha]] of ahead.map((y, i) => [y, plan[i]])) {
         if (!still()) return;
         const onto = await rev(r, c, 'HEAD', wt);
-        const m = await mergeOnto(x, c, wt, sha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`);
+        const m = await mergeOnto(x, c, wt, sha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`, { resolve: false });
         if (!m.ok) return;   // the request ahead will not merge as planned: no prediction
       }
       const base = await rev(r, c, 'HEAD', wt);
@@ -3357,10 +3475,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const other = unowned.filter((f) => !lists.has(f));   // only these are the session's to resolve
       if (other.length) {
         if (!(await settledStill())) return;
-        const at = `${c.target} ${tips.target.slice(0, 12)}`;
-        returnNow(`merge conflict outside convention files: ${other.join(', ')}`,
-          `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${other.join('\n')}`, { conflicts: other });
-        return;
+        // owner 2026-12-04: a cheap resolver gets its chance at the real merge (a few hundred tokens against a session round trip of
+        // ~150k). The request stays queued; if the resolution fails it comes back to its session, as before.
+        if (!resolverOn(r)) {
+          const at = `${c.target} ${tips.target.slice(0, 12)}`;
+          returnNow(`merge conflict outside convention files: ${other.join(', ')}`,
+            `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${other.join('\n')}`, { conflicts: other });
+          return;
+        }
       }
     }
     if (r.approvedBy) return;
@@ -3615,6 +3737,22 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         out.push({ id: r.id, repo: r.repo, branch: r.branch, files, subjects, patch, mergedAt: r.times?.mergedAt || null, deployedAt: r.times?.deployedAt || r.times?.deployDoneAt || null });
       }
       return out;
+    },
+    // (owner 2026-12-04) what one merged request changed: the files of the merge vs the target it joined, and the -U0 diff of the
+    // web UI part of it. The wake that asks a session for a browser check reads it, so a cosmetic change is not asked for one.
+    // -> { files, patch } | null (nothing merged, or the clone cannot tell).
+    async proofOf(id) {
+      const r = reqs.get(id);
+      if (!r || !r.mergeSha || !r.targetBase) return null;
+      const c = repoCfg(r.repo);
+      if (!c) return null;
+      const d = await git(['diff', '--name-only', r.targetBase, r.mergeSha], { cwd: c.clone });
+      if (d.code !== 0) return null;
+      const files = d.out.split('\n').filter(Boolean);
+      const ui = files.filter(isFrontendFile).slice(0, 60);
+      let patch = null;
+      if (ui.length) { const pd = await git(['diff', '-U0', r.targetBase, r.mergeSha, '--', ...ui], { cwd: c.clone }); if (pd.code === 0) patch = pd.out.slice(0, 400000); }
+      return { files, patch };
     },
     // (tester-worker.js) what landed for a task: its merged requests, and the developer's merged since `sinceMs` whatever task they carry
     // (2026-11-30: a developer passed the earlier round's --task, and the tester was not shown the merge with the work).

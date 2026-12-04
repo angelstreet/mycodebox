@@ -185,6 +185,7 @@ import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
+import { needsBrowserProof } from './proof-risk.js';
 import { machinesOf, holdingsOf, deployWaitOf, saysDeploy, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -5765,12 +5766,26 @@ server.listen(PORT, HOST, async () => {
     runningCommit: () => RUNNING_COMMIT,
     hasFile: async (live, sha, file) => { try { await exec('git', ['-C', live, 'cat-file', '-e', `${sha}:${file}`], { timeout: 10000 }); return true; } catch { return false; } },
     contains: gitContains,
-    onResult: (r, v) => {
+    onResult: async (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
       const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
       const who0 = r.forSession || r.session;
       // owner 2026-12-03: a session that deployed itself sits on "STATUS: waiting: dashboard restart" until woken, so tell it the restart is done (once: markLive is true only the first time)
-      if (up && integrationLane.markLive(r.id, up) && who0 && !saidDone((latest || lastPolled)?.status?.[who0])) harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`).catch((e) => console.error('[restart-done-wake]', e.message));   // integrate status then shows the live time
+      // owner 2026-12-04: the wake asks for a browser check only when the change needs one. The rule is the one the done-check uses
+      // (proof-risk.js): a cosmetic change, or a change with no web UI file, owes no proof, so it is not woken for one. A wake that
+      // costs a browser run and a round trip for a wording change is the waste the owner named.
+      if (up && integrationLane.markLive(r.id, up) && who0 && !saidDone((latest || lastPolled)?.status?.[who0])) {
+        try {
+          const proof = await integrationLane.proofOf(r.id);
+          // proof null: the diff is unknown, so the wake stays (today's behaviour): the session decides.
+          const gate = needsBrowserProof({ proof, note: String(r.note || '') });
+          if (gate.wake) {
+            await harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`);
+          } else {
+            console.log(`[restart-done-wake] ${r.id}: no browser check asked (${gate.why})`);
+          }
+        } catch (e) { console.error('[restart-done-wake]', e.message); }
+      }
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });

@@ -17,6 +17,7 @@ const mk = (w, { cfg, lane: o = {} } = {}) => {
 };
 const checked = async (lane) => { await lane.idle(); };
 const add = (lane, branch, extra = {}) => lane.enqueue({ repo: 'env-a', branch, session: 's1', ...extra }).id;
+const CLOUD = 'cloud-fix-foo';   // the label that makes a request a cloud one: the gate that still asks for a manager (owner 2026-12-04)
 
 test('a queued request that conflicts outside the convention files is returned at once; no ref moves, the target stays', async () => {
   const w = makeWorld(); w.branch('feat', { 'src.js': 'export const a = 1;\n' }); w.moveMain({ 'src.js': 'export const a = 2;\n' });
@@ -83,15 +84,17 @@ test('a merge attribute leaves a conflicting request queued', async () => {
 });
 
 const infraFiles = { '.github/workflows/ci.yml': 'on: push\n' };
-test('an infra change is returned for approval while still queued, with the same ask; the approval binds that commit', async () => {
+// owner 2026-12-04: an agent's own request merges without a manager, so the gate that still holds a request for a manager's read is
+// the cloud one (untrusted code the lane runs on this box). A cloud request touching an infra path keeps both floors.
+test('a cloud change is returned for approval while still queued, with the same ask; the approval binds that commit', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const items = [];
   const { lane } = mk(w, { lane: { managerItem: (i) => items.push(i) } });
-  const id = add(lane, 'infra'); await checked(lane);
+  const id = add(lane, 'infra', { external: CLOUD }); await checked(lane);
   const r = lane.get(id), tip = git(w.remote, 'rev-parse', 'infra').trim();
   assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
-  assert.match(r.reason, /^needs manager approval: touches CI\/deploy\/infra paths: \.github\/workflows\/ci\.yml$/);
-  assert.equal(r.branchSha, tip); assert.deepEqual(r.infraPaths, ['.github/workflows/ci.yml']); assert.ok(r.early);
+  assert.match(r.reason, /^needs manager approval: cloud branch \(cloud-fix-foo\)/);
+  assert.equal(r.branchSha, tip); assert.equal(r.cloud, true); assert.ok(r.early);
   assert.equal(items.length, 1); assert.equal(items[0].id, id); assert.match(items[0].text, new RegExp(`covers commit ${tip.slice(0, 12)}`));
   const ok = add(lane, 'infra', { approvedBy: 'manager', claimant: 'manager' }); await checked(lane);
   assert.equal(lane.get(ok).state, 'queued', 'an approved request waits for the real run');

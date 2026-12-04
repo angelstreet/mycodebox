@@ -10,6 +10,7 @@ import { git } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
 
 const MANAGERS = ['manager'];
+const CLOUD = 'cloud-fix-foo';   // the label that makes a request a cloud one: the gate that still asks for a manager (owner 2026-12-04)
 
 const mk = (w, o = {}) => {
   const stateDir = o.stateDir || tmp('lane-approval-');
@@ -36,7 +37,7 @@ test('a manager session may approve: the approval is honoured and journaled', as
   lane.stop();
 });
 
-test('a non-manager session is refused: no approval, one manager event, and the floor still returns the request', async () => {
+test('a non-manager session is refused: the claim is ignored, and the agent\'s request merges without a manager (owner 2026-12-04)', async () => {
   const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
   const { lane, items, journal, refusals } = mk(w, { lane: { managerSessions: () => MANAGERS } });
   const before = w.main();
@@ -44,9 +45,8 @@ test('a non-manager session is refused: no approval, one manager event, and the 
   assert.equal(q.approvalIgnored, true, 'the caller is told the claim was ignored');
   assert.equal(q.approvalRefused.by, 'manager'); assert.equal(q.approvalRefused.session, 'worker');
   const r = await lane.wait(q.id, 30000);
-  assert.equal(r.state, 'returned', JSON.stringify(r));
-  assert.equal(r.outcome, 'needs_approval', 'the infra-path floor returns it exactly as without an approval');
-  assert.equal(w.main(), before, 'nothing merged');
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.notEqual(w.main(), before, 'the branch merged: no manager in the path');
   assert.equal(r.approvedBy, undefined, 'the approval was not honoured');
   assert.equal(r.migrationApplied, undefined, 'nor the attestation that goes with it');
   assert.equal(r.approvalRefused.by, 'manager'); assert.equal(r.approvalRefused.session, 'worker'); assert.ok(r.approvalRefused.at);
@@ -56,6 +56,10 @@ test('a non-manager session is refused: no approval, one manager event, and the 
   assert.equal(ev[0].key, `lane:self-approval:${r.id}`);
   assert.equal(ev[0].title, 'worker passed --approved-by on infra');
   assert.match(ev[0].body, /ignored/); assert.match(ev[0].body, /only a manager session may approve/);
+  // the owner is told once, as information: nothing waits on it
+  const told = items.filter((i) => String(i.key || '').startsWith('lane:self-approved:'));
+  assert.equal(told.length, 1, JSON.stringify(items.map((i) => i.key)));
+  assert.match(told[0].body, /without a manager approval/);
   lane.stop();
 });
 
@@ -108,11 +112,12 @@ test('without the managerSessions option every caller keeps today\'s behaviour',
   lane.stop();
 });
 // The approval is a new request that inherits no deploy scope: a printed command without it would merge and deploy nothing.
+// The vehicle is a cloud branch (owner 2026-12-04): an infra path merges without a manager, so it never prints an approval command.
 test('the printed approval command repeats the deploy that was asked, and has none when none was asked', async () => {
   for (const scope of ['server', null]) {
     const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
     const { lane, items } = mk(w, { cfg: { deploy: { env: 'env-a' } }, lane: { managerSessions: () => MANAGERS } });
-    const r = await go(lane, { branch: 'infra', session: 'worker', deploy: scope });
+    const r = await go(lane, { branch: 'infra', session: 'worker', deploy: scope, external: CLOUD });
     assert.equal(r.outcome, 'needs_approval', JSON.stringify(r));
     const asked = items.find((i) => i.kind === 'merge');
     const want = new RegExp(`--approved-by manager --sha ${r.branchSha.slice(0, 12)}${scope ? ' --deploy server' : '$'}`, 'm');
@@ -220,7 +225,7 @@ test('a branch that brings something the target does not have still asks for its
   // the target moved on: the branch still brings its own file, so the floor still holds
   w.moveMain({ 'other.txt': 'x\n' });
   const { lane, items } = mk(w);
-  const r = await go(lane, { branch: 'infra', session: 'worker' });
+  const r = await go(lane, { branch: 'infra', session: 'worker', external: CLOUD });
   assert.equal(r.state, 'returned', JSON.stringify(r));
   assert.equal(r.outcome, 'needs_approval', 'the floor still holds');
   assert.equal(items.filter((i) => i.kind === 'merge').length, 1, 'one approval item');
@@ -232,9 +237,9 @@ test('a branch that brings something the target does not have still asks for its
 test('a returned request whose commit merges through a later request of the branch is closed as superseded', async () => {
   const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
   const { lane } = mk(w, { lane: { managerSessions: () => MANAGERS } });
-  const first = await go(lane, { branch: 'infra', session: 'worker' });
+  const first = await go(lane, { branch: 'infra', session: 'worker', external: CLOUD });
   assert.equal(first.state, 'returned'); assert.equal(first.outcome, 'needs_approval');
-  const second = await go(lane, { branch: 'infra', session: 'manager', approvedBy: 'manager' });
+  const second = await go(lane, { branch: 'infra', session: 'manager', approvedBy: 'manager', external: CLOUD });
   assert.equal(second.state, 'merged', JSON.stringify(second));
   const end = Date.now() + 5000;
   while (lane.get(first.id).state === 'returned' && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
@@ -248,7 +253,7 @@ test('a returned request whose commit merges through a later request of the bran
 test('a returned request of another branch, or one whose commit is not in the merge, stays returned', async () => {
   const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' }); w.branch('other', { 'o.js': 'o\n' });
   const { lane } = mk(w, { lane: { managerSessions: () => MANAGERS } });
-  const first = await go(lane, { branch: 'infra', session: 'worker' });
+  const first = await go(lane, { branch: 'infra', session: 'worker', external: CLOUD });
   assert.equal(first.state, 'returned');
   const other = await go(lane, { branch: 'other', session: 's2' });
   assert.equal(other.state, 'merged', JSON.stringify(other));

@@ -721,7 +721,10 @@ export async function gitFacts({ cwd, branch, branchSha = null, target, remote =
 
 export const SENS_TEXT = { secret: 'a secret/credential path', migration: 'a migration', sudoers: 'sudoers', systemd: 'a systemd unit', deploy: 'a CI/deploy/infra path', 'lane-control': 'a lane-control file (merge floor, approval, integrate)', 'guard-auth': 'a session guard or auth file', 'secret-content': 'secret-looking content' };
 // Reasons to escalate; empty = the manager may proceed.
-export function mergeFloor(facts, ev, { optOut = [], conventionFiles = MERGE_DEFAULTS.mergeConventionFiles, approveInfra = false, schemaIgnore = [] } = {}) {
+// `resolveConflicts` (owner 2026-12-04): the caller resolves the conflicts itself (the lane: conventions, union, regenerate, list
+// files, then a cheap model on what is left). The conflict is then not a floor reason: the merge is tried and the request comes back
+// to its session only if the resolution fails. Off by default: the manager's own read keeps seeing the conflict.
+export function mergeFloor(facts, ev, { optOut = [], conventionFiles = MERGE_DEFAULTS.mergeConventionFiles, approveInfra = false, schemaIgnore = [], resolveConflicts = false } = {}) {
   if (!facts) return ['not a git repository or git error'];
   const reasons = [];
   const out = (optOut || []).map(String);
@@ -730,7 +733,7 @@ export function mergeFloor(facts, ev, { optOut = [], conventionFiles = MERGE_DEF
   if (!facts.ok) return [facts.error === 'branch not found' ? 'branch not found' : /^not a git/.test(facts.error) ? 'not a git repository' : `git error: ${facts.error}`];
   if (facts.alreadyMerged) return [`${facts.branch} is already merged into ${facts.target}`];
   const outside = (facts.conflicts || []).filter((f) => !isConvention(f, conventionFiles));
-  if (outside.length) reasons.push(`conflicts outside convention: ${outside.join(', ')}`);
+  if (outside.length && !resolveConflicts) reasons.push(`conflicts outside convention: ${outside.join(', ')}`);
   if (ev?.state === 'red') reasons.push(`tests reported red: ${ev.quote}`);
   else if (ev?.state !== 'green' && !facts.docsOnly) reasons.push('no green test report on the branch');
   for (const s of facts.sensitive || []) if (!(approveInfra && APPROVABLE.has(s.why))) reasons.push(`touches ${SENS_TEXT[s.why] || 'a sensitive path'}: ${s.file}`);
