@@ -500,7 +500,7 @@ export function speedTimeHtml(u, tab, ui) {
     <div class="uv-lg-h"><span>calls &middot; out &middot; tok/s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))}` : ''}</b></div>
     ${rows || '<div class="uv-note dim">no measured call that day</div>'}
     ${left > 0 ? `<div class="uv-note dim">${left} other model${left === 1 ? '' : 's'} left out</div>` : ''}</div>`;
-  return `<section class="uv-sec"><h2>Token speed <span class="dim">avg tok/s per day &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
+  return `<section class="uv-sec"><h2>Token speed <span class="dim">tok/s &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
     ${legend}</section>`;
