@@ -39,11 +39,12 @@ test('fileBodyHtml marks a markdown-with-line body, never a code file body', () 
   assert.doesNotMatch(fileBodyHtml({ name: 'a.js', text: 'a\nb', size: 3 }, 1), /fv-mdcode/);
 });
 
-test('the file panel uses the session font family and the S / M / L text size (--tf)', () => {
+test('the file panel uses the session font family, size and background', () => {
   assert.match(rule('.fv-panel'), /font-family:\s*'JetBrains Mono',\s*monospace/, 'the terminal family, not the page fallback list');
+  assert.match(rule('.fv-panel'), /background:\s*var\(--bg-term\)/, 'the terminal background');
   assert.match(rule('.fv-code'), /font-family:\s*'JetBrains Mono',\s*monospace/);
-  assert.match(rule('.fv-code'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\)/, 'code text follows S / M / L');
-  assert.match(rule('.fv-md'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\s*\+\s*2px\)/, 'rendered markdown follows S / M / L');
+  assert.match(rule('.fv-code'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\)/, 'code text follows S / M / L exactly');
+  assert.match(rule('.fv-md'), /font-size:\s*calc\(var\(--tf,\s*12\)\s*\*\s*1px\)/, 'rendered markdown follows S / M / L exactly');
 });
 
 test('a full-screen file panel centres the markdown on a wider column', () => {
