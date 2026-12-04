@@ -3863,15 +3863,11 @@ function syncTitle() {
     els.appTitle.classList.remove('app-logo');
     return;
   }
-  // resources expanded: compact gold box-prompt logo (topbar has less space); collapsed: full label
-  if (document.body.classList.contains('res-hidden')) {
-    els.appTitle.classList.remove('app-logo');
-    els.appTitle.textContent = 'mycodebox';
-  } else {
-    els.appTitle.textContent = '';
-    els.appTitle.classList.add('app-logo');
-    els.appTitle.innerHTML = icon('logo', 20);
-  }
+  // the app's own icon (public/icon.svg, the one in the browser tab) is the logo: fixed at the top left,
+  // with the name beside it when the topbar has room (resources collapsed); nothing when they are expanded
+  els.appTitle.classList.add('app-logo');
+  els.appTitle.innerHTML = '<img class="brand" src="/icon.svg?v=2" width="24" height="24" alt="mycodebox">'
+    + (document.body.classList.contains('res-hidden') ? '<span class="brand-name">mycodebox</span>' : '');
 }
 function focusSession(name) {
   if (!name) return;

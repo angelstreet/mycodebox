@@ -104,7 +104,9 @@ button{ font-family:inherit; cursor:pointer; }
   flex:1; font-size:13px; font-weight:600; color:var(--ink);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
-.app-logo{ color:var(--accent); display:inline-flex; align-items:center; justify-content:center; }
+.app-logo{ color:var(--accent); display:inline-flex; align-items:center; gap:6px; }
+.brand{ width:24px; height:24px; display:block; flex-shrink:0; }
+.brand-name{ font-size:13px; font-weight:600; color:var(--ink); }
 .summary{ display:flex; gap:4px; flex-shrink:0; }
 .summary .chip{
   display:flex; align-items:center; gap:5px;
