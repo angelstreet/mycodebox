@@ -32,6 +32,7 @@
 import { join } from 'node:path';
 import { mkdir, stat, rename, appendFile, readFile, writeFile, open } from 'node:fs/promises';
 import { eventDoubt } from './doubt.js';
+import { decideEvent } from './manager-rules.js';
 import { isAdvisoryKind, MANAGER_ADVISORY_KINDS } from './advisory-kinds.js';
 
 export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
@@ -89,7 +90,7 @@ export function classifyKey(key) {
 //   annotate(event, cls) (optional): async, returns the `jev` value to put on the line (TASK-47 G10, wake-shadow.js) or
 //   undefined for none. It is awaited BEFORE the serialised append chain, so one slow call never blocks other events;
 //   it must answer within its own cap and never throw (a throw / reject is treated as "no annotation").
-export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, skip = null } = {}) {
+export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, skip = null, rulesShadow = false } = {}) {
   const fsp = fsMod || { mkdir, stat, rename, appendFile, readFile, writeFile };
   const file = join(stateDir, FILE_NAME);
   const oldFile = join(stateDir, FILE_NAME_OLD);
@@ -168,6 +169,8 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     // a session's question: the manager reads "in doubt: ask Opus" with the command (doubt.js); absent on owner-floor asks
     const ask = eventDoubt({ key: event.key, session: cls.session && !event.key.startsWith('mac:') ? cls.session : event.session || event.key.replace(/:[^:]+$/, ''), title: rec.title, body: String(event.body || '') });
     if (ask) rec.askOpus = ask;
+    // SHADOW (manager-rules.js): what the rules engine would answer from the line alone. Nothing acts on it; the field lets a replay compare it with the manager's real action.
+    if (rulesShadow) { try { const d = decideEvent(rec, {}); rec.rules = { route: d.route, ...(d.rule ? { rule: d.rule } : {}), ...(d.kind ? { kind: d.kind } : {}) }; } catch { /* shadow only */ } }
     return { rec, cls };
   }
   // Re-fired stops (a re-wrap, a restart) repeat the same session + kind + text minutes apart: skip them for 6 h.

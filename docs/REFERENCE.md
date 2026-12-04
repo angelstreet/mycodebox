@@ -696,6 +696,8 @@ section per day (annotated / skipped / errors, Jev wake vs not, needed vs not, a
 by kind, the same for the rule default). Switch: `manager.json` `wakeShadow` (default `true`), or
 `POST /api/manager {"wakeShadow": false}`.
 
+**Rules engine for the manager's events** (`manager-rules.js`, `manager-judgement.js`, shadow only): see [MANAGER-RULES.md](MANAGER-RULES.md).
+
 **Per-wake log.** The manager's Claude Code transcript is the only complete record of its wakes, so `manager-wakes.js`
 splits it into wakes (a wake starts at an owner prompt, a task-notification (Monitor event / expiry, background task,
 subagent done), a scheduled sweep or a cross-session message, and ends before the next) with trigger, tool counts,
