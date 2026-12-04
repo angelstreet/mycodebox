@@ -114,6 +114,12 @@ test('the panel shows the open questions the session asked in its own words', ()
   assert.deepEqual(v.questions.items[0].options.map((o) => o.rec), [false, false, true]);
 });
 
+test('the panel shows choices from a plain-word owner stop', () => {
+  const st = emptyState();
+  addLine(st, line('assistant', [{ type: 'text', text: 'Summary:\nYou decide: which changes to build: 1 cache repeats, 2 bound retries, 3 switch provider, 4 retrain.\nChoice 1: fix the current path.\nChoice 2: works for all models.\nVerification:\n1. Run ended.\nSTATUS: needs-owner: should I do 1, 2, 3, 4?' }]));
+  assert.deepEqual(panelView(st, []).questions.items.map((q) => q.n), ['1', '2', '3', '4']);
+});
+
 test('a turn that ends without questions moved on: the old ones are not open any more', () => {
   const st = emptyState();
   addLine(st, line('assistant', [{ type: 'text', text: QUESTIONS }]));
