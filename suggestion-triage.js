@@ -160,7 +160,7 @@ export function sessionMessage(decisions, { round = '', fresh = '' } = {}) {
   const yes = by('yes'), no = by('no'), owner = by('owner'), manager = by('manager');
   const row = (x) => `${x.n}. ${x.text.slice(0, 70)}${x.why ? ` (${x.why.slice(0, 80)})` : ''}`;
   return ['Your improvement suggestions were triaged by Opus for the owner (owner rule 2026-11-27), answered now:',
-    yes.length && `YES, build now: ${yes.map(row).join(' | ')}.`,
+    yes.length && `YES, ${fresh ? 'assigned to the fresh builder' : 'build now'}: ${yes.map(row).join(' | ')}.`,
     no.length && `NO, do not build: ${no.map(row).join(' | ')}.`,
     owner.length && `With the owner, NOT for you: ${owner.map((x) => `${x.n}. ${x.text.slice(0, 60)}${x.floor ? ` [${x.floor}]` : ''}`).join(' | ')}. Do not wait for them and do not ask again: they are recorded as open owner items.`,
     manager.length && `With the manager (a technical call), NOT for you: ${manager.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}. Do not wait for them and do not ask again.`,
