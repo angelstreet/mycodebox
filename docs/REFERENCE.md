@@ -4895,6 +4895,9 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
+  It is drawn as the terminal draws it (owner 2026-12-04, `promptBoxHtml`): an inset panel, the question beside its rule, the cursor
+  option in the selection blue, descriptions and key hints dim; terminal-wrapped prose is joined back. A pane-only transcript already
+  holds the box flat, so `cutPromptBox` removes that copy (blank lines matched loosely) and the styled panel takes its place.
 - The reader clipboard icon (`public/reader-copy.js`) opens three choices: latest reply, full session, or summary lines.
   Reply uses `/api/reply` independently of reader mode; full session fetches `/api/transcript/<s>` without a `max` limit when
   the menu opens, and refuses a partial result. It becomes available when loaded so the clipboard write remains in a user
