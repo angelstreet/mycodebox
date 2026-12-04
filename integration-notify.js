@@ -129,7 +129,7 @@ function approvalNext(n) {
   if (Array.isArray(n.destructiveMigrations) && n.destructiveMigrations.length) return `Only the owner approves a destructive migration, on the dashboard (Integration), for this commit only; --approved-by manager does not cover it. Do not request it again: once approved it is queued by itself. To merge without the owner, make the migration additive.`;
   const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}${deployFlag(n)}`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
-  return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
+  return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration). This is a decision, not a fix: end the turn with STATUS: needs-manager: <what the manager must approve>, and do not go looking for another fix for this branch.`;
 }
 const liveSince = (n) => `live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted)`;
 // the lane's "restart scheduled / pending" note is stale once the restart is seen: the live time takes its place on the first line

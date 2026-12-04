@@ -139,13 +139,17 @@ test('done-check (G): a proof without evidence is warned once; (F) wins on the s
   assert.deepEqual(d.doneButFailed, ['a']);
 });
 
-test('the STATUS table (docs/STATUS-TABLE.md, the seven words) is verbatim in AGENTS.md, the cbsession preamble, the MAC-HOOK snippet and REFERENCE', async () => {
+test('the STATUS table (docs/STATUS-TABLE.md) is verbatim in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the eight words and points at it', async () => {
   const { readFileSync } = await import('node:fs');
   const ROOT = join(import.meta.dirname, '..');
   const norm = (x) => x.replace(/\s+/g, ' ').trim();
   const table = norm(readFileSync(join(ROOT, 'docs/STATUS-TABLE.md'), 'utf8'));
   assert.match(table, /`running`/); assert.match(table, /`needs-manager`/);
-  for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(table), f);
+  for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(table), f);
+  // the sheet is the short form (owner 2026-12-04): the eight words and the pointer, not the whole table
+  const sheet = norm(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8'));
+  for (const w of ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed']) assert.match(sheet, new RegExp('`' + w + '`'), w);
+  assert.match(sheet, /docs\/STATUS-TABLE\.md/);
 });
 
 // harness-done-honest (2026-11-11): not-done phrases in a done line are refused with no AI and no goal needed
@@ -228,13 +232,18 @@ test('done-check (J): done while a lane request is open is told it is waiting (l
   assert.equal(live.sent.length, 1); assert.match(live.sent[0][1], /your STATUS says done, but the harness sees integration int-1a1cc7e0de12c0e88: that is waiting, not done/);
 });
 
-test('the goal-first / verification-last rule (docs/GOAL-RULE.md) is verbatim in AGENTS.md, the cbsession preamble, the MAC-HOOK snippet and REFERENCE', async () => {
+test('the goal-first / verification-last rule (docs/GOAL-RULE.md) is verbatim in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the short form and the pointer', async () => {
   const { readFileSync } = await import('node:fs');
   const ROOT = join(import.meta.dirname, '..');
   const norm = (x) => x.replace(/\s+/g, ' ').trim();
   const rule = norm(readFileSync(join(ROOT, 'docs/GOAL-RULE.md'), 'utf8'));
   assert.match(rule, /Time box/); assert.match(rule, /Verification:/);
-  for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(rule), f);
+  for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(rule), f);
+  // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole doc
+  const sheet = norm(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8'));
+  assert.match(sheet, /Goal first, verification last/);
+  assert.match(sheet, /Time box/); assert.match(sheet, /Verification:/); assert.match(sheet, /Done when:/);
+  assert.match(sheet, /docs\/GOAL-RULE\.md/);
 });
 
 // goal first, verification last: Verification block per stored Done-when line, time box (docs/GOAL-RULE.md)

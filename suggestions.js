@@ -480,6 +480,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     // the numbers the session showed in its latest list -> item numbers: a second round's "1. 2." are items 5 and 6 here (2026-11-26: "do 1 and 2" recorded nothing)
     if (Object.keys(shown).length) { const r = ensure(name); if (JSON.stringify(r.shown) !== JSON.stringify(shown)) { r.shown = shown; if (!added.length) save(); } }
     const r = rec(name);
+    if (r?.asked && listed.length && (later ?? sig !== r.asked.sig) && !r.replied) { r.replied = { at: now(), how: 'listed' }; save(); }
     // the last open items were reported built: nothing is left to answer
     if (marked && r && !added.length && !openOf(r).length && !r.clear && !r.items.some(unbuiltYes)) {
       r.clear = { at: now(), how: 'built' }; save(); resolved(name, 'built', { done: DONE_WORDS.has(ls.kind) });
@@ -504,6 +505,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     }
     if (missed.length) note({ session: name, missed, why: 'the accepted done has no passing Verification row for them' });
     r.asked = { at: now(), sig: textSig(text) };
+    delete r.replied;
     delete r.clear;
     seen.delete(name);
     note({ session: name, asked: true }); save();
@@ -533,7 +535,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   }
   // The Opus triage's verdicts (suggestion-triage.js, owner 2026-11-27): yes / no recorded as Opus's, 'owner' parks the item with the owner
   // (the session does not wait on it, it is never asked again). decisions: [{ n, decision, proposed, why, floor? }] -> as answer()
-  function triaged(name, decisions = []) {
+  function triaged(name, decisions = [], { delegated = false } = {}) {
     const r = rec(name);
     const open = new Map(openOf(r).map((i) => [i.n, i]));
     const answered = [];
@@ -548,7 +550,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     note({ session: name, answered: answered.map((i) => ({ n: i.n, answer: i.answer })), by: 'opus', via: 'triage' });
     const unbuilt = r.items.filter(unbuiltYes);
     const approved = answered.some((i) => i.answer === 'yes') ? unbuilt : [];
-    if (!openOf(r).length) { if (unbuilt.length) delete r.clear; else r.clear = { at: now(), how: 'triaged' }; }
+    if (!openOf(r).length) { if (unbuilt.length && !delegated) delete r.clear; else r.clear = { at: now(), how: delegated ? 'delegated' : 'triaged' }; }
     save();
     if (r.clear) resolved(name, 'triaged', { done: true });
     return { answered, open: openOf(r).length, approved };
@@ -651,7 +653,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const allAnswered = (name) => { const r = rec(name); return !!r?.items?.length && !openOf(r).length; };
   // a new round of work (approved suggestions): its done is asked again
   // lines: the item numbers that are Done-when lines of the new round: no longer missed
-  function newRound(name, lines = []) { const r = rec(name); if (r) { for (const i of r.items || []) if (lines.includes(i.n)) { delete i.missed; delete i.backlogTold; } delete r.clear; delete r.asked; delete r.missing; delete r.closeTold; seen.delete(name); save(); } }
+  function newRound(name, lines = []) { const r = rec(name); if (r) { for (const i of r.items || []) if (lines.includes(i.n)) { delete i.missed; delete i.backlogTold; } delete r.clear; delete r.asked; delete r.replied; delete r.missing; delete r.closeTold; seen.delete(name); save(); } }
   // true once per round: the done was accepted (the question was asked) and nothing is left to answer or build -> the session is really done
   function claimReadyToClose(name) { const r = rec(name); if (!r?.asked || !r.clear || r.closeTold) return false; r.closeTold = now(); save(); return true; }
   // a new session took the name: its predecessor's record is journalled and dropped
@@ -761,7 +763,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   }
 
   // the one nudge for a reply that answers neither way
-  function claimMissing(name, text) { const r = rec(name); if (!r?.asked || r.clear || openOf(r).length || r.missing || textSig(text) === r.asked.sig) return false; r.missing = now(); save(); return true; }
+  function claimMissing(name, text) { const r = rec(name); if (!r?.asked || r.clear || r.replied || openOf(r).length || r.missing || textSig(text) === r.asked.sig) return false; r.missing = now(); save(); return true; }
   // the claimed reminder was not typed (a draft, a message that just arrived): a later check may claim it again
   function releaseMissing(name) { const r = rec(name); if (r?.missing) { delete r.missing; save(); } }
 

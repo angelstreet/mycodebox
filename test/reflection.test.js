@@ -53,14 +53,14 @@ function rig({ parts = [], goal = GOAL, ...over } = {}) {
 }
 const reflections = (sent) => sent.filter(([, x]) => x.startsWith('Reflection ('));
 
-test('the question: leftovers and suggestions apart; any item ends needs-owner, workers too; only `no suggestions` stays done; fits the Mac answer', () => {
+test('the question: leftovers and suggestions apart; any item ends needs-owner, workers too; recorded suggestions stay answered after triage; fits the Mac answer', () => {
   const q = reflectionQuestion();
   assert.ok(q.length < 2000, `${q.length} characters`);
   assert.match(q, /\(a\) Leftovers of THIS task.*your done is then not final\. Fix them now/);
   assert.match(q, /\(b\) Improvement suggestions.*build NONE of them and file none/);
   for (const re of [/`Worth doing:`/, /`Smaller:`/, /`Recommendation: <which numbers and why>\. Should I do them\?`/]) assert.match(q, re);
   assert.match(q, /With ANY item, worth doing or smaller, end `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>\?`: An Opus triage answers your list within minutes \(yes = build, no = drop\); items it doubts or that only the owner may decide are parked with the owner and never hold you\. If the triage is off or fails, the OWNER answers yes or no per item, also when you are a worker \(not the manager, not a peer\)/);
-  assert.match(q, /`no suggestions`.*That is the only reply that leaves you done\.$/);
+  assert.match(q, /after triage says no work remains for you, repeat your done line without claiming `no suggestions`\.$/);
   assert.doesNotMatch(q, /needs-manager/);
 });
 
@@ -319,7 +319,7 @@ test('a list outside the reflection reply (above a done line) opens items: told 
   const tick = await dc.tick(); await dc.tick();
   assert.deepEqual(tick.goalCheck.suggestions, ['a']);
   assert.equal(r.sent.length, 1);
-  assert.match(r.sent[0][1], /you cannot be done, 3 improvement suggestion.*end `STATUS: needs-owner: improvement suggestions above.*Only the owner answers.*writing `no suggestions` now does not remove them/);
+  assert.match(r.sent[0][1], /you cannot be done, 3 improvement suggestion.*end `STATUS: needs-owner: improvement suggestions above.*Opus triages first.*only the owner answers.*Writing `no suggestions` now does not remove them/);
   const other = rig();
   other.turn('Suggestions:\n1. x\nSTATUS: running: job b1234567 — tests', 'b'); other.read('Suggestions:\n1. x\nSTATUS: running: job b1234567 — tests', 'b');
   assert.equal(other.hold('x', 'b'), null);
@@ -333,8 +333,41 @@ test('a reply that answers neither way is asked once more and stays not done', a
   r.turn(silent); r.read(silent); await r.dc.tick(); await r.dc.tick();
   r.turn('Really.\n' + VERIFIED); r.read('Really.\n' + VERIFIED); await r.dc.tick();
   assert.equal(r.sent.length, 2);
-  assert.match(r.sent[1][1], /your reply does not answer the reflection question, so you are not done/);
+  assert.match(r.sent[1][1], /no reflection reply was recorded for this round, so you are not done/);
   assert.deepEqual(r.hold(silent), { state: 'pending' });
+});
+
+test('a triaged list is a recorded reply: delegated work and parked items do not trigger a missing-reply nudge', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
+  r.turn(ANSWER); r.read(ANSWER);
+  assert.equal(r.ledger.get('a').replied.how, 'listed');
+  const result = r.ledger.triaged('a', [
+    { n: 1, decision: 'yes', why: 'approved' },
+    { n: 2, decision: 'no', why: 'not needed' },
+    { n: 3, decision: 'owner', why: 'owner-only' },
+  ], { delegated: true });
+  assert.deepEqual(result.approved.map((i) => i.n), [1]);
+  assert.equal(r.ledger.get('a').clear.how, 'delegated');
+  assert.equal(r.ledger.get('a').items[0].built, undefined, 'the builder still owns the approved work');
+  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
+  assert.equal(r.sent.length, 1, 'no invented no-suggestions reply or false nudge');
+  assert.equal(r.hold(VERIFIED), null);
+  const persisted = createSuggestions({ stateDir: r.dir });
+  assert.equal(persisted.get('a').replied.how, 'listed');
+  persisted.newRound('a', [1]);
+  persisted.asked('a', VERIFIED);
+  assert.equal(persisted.claimMissing('a', 'Still silent.\n' + VERIFIED), true, 'a new unanswered round still gets its reminder');
+});
+
+test('a triaged list with no approvals is answered without a no-suggestions claim', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
+  r.turn(ANSWER); r.read(ANSWER);
+  r.ledger.triaged('a', [1, 2, 3].map((n) => ({ n, decision: n === 3 ? 'owner' : 'no', why: 'triaged' })));
+  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.hold(VERIFIED), null);
 });
 
 test('the second reflection question is not used up when it cannot be typed: a later check sends it (suggestion 1)', async () => {
@@ -348,7 +381,7 @@ test('the second reflection question is not used up when it cannot be typed: a l
   assert.equal(r.sent.length, 1, 'held at the send');
   r.advance(MESSAGE_HOLD_MS); await r.dc.tick(); await r.dc.tick();
   assert.equal(r.sent.length, 2);
-  assert.match(r.sent[1][1], /your reply does not answer the reflection question/);
+  assert.match(r.sent[1][1], /no reflection reply was recorded for this round/);
 });
 
 test('the dashboard: open suggestions read as the owner\'s turn, a pending reflection question still reads done (not green), workers too', () => {
@@ -512,16 +545,22 @@ test('owner-typed: what the server typed (however short), peers, hooks and notic
   for (const t of ['yes 1, no 2', '<pasted_content id="1">no all</pasted_content id="1">']) assert.equal(isOwnerTyped(t, typed.of('a')), true, t);
 });
 
-test('one rule text: AGENTS.md, REFERENCE, the cbsession preamble and the MAC-HOOK snippet carry it, and no old rule against it is left', () => {
+test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet carry it, and no old rule against it is left; the sheet carries the short form', () => {
   const ROOT = join(import.meta.dirname, '..');
-  const RULE = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8').split('\n').find((l) => l.startsWith('- **Reflection after an accepted done**')).slice(2);
-  for (const re of [/is never done: any turn that lists one/, /the single line `no suggestions`, the only answer that leaves the session done/, /Only the owner answers, yes or no per item/, /workers too/]) assert.match(RULE, re);
+  const RULE = readFileSync(join(ROOT, 'docs/REFERENCE.md'), 'utf8').split('\n').find((l) => l.startsWith('**Reflection after an accepted done**'));
+  assert.ok(RULE, 'docs/REFERENCE.md holds the canonical reflection rule');
+  for (const re of [/awaiting its first verdict is never done: any turn that lists one/, /the single line `no suggestions` only when there truly were none/, /A recorded list answers the reflection/, /Opus triages first/, /workers too/]) assert.match(RULE, re);
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
-  for (const f of ['AGENTS.md', 'docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
+  for (const f of ['docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
     const text = norm(readFileSync(join(ROOT, f), 'utf8'));
-    assert.ok(text.includes(RULE), f);
+    assert.ok(text.includes(norm(RULE)), f);
     assert.doesNotMatch(text, /file (?:each|them)(?: improvement idea)? (?:as|with) (?:a )?`?found-bug[^.]*idea|ideas are done or explained|file each improvement idea/i, f);
   }
+  // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole canonical text
+  const sheet = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(sheet, /suggestions beyond the goal are not leftovers/);
+  assert.match(sheet, /STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>\?/);
+  assert.match(sheet, /Only write `no suggestions` if none were proposed; once a recorded list is triaged/);
 });
 
 test('ambiguousAnswer: "do the 4" of a list of 4 is asked back, clear replies are not', () => {

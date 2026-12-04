@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADVISORY_KINDS, MANAGER_ADVISORY_KINDS, isAdvisoryKind } from '../advisory-kinds.js';
+import { ADVISORY_KINDS, MANAGER_ADVISORY_KINDS, HEAVY_ADVISORY, isAdvisoryKind } from '../advisory-kinds.js';
 import { KIND, SUB_KIND, MGR_KIND, advisoryEvent } from '../context-advisory.js';
 import { createManagerEvents } from '../manager-events.js';
 import { tmp } from './helpers-tmp.js';
@@ -15,10 +15,11 @@ test('every kind context-advisory.js can build is in the shared list', () => {
   const kinds = [
     advisoryEvent({ kind: 'high-avg-context', id: 't', session: 's', value: 4e5, detail: 'd' }, 'owner', NOW),
     advisoryEvent({ kind: 'subagent-heavy', id: 't', session: 's', value: 1, detail: 'd' }, 'owner', NOW),
+    advisoryEvent({ kind: 'heavy-session', id: 't', session: 's', value: 1, detail: 'd' }, 'owner', NOW),
     advisoryEvent({ kind: 'high-avg-context', id: 't', session: 's', value: 4e5, detail: 'd' }, 'self', NOW),
   ].map((e) => e.key.split(':').pop());
   for (const k of kinds) assert.ok(ADVISORY_KINDS.includes(k), `${k} missing from advisory-kinds.js`);
-  assert.deepEqual([KIND, SUB_KIND, MGR_KIND].sort(), [...ADVISORY_KINDS].sort());
+  assert.deepEqual([KIND, SUB_KIND, MGR_KIND, HEAVY_ADVISORY].sort(), [...ADVISORY_KINDS].sort());
 });
 
 test('the wake filter regex (manager-event-filter.sh) names exactly the advisory kinds', () => {

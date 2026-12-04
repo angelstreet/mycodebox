@@ -70,7 +70,7 @@ test('escapes account labels and preserves unknown windows', () => {
 test('helpers remain stable', () => {
   assert.equal(esc('<a "x">'), '&lt;a &quot;x&quot;&gt;');
   assert.equal(usd(2.43), '$2.43');
-  assert.match(when(NOW), /^Thu 3 Dec 03:00$/);
+  assert.equal(when(NOW), `Thu 3 Dec ${String(new Date(NOW).getHours()).padStart(2, '0')}:00`);   // when() reads the host's timezone
   assert.equal(rel(NOW + 2 * 86400000 + 21 * 3600000, NOW), '2d 21h');
 });
 
@@ -80,6 +80,24 @@ test('keeps both tables expandable and omits helpers', () => {
   assert.match(html, /aria-expanded="false">Subscriptions/);
   assert.match(html, /aria-expanded="true">Pay as you go/);
   assert.doesNotMatch(html, /used per window|One table|means the plan/);
+});
+
+// Codex and MiniMax report a single plan with no per-account flag: a full window must turn their dot red, not leave
+// it grey (owner 2026-12-04: "the small dot on the left is grey for a full account instead of red").
+test('a full plan or account has the red status dot, a seat with headroom stays grey', () => {
+  const q = { plans: [
+    { plan: 'codex', label: 'Codex', windows: [{ name: '5h', usedPercent: 100 }, { name: 'week', usedPercent: 60 }] },
+    { plan: 'minimax', label: 'MiniMax', windows: [{ name: '5h', usedPercent: 100 }] },
+    { plan: 'opencode', label: 'OpenCode', windows: [{ name: '5h', usedPercent: 0 }, { name: 'week', usedPercent: 80 }] },
+    { plan: 'claude', accounts: [{ id: 'team2', label: 'Claude Team 2', active: false, windows: [{ name: 'week', usedPercent: 100 }] }] },
+  ] };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const body = html.split('<tbody>')[1] || '';   // the filter badges sit before it, so a provider name never matches them
+  const row = (name) => body.split('<tr>').find((s) => s.includes(`>${name}<`)) || '';
+  assert.match(row('Codex'), /class="qsdot out"[^>]*title="full"/);
+  assert.match(row('MiniMax'), /class="qsdot out"[^>]*title="full"/);
+  assert.doesNotMatch(row('OpenCode'), /qsdot (on|out)/);
+  assert.match(row('Claude Team 2'), /class="qsdot out"[^>]*title="full"/);
 });
 
  test('shows Claude account emails beneath subscription names', () => {
