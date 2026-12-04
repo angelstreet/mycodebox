@@ -181,8 +181,10 @@ test('speed chart, provider view: the five providers always show, each with its 
   const html = speedTimeHtml(u, 'today', { range: 14, dimSpeed: 'provider' });
   for (const l of ['Claude', 'Codex', 'MiniMax', 'OpenCode', 'OpenRouter']) assert.match(html, new RegExp(`<span>${l}</span>`), l);
   assert.doesNotMatch(html, /Other/);
-  assert.match(html, /claude-opus-5-5 <b>100<\/b>/, 'Claude lists its model with its speed');
-  assert.match(html, /opencode\/nemotron-3\.5-lightning-free <b>50<\/b>/, 'OpenCode lists nemotron');
+  assert.match(html, />opus-5-5 <b>100<\/b>/, 'Claude lists its model (short name) with its speed');
+  assert.match(html, />nemotron-3\.5-lightning-free <b>50<\/b>/, 'OpenCode lists nemotron without its path');
+  assert.match(html, /title="claude-opus-5-5 · 1 call"/, 'the full model name stays in the tooltip');
+  assert.doesNotMatch(html, /output tokens<\/span>/, 'the row holds no long words (owner 2026-12-04)');
   assert.equal((html.match(/no call/g) || []).length, 2, 'Codex and OpenRouter show with no call');
 });
 

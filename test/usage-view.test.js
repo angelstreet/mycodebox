@@ -220,7 +220,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
   // the legend under the chart carries the speed, and the helper note is gone (owner 2026-12-03: "i should see in
   // legend the speed not the volume" and "remove helper the average speed of the day ...")
-  assert.match(h, /tokens per \/s/);
+  assert.match(h, /calls &middot; out &middot; tok\/s/, "the short legend header (owner 2026-12-04)");
   assert.match(h, /uv-legend-num/);
   assert.doesNotMatch(h, /average speed of the day/);
   // an older tailer has no per-day speed: it says so instead of drawing nothing
