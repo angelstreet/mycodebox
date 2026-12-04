@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { guardCommand, sqlWrite, restartWithoutLease, hostConfigWithoutDevices, eventWaitBusy, managerBackground } from '../scripts/session-guard-hook.js';
+import { guardCommand, rawLedgerWrite, sqlWrite, restartWithoutLease, hostConfigWithoutDevices, eventWaitBusy, managerBackground } from '../scripts/session-guard-hook.js';
 import { tmp } from './helpers-tmp.js';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'session-guard-hook.js');
@@ -166,4 +166,14 @@ test('(b) real host names are vpt-* too; `ssh -p` / `user@` are read; text that 
   assert.equal(restartWithoutLease(`found-bug --title "deploy left vpt-kpi old on vpt-lab9" --reason "ssh vpt-lab9 sudo ${S} restart vpt-kpi fixes it"`, none), null, 'a bug report');
   assert.equal(restartWithoutLease(`curl -s -X POST http://127.0.0.1:7777/api/send/s -d '{"keys":"then ssh vpt-lab9 sudo ${S} restart vpt-host"}'`, none), null, 'a message');
   assert.equal(restartWithoutLease(`cat > fix.sh <<'EOF'\nssh vpt-lab9 sudo ${S} restart vpt-host\nEOF\nchmod +x fix.sh`, none), null, 'a script being written');
+});
+
+test('ledger-write: a raw append to manager-actions.jsonl is refused with the helper; reads and other files pass', () => {
+  assert.equal(rawLedgerWrite(`echo '2026-11-26T16:05:02Z manager restart' >> ~/.local/state/ghosty/manager-actions.jsonl`).rule, 'ledger-write');
+  assert.equal(rawLedgerWrite('echo "{}" | tee -a "$HOME/.local/state/ghosty/manager-actions.jsonl"').rule, 'ledger-write');
+  assert.match(guardCommand('printf x > /x/suggestions.jsonl').why, /manager-action-append/);
+  assert.equal(rawLedgerWrite("jq -c . ~/.local/state/ghosty/manager-actions.jsonl | tail -1"), null);
+  assert.equal(rawLedgerWrite("tail -5 manager-actions.jsonl > /tmp/x.txt"), null);
+  assert.equal(rawLedgerWrite("echo x >> /tmp/other.jsonl"), null);
+  assert.equal(guardCommand('echo x >> a/manager-actions.jsonl', { override: 'ledger-write' }), null);
 });
