@@ -10,6 +10,7 @@ import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
+import { approvalNextText } from '../integration-notify.js';
 
 const mk = (w, o = {}) => {
   const stateDir = o.stateDir || tmp('lane-state-');
@@ -972,4 +973,57 @@ test('AI approver: a manager available keeps the manager approval; mode off turn
     await lane.realertApprovals(); await lane.aiIdle();
     assert.equal(calls.length, 0);
   }
+});
+
+// owner 2026-12-04: "every agent change to an approvable path is read by the AI approver chain before it merges".
+test('AI review gate: an agent request touching merge-policy.js is read by the chain before it merges, approved for that SHA', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('mp', { 'merge-policy.js': '// a comment\n' });
+  const calls = [], items = [], journal = [];
+  let mainAtRead = null;
+  const chain = aiChain({ codex: { ok: true, text: PASS } }, calls).map((s) => ({ ...s, ask: async (p) => { mainAtRead ??= w.main(); return s.ask(p); } }));
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i), managerAvailable: () => true, ownerItem: () => assert.fail('no owner item on a pass'), journal: (j) => journal.push(j), aiApproverSteps: () => chain, log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'mp', session: 'agent1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex'], 'the chain runs in order and stops at the first pass');
+  assert.equal(mainAtRead, before, 'the chain read it before the merge');
+  assert.match(calls[0].prompt, /merge-policy\.js/); assert.match(calls[0].prompt, /a comment/, 'the reviewer reads the diff');
+  assert.notEqual(w.main(), before, 'the branch landed');
+  assert.equal(r.approvedBy, 'ai-review:codex');
+  assert.equal(r.approvedSha, r.branchSha);
+  const j = journal.filter((x) => x.kind === 'ai_approval');
+  assert.equal(j.length, 1); assert.equal(j[0].chosen, 'approve'); assert.equal(j[0].sha, r.branchSha); assert.equal(j[0].model, 'm-codex'); assert.equal(j[0].actor.model, 'm-codex');
+  const told = items.filter((i) => /^lane:(ai-approved|self-approved):/.test(String(i.key || '')));
+  assert.equal(told.length, 1, JSON.stringify(items.map((i) => i.key)));
+  assert.match(told[0].title, /merged after an AI review \(ai-review:codex, m-codex\)/);
+  assert.match(told[0].body, /merge-policy\.js/);
+});
+
+test('AI review gate: every reviewer refuses -> owner item with their reasons, nothing merged, the session waits', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('mp', { 'merge-policy.js': '// weaken\n' });
+  const calls = [], owner = [], journal = [];
+  const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops a check' } };
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'mp', session: 'agent1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval');
+  assert.equal(w.main(), before, 'nothing merged');
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex', 'minimax', 'opencode-deepseek']);
+  assert.equal(owner.length, 1);
+  assert.match(owner[0].title, /no AI reviewer passed/);
+  for (const why of [/opus.*flags: weakens-gate/, /codex.*no answer/, /opencode-deepseek/]) assert.match(owner[0].body, why);
+  assert.equal(journal.filter((x) => x.kind === 'ai_approval' && x.chosen === 'owner').length, 1);
+  assert.match(approvalNextText(r), /No AI reviewer passed this commit/);
+  assert.match(approvalNextText(r), /STATUS: waiting: approval of mp/);
+  // the hold chain does not read the same commit again, and no second owner item comes
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 4); assert.equal(owner.length, 1);
+  // the owner can still approve it from the dashboard
+  const out = await lane.ownerApprove(r.id, { sha: r.branchSha });
+  const m = await lane.wait(out.id, 30000);
+  assert.equal(m.state, 'merged', JSON.stringify(m));
+  assert.equal(calls.length, 4, 'an owner approval is not read again');
 });
