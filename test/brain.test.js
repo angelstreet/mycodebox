@@ -148,6 +148,16 @@ test('the live layer: a session links to the script it runs and to the checkout'
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a session is not linked to a script that merely shares part of its name', () => {
+  const dir = fixture();
+  try {
+    const b = buildBrain({ root: dir });
+    mergeSessions(b, [{ name: 'daily', agent: 'claude' }]);
+    // scripts/daily-checks.js starts with "daily" but the session does not run it
+    assert.ok(!b.links.some((l) => l.s === 'session:daily' && l.t === 'scripts/daily-checks.js'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a session whose name matches no script still shows up', () => {
   const dir = fixture();
   try {
