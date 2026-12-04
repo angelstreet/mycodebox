@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createClaudeAccounts, rateFile, scanClaudeLimit, accountsHealth } from '../claude-accounts.js';
-import { createClaudeRotation, RETRY_MS, START_MS, CONTINUE_MS } from '../claude-rotation.js';
+import { createClaudeRotation, RETRY_MS, START_MS, CONTINUE_MS, STUCK_MS } from '../claude-rotation.js';
 import { createParking } from '../parking.js';
 
 const NOW = Date.parse('2026-11-28T13:30:00Z');
@@ -160,4 +160,27 @@ test('a switch that keeps failing the same way is retried every time but announc
   r.clock.t += RETRY_MS + 1;
   assert.equal((await r.tick()).action, 'failed');
   assert.equal(r.notices.filter((n) => /switch failed/.test(n.title)).length, 1);
+});
+
+test('a swapped session that still shows the limit stop after STUCK_MS is swapped again, not left handled', async () => {
+  const e = await rig({ rates: { default: [0, 100], team1: [94, 99], team2: [52, 95] } });
+  assert.equal((await e.tick()).action, 'swap');
+  await e.timers[0].fn();
+  e.clock.t += START_MS;
+  assert.equal((await e.tick()).action, 'handled');
+  e.clock.t += STUCK_MS - START_MS;
+  assert.equal((await e.tick()).action, 'handled');
+  e.clock.t += CONTINUE_MS + 1;
+  const again = await e.tick({}, { claudeAccount: 'team2' });
+  assert.notEqual(again.action, 'handled');   // a new episode: every account is used up in this rig, so it waits
+});
+
+test('a stop whose reset passed drops a stale mark once so the session resumes', async () => {
+  const e = await rig({ ids: ['default'], rates: { default: [100, 20, NOW + 60e3] } });
+  assert.equal((await e.tick({ lines: ['5-hour limit reached'] })).action, 'no-account');
+  const stale = e.m.config().marks.default;
+  assert.ok(stale);
+  e.m.config().marks.default.until = NOW + 86400e3;   // a mark that outlives the stop's own reset
+  assert.equal(await e.m.clearMark('default'), true);
+  assert.equal(await e.m.clearMark('default'), false);
 });

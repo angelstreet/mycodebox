@@ -261,6 +261,18 @@ test('trending: 7 days against the 7 before, and it refuses to invent a split', 
   assert.match(trendHtml(usage({ perDayModel: null })), /tailer/);
 });
 
+test('quota: a full plan gets a red dot, a plan with headroom keeps the agent colour', () => {
+  const q = { plans: [
+    { plan: 'codex', label: 'Codex', windows: [{ name: '5h', usedPercent: 100 }] },
+    { plan: 'minimax', label: 'MiniMax', windows: [{ name: '5h', usedPercent: 40 }] },
+    { plan: 'claude', label: 'Claude', accounts: [{ id: 'a', windows: [{ name: 'week', usedPercent: 100 }] }, { id: 'b', windows: [{ name: 'week', usedPercent: 10 }] }] },
+  ] };
+  const h = quotaHtml(q, null);
+  assert.match(h, /<i class="adot codex full" role="img" aria-label="full" title="full">/);
+  assert.match(h, /<i class="adot minimax"><\/i>/);
+  assert.match(h, /<i class="adot claude"><\/i>/, 'one full seat leaves the plan usable');
+});
+
 test('quota: a plan per agent with the window, the percentage and the reset', () => {
   const reset = Math.floor((NOW + 3600000) / 1000);
   const q = { plans: [{ plan: 'claude', label: 'Claude Max', windows: [{ name: 'week', usedPercent: 88, resetsAt: reset }] }, { plan: 'codex', error: 'login expired' }] };

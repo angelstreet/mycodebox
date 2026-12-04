@@ -25,7 +25,8 @@
 //   manager-agent:<tag|title>                    → skipped (the agent's own POST /api/alert)
 //   anything else                                → kind = 'other'
 //
-// Rotation: when the file would exceed maxBytes (default 5 MB), it is renamed to manager-events.jsonl.1
+// Rotation: when the file would exceed maxBytes (default 8 MB: 5 MB held only 5.6 days, and the weekly rules evaluation needs 7;
+// at ~0.9 MB a day .1 now holds about 9 days), it is renamed to manager-events.jsonl.1
 // (overwriting the old one) before the new line is appended. We check (current size + line length) so the
 // new line never lands in a file that is about to be moved.
 
@@ -35,7 +36,7 @@ import { eventDoubt } from './doubt.js';
 import { decideEvent } from './manager-rules.js';
 import { isAdvisoryKind, MANAGER_ADVISORY_KINDS } from './advisory-kinds.js';
 
-export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
+export const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 export const FILE_NAME = 'manager-events.jsonl';
 export const DEDUPE_MS = 6 * 3600 * 1000;   // the same stop re-fired inside this window is not appended again
 export const FILE_NAME_OLD = 'manager-events.jsonl.1';

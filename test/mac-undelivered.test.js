@@ -8,7 +8,7 @@ import { undeliveredRowsHtml } from '../public/parked-view.js';
 
 const TURN = ['Leftovers: none', '', 'Suggestions:', 'Worth doing:', '1. add a unit test for two catch-ups at once (the race was only covered by hand)',
   '2. log every refused lease claim with the name of its holder', '3. rename journal rows to shorter words',
-  'Recommendation: 1. Should I do them?', '', 'STATUS: needs-owner: improvement suggestions above, nothing built - should I do 1?'].join('\n');
+  'Recommendation: 1 2 3. Should I do them?', '', 'STATUS: needs-owner: improvement suggestions above, nothing built - should I do 1 2 3?'].join('\n');
 const MAC = 'mac:demo-abc123';
 function make(name = MAC) {
   const dir = tmp('macund-');

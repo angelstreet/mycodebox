@@ -6,7 +6,8 @@
 export const CONTEXT_ADVISORY = 'context-advisory';
 export const SUBAGENT_ADVISORY = 'subagent-advisory';
 export const MANAGER_RESTART_ADVISORY = 'manager-restart-advisory';
-export const ADVISORY_KINDS = Object.freeze([CONTEXT_ADVISORY, SUBAGENT_ADVISORY, MANAGER_RESTART_ADVISORY]);
+export const HEAVY_ADVISORY = 'heavy-advisory';   // warn-only: a task session crossed the 24 h volume or context line
+export const ADVISORY_KINDS = Object.freeze([CONTEXT_ADVISORY, SUBAGENT_ADVISORY, MANAGER_RESTART_ADVISORY, HEAVY_ADVISORY]);
 // Advisories ABOUT the manager session itself: meant for it, so the "drop events about manager sessions" rule must not drop them.
 export const MANAGER_ADVISORY_KINDS = Object.freeze([MANAGER_RESTART_ADVISORY]);
 export const isAdvisoryKind = (k) => ADVISORY_KINDS.includes(k);

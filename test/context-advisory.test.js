@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createContextAdvisory, advisoryEvent, dueFindings, COOLDOWN_MS } from '../context-advisory.js';
+import { createContextAdvisory, advisoryEvent, dueFindings, pruneSent, sentKey, isAdvisoryFinding, FINDING_KINDS, COOLDOWN_MS } from '../context-advisory.js';
 import { createManagerEvents } from '../manager-events.js';
 import { buildWaste } from '../usage/waste.js';
 
@@ -125,4 +125,31 @@ test('a session with both findings (one shared trace id) gets both advisories, a
   const mk = () => createContextAdvisory({ stateDir: dir, getSummary: async () => ({ waste }), record: (e) => me.record(e), startedBy: () => 'owner', now: () => NOW });
   assert.equal(await mk().tick(), 2);
   assert.equal(await mk().tick(), 0);
+});
+
+test('heavy-session finding becomes a warn-only heavy-advisory event, once per cooldown', async () => {
+  const f = { kind: 'heavy-session', id: 'th', session: 'w9', value: 3e8, lastCtx: 6e5, detail: '300M context tokens in 24 h (line 200M) over 50 calls', cost: 9 };
+  const e = advisoryEvent(f, 'owner');
+  assert.equal(e.key, 'w9:heavy-advisory');
+  assert.equal(e.priority, 'low');
+  assert.match(e.body, /^Warning only, nothing is changed/);
+  assert.equal(e.advisory.lastContext, 6e5);
+  assert.deepEqual(dueFindings([f, f], {}, NOW).map((x) => x.id), ['th']);
+  assert.deepEqual(dueFindings([f], { 'heavy-session:th': NOW - 1000 }, NOW), []);
+  const sentEvents = [];
+  const ca = createContextAdvisory({ stateDir: tmp('heavy-adv-'), getSummary: async () => ({ waste: { findings: [f] } }), record: async (x) => { sentEvents.push(x); }, now: () => NOW });
+  assert.equal(await ca.tick(), 1);
+  assert.equal(await ca.tick(), 0);
+  assert.equal(sentEvents[0].key, 'w9:heavy-advisory');
+});
+
+test('one shared key + cleanup for every finding kind: pruneSent drops stale and non-finite entries of all three kinds', () => {
+  assert.deepEqual([...FINDING_KINDS], ['high-avg-context', 'subagent-heavy', 'heavy-session']);
+  for (const kind of FINDING_KINDS) assert.ok(isAdvisoryFinding({ kind }));
+  assert.ok(!isAdvisoryFinding({ kind: 'cache-churn' }) && !isAdvisoryFinding(null));
+  const keys = FINDING_KINDS.map((kind) => sentKey({ kind, id: 'T1' }));
+  assert.equal(new Set(keys).size, 3, 'three kinds, three distinct keys for one trace');
+  const sent = { [keys[0]]: NOW, [keys[1]]: NOW - 5 * COOLDOWN_MS, [keys[2]]: NOW - 5 * COOLDOWN_MS, bad: 'x', fresh: NOW - COOLDOWN_MS };
+  assert.equal(pruneSent(sent, NOW), 3);
+  assert.deepEqual(Object.keys(sent).sort(), [keys[0], 'fresh'].sort());
 });

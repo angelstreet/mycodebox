@@ -134,6 +134,7 @@ export function closingReviewMessage({ bugsMissing = false } = {}) {
     + '(2) Leftovers: finish each one now; a filed bug of your task is still a leftover until fixed. One that another live session has claimed is theirs: name it in `bugs: reported <id>`. A bug unrelated to your task is filed with `found-bug --title ... --blocking no`. ' + DECIDED_RULE + ' '
     + '(3) Suggestions for improvement (beyond the goal) are not leftovers: build and file none now; you are asked for them once your done is accepted. '
     + '(4) List what you did NOT verify. '
+    + '(5) One rewrite answers every later check (owner 2026-12-04: one combined checklist, not five round trips): the same reply also carries the `Summary:` block and, above the STATUS line, a `Verification:` block with one `pass | fail | not checked` row per `Done when` line, same numbers, each with its evidence; with all rows `pass` the goal question is not asked again. '
     + 'With anything still open or unverified the status is not done. Else end with `STATUS: done — <what> · closing review: docs <updated list|none needed> · leftovers none · unverified none'
     + (bugsMissing ? ' · bugs: none | fixed <what> | reported <id>`.' : '` (keep the bugs: field).');
 }

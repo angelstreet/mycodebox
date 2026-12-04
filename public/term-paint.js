@@ -6,6 +6,23 @@
 //   planPaint(prev, next, rows) -> { mode: 'skip' } | { mode: 'inplace', data } | { mode: 'full' }
 // prev / next: the text as it was / will be written (after closeBgAtNewlines, no trailing newlines); prev null = nothing painted yet.
 const SGR_RE = /\x1b\[[0-9;:]*m/g;
+const RUNNING_LINE = /^Running .+ · \d+s\s*$/;
+const unstyled = (line) => line.replace(SGR_RE, '').trim();
+
+// A fullscreen app may briefly erase its running-command row between redraws. Keep that row only while every other row is identical;
+// a new tool, reply, or turn replaces it immediately, and a genuinely finished command clears after a short grace period.
+export function holdRunningLine(previous, next, elapsedMs, rows = 24) {
+  if (!previous || elapsedMs > 5000) return next;
+  const before = previous.split('\n'), after = next.split('\n');
+  if (before.length !== after.length) return next;
+  const i = before.findLastIndex((line) => RUNNING_LINE.test(unstyled(line)));
+  if (i < before.length - rows || i < 0 || unstyled(after[i])) return next;
+  // A context footer can tick independently; the conversation and the next rows must not have changed.
+  const footer = (line) => /\bcontext\s+\d/.test(unstyled(line));
+  if (before.some((line, at) => at !== i && line !== after[at] && !(at >= before.length - 2 && footer(line) && footer(after[at])))) return next;
+  after[i] = before[i];
+  return after.join('\n');
+}
 
 export function planPaint(prev, next, rows) {
   if (prev == null || !(rows >= 2)) return { mode: 'full' };

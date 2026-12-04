@@ -569,11 +569,15 @@ function suggestionOf(stall, buttons, ai, topicForbidden) {
 
 export function deriveButtons({ state, stall, triage, suggestions = null, ownerAsk = '' }) {
   // Open improvement suggestions (status.suggestions): the two answers say what they approve. A generic "Yes, continue" would approve them all unsaid.
-  if (suggestions?.state === 'open' && state !== 'working') {
-    const n = suggestions.open, list = (suggestions.items || []).map((i) => `${i.n}. ${trunc(i.text, 70)}`).join(' · ');
+  // The ones the triage parked with the owner are named one by one, so an item the owner was never shown is never approved by a tap.
+  if ((suggestions?.state === 'open' || suggestions?.state === 'parked') && state !== 'working') {
+    const items = suggestions.items || [];
+    const parked = suggestions.state === 'parked';
+    const n = parked ? items.length : suggestions.open, list = items.map((i) => `${i.n}. ${trunc(i.text, 70)}`).join(' · ');
+    const keys = items.map((i) => i.n).join(' ');
     return { kind: 'yesno', buttons: [
-      { id: 'yes', label: `Yes to all ${n}`, text: 'yes all', primary: true, ...(list ? { desc: list } : {}) },
-      { id: 'no', label: `No to all ${n}`, text: 'no all' },
+      { id: 'yes', label: `Yes to all ${n}`, text: parked && keys ? `yes ${keys}` : 'yes all', primary: true, ...(list ? { desc: list } : {}) },
+      { id: 'no', label: `No to all ${n}`, text: parked && keys ? `no ${keys}` : 'no all' },
       { id: 'reply', label: '✎ yes / no per item…', reply: true },
     ], esc: false, keys: RAW_KEYS, suggestion: null };
   }

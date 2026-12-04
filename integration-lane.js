@@ -639,6 +639,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
+  // Hold expiry (owner 2026-12-04): () => boolean|Promise<boolean>, false when no manager can answer an approval ask now (paused,
+  // no live session). Unwired = a manager is assumed available, so nothing expires. `ownerItem` tells the owner (dashboard + push).
+  managerAvailable = null, ownerItem = null, holdExpireMs = 30 * 60e3,   // number or () => number (manager.json holdExpireMinutes)
   sandboxBin = 'bwrap',
   testAfterDelayMs = 15_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy): 60 s cost every
   // request 60 s of pure waiting (2026-12-03: the run itself is minutes; the burst is already formed by the batch merge)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
@@ -739,11 +742,23 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // (its author re-requested). The approval it carried (a manager's or the owner's, bound to its commit) goes with it: the lane
   // checks it against the branch tip as for any request (approvalStale).
   const redSince = (r) => Date.parse(r.mainRed?.since || r.mainRed?.at || r.endedAt || '') || 0;
-  function retryMainRed(repo, tip) {
+  const retrying = new Set();
+  async function retryMainRed(repo, tip) {
     for (const r of [...reqs.values()]) {
       if (r.repo !== repo || r.state !== 'returned' || r.outcome !== 'main_red' || r.retriedAs || !r.mainRed || !tip || r.mainRed.targetSha === tip) continue;
       if ([...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
       if (now() - redSince(r) > MAIN_RED_MAX_MS) continue;   // stopMainRed tells the session
+      if (retrying.has(r.id)) continue;
+      // A branch that is already in the target is not queued again (owner 2026-12-04: the lane queued a fully merged branch twice and each
+      // time the session had to answer a no-op notice).
+      const c0 = repoCfg(r.repo);
+      if (c0 && r.branchSha) {
+        retrying.add(r.id);
+        try {
+          if ((await G(r, c0, ['merge-base', '--is-ancestor', r.branchSha, tip])).code === 0) { r.retriedAs = 'already-in-target'; persist(r); log('main red: not queued again, already in the target', r.id); continue; }
+        } catch (e) { log('main red ancestor check failed', r.id, e?.message); } finally { retrying.delete(r.id); }
+        if (r.retriedAs || [...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
+      }
       const n = (r.mainRedRetry || 0) + 1;
       try {
         const again = `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n})`;
@@ -793,7 +808,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => { retryMainRed(r.repo, r.sha || r.mergeSha).catch((e) => log('main red retry', e?.message)); closeSuperseded(r).catch((e) => log('close superseded', r.id, e?.message)); }); };   // the target moved: queued ones may conflict now; earlier returns of the branch may be in it
   // suggestion 11 (2026-12-03): an earlier request of the same branch, returned (for an approval, a red test...), whose commit is
   // now in the target through this merge is closed by the lane: cancelled, outcome `superseded`, with the merge that carried it.
   // It said "needs manager approval" for code already live, and a session read that and asked the manager for nothing.
@@ -839,6 +854,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const l = live.get(r.id); if (l && r.state === 'running') o.live = { ...l };
     if (r.state === 'queued') o.position = ahead(r) + 1;
     if (awaitsApproval(r)) o.ownerApprovable = true;
+    if (r.ownerEscalated && awaitsApproval(r)) o.needsOwner = true;
     return o;
   }
   // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
@@ -909,7 +925,22 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const t = now();
     const asked = Date.parse(r.askedAt) || 0;
     const n = r.realert?.n || 0;
-    if (!asked || t - asked > REALERT_WITHIN_MS || n >= REALERT_MAX) return;
+    if (!asked || t - asked > REALERT_WITHIN_MS) return;
+    // a hold nobody can approve must not wait forever: past holdExpireMs with the manager paused or gone it becomes the owner's
+    if (t - asked >= (Number(typeof holdExpireMs === 'function' ? holdExpireMs() : holdExpireMs) || 30 * 60e3) && managerAvailable && !r.ownerEscalated && await Promise.resolve(managerAvailable()).then((v) => v === false, () => false)) {
+      const stop = await realertStop(r).catch(() => undefined);
+      if (stop === undefined || !unanswered(r)) return;
+      if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return; }
+      const mins = Math.round((t - asked) / 60e3);
+      r.ownerEscalated = { at: iso(), mins, sha: r.branchSha }; r.realert = { ...(r.realert || { n: 0 }), stop: 'expired to owner', at: iso() };
+      persist(r); log(`approval hold ${r.id} expired to the owner after ${mins} min: no manager available`);
+      try { ownerItem?.({ key: `lane:approval-expired:${r.id}`, title: `${r.repo}: ${r.branch} needs you: no manager can approve it (${mins} min)`,
+        body: `${String(r.reason || '').slice(0, 300)}. Held ${mins} min at commit ${r.branchSha.slice(0, 12)} and the manager is paused or not running. Read the diff and approve it on the integration dashboard, or tell the session why not.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      emit(r, { kind: 'owner_needed', final: false, reason: 'approval hold expired: no manager available' });
+      return;
+    }
+    if (n >= REALERT_MAX) return;
     if (t - (n ? Date.parse(r.realert.at) || 0 : asked) < (n ? REALERT_EVERY_MS : REALERT_FIRST_MS)) return;
     const stop = await realertStop(r).catch(() => undefined);
     if (stop === undefined || !unanswered(r)) return;
@@ -2313,7 +2344,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const c = repoCfg(repo);
       if (!c) continue;
       const tip = await remoteTip(open.find((r) => r.repo === repo), c).catch(() => null);
-      if (tip) retryMainRed(repo, tip);
+      if (tip) await retryMainRed(repo, tip).catch((e) => log("main red retry", e?.message));
     }
   }
   // The chain ran out of time with main still red: the return is restated so its session is woken with what to do now.
@@ -3724,6 +3755,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const tips = await remoteTips(o, c);
       if (!tips) throw coded('E_STATE', 'the branch tip cannot be read from the remote: nothing was approved, try again');
       if (tips.branch !== sha) throw coded('E_STATE', `approval void: ${o.branch} moved to ${tips.branch.slice(0, 12)} since it was held at ${sha.slice(0, 12)}; it needs a new request`);
+      if (tips.target && (await G(o, c, ['merge-base', '--is-ancestor', sha, tips.target])).code === 0) throw coded('E_STATE', `${o.branch} at ${sha.slice(0, 12)} is already in ${c.target}: nothing to approve or queue`);
       held();   // again, with no await up to the enqueue: a second tap or a new request may have arrived
       const out = this.enqueue({ repo: o.repo, branch: o.branch, session: o.session, claimant: null, forSession: o.forSession, external: o.origin === 'external' ? o.externalLabel : null,
         worktree: o.worktree, deploy: o.deployExplicit ? o.deployScope : null, note: o.note, task: o.task, sha, by: 'owner' }, { sha, request: o.id, identity });
