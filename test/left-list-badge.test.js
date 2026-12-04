@@ -46,6 +46,8 @@ test('the badge colour follows the model, not the CLI (owner 2026-12-03: MiniMax
   assert.equal(modelProvider('gpt-6.1-sol'), 'codex');
   assert.equal(modelProvider('Opus 5.5'), 'claude');
   assert.equal(modelProvider('Sonnet 5.5'), 'claude');
+  assert.equal(modelProvider('opencode-go/deepseek-v4.1-flash'), 'opencode', 'the OpenCode Go seat is green, not the Claude orange (owner 2026-12-04)');
+  assert.equal(modelProvider('opencode/deepseek-v4.1-flash-free'), 'opencode');
   assert.equal(modelProvider('openrouter/deepseek/deepseek-v4.1-flash'), '', 'a model we do not know keeps the CLI colour');
   assert.equal(modelProvider('home/someone'), '', 'a path is not a model');
 });
