@@ -132,6 +132,8 @@ export function listBadgeLabel(model, agentLabel, max = 12) {
 
 // The provider a model belongs to, for the colour code of a badge. It follows the model, not the CLI: with the unified
 // seats a MiniMax model runs on the Claude CLI and wore the Claude orange (owner 2026-12-03: "minimax should be purple").
+// The same for a DeepSeek session on the OpenCode Go seat: it runs on the Claude CLI and wore the orange, so its id
+// names the provider and it wears the OpenCode green (owner 2026-12-04: "opencode badge deepseek should be green").
 // '' when the model names no provider we know, so the CLI keeps its colour.
 export function modelProvider(model) {
   const m = String(model || '').trim().toLowerCase();
@@ -139,7 +141,7 @@ export function modelProvider(model) {
   if (/minimax|(^|\/)m\d/.test(m)) return 'minimax';
   if (/^(claude|opus|sonnet|haiku|fable)/.test(m)) return 'claude';
   if (/^(gpt|codex|o\d)/.test(m)) return 'codex';
-  if (/^opencode\//.test(m)) return 'opencode';
+  if (/^opencode(-go)?\//.test(m)) return 'opencode';
   return '';
 }
 
