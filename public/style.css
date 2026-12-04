@@ -3019,7 +3019,6 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-sec h2 .dim{ font-weight:400; letter-spacing:0; text-transform:none; }
 .uv-sec.collapsed .uv-sec-body{ display:none; }
 .uv-note{ font-size:11px; color:var(--ink-3); padding:4px 2px; }
-.uv-stale{ color:var(--warn, #d9a441); border-left:2px solid var(--warn, #d9a441); padding-left:8px; margin:4px 0; }
 
 /* quality */
 .uv-quality{ display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; align-items:stretch; margin-bottom:8px; }

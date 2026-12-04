@@ -113,8 +113,26 @@ test('projects: a share bar per project that adds up to the shown total', () => 
 test('providers: rolls up per-model usage by provider', () => {
   const h = providersHtml(usage(), 'today', [], ui());
   assert.match(h, /Per Providers/);
-  assert.match(h, /Anthropic/);
+  assert.match(h, /Claude/);
   assert.match(h, /40.0M/);
+});
+
+test('the providers are the APIs that served the calls: MiniMax, OpenRouter and Codex, never the CLI names', () => {
+  // mycodebox runs unified Claude Code seats: one seat serves several providers at once, so the seat
+  // (the CLI) is not the provider. The model name says which API served the call (owner 2026-12-04).
+  const perModel = {
+    'claude-opus-5-5': { agent: 'claude', total: 40000000, cost: 4.2, input: 500, output: 80000, cache_read: 39000000, cache_creation: 290000 },
+    'MiniMax-M3': { agent: 'claude', total: 2500000000, cost: null, input: 10, output: 20, cache_read: 0, cache_creation: 0, unpriced: 2 },
+    'openrouter/deepseek/deepseek-v4.1-flash': { agent: 'opencode', total: 455000000, cost: null, input: 10, output: 20, cache_read: 0, cache_creation: 0, unpriced: 2 },
+    'gpt-6.1-sol': { agent: 'codex', total: 424000000, cost: 3, input: 10, output: 20, cache_read: 0, cache_creation: 0 },
+  };
+  const h = providersHtml({ today: { perModel } }, 'today', [], ui());
+  assert.match(h, /<b>MiniMax<\/b><span class="dim">1 model<\/span>/, 'MiniMax on a Claude Code seat is MiniMax');
+  assert.match(h, /<b>OpenRouter<\/b><span class="dim">1 model<\/span>/);
+  assert.match(h, /<b>Codex<\/b><span class="dim">1 model<\/span>/);
+  assert.match(h, /<b>Claude<\/b><span class="dim">1 model<\/span>/, 'Claude keeps its own model only');
+  assert.doesNotMatch(h, /Anthropic/, 'the seat is not the provider');
+  assert.doesNotMatch(h, /Manager/, 'the manager is not a provider');
 });
 
 test('sections are collapsible and remember open state', () => {
@@ -182,11 +200,11 @@ test('every bar of a day has its own height: the series read side by side, not o
 test('the provider split rolls the models up; the model split keeps them apart', () => {
   const u = usage({ perDayModel: { [day(0)]: { 'claude-opus-5': { total: 40000000 }, 'gpt-5': { total: 10000000 } } } });
   const prov = volumeHtml(u, '14d', ui({ dim: 'provider' }), []);
-  assert.match(prov, /Anthropic/); assert.match(prov, /OpenAI/);
+  assert.match(prov, /Claude/); assert.match(prov, /Codex/);
   assert.doesNotMatch(prov, /gpt-5/, 'the model name is not the series of the provider split');
   const model = volumeHtml(u, '14d', ui({ dim: 'model' }), []);
   assert.match(model, /claude-opus-5/); assert.match(model, /gpt-5/);
-  assert.doesNotMatch(model, /Anthropic/, 'the provider split is not mixed into the model split');
+  assert.doesNotMatch(model, />Codex</, 'the provider split is not mixed into the model split');
 });
 
 test('output speed: the average tok/s of every day, per provider or model', () => {
@@ -297,8 +315,8 @@ test('an active filter narrows the tiles, not only the session list', () => {
 test('an agent filter narrows the providers section to that provider', () => {
   const rows = [row({ agent: 'codex', models: ['gpt-5'] })];
   const h = providersHtml(usage(), 'today', rows, ui({ f: { agent: 'codex', project: '', q: '' } }));
-  assert.match(h, /OpenAI/);
-  assert.doesNotMatch(h, /Anthropic/, 'a non-selected provider is gone');
+  assert.match(h, /Codex/);
+  assert.doesNotMatch(h, /Claude/, 'a non-selected provider is gone');
 });
 
 test('an agent filter narrows the quota section and hides the manager-wide Jev row', () => {
@@ -374,7 +392,7 @@ test('loadFeeds: no usage summary still marks the page loaded', async () => {
 
 test('the Tokens tab: the two charts side by side, the badges on one line', () => {
   const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
-    [day(0)]: { overall: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 }, byAgent: { claude: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 } } },
+    [day(0)]: { overall: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 }, byAgent: { claude: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 } }, byModel: { 'claude-opus-5': { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 } } },
   } } });
   const h = pageHtml({ usage: u, tab: '14d', ui: ui({ view: 'time', dim: 'provider' }), rows: [row()], live: () => false });
   assert.match(h, /uv-cols/, 'the two sections sit in columns');
@@ -386,6 +404,16 @@ test('the Tokens tab: the two charts side by side, the badges on one line', () =
   assert.doesNotMatch(h, /<span class="grow"><\/span><button class="uv-chip" data-range/);
   // the two charts stand at the same height: neither section carries a row of its own before the chart
   assert.doesNotMatch(h, /uv-note-chart/, 'no helper note pushes one chart down');
+});
+
+test('the page carries no "older usage code" note and no seat name as a provider', () => {
+  // owner 2026-12-04: "remove that sentence ... These numbers come from older usage code" and the providers
+  // must be MiniMax / OpenRouter / Codex, not Anthropic / OpenCode / Manager
+  const h = pageHtml({ usage: usage({ writer: { behind: true, startedAt: '2026-11-28T08:45:00Z' } }), tab: 'today', ui: ui(), rows: [row()], live: () => false });
+  assert.doesNotMatch(h, /older usage code/);
+  assert.doesNotMatch(h, /has not restarted/);
+  assert.doesNotMatch(h, /Anthropic/);
+  assert.doesNotMatch(h, />Manager</);
 });
 
 test('the page keeps the usage payload: it paints what it has and asks the server conditionally', async () => {
