@@ -1190,12 +1190,11 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
   }
   .card-pane .cell.zen .b > *{ margin-top:0; }   /* the hint sits above the terminal, no extra gap */
 }
-/* Card list/grid header simplification (chat-raised 2026-10-08, ~1h before the focused
-   card rule below): on a phone the card row is one line. Hide everything that isn't
-   load-bearing — agent (who), name (what), status (state), move (reorder), open
-   (fullscreen). Drop priority, rename pencil, project, MD, position, send-target arrow,
-   paused pill, pause button, and reader toggle. Mobile card row becomes:
-   [agent] name [status] move ←↑↓→ [open]. */
+/* Card list/grid header simplification (chat-raised 2026-10-08; owner 2026-12-05): on a phone
+   the card header is one line and there is no room for buttons. Hide everything but the
+   name, the state badge and (on the focused card) the reader / terminal toggle.
+   Drop priority, rename pencil, project, MD, position, send-target arrow, paused pill,
+   pause button, rotate, lock, text size and the fullscreen button. */
 @media (max-width: 720px){
   .cell .h .pr,
   .cell .h .nm .rn,
@@ -1205,12 +1204,15 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
   .cell .h .tgt,
   .cell .h .pp,
   .cell .h .pz,
+  .cell .h .rot,
+  .cell .h .fsz,
+  .cell .h .open,
   .cell .h .rd{ display:none; }
   /* Chat-raised 2026-10-21 (chat 1792615165829-f41fbb): on phones there is no
-     grid view, so the lock has nothing to pin against. Drop it and let the
-     fullscreen / open button take its slot — owner uses it to jump from the
-     list row straight into the focused card. */
+     grid view, so the lock has nothing to pin against. */
   .cell .h .lk, .card-pane .cell .h .lk { display:none !important; }
+  /* the one header button a phone keeps (owner 2026-12-05): terminal / reader (a cloud card has no terminal) */
+  .card-pane .cell:not(.cloudcell) .h .rd{ display:inline-flex !important; }
   /* Chat-raised 2026-10-21 (chat 1792614614185-0c230c): 'phone i should be able to
      read without scrolling horizontal'. A reply with a fenced code block, a long
      inline `code` span or a wide table pushed the paragraph sideways on a phone
@@ -1219,21 +1221,6 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
      trade on a wide screen. */
   .reader pre{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:hidden; word-break:break-word; }
   .reader code{ overflow-wrap:anywhere; word-break:break-word; }
-  /* The fullscreen / open button is hidden by default inside .card-pane (the
-     card is already fullscreen there); expose it on phones so it remains
-     available regardless of where the user tapped in from. */
-  .card-pane .cell .h .open { display:inline-flex !important; }
-  /* Focused card fullscreen: make the .open button a chunky touch target so the owner can
-     one-tap into the fullscreen card for better reading (chat-raised 2026-10-08).
-     Filled background, 18px icon, 36x36 hit area, accent-colored so it stands out. */
-  .cell .h .open{
-    background:var(--accent); color:#1a0606; border-radius:7px;
-    width:36px; height:36px; min-width:36px; min-height:36px;
-    padding:0; display:inline-flex; align-items:center; justify-content:center;
-    box-shadow:0 1px 3px rgba(0,0,0,.35);
-  }
-  .cell .h .open:active{ background:var(--accent); opacity:.9; }
-  .cell .h .open svg{ width:18px; height:18px; }
   /* Hide the red/orange alert row when every signal inside it is empty (chat-raised 2026-10-08).
      syncAlertRowVisibility() toggles .alert-empty based on NEEDS YOU + leases + deploy banner
      being idle. Saves ~60px of dead space when the page is otherwise quiet. */
@@ -2506,9 +2493,13 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 .dock .mic.rec{ background:var(--waiting); border-color:var(--waiting); color:#fff; animation:blink 1s infinite; }
 .dock .mic.busy{ opacity:.5; cursor:progress; }
 .dock .mic.fsz{ color:var(--accent); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
-/* S / M / L: in the dock on desktop, in the card header on phones (same query as phoneView in app.js) */
+/* S / M / L: in the dock on desktop, in the card header on a touch tablet. A phone's card
+   header has no buttons at all (owner 2026-12-05), so it shows none there either. */
 .cell .h .fsz{ display:none; }
-@media (max-width: 720px), (hover: none) and (pointer: coarse){
+@media (max-width: 720px){
+  .dock .row > #sizeBtn{ display:none; }
+}
+@media (min-width: 721px) and (hover: none) and (pointer: coarse){
   .dock .row > #sizeBtn{ display:none; }
   .cell .h .fsz{ display:inline-block; flex-shrink:0; min-width:36px; height:30px; padding:0 8px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 }
@@ -2669,9 +2660,10 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
   .session-list li.editing .acts{ display:none; }
 }
 
-/* phones: priority and name on the left, everything else (state, time, pause) pushed to the right edge */
+/* phones: the name takes the free space between the state and the reader toggle; no priority badge on a card header
+   (owner 2026-12-05: priority and the other buttons do not fit on a phone) */
 @media (max-width: 720px){
-  .cell .h .pr{ display:inline-flex; order:-1; }
+  .cell .h .pr{ display:none; }
   .cell .h .nm{ order:0; flex:1 1 auto; max-width:none; min-width:0; }
   .cell .h > :not(.pr):not(.nm){ margin-left:0; }
 }
@@ -3371,8 +3363,10 @@ body.fv-page{ margin:0; background:var(--bg); }
   .sheet.platforms .pf-row:not([data-res]) .pf-w{ flex:0 1 auto; overflow-wrap:normal; white-space:nowrap; }
 }
 
-/* owner 2026-11-24: fullscreen button in the card header, no "n / N" counter */
-.card-pane .cell .h .open{ display:inline-flex; width:36px; height:30px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; align-items:center; justify-content:center; }
+/* owner 2026-11-24: fullscreen button in the card header, no "n / N" counter (phones keep no header button, 2026-12-05) */
+@media (min-width: 721px){
+  .card-pane .cell .h .open{ display:inline-flex; width:36px; height:30px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; align-items:center; justify-content:center; }
+}
 
 /* owner 2026-11-25: compact Parked list - time since the last message on every row, Resume only on hover (always shown where there is no hover), a search box */
 .parkbox .parkq{ width:100%; box-sizing:border-box; margin:2px 0 4px; padding:3px 8px; height:26px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; }
