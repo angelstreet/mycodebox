@@ -2,6 +2,8 @@
 
 Status: done 2026-12-05. Branch `feat/btn-net-left-project`, commit dccbb47f, pushed.
 
+Superseded 2026-12-05: TASK-304 moved the + to the right of the project header.
+
 ## Goal
 
 A "+" button left of a project group's fold arrow in the Sessions list opens New session with that project already selected (one click less).
