@@ -5220,3 +5220,15 @@ service env (`200M`, `500k` or a plain number; invalid = default; restart to app
 against 7 days of rolling 24 h windows (879 sessions in the ledger): 200M / 500k fires on 8 distinct sessions (volume alone 5, context
 alone 3, about one a day); 300k would fire on 25, so the defaults stay. Redo the check any time with `node scripts/heavy-sweep.js [--days 7] [--vol 200M,300M] [--ctx 300k,500k]` (read-only, from the usage ledger). The dedupe key (`sentKey`), the finding-kind list (`FINDING_KINDS`) and the
 stored-state cleanup (`pruneSent`) live once in `context-advisory.js`: a new finding kind is added there only.
+
+## Auto ship
+
+Owner 2026-12-05 (session cliboard-verlay: a CSS fix ran `integrate request`, ended `waiting`, then was woken four times about a restart a `public/` file never needs).
+In mycodebox, a change that only touches `public/`, `docs/` or `test/` has no integration step for the agent: commit, push, end `STATUS: done`.
+On that stop the harness files the lane request itself (`auto-ship.js`, journal `auto-ship.jsonl`); the lane merges and deploys in the background,
+and the session hears back only if the change comes back (conflict, red tests). Do not run `integrate request`, do not end `waiting` on it, do not
+wait for a restart (the dashboard serves `public/` from disk). Such a change owes no bug record either.
+
+Not low-risk, so `integrate request` as before: server or script code, a `public/` file the server imports, AGENTS.md / CLAUDE.md and the rule docs,
+`.claude/` and `claude-plugin/`, lane-control and guard/auth files, deploy and infra, secrets, migrations, and every other repo.
+Switch: manager.json `autoShip` `live` (default) | `dry` | `off`; repos: `autoShipRepos` (default `["mycodebox"]`).
