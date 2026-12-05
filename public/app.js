@@ -323,6 +323,7 @@ function paintBotRow(li, b) {
   const st = b.status || 'idle';
   li.querySelector('.dot').className = `dot ${st === 'working' ? 'working' : st === 'failed' ? 'waiting' : st === 'done' ? 'done' : 'idle'}`;
   li.querySelector('.name').textContent = b.label;
+  if (b.color) li.style.setProperty('--bot', b.color); else li.style.removeProperty('--bot');
   li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');

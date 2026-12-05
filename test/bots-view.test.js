@@ -78,3 +78,12 @@ test('one bar (owner 2026-12-06): the card has no input of its own; a reply carr
   assert.doesNotMatch(src, /data-send|bt-in\b|<textarea name="text"/);
   assert.match(src, /async send\(text\)/);
 });
+
+test('colour picker: one swatch per colour, the bot\'s own checked; Settings shows it', () => {
+  const h = V.colorsHtml(['#c08cf0', '#6aa8ff'], '#6aa8ff');
+  assert.equal((h.match(/type="radio" name="color"/g) || []).length, 2);
+  assert.match(h, /value="#6aa8ff" checked/);
+  assert.doesNotMatch(h, /value="#c08cf0" checked/);
+  assert.equal(V.colorsHtml(null, '#6aa8ff'), '');
+  assert.match(V.settingsHtml({ label: 'Ops', color: '#6aa8ff', profile: 'mcb-ops' }, [], null, null, ['#6aa8ff']), /name="color" value="#6aa8ff" checked/);
+});

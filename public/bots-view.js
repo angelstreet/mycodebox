@@ -115,12 +115,18 @@ export function memoryHtml(mem) {
 }
 
 // soul: {soul, shared, own} from GET /soul (null while loading); chain: .models of /effective ({main, source, fallbacks}).
-export function settingsHtml(b, models, soul, chain = null) {
+// The colour picker (owner 2026-12-06): one swatch per offered colour; the bot's colour marks its icon and its reply bubbles.
+export function colorsHtml(colors, cur) {
+  if (!colors?.length) return '';
+  return `<div class="bt-f"><label>Colour</label><div class="bt-colors">${colors.map((c) => `<label class="bt-cs" style="--c:${esc(c)}" title="${esc(c)}"><input type="radio" name="color" value="${esc(c)}" ${c === cur ? 'checked' : ''} aria-label="Colour ${esc(c)}"><span></span></label>`).join('')}</div></div>`;
+}
+export function settingsHtml(b, models, soul, chain = null, colors = null) {
   const fb = (chain?.fallbacks || []).map((f) => `${esc(modelLabel(models, f.model))}${f.enabled ? '' : ` <span class="bt-dim">(off${f.note ? `: ${esc(f.note)}` : ''})</span>`}`).join(' · ');
   return `<form class="bt-settings" data-settings>
     <div class="bt-f"><label>Name</label><input name="label" maxlength="60" value="${esc(b.label)}"></div>
     <div class="bt-f"><label>Project</label><input name="project" maxlength="60" value="${esc(b.project || '')}" placeholder="none"></div>
     <div class="bt-f"><label>Model ${chain ? srcTag(chain.source) : ''}</label><select name="model">${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === b.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+    ${colorsHtml(colors, b.color)}
     ${chain ? `<div class="bt-dim bt-chain">Fallbacks ${srcTag('shared')} ${fb || 'none'}</div>` : ''}
     <button class="bt-btn">Save</button></form>
     <form class="bt-settings" data-soul>
@@ -223,6 +229,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     v.shSig = '';
     const b = bot();
     root.classList.toggle('has-bot', !!b);
+    if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
     $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
     $('[data-threads]').innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
@@ -246,7 +253,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
-    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
+    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
       : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
   }
   const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
@@ -254,7 +261,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function loadBots() {
     const j = await api('/api/bots');
     const prev = v.bots;
-    v.bots = j.bots; v.models = j.models; v.toolsets = j.toolsets;
+    v.bots = j.bots; v.models = j.models; v.colors = j.colors || null; v.toolsets = j.toolsets;
     onBots(v.bots);
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
@@ -388,7 +395,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if ('settings' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value, ...(f.color?.value ? { color: f.color.value } : {}) } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
       catch (er) { toast(er.message, 4000); }
       return;
     }

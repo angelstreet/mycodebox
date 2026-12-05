@@ -173,3 +173,11 @@ test('attachments: only `@<uploads dir>/<upload name>` tokens are copied; the up
   assert.equal(M.uploadedPath('noise\n__MCB_UP=/home/h/hermes/work/ops/uploads/x.png\n'), '/home/h/hermes/work/ops/uploads/x.png');
   assert.equal(M.uploadedPath(''), null);
 });
+
+test('bot colour: an offered colour is kept, anything else is refused; a bot without one gets a stable colour from its id', () => {
+  assert.deepEqual(M.settingsPatch({ color: M.BOT_COLORS[3] }), { ok: true, patch: { color: M.BOT_COLORS[3] } });
+  assert.equal(M.settingsPatch({ color: 'red;}' }).ok, false);
+  assert.equal(M.colorOf({ id: 'ops', color: M.BOT_COLORS[2] }), M.BOT_COLORS[2]);
+  assert.equal(M.colorOf({ id: 'ops', color: '#000' }), M.colorOf({ id: 'ops' }));
+  assert.ok(M.BOT_COLORS.includes(M.colorOf({ id: 'ops' })));
+});
