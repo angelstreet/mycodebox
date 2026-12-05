@@ -242,7 +242,7 @@ import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
-import { gatewayCommand, seatRefusal } from './unified-launch.js';
+import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
 import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -2682,13 +2682,14 @@ async function unifiedStart(name, target) {
   const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
   if (seat?.mode === 'gateway') {
     let built;
-    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand: AGENT_CMDS.claude }); }
+    const resume = gatewayResumeArgs((await parking.get(name))?.sessionId);   // keep the conversation across the move
+    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand: AGENT_CMDS.claude, extraArgs: resume }); }
     catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', built.cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
     latest = null;
-    return { processId: null, account: null, model: built.model, effort: target.effort || null, resumed: false };
+    return { processId: null, account: null, model: built.model, effort: target.effort || null, resumed: !!resume };
   }
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
