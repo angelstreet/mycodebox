@@ -13,11 +13,19 @@
 // event {at,key,kind,title}, action, reason, decision (one readable line), model?, verdict?, tokens?, costUsd? }.
 //
 // Safety: code never accepts, closes or deletes a session and never approves a merge, deploy or permission prompt. Those
-// actions (accept-close, approve, start-session) and a diff-review verdict go to the owner digest instead. A question in a
+// actions (accept-close, approve, start-session) and a diff-review verdict go to the owner digest instead (merges: the lane's
+// own AI approver chain acts while no manager is up, integration-lane.js).
+// The one acceptance a model may make (owner 2026-12-05, "now that manager is stopped all must be done either automatically or
+// approved by an opus when required and then if he cannot answer directed to me"): the accepted final result of a stopped session
+// (final-accept.js), only on an Opus or Fable verdict, recorded as by "opus-approver". A Sonnet / Haiku verdict that would accept,
+// a failed judgement (no / bad JSON, error) or a needs-owner verdict climbs the doubt chain one step (Sonnet -> Opus -> Fable,
+// manager-judgement.js nextModel); an owner-floor ask (owner-stop-triage.js ownerKeeps) goes straight to the owner. The end of the
+// chain is one owner notice per session (6 h cooldown), not only a line in the digest. A question in a
 // session the manager did not start (the owner's own chat) is the owner's: it is never answered by the judge. An event no rule
 // matches is never dropped: it stays in the feed and goes to the digest.
 import { decideEvent } from './manager-rules.js';
-import { runJudgement } from './manager-judgement.js';
+import { runJudgement, nextModel, APPROVER_MODELS } from './manager-judgement.js';
+import { ownerKeeps } from './owner-stop-triage.js';
 
 export const DEFAULTS = { rulesAct: false, rulesActRules: ['*'], rulesJudgePerHour: 12, rulesDigestHours: 3 };
 export const SENDER = 'manager-rules';
@@ -62,7 +70,10 @@ const sessionOf = (rec) => (rec.session && !['health', 'suggestions-owner'].incl
 //   exec(args)                     -> Promise<stdout> of `claude ...args` (judgement); null = judgement calls are logged as skipped
 //   facts(rec)                     -> Promise<{ sessionGone?, managerStarted?, ownerChat? }> about the event's session
 //   digestStore {load, save}       optional persistence of the pending digest across restarts
-export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null } = {}) {
+//   acceptFinal(session, note)     -> Promise: records the accepted final result as by "opus-approver" (throws while a manager can answer);
+//                                  null = an accept verdict goes to the owner
+export const APPROVER = 'opus-approver';
+export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null, acceptFinal = null } = {}) {
   const calls = [];   // ms of judgement calls in the last hour
   const lastSend = new Map();
   const lastOwner = new Map();   // session -> ms of the last owner decision notice
@@ -89,17 +100,49 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
     try { await send(session, text); lastSend.set(session, t); return { ok: true }; } catch (e) { return { ok: false, why: clip(e.message || e, 160) }; }
   }
 
-  async function judge(rec, kind, f, s, by = 'judge') {
+  // The end of the doubt chain: the owner hears of it once per session (6 h), with what the last model said.
+  async function toOwner(rec, base, meta, why) {
+    const session = sessionOf(rec);
+    toDigest(rec, `owner decides: ${clip(why, 90)}`);
+    if (!session) return write(rec, base, { ...meta, action: 'owner: listed in the digest', reason: why });
+    if (now() - (lastOwner.get(session) || 0) < OWNER_COOLDOWN_MS) return write(rec, base, { ...meta, action: 'owner: notice already sent for this session', reason: why });
+    lastOwner.set(session, now());
+    try {
+      await ownerNotice({ key: `manager-rules:owner-decision:${session}`, title: `${session}: a decision is yours`, url: `/?s=${encodeURIComponent(session)}`,
+        body: `${clip(meta.message || why || 'the AI judges could not decide this one.', 400)}\n\n${clip(rec.title, 120)}. Opus could not answer it (the AI manager is paused). Nothing was sent to the session.` });
+    } catch (e) { log.error?.('[rules-exec] owner notice', e.message); }
+    return write(rec, base, { ...meta, action: 'owner: one notice, listed in the digest', reason: why });
+  }
+
+  async function judge(rec, kind, f, s, by = 'judge', model = null) {
     const base = { by, route: 'ai', judge: kind };
     if (!allowed(s, kind)) { toDigest(rec, `judgement ${kind} is off`); return write(rec, base, { action: 'digest', reason: `${kind} not in rulesActRules` }); }
     if (!exec) { toDigest(rec, `judgement ${kind} not run`); return write(rec, base, { action: 'digest', reason: 'no judgement runner' }); }
     if (!capOk(s)) { toDigest(rec, `judgement cap ${s.perHour}/h reached`); return write(rec, base, { action: 'digest', reason: `cap of ${s.perHour} calls per hour reached` }); }
     calls.push(now());
     let usage = null;
-    const r = await runJudgement({ kind, event: rec, facts: f, exec: async (args) => { const out = await exec(args); try { usage = JSON.parse(out).usage || null; } catch { /* plain */ } return out; } });
+    const r = await runJudgement({ kind, event: rec, facts: f, model, exec: async (args) => { const out = await exec(args); try { usage = JSON.parse(out).usage || null; } catch { /* plain */ } return out; } });
     const meta = { model: r.model, verdict: r.verdict || null, tokens: tokensOf(usage), ...(Number.isFinite(r.costUsd) ? { costUsd: +r.costUsd.toFixed(5) } : {}), ...(r.message ? { message: clip(r.message, 500) } : {}) };
-    if (r.error) { toDigest(rec, `judgement ${kind} failed: ${r.error}`); return write(rec, base, { ...meta, action: 'digest', reason: `judgement failed: ${r.error}` }); }
     const session = sessionOf(rec);
+    const approver = APPROVER_MODELS.has(String(r.model || '').toLowerCase());
+    const accepts = r.verdict === 'accept-final' || (kind === 'done-return' && r.verdict === 'accept');
+    // the doubt chain (see the header): a failure, a needs-owner that is not an owner floor, or an accept a non-approver model made
+    const floor = r.verdict === 'needs-owner' ? ownerKeeps(`${rec.title || ''} ${rec.body || ''}`) : null;
+    const climb = kind !== 'over-cap' && kind !== 'ask-route' && (r.error || (r.verdict === 'needs-owner' && !floor) || (accepts && !approver));
+    if (climb) {
+      const why = r.error ? `judgement failed: ${r.error}` : accepts ? `${r.model} would accept: an Opus verdict records it` : `${r.model} says needs-owner: ${clip(r.reason, 120)}`;
+      const next = nextModel(r.model);
+      if (next) { write(rec, base, { ...meta, action: `escalated to ${next}`, reason: why }); return judge(rec, kind, f, s, by, next); }
+      return toOwner(rec, base, meta, why);
+    }
+    if (r.error) { toDigest(rec, `judgement ${kind} failed: ${r.error}`); return write(rec, base, { ...meta, action: 'digest', reason: `judgement failed: ${r.error}` }); }
+    if (floor) return toOwner(rec, base, meta, `owner floor (${floor.what}: "${floor.words}")`);
+    if (accepts) {
+      if (!session || !acceptFinal) return toOwner(rec, base, meta, `${r.model} accepts the result, but it cannot be recorded here`);
+      try { await acceptFinal(session, clip(`${r.model}: ${r.reason || r.message || 'accepted'}`, 280)); }
+      catch (e) { return toOwner(rec, base, meta, `${r.model} accepts the result; the record was refused: ${clip(e.message || e, 120)}`); }
+      return write(rec, base, { ...meta, action: `accepted as final by ${APPROVER} (${r.model}); the result is not marked passed`, reason: r.reason });
+    }
     // A session over its context cap (owner 2026-12-04): the judge names the class, the code acts. Only the class "owner"
     // reaches the owner, and it reaches them once, with the question the judge wrote.
     if (kind === 'over-cap') {
@@ -133,7 +176,7 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
       write(rec, base, { ...meta, action: 'manager: technical answer next', reason: r.reason });
       return judge(rec, 'technical-answer', f, s);
     }
-    if (kind === 'diff-review' || (kind === 'done-return' && r.verdict === 'accept') || r.verdict === 'needs-owner') {
+    if (kind === 'diff-review' || r.verdict === 'needs-owner') {
       toDigest(rec, `judge ${kind}: ${r.verdict}${r.reason ? ` (${clip(r.reason, 80)})` : ''}`);
       return write(rec, base, { ...meta, action: 'digest (code never approves or accepts)', reason: r.reason });
     }

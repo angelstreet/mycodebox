@@ -171,7 +171,7 @@ import { builderChain, startOnChain, builderHint, onCheapBuilder } from './sugge
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted } from './final-accept.js';
+import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted, OPUS_APPROVER } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -1118,6 +1118,14 @@ const rulesExec = createRulesExecutor({
     let mine = false, starter = null;
     try { mine = !!managerOwned(name); starter = starterOf(name); } catch { /* unknown: treated as the owner's */ }
     const f = { sessionGone: remoteOne ? false : !(await sessionExists(name)), managerStarted: mine, ownerChat: remoteOne || (!mine && !starter) };
+    if (/(^|:)needs-manager$/.test(String(rec.kind || ''))) {
+      // The session's own words (2026-12-05): with the title alone ("abd-p4: needs the manager") the judge cannot tell a done-and-accept
+      // request from a question, and it read managerStarted:false as "the manager is not running so nothing can be recorded".
+      const d = remoteOne ? null : reporter.detail(name);
+      f.lastTurn = d?.lastTurn?.text ? String(d.lastTurn.text).slice(-2500) : '';
+      f.acceptedFinal = finalAccept.has(name);
+      f.note = 'managerStarted says who started this session, not whether a manager runs. The AI manager is paused: you decide in its place, and an accept-final verdict is recorded by the harness.';
+    }
     if (overCapKind) {
       // What the judge needs to tell waste from guidance from a handover: the task and what the session did with it.
       // `ownerChat` is left out on purpose: who started the session is not what the class depends on, and saying it would
@@ -1138,6 +1146,18 @@ const rulesExec = createRulesExecutor({
     return f;
   },
   digestStore: { load: () => JSON.parse(readFileSync(rulesDigestFile, 'utf8')), save: (d) => writeFileSync(rulesDigestFile, JSON.stringify(d)) },
+  // an Opus / Fable accept verdict (owner 2026-12-05): recorded only while no manager can answer; the session is told, like a manager acceptance
+  acceptFinal: async (session, note) => {
+    if (await managerAvailableNow().catch(() => true)) throw new Error('a manager can answer: it records the acceptance');
+    if (finalAccept.has(session)) return finalAccept.get(session);
+    const rec = acceptFinal(session, OPUS_APPROVER, note, starterOf(session), { approver: true });
+    afterSend(session, () => noteReadyToClose(session));
+    try {
+      const remoteSession = remote.owns(session) || String(session).startsWith('mac:');
+      if (!remoteSession && !(await boxHasText(session))) await sendKeys(session, acceptNoticeOf(rec), true, { by: RULES_SENDER });
+    } catch (e) { console.error('[rules-exec] accept notice not typed:', e.message); }
+    return rec;
+  },
 });
 setInterval(() => { rulesExec.digestTick().catch((e) => console.error('[rules-exec] digest', e.message)); }, 5 * 60 * 1000).unref?.();
 const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
@@ -1548,8 +1568,8 @@ function hostPressure() {
 // Accepted final (final-accept.js): the manager / owner accepted a session's partial or failed result; the harness then sends it nothing and raises no ask.
 const finalAccept = createFinalAccept({ stateDir: STATE_DIR });
 const finalAccepted = (name) => finalAccept.has(name);
-function acceptFinal(session, by, note, starter = null, { self = false } = {}) {
-  const rec = finalAccept.accept(session, { by, note, starter, self });
+function acceptFinal(session, by, note, starter = null, { self = false, approver = false } = {}) {
+  const rec = finalAccept.accept(session, { by, note, starter, self, approver });
   quietAccepted(session);
   logEvent({ type: 'final-accepted', session, by });
   return rec;

@@ -17,7 +17,7 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, liv
   return `${session} is stopped on a done line with open items (${open.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
 }
 // The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
-export const acceptedLine = (rec) => (rec?.self ? 'accepted as final by the session itself, the manager being away' : `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : isTaskActor(rec?.by) || !rec?.by ? 'owner' : `session that started it (${rec.by})`}`) + ' (the result is not marked passed)';
+export const acceptedLine = (rec) => (rec?.self ? 'accepted as final by the session itself, the manager being away' : rec?.by === OPUS_APPROVER ? 'accepted as final by Opus, the manager being paused' : `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : isTaskActor(rec?.by) || !rec?.by ? 'owner' : `session that started it (${rec.by})`}`) + ' (the result is not marked passed)';
 // The reply the session sees when the manager records its acceptance (2026-12-01: sessions that wrote "needs-manager: record the accepted final result" sat
 // with their own request on screen, because the record alone types nothing). One short line, typed once per acceptance, never over a person's draft, never to a
 // remote (Mac) session. It is typed straight to the pane, not through the send route, so it never counts as a task message that reopens the acceptance.
@@ -30,7 +30,10 @@ export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /
 // session is refused. `starter` is the server's starterOf(session), never a caller's input; `by` is the verified sender (sender-verify.js).
 // self (owner 2026-12-05, "since manager is paused we should allow"): the session itself, only while no manager can answer (the server decides it,
 // server.js managerAvailableNow), so the rules judge's "record final acceptance" is no longer refused with the manager paused.
-export const mayAcceptFinal = (by, { starter = null, self = false } = {}) => isTaskActor(by) || (!!starter && !!by && by === starter) || (self && !!by);
+// approver (owner 2026-12-05, "all must be done either automatically or approved by an opus"): the rules executor's Opus / Fable verdict
+// (manager-rules-exec.js), recorded as by "opus-approver", only while no manager can answer (the server decides it) and only through that path.
+export const OPUS_APPROVER = 'opus-approver';
+export const mayAcceptFinal = (by, { starter = null, self = false, approver = false } = {}) => isTaskActor(by) || (!!starter && !!by && by === starter) || (self && !!by) || (approver && by === OPUS_APPROVER);
 // A harness reopen of a task (tester, failed deploy, not live) is new work for its developer: its record goes before the wake is typed, else the stop on
 // that work is muted too (2026-11-30: a reopened, accepted session ended needs-manager and no event reached the manager). Null = nothing newly reopened.
 export const unmuteOnReopen = (reopen, drop) => (task, o) => {
@@ -72,9 +75,9 @@ export function createFinalAccept({ stateDir, now = Date.now, log = console } = 
     has,
     get: (name) => (has(name) ? load()[name] : null),
     list: () => ({ ...load() }),
-    accept(name, { by, note: why = '', starter = null, self = false } = {}) {
+    accept(name, { by, note: why = '', starter = null, self = false, approver = false } = {}) {
       self = !!self && by === name && !isTaskActor(by) && by !== starter;
-      if (!mayAcceptFinal(by, { starter, self })) throw Object.assign(new Error(`only the owner, the manager, the session that started ${name} or, while no manager can answer, ${name} itself accepts its final result (by: "manager-agent" | "owner"${starter ? ` | "${starter}"` : ''})`), { status: 403 });
+      if (!mayAcceptFinal(by, { starter, self, approver })) throw Object.assign(new Error(`only the owner, the manager, the session that started ${name} or, while no manager can answer, ${name} itself accepts its final result (by: "manager-agent" | "owner"${starter ? ` | "${starter}"` : ''})`), { status: 403 });
       const rec = { at: new Date(now()).toISOString(), by, ...(self ? { self: true } : {}), ...(why ? { note: String(why).slice(0, 300) } : {}) };
       save({ ...load(), [name]: rec });
       note({ session: name, type: 'accepted', ...rec });
