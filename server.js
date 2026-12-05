@@ -308,7 +308,7 @@ import { createDeployLive } from './deploy-live.js';
 import { createMockups } from './mockups.js';
 import { PAGE_CSP, indexHtml, listPages, pagePathOf, resolvePageFile } from './pages.js';
 import { readCloudSessions, cloudBranchLabel } from './cloud-sessions.js';
-import { checkCloudStart, startCloud } from './cloud-launch.js';
+import { checkCloudStart, startCloud, checkCodexCloudStart, startCodexCloud } from './cloud-launch.js';
 import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createMinimaxConfig, contextWindowConfig } from './minimax-config.js';
@@ -4450,8 +4450,14 @@ async function handleHttp(req, res) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'" });
     return res.end(indexHtml(listPages(STATE_DIR)));
   }
-  if (req.method === 'POST' && p === '/api/cloud-sessions') {   // the New session dialog's cloud switch (cloud-launch.js): one cloud session via cloud-start
+  if (req.method === 'POST' && p === '/api/cloud-sessions') {   // the New session dialog's cloud switch: Claude via cloud-start, Codex via codex-cloud-start
     let b; try { b = await readJsonBody(req); } catch (e) { return json(res, e.status || 400, { ok: false, error: e.message }); }
+    if (b.agent === 'codex') {
+      const c = checkCodexCloudStart(b);
+      if (!c.ok) return json(res, c.status, c);
+      const r = await startCodexCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'codex-cloud-start'), run: exec });
+      return json(res, r.ok ? 200 : r.status, r);
+    }
     const c = checkCloudStart(b);
     if (!c.ok) return json(res, c.status, c);
     const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });

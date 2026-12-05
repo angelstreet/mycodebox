@@ -56,3 +56,13 @@ test('cloudBranchLabel: the label logged for a pushed branch, null otherwise', a
   assert.equal(cloudBranchLabel(d, 'feat/other'), null);
   assert.equal(cloudBranchLabel(pm.join(d, 'none'), 'claude/fix-x'), null);
 });
+
+test('a Codex Cloud task row carries kind and env, has no link, and shows its track command', () => {
+  const dir = makeTmp('cloud-');
+  writeFileSync(join(dir, CLOUD_LOG), line({ kind: 'codex', id: 'task-9', url: null, env: 'mycodebox', label: 'task-9', base: 'main', task: 'Fix <x>' }) + '\n');
+  const [c] = readCloudSessions(dir);
+  assert.equal(c.kind, 'codex'); assert.equal(c.env, 'mycodebox'); assert.equal(c.url, null);
+  const h = rowHtml(c, { now: NOW });
+  for (const s of ['codex · mycodebox', 'codex cloud status task-9', 'Fix &lt;x&gt;']) assert.ok(h.includes(s), s);
+  assert.doesNotMatch(h, /data-cv-open|hand-off/);
+});

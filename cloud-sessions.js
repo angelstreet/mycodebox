@@ -18,7 +18,7 @@ export function readCloudSessions(stateDir, { limit = 50, requests = [] } = {}) 
     if (!o || typeof o !== 'object' || !o.id) continue;
     const s = (k, n = 200) => (o[k] == null ? null : String(o[k]).slice(0, n));
     out.push({ at: s('at', 40), id: s('id', 80), url: URL_RE.test(String(o.url || '')) ? o.url : null, repo: s('repo', 80), base: s('base', 120),
-      label: s('label', 80) || s('id', 80), by: s('by', 80), task: s('task', 300) });
+      label: s('label', 80) || s('id', 80), by: s('by', 80), task: s('task', 300), kind: s('kind', 20) || 'claude', env: s('env', 80) });
   }
   out.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
   return out.slice(0, Math.max(1, Math.min(500, Number(limit) || 50))).map((c) => ({ ...c, handoff: handoffOf(c, requests) }));

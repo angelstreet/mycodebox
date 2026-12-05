@@ -6157,12 +6157,17 @@ function openNewSession() {
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
     const cloudBox = body.querySelector('#nsCloudBox');
-    const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
-      const can = agent === 'claude';
+    const drawCloud = () => {   // Claude (Anthropic VM) or Codex (OpenAI's Codex Cloud); on: the first message is the task
+      const can = agent === 'claude' || agent === 'codex';
+      const codex = agent === 'codex';
       body.querySelector('#nsCloud').classList.toggle('hidden', !can);
+      body.querySelector('#nsCloud').title = codex ? "Run on OpenAI's Codex Cloud: code only, it uses the project's pushed branch" : 'Run in an Anthropic cloud VM: code only, it pushes a claude/ branch';
       const on = can && cloud;
       cloudBox.checked = on;
-      promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
+      body.querySelector('.nsmodelrow').classList.toggle('hidden', codex && on);   // Codex Cloud picks its own model
+      promptIn.placeholder = on
+        ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
+        : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
@@ -6176,7 +6181,7 @@ function openNewSession() {
     const drawMedia = () => {
       const off = isTextOnlyModel(agent, models[agent]);
       clip.classList.toggle('hidden', off);
-      if (!(agent === 'claude' && cloud)) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+      if (!(cloud && (agent === 'claude' || agent === 'codex'))) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
     };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
@@ -6261,11 +6266,11 @@ function openNewSession() {
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
-      if (agent === 'claude' && cloud) {   // cloud-start takes up to 2 min: no 20 s abort here
+      if (cloud && (agent === 'claude' || agent === 'codex')) {   // cloud-start takes up to 2 min: no 20 s abort here
         if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
         go.disabled = true; go.textContent = 'starting in cloud…';
         try {
-          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, model, prompt, label: name }) });
+          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent, cwd, ...(agent === 'claude' ? { model } : {}), prompt, label: name }) });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || !j.ok) { toast(`cloud start failed: ${j.error || r.status}`, 8000); return; }
           addRecentDir(cwd);
@@ -6273,7 +6278,9 @@ function openNewSession() {
           lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
           lsSet(LS_NEW_DRAFT, '{}');   // draft created: nothing unfinished left
           close();
-          toast(`started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
+          toast(agent === 'codex'
+            ? `started Codex cloud task${j.id ? ` ${j.id}` : ''}${j.env ? ` in ${j.env}` : ''} — track it with codex cloud status`
+            : `started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
           if (j.url) openStartedCloud(j.url);
         } catch (err) { toast(`cloud start failed: ${err.message}`); }
         finally { go.disabled = false; drawCloud(); }

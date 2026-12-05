@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# codex-cloud-start: start one Codex Cloud task (OpenAI-hosted) from codebox and print one JSON line. docs/CLOUD.md.
+#   codex-cloud-start -C <repo checkout> [-e <environment>] [-l <label>] (-t "task" | -f task-file)
+# The task runs on OpenAI's side on the checkout's CURRENT BRANCH as pushed, so push it first. The environment is -e,
+# then CODEX_CLOUD_ENV, then the first line of ~/.codex/cloud-env, else mycodebox. The task id is found by diffing
+# `codex cloud list --json` before and after the start (the exec output is not a stable format).
+# One line per start goes to $GHOSTY_STATE_DIR/cloud-sessions.jsonl with kind=codex; the task's first line is logged.
+set -euo pipefail
+usage() { sed -n '2,3p' "$0" | sed 's/^# //' >&2; exit 2; }
+DIR=. LABEL= TASK= FILE= ENV=${CODEX_CLOUD_ENV:-}
+while getopts "C:e:l:t:f:h" o; do
+  case $o in C) DIR=$OPTARG ;; e) ENV=$OPTARG ;; l) LABEL=$OPTARG ;; t) TASK=$OPTARG ;; f) FILE=$OPTARG ;; *) usage ;; esac
+done
+[ -n "$FILE" ] && TASK=$(cat "$FILE")
+[ -n "$TASK" ] || usage
+if [ -z "$ENV" ] && [ -r "$HOME/.codex/cloud-env" ]; then ENV=$(head -n 1 "$HOME/.codex/cloud-env" | tr -d '[:space:]'); fi
+[ -n "$ENV" ] || ENV=mycodebox
+[[ $ENV =~ ^[A-Za-z0-9._-]{1,80}$ ]] || { echo "codex-cloud-start: bad environment name" >&2; exit 2; }
+[ -z "$LABEL" ] || [[ $LABEL =~ ^[A-Za-z0-9._-]{1,50}$ ]] || { echo "codex-cloud-start: label: letters, digits, . _ - only (max 50)" >&2; exit 2; }
+[[ $TASK != -* ]] || { echo "codex-cloud-start: the task must not start with -" >&2; exit 2; }
+# The dashboard service's PATH has no ~/.local/bin: find the CLI as cloud-start finds claude (2026-12-01).
+CODEX=${CODEX_BIN:-$(command -v codex || echo "$HOME/.local/bin/codex")}
+[ -x "$CODEX" ] || { echo "codex-cloud-start: the codex CLI is not installed" >&2; exit 1; }
+cd "$DIR"
+BR=$(git rev-parse --abbrev-ref HEAD)
+[ "$BR" != HEAD ] || { echo "codex-cloud-start: this folder is not on a branch, so a cloud task cannot use it: pick the project's main folder" >&2; exit 1; }
+REM=$(git ls-remote origin "refs/heads/$BR" | cut -f1)
+HEAD_ID=$(git rev-parse HEAD)
+[ "$REM" = "$HEAD_ID" ] || { [ -n "$REM" ] && git fetch -q origin "$BR" 2>/dev/null && git merge-base --is-ancestor "$HEAD_ID" "$REM" 2>/dev/null; } \
+  || { echo "codex-cloud-start: $BR is not pushed as is (origin ${REM:-none}): git push -u origin $BR first" >&2; exit 1; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+printf '%s' "$TASK" > "$tmp/task"
+ids() {
+  timeout 30 "$CODEX" cloud list --json --env "$ENV" --limit 20 2>/dev/null | node -e 'let s="";process.stdin.on("data",function(d){s+=d}).on("end",function(){try{(JSON.parse(s).tasks||[]).forEach(function(t){if(t&&t.id)console.log(t.id)})}catch(e){}})' || true
+}
+ids > "$tmp/before"
+if ! printf '%s' "$TASK" | timeout 120 "$CODEX" cloud exec --env "$ENV" --branch "$BR" >"$tmp/out" 2>"$tmp/err"; then
+  why=$(grep -v '^[[:space:]]*$' "$tmp/err" | tail -n 3 | tr '\n' ' ')
+  echo "codex-cloud-start: ${why:-the task did not start}" >&2; exit 1
+fi
+ids > "$tmp/after"
+ID=$(comm -13 <(sort -u "$tmp/before") <(sort -u "$tmp/after") | tail -n 1)
+# a newer CLI may print the id itself: take a task-shaped token when the list did not show a new task
+[ -n "$ID" ] || ID=$(grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}' "$tmp/out" | tail -n 1 || true)
+[ -n "$ID" ] || { echo "codex-cloud-start: the task started but no task id was found" >&2; exit 1; }
+STATE=${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}
+repo=$(basename "$(git remote get-url origin)" .git)
+mkdir -p "$STATE"
+# One JSON line, encoded by node (every field escaped); the file is private to the user (umask 077 on creation).
+(umask 077; AT=$(date -u +%FT%TZ) ID=$ID ENV=$ENV REPO=$repo BASE=$BR LABEL=$LABEL \
+  BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
+  node -e 'var e=process.env;console.log(JSON.stringify({kind:"codex",at:e.AT,id:e.ID,url:null,env:e.ENV,repo:e.REPO,base:e.BASE,label:e.LABEL||e.ID,by:e.BY,task:e.TASK1}))' \
+  >> "$STATE/cloud-sessions.jsonl"; chmod 600 "$STATE/cloud-sessions.jsonl")
+ID=$ID ENV=$ENV BR=$BR node -e 'var e=process.env;console.log(JSON.stringify({ok:true,id:e.ID,env:e.ENV,branch:e.BR}))'
