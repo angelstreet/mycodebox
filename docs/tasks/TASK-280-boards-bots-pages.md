@@ -5,14 +5,14 @@ Harness task id: `T-261203-c34f84` (separate technical record; this number is th
 **Goal:** mycodebox gets three owner-only areas: **Boards** (GitHub issues of chosen repos as a board), **Bots**
 (chat with bots: native agent sessions, and **Hermes as the owner's linked bot, instead of Grok Bot** (owner
 2026-12-05); OpenClaw stays as a second linked backend), and
-**Pages** (the published pages, refreshed from the dashboard). Every new route sits behind an owner login, and no
+**Pages** (the published pages, refreshed from the dashboard). There is no login (removed by owner request 2026-12-05: Tailscale is the gate), and no
 token or key ever reaches the browser, a log or this public repo.
 
 ## Phases
 
 | Phase | What | State |
 |---|---|---|
-| 0 | Owner login, CSRF gate, secrets store, config validation | **Done** 2026-12-03 (live, landed) |
+| 0 | Owner login, CSRF gate, secrets store, config validation | **Done** 2026-12-03 (live, landed); **login, token, cookie and CSRF removed 2026-12-05 by owner request**, the strict same-origin check on writes stays |
 | E | Evaluate each bot backend for real before the bot design is frozen | **Done**: OpenClaw and Hermes adopted; Grok dropped 2026-12-05 |
 | 1 | Boards (read GitHub issues of a sandbox repo) | Ready: uses the GitHub login already on the box (reads all the boards); the builder creates the sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
@@ -22,7 +22,7 @@ token or key ever reaches the browser, a log or this public repo.
 | 4B | Webhook bots (Grok) | **Parked** 2026-12-05: Hermes instead of Grok Bot |
 | 5 | Pages refresh from the dashboard | After 0 |
 
-## Phase 0 — done when (all met 2026-12-03)
+## Phase 0 — done when (all met 2026-12-03; A1, A3, A5 and the CSRF part of A2 are void since the login was removed 2026-12-05: the routes answer 200 with no cookie, a write without the dashboard's own Origin is still 403)
 
 1. A1: `/api/boards`, `/api/bots` answer 401 without a login and 200 with one; existing routes unchanged.
 2. A2: a login or write without the dashboard's own Origin, or without the matching CSRF header, is 403.
@@ -97,5 +97,5 @@ in `docs/RELEASE-NOTES.md`.
 
 ## Notes
 
-- The live cookie has no `Secure` flag because the live `PUBLIC_URL` is `http://`; `Secure` is set when it is https.
+- 2026-12-05: login removed on the owner's words "why any login or password, remove that. If I can access codebox over Tailscale I need to access the bot tab too." (`auth.js` is now the same-origin gate only; `scripts/owner-token.js` deleted; the bot callback token stays for the parked webhook work).
 - Design and test plans are kept outside the repo (they name private hosts); this doc holds the public summary.
