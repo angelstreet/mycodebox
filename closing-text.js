@@ -26,11 +26,17 @@ export function paneClosingIsCut({ paneText = '', alt = false } = {}) {
 const linesOf = (text) => Array.isArray(text) ? text : String(text || '').split('\n');
 
 // The closing text the checks should read. paneText is the captured pane; replyText is the Claude conversation file's last
-// reply ('' when the session has none or is another agent). A cut pane only swaps in the transcript when there is one.
+// reply ('' when the session has none or is another agent). A cut pane only swaps in the transcript when there is one, and
+// never when the transcript's STATUS would change the verdict: the pane's STATUS sits at the bottom, where the screen never
+// cuts, while the transcript can lag a tick behind (an intermediate reply with no STATUS yet).
 export function closingTextFrom({ paneText = '', replyText = '', alt = false, agent = null, n = 90 } = {}) {
   const pane = closingLines(linesOf(paneText), n).join('\n');
   const reply = String(replyText || '').trim();
   if (agent !== 'claude' || !reply) return pane;
   if (!paneClosingIsCut({ paneText: pane, alt })) return pane;
-  return closingLines(linesOf(reply), n).join('\n') || pane;
+  const fromReply = closingLines(linesOf(reply), n).join('\n');
+  if (!fromReply) return pane;
+  const paneStatus = lastStatus(pane), replyStatus = lastStatus(fromReply);
+  if (!replyStatus || (paneStatus && replyStatus.kind !== paneStatus.kind)) return pane;
+  return fromReply;
 }

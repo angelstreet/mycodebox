@@ -78,6 +78,18 @@ test('another agent, or no transcript, keeps the pane text', () => {
   assert.equal(closingTextFrom({ paneText: CUT_CAPTURE, replyText: '', alt: true, agent: 'claude' }), closingTextFrom({ paneText: CUT_CAPTURE }));
 });
 
+test('a lagging transcript (no STATUS yet) does not replace the pane verdict', () => {
+  const text = closingTextFrom({ paneText: CUT_CAPTURE, replyText: 'Working on it.', alt: true, agent: 'claude' });
+  assert.equal(text, closingTextFrom({ paneText: CUT_CAPTURE }));
+  assert.match(text, /^STATUS: needs-owner: keep this view\?$/m);
+});
+
+test('a transcript whose STATUS kind differs keeps the pane text', () => {
+  const other = FULL_REPLY.replace('STATUS: needs-owner: keep this view?', 'STATUS: done — pushed');
+  const text = closingTextFrom({ paneText: CUT_CAPTURE, replyText: other, alt: true, agent: 'claude' });
+  assert.match(text, /^STATUS: needs-owner: keep this view\?$/m);
+});
+
 test('a bare done STATUS owes no Summary and keeps the pane text', () => {
   const bare = 'STATUS: done — the branch is pushed';
   assert.equal(paneClosingIsCut({ paneText: bare, alt: false }), false);
