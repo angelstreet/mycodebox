@@ -23,7 +23,7 @@ session decides only the four judgement kinds, with the event and the session's 
   `needs-owner` without an owner-floor word (`owner-stop-triage.js` `ownerKeeps`), or would accept on Sonnet climbs one step:
   Sonnet/Haiku -> Opus -> Fable (`manager-judgement.js` `nextModel`). `technical-answer` has an `accept-final` verdict: on Opus or
   Fable it records the session's accepted final result as `by: "opus-approver"` (only while no manager can answer; the session is
-  told, the result is not marked passed). The end of the chain, or an owner floor, is one owner notice per session (6 h), not only
+  told, and the result reads as passed). The end of the chain, or an owner floor, is one owner notice per session (6 h), not only
   a digest line. The judge now sees the session's last turn for a needs-manager stop. Merges stay with the lane's own AI approver
   chain (`integration-lane.js`).
 - Every decision is logged for the owner's later evaluation: drop, rule action, judgement and digest each write one line to

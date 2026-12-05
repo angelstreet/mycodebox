@@ -1,6 +1,6 @@
 // Accepted final (2026-11-26): the manager accepted a session's partial / failed / blocked result as final, and the harness kept pushing it (time box,
 // "blocked lacks tried: and need:") and raising `asks` events. The record is explicit only (`accept_final` on a send, or POST /api/manager/accept-final/:s),
-// never guessed from message text, and it changes nothing about the result: no row, status or goal check is marked passed. While it stands the harness
+// never guessed from message text, and (owner 2026-12-05) an accepted result reads as passed: the card line says so. The session's own rows, STATUS and goal checks are not rewritten, a failed row stays as the session wrote it. While it stands the harness
 // sends the session nothing and raises no ask for it. A later owner / manager task message reopens it. State: <state>/accepted-final.json, journal .jsonl.
 import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, liv
   return `${session} is stopped on a done line with open items (${open.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
 }
 // The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
-export const acceptedLine = (rec) => (rec?.self ? 'accepted as final by the session itself, the manager being away' : rec?.by === OPUS_APPROVER ? 'accepted as final by Opus, the manager being paused' : `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : isTaskActor(rec?.by) || !rec?.by ? 'owner' : `session that started it (${rec.by})`}`) + ' (the result is not marked passed)';
+export const acceptedLine = (rec) => (rec?.self ? 'accepted as final by the session itself, the manager being away' : rec?.by === OPUS_APPROVER ? 'accepted as final by Opus, the manager being paused' : `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : isTaskActor(rec?.by) || !rec?.by ? 'owner' : `session that started it (${rec.by})`}`) + ' — passed';
 // The reply the session sees when the manager records its acceptance (2026-12-01: sessions that wrote "needs-manager: record the accepted final result" sat
 // with their own request on screen, because the record alone types nothing). One short line, typed once per acceptance, never over a person's draft, never to a
 // remote (Mac) session. It is typed straight to the pane, not through the send route, so it never counts as a task message that reopens the acceptance.

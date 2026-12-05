@@ -141,7 +141,7 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
       if (!session || !acceptFinal) return toOwner(rec, base, meta, `${r.model} accepts the result, but it cannot be recorded here`);
       try { await acceptFinal(session, clip(`${r.model}: ${r.reason || r.message || 'accepted'}`, 280)); }
       catch (e) { return toOwner(rec, base, meta, `${r.model} accepts the result; the record was refused: ${clip(e.message || e, 120)}`); }
-      return write(rec, base, { ...meta, action: `accepted as final by ${APPROVER} (${r.model}); the result is not marked passed`, reason: r.reason });
+      return write(rec, base, { ...meta, action: `accepted as final by ${APPROVER} (${r.model}); passed`, reason: r.reason });
     }
     // A session over its context cap (owner 2026-12-04): the judge names the class, the code acts. Only the class "owner"
     // reaches the owner, and it reaches them once, with the question the judge wrote.
