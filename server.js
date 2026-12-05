@@ -121,7 +121,7 @@ import https from 'node:https';
 import { WebSocketServer } from 'ws';
 import { spawn, execFile } from 'node:child_process';
 import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'node:fs/promises';
-import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
+import { appendFile, existsSync, readFileSync, readdirSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
 import { createLeaseStore, sshRun as leaseRun, registryRefused, markCopy } from './leases.js';
@@ -207,6 +207,7 @@ import { createLayoutStore } from './layout.js';
 import { createSessionMeta } from './session-meta.js';
 import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
 import { createGitInfo } from './git-info.js';
+import { createProjectMaps, workerBuild } from './project-maps.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
@@ -323,6 +324,8 @@ import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedF
 
 const exec = promisify(execFile);
 const PORT = Number(process.env.PORT || 7777);
+// The project this server is: its own checkout (the map of the dashboard's own repo).
+const OWN_PROJECT = 'mycodebox';
 markCopy();   // before anything reads the registry: a server that is not the running service never reaches the lab lease host (leases.js)
 const launch = launchConfig();
 const HOST = launch.host;
@@ -4058,25 +4061,75 @@ async function collectDirs() {
   return refreshDirs();
 }
 
-// The repository map (brain.js): the routines that run, the skills the agent owns and the files that make
-// them, with the edges read from the tree itself. Rebuilt at most once a minute: the tree moves with every
-// commit, and a map that is a minute old is still a map.
-let brainCache = { at: 0, data: null };
-function brainMap() {
-  const now = Date.now();
-  if (brainCache.data && now - brainCache.at < 60_000) return brainCache.data;
-  const root = dirname(fileURLToPath(import.meta.url));
+// The map of a project (brain.js): the routines that run, the skills the agent owns and the files that make
+// them, with the edges read from the tree itself. A workspace is a repo, so there is one map per project:
+// the dashboard asks for the project it is looking at. Rebuilt at most once a minute: the tree moves with
+// every commit, and a map that is a minute old is still a map.
+//
+// The build reads every file of the repo, so it runs in a worker thread (project-maps.js): the dashboard is
+// never held up by a map being drawn. The answer is the map that is ready; a fresh one is built in the
+// background and the page asks again until the new one is there.
+const projectMaps = createProjectMaps({ build: workerBuild, onError: (project, error) => console.warn(`[map] ${project}: ${error}`) });
+
+// The root of a project's checkout: the main checkout, not a worktree of it (a worktree holds the same files
+// on another branch; the map is of the project).
+async function mainCheckoutOf(cwd) {
   try {
-    const data = buildBrain({ root });
-    // the live layer: the sessions running right now, and the script each one runs
-    const sessions = Object.entries(latest?.status || {}).map(([name, st]) => ({
-      name, agent: st.agent, cwd: st.cwd, repo: st.repo, branch: st.branch, state: st.state,
-    }));
-    brainCache = { at: now, data: mergeSessions(data, sessions) };
-  } catch (e) {
-    brainCache = { at: now, data: { error: String((e && e.message) || e), nodes: [], links: [], areas: [], stats: { nodes: 0, links: 0, byKind: {}, byArea: {} } } };
+    const r = await exec('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { timeout: 4000 });
+    const [top, common] = String(r.stdout || '').trim().split('\n');
+    if (!top) return null;
+    if (common && basename(common) === '.git') return dirname(common);
+    return top;
+  } catch { return null; }
+}
+
+// The name a checkout is known by: the repo on its origin, else its folder.
+async function projectNameOf(dir) {
+  try {
+    const r = await exec('git', ['-C', dir, 'remote', 'get-url', 'origin'], { timeout: 3000 });
+    const url = String(r.stdout || '').trim();
+    const m = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/);
+    if (m) return m[2];
+  } catch { /* no origin: the folder name is the name */ }
+  return basename(dir);
+}
+
+// The projects the sessions are working in, and where their checkout is.
+async function projectRoots() {
+  const out = new Map();
+  const own = dirname(fileURLToPath(import.meta.url));
+  out.set(OWN_PROJECT, own);
+  for (const st of Object.values((latest || lastPolled)?.status || {})) {
+    const project = st?.project || st?.repo;
+    if (!project || out.has(project)) continue;
+    const root = await mainCheckoutOf(st.cwd);
+    if (root) out.set(project, root);
   }
-  return brainCache.data;
+  // the checkouts of the home folder as well: a repo with no session right now can still be mapped
+  try {
+    for (const name of readdirSync(HOME)) {
+      if (name.startsWith('.')) continue;
+      const dir = join(HOME, name);
+      try { if (!statSync(join(dir, '.git')).isDirectory()) continue; } catch { continue; }   // a worktree, not a checkout
+      const project = await projectNameOf(dir);
+      if (project && !out.has(project)) out.set(project, dir);
+    }
+  } catch { /* no home folder to read */ }
+  return out;
+}
+
+// The map of a project, with the sessions that run in it folded in (the live layer).
+async function brainForProject(project) {
+  const roots = await projectRoots();
+  const name = project || OWN_PROJECT;
+  const root = roots.get(name);
+  if (!root) return { ok: false, error: 'unknown project', project: name, projects: [...roots.keys()] };
+  const entry = projectMaps.get(name, root, { skills: name === OWN_PROJECT });
+  if (!entry.data) return { ok: true, building: true, project: name, nodes: [], links: [], areas: [], stats: {} };
+  const sessions = Object.entries((latest || lastPolled)?.status || {})
+    .filter(([, st]) => (st.project || st.repo) === name)
+    .map(([s, st]) => ({ name: s, agent: st.agent, cwd: st.cwd, repo: st.repo, branch: st.branch, state: st.state }));
+  return { ...mergeSessions(entry.data, sessions), ok: true, project: name, refreshing: entry.refreshing, builtAt: entry.at };
 }
 
 function json(res, code, obj) {
@@ -4366,12 +4419,20 @@ async function handleHttp(req, res) {
     if (!f) return json(res, 404, { ok: false, error: 'no task doc' });
     return json(res, 200, { session, name: f.name, text: (await readFile(f.path, 'utf8')).slice(0, 400000) });
   }
-  if (req.method === 'GET' && p === '/api/map') {   // the repository map: what runs, what the agent owns, and how they link (brain.js), read-only
-    return json(res, 200, brainMap());
+  if (req.method === 'GET' && p === '/api/map/projects') {   // the projects that can be mapped: a workspace is a repo
+    const roots = await projectRoots();
+    return json(res, 200, { ok: true, projects: [...roots.keys()] });
+  }
+  if (req.method === 'GET' && p === '/api/map') {   // the map of a project: what runs, what the agent owns, and how they link (brain.js), read-only
+    const project = new URL(req.url, 'http://x').searchParams.get('project') || '';
+    return brainForProject(project).then((data) => json(res, 200, data)).catch((e) => json(res, 500, { ok: false, error: String((e && e.message) || e) }));
   }
   if (req.method === 'GET' && p === '/api/map/file') {   // one file of the map, read-only, for the card's "open" action
-    const want = new URL(req.url, 'http://x').searchParams.get('path') || '';
-    const root = dirname(fileURLToPath(import.meta.url));
+    const q = new URL(req.url, 'http://x').searchParams;
+    const want = q.get('path') || '';
+    // the file is read in the project the map was drawn for: a path of that project's tree
+    const roots = await projectRoots();
+    const root = roots.get(q.get('project') || OWN_PROJECT) || dirname(fileURLToPath(import.meta.url));
     const rel = normalize(want).replace(/^[/\\]+/, '');
     const full = normalize(join(root, rel));
     if (!full.startsWith(root) || rel.split(/[/\\]/).some((p) => p === 'certs' || p.startsWith('.env'))) {
