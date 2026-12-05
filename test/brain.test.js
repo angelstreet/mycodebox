@@ -178,6 +178,34 @@ test('the view: the matrix has a row per area and a column per kind', () => {
   assert.match(empty, /map-empty/);
 });
 
+test('a picked kind hides the other columns instead of dimming them (owner 2026-12-05)', () => {
+  const b = buildBrain({ root: ROOT });
+  const all = mapMatrixHtml(b, {});
+  assert.match(all, /<th class="k-test">Tests<\/th>/);
+  assert.match(all, /<th class="k-skill">Skills<\/th>/);
+
+  const only = mapMatrixHtml(b, { kind: 'skill' });
+  // the other columns are gone, not dimmed: no header, no cell of another kind
+  assert.match(only, /<th class="k-skill">Skills<\/th>/);
+  assert.doesNotMatch(only, /<th class="k-test">/);
+  assert.doesNotMatch(only, /<th class="k-module">/);
+  assert.doesNotMatch(only, /class="map-cell dim"/);
+  // and every cell is a skill cell
+  for (const cell of only.matchAll(/data-map-cell="[^"]*\|(\w+)"/g)) assert.equal(cell[1], 'skill');
+});
+
+test('a picked kind also hides the rows that hold nothing of that kind', () => {
+  const b = buildBrain({ root: ROOT });
+  const ix = indexMap(b);
+  const allRows = mapMatrixHtml(b, {});
+  const skillRows = mapMatrixHtml(b, { kind: 'skill' });
+  const rowNames = (html) => [...html.matchAll(/data-map-area="([^"]*)"/g)].map((m) => m[1]);
+  const skillAreas = new Set(ix.areas.filter((a) => a.nodes.some((n) => n.kind === 'skill')).map((a) => a.name));
+  const shown = rowNames(skillRows);
+  assert.ok(shown.length < rowNames(allRows).length, 'the skill view must have fewer rows than the whole map');
+  for (const name of shown) assert.ok(skillAreas.has(name), `${name} holds no skill and must be hidden`);
+});
+
 test('the chain draws the selected node with what leads into it and what it leads to', () => {
   const b = buildBrain({ root: ROOT });
   const ix = indexMap(b);
