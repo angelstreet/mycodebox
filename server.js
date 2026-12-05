@@ -2268,7 +2268,7 @@ const doneCheck = createDoneCheck({
   othersOf: async (name) => ({ dirs: [...(await listPanes())].filter(([n, p]) => n !== name && !p.dead).map(([, p]) => p.cwd), branches: othersBranches(integrationLane.list({ limit: 500 }), name) }),
   lanePendingOf: async () => integrationLane.list({ state: 'queued,running', limit: 500 }),   // any branch in the lane now is on its way to main: no "git disagrees" for it
   pendingLiveOf: async (name) => deployLive.pendingOf(integrationLane.list({ state: 'deployed', limit: 100 }).filter((r) => (r.session === name || r.forSession === name) && Date.now() - (Date.parse(r.endedAt || '') || 0) < 12 * 3600e3)),   // (P) "deployed" claimed for an integration that is not live yet
-  proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },   // (P) proof by risk
+  proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },   // (P) proof by risk: off by default (owner 2026-12-05: a headless check is the agent's choice, never asked for)
   send: (name, text) => harnessSend(name, text),
   pollMs: testPaceMs() ?? undefined,
   pressure: hostPressure,
@@ -5884,7 +5884,7 @@ server.listen(PORT, HOST, async () => {
           // proof null: the diff is unknown, so the wake stays (today's behaviour): the session decides.
           const gate = needsBrowserProof({ proof, note: String(r.note || '') });
           if (gate.wake) {
-            await harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`);
+            await harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. If the change needs a live check, run it (your choice, a browser run is optional) and end with a done STATUS line. Do not write STATUS: waiting for the restart.`);
           } else {
             console.log(`[restart-done-wake] ${r.id}: no browser check asked (${gate.why})`);
           }

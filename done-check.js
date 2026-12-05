@@ -270,7 +270,7 @@ export function shipOfferOf(text) {
   return null;
 }
 export function shipOfferMessage(f) {
-  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify visually yourself with headless Playwright (skill vpt-headless-verify) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
+  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify yourself if you judge it useful (headless Playwright, skill vpt-headless-verify, is optional) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
 }
 
 export function message(f) {
@@ -316,7 +316,7 @@ export function createDoneCheck({
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
-  proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
+  proofMode = () => 'off', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.

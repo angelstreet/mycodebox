@@ -67,7 +67,7 @@ test('proofGapOf: missing headless, screenshot, stale screenshot, localhost URL 
 function harness(text, ints, over = {}) {
   const dir = tmp('ghosty-proof-'); const sent = []; const events = []; const sessions = [{ name: 'a', cwd: '/w/a', text }];
   const git = async (cwd, args) => { if (args[0] === 'rev-parse' && args[1] === '-q') { if (args[3] === 'origin/main') return 'abc\n'; throw new Error('no ref'); } if (args[0] === 'rev-parse' && args[2] === '--git-dir') return `/r/.git/worktrees${cwd}\n`; if (args[0] === 'rev-parse' && args[1] === '--path-format=absolute') return '/r/.git\n'; if (args[0] === 'rev-parse') return 'main\n'; return ''; };
-  const w = createDoneCheck({ stateDir: dir, git, listDone: async () => sessions, send: async (n, x) => { sent.push([n, x]); }, record: async (e) => { events.push(e); }, integrationsOf: async () => ints, proofStat: () => null, now: () => Date.parse('2026-11-25T11:00:00Z'), log: { error() {} }, pressure: () => ({ loadPerCore: 0.1, ramAvailPct: 80 }), ...over });
+  const w = createDoneCheck({ stateDir: dir, git, listDone: async () => sessions, send: async (n, x) => { sent.push([n, x]); }, record: async (e) => { events.push(e); }, integrationsOf: async () => ints, proofStat: () => null, proofMode: () => 'live', now: () => Date.parse('2026-11-25T11:00:00Z'), log: { error() {} }, pressure: () => ({ loadPerCore: 0.1, ramAvailPct: 80 }), ...over });
   return { w, sent, events, sessions };
 }
 
@@ -83,6 +83,12 @@ test('done-check (P): one push, then a distinct second miss goes to the manager 
   for (const [txt, over] of [[line(), {}], [line('playwright'), { proofMode: () => 'dry' }], [line('playwright'), { proofMode: () => 'off' }]]) {
     const x = harness(txt, [over.proofMode ? fix : ui()], over); await x.w.tick(); assert.equal(x.sent.length, 0);
   }
+});
+
+test('done-check (P): off by default, a UI fix with no browser proof is never pushed (owner 2026-12-05)', async () => {
+  const fix = ui({ patch: patch('+  if (x) y();') });
+  const x = harness(line(), [fix], { proofMode: undefined }); await x.w.tick(); await x.w.tick();
+  assert.equal(x.sent.length, 0); assert.equal(x.events.length, 0);
 });
 
 // ---- only this round's changes (suggestion 13, 2026-11-29) ----
