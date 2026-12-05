@@ -33,6 +33,14 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   const pill = document.getElementById('askPopupPill');
   const body = el?.querySelector('.ap-body');
   if (!el || !pill || !body) return null;
+  // The reader's copy + audio row steps left of the pill: CSS needs its real width (it grows with the count),
+  // and 0 while the pill is hidden (owner 2026-12-05: with the side panel open the pill sat over the two buttons).
+  const syncPillWidth = () => {
+    const w = pill.classList.contains('hidden') ? 0 : Math.round(pill.getBoundingClientRect().width);
+    document.documentElement.style.setProperty('--ask-pill-w', `${w}px`);
+  };
+  syncPillWidth();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => syncPillWidth()).observe(pill);
 
   let q = { items: [], answered: new Map() };   // the queue (ask-model.js)
   let curKey = null;                            // which item is showing
