@@ -259,7 +259,7 @@ state.fBots = false;
 const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
 function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function onBots(bots) {
-  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled]));
+  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.usage?.totalTokens, b.usage?.todayTokens]));
   const changed = sig(bots) !== sig(state.bots);
   state.bots = bots || [];
   state.botProjects = listBots().map((b) => b.project).filter(Boolean);
@@ -291,7 +291,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div></div><span class="bt-badge hidden"></span>
+  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
@@ -325,6 +325,7 @@ function paintBotRow(li, b) {
   li.querySelector('.name').textContent = b.label;
   if (b.color) li.style.setProperty('--bot', b.color); else li.style.removeProperty('--bot');
   li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
+  paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
   badge.classList.toggle('hidden', !b.unread);
@@ -2757,9 +2758,10 @@ function parkable(n) {
 }
 // The token chip of a session row: the session's tokens over the usage window ("12.3M"), the tooltip
 // naming today's split. No figure to show = the chip stays hidden (the session never burned a token).
-function syncTokenChip(el, n) {
+// `what` (optional) leads the tooltip, so a bot's chip names the model its tokens are counted for.
+function paintTokenChip(el, u, what = '') {
   if (!el) return;
-  const chip = sessionTokenChip((state.status[n] || {}).usage);
+  const chip = sessionTokenChip(u);
   el.dataset.level = chip?.level || '';
   const html = chip ? `<b>${chip.text}</b><span class="tk-u">tok</span>` : '';
   if (el.dataset.h !== html) {
@@ -2768,10 +2770,13 @@ function syncTokenChip(el, n) {
   }
   // the chip slot stays in the layout even when empty (no token usage yet): reserving its space keeps
   // the row's badges aligned instead of shifting when a figure appears later
-  const title = chip ? chip.title : '';
+  const title = chip ? (what ? `${what}\n${chip.title}` : chip.title) : '';
   // the framed tooltip (tip.js) took the title away while the pointer rests on the chip: keep its copy in step
   if (el.dataset.tip != null) el.dataset.tip = title;
   else if (el.title !== title) el.title = title;
+}
+function syncTokenChip(el, n) {
+  paintTokenChip(el, (state.status[n] || {}).usage);
 }
 function syncSide() {
   sidePanel?.sync();
