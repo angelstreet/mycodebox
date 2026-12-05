@@ -31,6 +31,10 @@ function accountRoots(home) { try { return readdirSync(join(home, '.claude-accou
 const strip = (s) => String(s).replace(/<(system-reminder|task-notification|cross-session-message)[^>]*>[\s\S]*?<\/\1>/g, '').replace(/<(command-[a-z-]+|local-command-[a-z-]+)>[\s\S]*?<\/\1>/g, '').trim();
 function blocks(content) { return typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []; }
 
+// A progress update is the agent thinking aloud, not its reply: a closing line it drafts there (Summary / Verification / STATUS) would
+// show the owner a second closing section before the real one (owner 2026-12-05: "verification is shown twice").
+const CLOSING_DRAFT = /^[*_#\s]*(?:summary|verification|status)[*_]*\s*:/i;
+
 // One session-file record -> the reader's text pieces: "> prompt" (also a prompt sent while the agent worked: a queued_command attachment),
 // the reply text, the progress updates the terminal shows ("updates" thinking, marked "· summary"), one `tool` line per tool call.
 // Other thinking is never shown (the terminal does not show it either).
@@ -47,7 +51,8 @@ export function renderRecord(o) {
       const t = strip(b.text); if (!t) continue;
       out.push(o.type === 'user' ? t.split('\n').map((l) => `> ${l}`).join('\n') : t);
     } else if (b.type === 'thinking' && o.type === 'assistant' && o.thinkingDisplay === 'updates') {
-      const t = strip(b.thinking || ''); if (t) out.push(`${t} · summary`);
+      const t = strip(b.thinking || '').split('\n').filter((l) => !CLOSING_DRAFT.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (t) out.push(`${t} · summary`);
     } else if (b.type === 'tool_use' && o.type === 'assistant') {
       const arg = b.input && (b.input.command || b.input.file_path || b.input.pattern || b.input.description || b.input.prompt || b.input.url || '');
       out.push(`\`${b.name}${arg ? ' ' + String(arg).replace(/\s+/g, ' ').slice(0, 100) : ''}\``);

@@ -21,6 +21,14 @@ const sample = [
 test('renderConversation: prompts quoted, replies and tool lines kept, terminal progress updates kept; meta / sidechain / reminders / results / other thinking dropped', () => {
   assert.equal(renderConversation(sample), '> fix the bug\n> please\n\nLooking.\n\n`Bash npm test`\n\nWave 1 holds. · summary\n\nDone.');
 });
+test('a progress update never shows the closing section it drafts, so the reader frames one Verification (owner 2026-12-05)', () => {
+  const jsonl = [
+    L({ type: 'assistant', thinkingDisplay: 'updates', message: { content: [{ type: 'thinking', thinking: 'Draft:\n\nVerification: checked - one.\n\nSTATUS: needs-owner: x\n\nLet me finalize.' }] } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nWhat happened: one.\n\nVerification: checked - one.\n\nSTATUS: done - x' }] } }),
+  ].join('\n');
+  assert.equal(renderConversation(jsonl), 'Draft:\n\nLet me finalize. · summary\n\nSummary:\nWhat happened: one.\n\nVerification: checked - one.\n\nSTATUS: done - x');
+});
+
 test('findSessionFile finds <id>.jsonl under any project dir, refuses a bad id', async () => {
   const root = fs.realpathSync(makeTmp('convo-'));
   fs.mkdirSync(path.join(root, '-proj-a')); fs.writeFileSync(path.join(root, '-proj-a', 'abcdef12-3456.jsonl'), sample);
