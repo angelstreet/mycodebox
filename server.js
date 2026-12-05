@@ -4618,7 +4618,7 @@ async function handleHttp(req, res) {
     if (session && !session.startsWith('mac:')) {
       try { cwd = (await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}'])).stdout.trim(); } catch { /* no session */ }
     }
-    const r = readViewFile(path, { home: homedir(), cwd, base: url.searchParams.get('b') || '' });
+    const r = readViewFile(path, { home: homedir(), cwd, base: url.searchParams.get('b') || '', stateDir: STATE_DIR });
     if (!r.path) return json(res, r.status, { ok: false, error: r.error });
     return json(res, 200, { ok: true, ...r });
   }

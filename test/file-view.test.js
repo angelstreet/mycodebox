@@ -70,6 +70,24 @@ test('readViewFile: text under home, relative in the session folder, never a dot
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test('readViewFile: a long prompt the dashboard saved itself opens; the rest of the state folder stays closed', () => {
+  const home = makeTmp('file-view-');
+  try {
+    const stateDir = join(home, '.local', 'state', 'ghosty');
+    mkdirSync(join(stateDir, 'inputs'), { recursive: true });
+    writeFileSync(join(stateDir, 'inputs', '0123456789abcdef.txt'), 'a long prompt', { mode: 0o600 });
+    writeFileSync(join(stateDir, 'inputs', 'notes.txt'), 'other');
+    mkdirSync(join(stateDir, 'sessions'), { recursive: true });
+    writeFileSync(join(stateDir, 'sessions', 'auth.json'), '{}');
+    const o = { home, uid: 99999, stateDir };
+    assert.equal(readViewFile('~/.local/state/ghosty/inputs/0123456789abcdef.txt', o).text, 'a long prompt', 'the tilde path the reader links');
+    assert.equal(readViewFile(join(stateDir, 'inputs', '0123456789abcdef.txt'), o).text, 'a long prompt', 'the absolute path too');
+    assert.equal(readViewFile('~/.local/state/ghosty/inputs/0123456789abcdef.txt', { home, uid: 99999 }).status, 403, 'without the state dir it is still a hidden folder');
+    assert.equal(readViewFile(join(stateDir, 'inputs', 'notes.txt'), o).status, 403, 'only the hash-named prompt opens');
+    assert.equal(readViewFile(join(stateDir, 'sessions', 'auth.json'), o).status, 403, 'never the rest of the state folder');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test('readViewFile: a file this user owns in /tmp opens; private, secret-named, hidden or someone else\'s ones do not', () => {
   const tmp = realpathSync(makeTmp('file-view-tmp-'));
   try {
