@@ -78,6 +78,7 @@ session decides only the four judgement kinds, with the event and the session's 
 | `done-accept-close`, `done-keep-open`, `done-owner-closes`, `done-check-failed` | done check passed, nothing open, manager started it / a suggestion or owner question is open / owner started it / check failed | accept and close / keep open / drop |
 | `quota-hold` | a quota `hold` or `resume` line | drop (the quota poll releases it, the owner Resume overrides it) |
 | `bug-drain`, `bug-test`, `bug-drain-dry` | a `bug` line: the drain is live / a test report / the drain is dry | drop / drop / owner notice now (one per session per 6 h) |
+| `bug-drain-cannot` | a `bug-drain-cannot:<bug id>` line: the drain could not start a worker for it | owner notice now, one per bug per 6 h (the subject is the bug id) |
 | `suggestion-orphan`, `suggestion-orphan-owner` | an approved suggestion nobody builds, with / without its session and item number | start one builder for the session's open items / owner notice |
 | `deploy-failed`, `deploy-covered` | a failed deploy; a host skipped for a lease or already covered by a catch-up | drop (the interrupt push already told the owner) / drop |
 | `over-cap` | a session over its context cap (`over-cap.js`) | judge (`over-cap`): waste / guidance / handover / owner |

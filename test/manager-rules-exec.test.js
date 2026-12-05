@@ -128,6 +128,20 @@ test('owner-notify: one notice per subject per 6 h, listed in the digest', async
   assert.equal(m.notices.length, 2, 'a second notice after the cooldown');
 });
 
+test('bug-drain-cannot: one owner notice per bug, keyed by the bug id', async () => {
+  const m = mk();
+  await m.ex.handle({ key: 'bug-drain-cannot:bug-1', kind: 'bug-drain-cannot', bugId: 'bug-1', session: 'filer-1', title: 'blocking bug-1 not started by the drain: dry mode', body: 'filer-1: x' });
+  assert.equal(m.notices.length, 1);
+  assert.equal(m.notices[0].key, 'manager-rules:bug-drain-cannot:bug-1');
+  assert.match(m.notices[0].body, /could not start a worker/);
+  assert.equal(m.actions[0].route, 'rule'); assert.match(m.actions[0].action, /one notice/);
+  // a second bug of the same filing session is its own notice; the same bug again inside 6 h is not
+  await m.ex.handle({ key: 'bug-drain-cannot:bug-2', kind: 'bug-drain-cannot', bugId: 'bug-2', session: 'filer-1', title: 'blocking bug-2 not started by the drain: dry mode' });
+  assert.equal(m.notices.length, 2);
+  await m.ex.handle({ key: 'bug-drain-cannot:bug-1', kind: 'bug-drain-cannot', bugId: 'bug-1', session: 'filer-1', title: 'bug-1 again' });
+  assert.equal(m.notices.length, 2, 'no second notice for the same bug inside 6 h');
+});
+
 test('build-suggestion: the dep starts a builder; a refusal is an owner notice; a running one is only logged', async () => {
   const started = [];
   const ok = mk({ startBuilder: async (s, n) => { started.push([s, n]); return { started: true, name: 'sug-s1-2-1234', builder: 'opencode-deepseek' }; } });

@@ -544,7 +544,7 @@ not stop the watchdog or the nightly restart.
 
 **Rules executor (owner 2026-12-04, `manager-rules-exec.js`).** While `manager.json` `rulesAct` is `true`, every new line of
 `manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat,
-the bug drain's mode) and acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). `drop`: logged only. `rule`: a
+the bug drain's mode) and acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). A timer script's line only reaches this executor when the script hands it to the dashboard: `POST /api/manager/event` (loopback only, `key` required) records it through `managerEvents.record`, so the bug drain's `bug-drain-cannot:<id>` escalation gets its owner notice instead of only sitting in the file. `drop`: logged only. `rule`: a
 send goes through the dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the
 event in the owner digest (the alert itself already reached the owner) and an `owner-notify` rule pushes one owner notice at once (per
 reason and subject per 6 h); accept-close, approve and start-session are never done by code and go to the digest, except one: a builder
@@ -2884,7 +2884,9 @@ fix-first. No send-back, sweep or `fixing-now` follow-up goes to it (`testerFile
 the goal check's fix-first never tell it to claim or fix, its brief says so, and `found-bug` answers "sent to another session".
 Right after the filing, blocking or not, the server runs `bug-drain-tick.js --bug <id>`: the drain holds nothing for the live
 tester and may start a worker; when it starts none (dry mode, floor, quota) the manager gets one `bug-drain-cannot:<id>` line
-(normal priority unless blocking) saying to give the bug to another session. No line once another session has claimed it.
+(normal priority unless blocking) saying to give the bug to another session; the tick hands it through `POST /api/manager/event`, so
+the rules executor (`bug-drain-cannot`) pushes the owner one notice per bug even while the manager is paused. No line once another
+session has claimed it.
 `GHOSTY_BUG_DRAIN_ON_BLOCKING=0` switches off this run too. A tester in an approved suggestions round is routed the same way.
 
 **A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
@@ -4640,7 +4642,8 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   (3) Scorecard S7 counts only wakes the harness caused; owner and peer-message wakes are row S7c (virtualpytest `scripts/agent/harness_scorecard.py`).
   (4) A blocking bug filing no longer wakes the manager (the filter defers every `kind: bug`): the server runs `scripts/bug-drain-tick.js --bug <id>` 3 s
   after it (a blocking bug of a live filer is drainable at once); a blocking bug the tick cannot start (owner-only, host unreachable, dry mode, quota, no
-  worker started) becomes one urgent `bug-drain-cannot:<id>` line, once per bug (`<state>/bug-drain/escalated.txt`). Off switch `GHOSTY_BUG_DRAIN_ON_BLOCKING=0`.
+  worker started) becomes one urgent `bug-drain-cannot:<id>` line, once per bug (`<state>/bug-drain/escalated.txt`), now handed through
+  `POST /api/manager/event` so the rules executor pushes the owner one notice per bug. Off switch `GHOSTY_BUG_DRAIN_ON_BLOCKING=0`.
   Replay `python3 scripts/manager-wake-rules-replay.py 2026-11-12` after these: harness-caused 73 of 138 empty (53%): 40 after a stop, 33 noise;
   with every stop answered 33 of 138 (24%). Owner/peer wakes: 18 of 39 empty, own row.
 - **One stop = one manager event (2026-11-12, TASK-239 G6)**: one session stop reached the manager as `<s>:asks` and as a `lease|deploy:...:manager-item`

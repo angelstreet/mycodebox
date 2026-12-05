@@ -49,6 +49,7 @@ export const FILE_NAME_OLD = 'manager-events.jsonl.1';
 //   { kind: 'disk', diskPath }                                       for disk:<...>
 //   { kind: 'credits', creditsKey }                                  for openrouter:<...>
 //   { kind: 'suggestion-*', session, n? }                            for suggestion-orphan:<session>:<n> and its siblings
+//   { kind: 'bug-drain-cannot', bugId }                              for bug-drain-cannot:<bug id>
 //   { kind, session }                                                for <session>:<kind>
 //   { kind: 'other' }                                                 otherwise
 // A stop whose whole text is the acknowledgement of a rules-watch re-read notice (rules-watch.js TAG): not worth a wake.
@@ -97,6 +98,10 @@ export function classifyKey(key) {
     if (i > 0 && /^\d+$/.test(rest.slice(i + 1))) return { kind: head, session: rest.slice(0, i), n: Number(rest.slice(i + 1)) };
     return { kind: head, ...(rest ? { session: rest } : {}) };
   }
+  // bug-drain-cannot:<bug id> (scripts/bug-drain-tick.js, 2026-12-05): the head is the marker and a bug id follows, not a session.
+  // Read the generic way it came out backwards (kind "bug-1", session "bug-drain-cannot"), so the drain's escalation matched no rule
+  // and waited in the digest while the manager was paused. The filing session travels on the event itself, never in this key.
+  if (head === 'bug-drain-cannot') return { kind: 'bug-drain-cannot', bugId: key.slice(colon + 1) };
   // <session>:<kind> — the suffix may itself contain colons (we don't strip beyond the first).
   return { kind: key.slice(colon + 1), session: head };
 }
@@ -155,6 +160,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     const at = event.at || new Date(now()).toISOString();
     const rec = { at, key: event.key, kind: cls.kind };
     if (cls.session) rec.session = cls.session;
+    else if (cls.bugId && event.session) rec.session = String(event.session);   // bug-drain-cannot: the key names the bug, the event its filing session
     if (cls.kind === 'deploy') { rec.deployId = cls.deployId; if (cls.state) rec.state = cls.state; if (Array.isArray(event.blockedBy) && event.blockedBy.length) rec.blockedBy = event.blockedBy; }
     if (cls.kind === 'jev' || cls.kind === 'lease' || cls.kind === 'handoff') rec.state = cls.state;
     if (cls.kind === 'quota') rec.quotaKey = cls.quotaKey;
@@ -166,6 +172,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     if (cls.kind === 'overlap' && event.overlap && typeof event.overlap === 'object') rec.overlap = event.overlap;
     if (cls.kind === 'shared-checkout-dirty' && event.sharedCheckout && typeof event.sharedCheckout === 'object') rec.sharedCheckout = event.sharedCheckout;
     if (cls.kind === 'bug' && event.bug && typeof event.bug === 'object') rec.bug = event.bug;
+    if (cls.bugId) rec.bugId = cls.bugId;
     if (cls.n !== undefined) rec.n = cls.n;   // the approved item number of a suggestion marker (suggestion-orphan:...)
     if (isAdvisoryKind(cls.kind) && event.advisory && typeof event.advisory === 'object') rec.advisory = event.advisory;
     if (cls.kind === 'no-progress' && event.progress && typeof event.progress === 'object') rec.progress = event.progress;

@@ -95,6 +95,10 @@ export function decideEvent(rec = {}, facts = {}) {
     if (f.bugDrainLive === true) return drop('bug-drain', 'the bug drain picks open bugs up; one it cannot start tells the manager');
     return rule('bug-drain-dry', { type: 'owner-notify', reason: 'bug-drain-dry', note: 'The bug drain is in dry mode: no worker will pick this bug up automatically.' }, 'the bug drain is in dry mode: nobody starts a fixer');
   }
+  // A bug the drain could not start (2026-12-05): it is blocking, or a tester filed it and no worker took it. While the AI manager
+  // runs this is one urgent wake; with the manager paused the owner hears of it now, not hours later in the digest (one notice per
+  // bug per 6 h). The bug id is the notice's subject: two bugs of one filing session must not collapse into one notice.
+  if (kind === 'bug-drain-cannot') return rule('bug-drain-cannot', { type: 'owner-notify', reason: 'bug-drain-cannot', subject: rec.bugId || null, note: 'The bug drain could not start a worker for it: start one, or give it to a session.' }, 'the bug drain could not start a worker: the owner decides');
 
   // 6. CI red on main (2 %).
   if (kind === 'ci' && f.ci?.main === 'red') return f.ci.fixOwner ? drop('ci-owned', `${f.ci.fixOwner} already owns the fix`) : rule('ci-fixer', { type: 'start-session', template: 'ci-fixer' }, 'main is red and nobody owns the fix');
