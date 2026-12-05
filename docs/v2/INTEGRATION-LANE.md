@@ -243,7 +243,10 @@ the tip has moved.
 
 **Owner approval on the dashboard** (owner 2026-11-28: "i owner should be able to approve"). The latest request of a branch that was
 returned as `needs_approval` (`ownerApprovable` in the API) is listed under "waiting for approval" in the Integration view with its
-commit, reason and diff summary, and a two-tap **approve** button. `POST /api/integration/requests/:id/owner-approve { sha }`
+commit, reason and diff summary, and a two-tap **approve** button. Once the hold has expired to the owner (`needsOwner`) that
+section is titled **needs you**. The row stays there, and in `integrate status`, however old the request is and past the
+latest-N cutoff. `returned` does not hide it. It leaves when someone answers it or a newer request of the same branch
+supersedes it (`ownerApprovable: false`). `POST /api/integration/requests/:id/owner-approve { sha }`
 (`lane.ownerApprove`) accepts only that commit, and only while it is still the branch's tip on the remote (409 `approval void`
 otherwise). It queues a new request with the same branch, session and deploy scope, `approvedBy: owner`,
 `ownerApproval: { sha, request, identity, at }`, journals "approved by owner" and tells the manager. If the tip moves before the

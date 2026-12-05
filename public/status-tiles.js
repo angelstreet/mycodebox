@@ -4,6 +4,7 @@
 // so the row never jumps. Pure HTML builders (no DOM, no fetch: unit tested in test/status-tiles.test.js); app.js renders and wires them.
 import { icon } from './icons.js';
 import { fmtMin } from './leases-view.js';
+import { awaitingAnswer, ownerTurn } from './integration-view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -101,28 +102,36 @@ export function deployRowsHtml(rows) {
 }
 
 // ---- Integration ----
-// requests: the lane's running + queued requests (GET /api/integration/requests?state=...); error: the lane did not answer
+// requests: the lane's running + queued requests, plus any open approval hold (GET /api/integration/requests?state=...).
+// A returned hold is still a question: the tile counts it ("1 needs you") instead of reading "Lane empty".
 // name(session) -> the display name; projectFor(request) -> its project
+const holdNote = (ownerN, mgrN) => (ownerN && mgrN ? `${ownerN} needs you · ${mgrN} waiting for approval` : ownerN ? `${ownerN} needs you` : mgrN ? `${mgrN} waiting for approval` : '');
 export function integrationModel(requests = [], { error = null, now = Date.now(), project = '', projectFor = (r) => r.repo, name = (s) => s } = {}) {
   const title = titled('Integration', project);
   if (error) return { count: 0, title, line: 'Lane unavailable', idle: true, rows: [], projects: [], key: `err|${project}` };
-  const lane = [...requests.filter((r) => r.state === 'running'), ...requests.filter((r) => r.state === 'queued').sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9))];
+  const isHold = (r) => r.state !== 'running' && r.state !== 'queued' && awaitingAnswer(r);
+  const holds = requests.filter(isHold);
+  const lane = [...requests.filter((r) => r.state === 'running'), ...requests.filter((r) => r.state === 'queued').sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9)), ...holds];
   if (!lane.length) return { count: 0, title, line: 'Lane empty', idle: true, rows: [], projects: [], key: `idle|${project}` };
   const projects = lane.map((r) => [projectFor(r)]);
   const all = lane.filter((r, x) => inProject(projects[x], project));
   const keyBase = `${project}|${projects.join(',')}|`;
   if (!all.length) return { count: 0, title, ...noneFor(project, lane.length), idle: false, rows: [], projects, key: keyBase };
   const queued = all.filter((r) => r.state === 'queued');
+  const ownerHolds = all.filter((r) => isHold(r) && ownerTurn(r));
+  const mgrHolds = all.filter((r) => isHold(r) && !ownerTurn(r));
   const lead = all[0];
+  const onlyHolds = all.every(isHold);
   // the session leads, the branch only when no session or label asked for it (owner 2026-11-30: "the session name first bold")
   const who = (r) => { const s = r.session || r.forSession; return s ? name(s) : r.external || ''; };
   const step = (r) => (r.state === 'running' ? (r.live?.step || r.step?.name || r.step || 'running') : `queued${r.position ? ` #${r.position}` : ''}`);
-  const line = `<b>${esc(who(lead) || lead.branch)}</b> · ${esc(step(lead))}`;
-  const meta = queued.length && lead.state === 'running' ? `${queued.length} queued` : more(all.length - 1);
+  const note = holdNote(ownerHolds.length, mgrHolds.length);
+  const line = onlyHolds ? esc(note) : `<b>${esc(who(lead) || lead.branch)}</b> · ${esc(step(lead))}`;
+  const meta = onlyHolds ? '' : [queued.length && lead.state === 'running' ? `${queued.length} queued` : more(all.length - 1 - ownerHolds.length - mgrHolds.length), note].filter(Boolean).join(' · ');
   // A row says its place as "#2" and its integration id, not the word "queued" (owner 2026-11-29: map "integration int-…" in a
   // session's text to a row); the orange dot already says it waits.
-  const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : waitText(r.createdAt, 'queued', now).replace(/ queued$/, ''));
-  const place = (r) => (r.state === 'running' ? step(r) : r.position ? `#${r.position}` : '');
+  const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : isHold(r) ? waitText(r.endedAt || r.updatedAt || r.createdAt, 'waiting', now) : waitText(r.createdAt, 'queued', now).replace(/ queued$/, ''));
+  const place = (r) => (r.state === 'running' ? step(r) : isHold(r) ? (ownerTurn(r) ? 'needs you' : 'needs approval') : r.position ? `#${r.position}` : '');
   const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, who: who(r), wait: wait(r), sub: [r.repo, place(r)].filter(Boolean).join(' · ') }));
   return { count: all.length, title, line, meta, idle: false, rows, projects, key: keyBase + rows.map((r) => `${r.id}${r.state}${r.who}${r.sub}${r.wait}`).join('|') };
 }

@@ -56,6 +56,21 @@ export function stepOf(r) {
   return (open[open.length - 1] || (r.steps || [])[(r.steps || []).length - 1])?.name || null;
 }
 
+// Still waiting on a person: the owner (needsOwner, or a hold that expired to the owner) or a manager hold nobody has
+// answered (ownerApprovable, or a returned needs_approval at a known commit). `returned` is a final state, so a results
+// list would age it out; this keeps it in the waiting section until the API says a newer request superseded it.
+export function awaitingAnswer(r) {
+  if (!r || typeof r !== 'object' || r.state === 'cancelled' || r.outcome === 'superseded') return false;
+  if (r.needsOwner === true || r.ownerApprovable === true) return true;
+  if (r.ownerApprovable === false || r.needsOwner === false) return false;
+  // a record the API has not classified: an expired-to-owner hold, or a manager hold still open
+  return !!(r.ownerEscalated || r.realert?.stop === 'expired to owner')
+    || (r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha);
+}
+export function ownerTurn(r) {
+  return !!(r && (r.needsOwner || r.ownerEscalated || r.realert?.stop === 'expired to owner'));
+}
+
 export function groupByRepo(requests) {
   const repos = new Map();
   for (const raw of requests) {
@@ -63,7 +78,7 @@ export function groupByRepo(requests) {
     const k = r.repo || '(unknown repo)';
     if (!repos.has(k)) repos.set(k, { repo: k, queue: [], running: [], results: [], held: [] });
     const g = repos.get(k);
-    if (r.ownerApprovable) g.held.push(r);
+    if (awaitingAnswer(r)) g.held.push(r);
     if (r.state === 'queued') g.queue.push(r); else if (r.state === 'running') g.running.push(r); else if (FINAL.includes(r.state)) g.results.push(r);
   }
   for (const g of repos.values()) {
@@ -113,29 +128,35 @@ export function resultRowHtml(r, now = Date.now()) {
 
 // A request held as "needs approval" (the lane says which: ownerApprovable): what it waits on, the diff summary and the owner's
 // button. The button carries the commit shown, and the approval counts for that commit only.
+function approveHtml(n, armed) {
+  const on = armed === `approve:${n.id}`;
+  return `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha || '')}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span>`;
+}
+const heldBadge = (n) => (n.aiReading ? 'AI review' : ownerTurn(n) ? 'needs you' : 'needs approval');
+
 export function heldRowHtml(r, { armed = null } = {}) {
   const n = normRequest(r);
-  const on = armed === `approve:${n.id}`;
   const tail = String(n.tail || '').split('\n').slice(-TAIL_LINES).join('\n').slice(-1500);
-  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">${n.aiReading ? 'AI review' : 'needs approval'}</span></span>`
+  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">${heldBadge(n)}</span></span>`
     + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
-    + `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha)}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span></div>`;
+    + approveHtml(n, armed) + '</div>';
 }
 
 export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
   if (data && data.ok === false) return `<div class="sheet-empty" role="alert">${esc(data.error || 'integration lane unavailable')}</div>`;
   const picked = focus ? rowsOf(data).find((r) => r?.id === focus) : null;
-  if (picked) return focusHtml(picked, now, collapsed);
+  if (picked) return focusHtml(picked, now, collapsed, armed);
   const groups = groupByRepo(rowsOf(data));
   if (!groups.length) return '<div class="sheet-empty">No integration requests yet. A session hands off with <code>integrate request &lt;branch&gt;</code>.</div>';
   return groups.map((g) => {
     const rk = `repo:${g.repo}`;
-    const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} waiting for approval (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed })).join(''), collapsed) : '';
+    const heldLabel = g.held.some(ownerTurn) ? 'needs you' : 'waiting for approval';
+    const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} ${heldLabel} (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed })).join(''), collapsed) : '';
     const running = g.running.length ? foldHtml(`${rk}:running`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} running (${g.running.length})</h4>`, g.running.map((r) => runningRowHtml(r, now)).join(''), collapsed) : '<div class="sheet-empty">nothing running</div>';
     const queue = g.queue.length ? foldHtml(`${rk}:queue`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>`, g.queue.map((r) => queueRowHtml(r, { armed })).join(''), collapsed) : '';
-    const results = g.results.length > g.held.length ? foldHtml(`${rk}:results`, 'lv-sub', '<h4 class="lv-h">recent results</h4>', g.results.filter((r) => !r.ownerApprovable).slice(0, limit).map((r) => resultRowHtml(r, now)).join(''), collapsed) : '';
+    const results = g.results.length > g.held.length ? foldHtml(`${rk}:results`, 'lv-sub', '<h4 class="lv-h">recent results</h4>', g.results.filter((r) => !awaitingAnswer(r)).slice(0, limit).map((r) => resultRowHtml(r, now)).join(''), collapsed) : '';
     return foldHtml(rk, 'lv-env', `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`, held + running + queue + results, collapsed);
   }).join('');
 }
@@ -182,9 +203,9 @@ export function storyOf(raw, now = Date.now()) {
   const end = r.finishedAt ?? r.updatedAt;
   const took = span(r.createdAt, end), waited = span(r.createdAt, r.startedAt), worked = span(r.startedAt, end);
   const timing = took ? ` It took ${took}${waited && worked ? ` (${waited} waiting in line, ${worked} of checks)` : ''}.` : '';
-  if (r.ownerApprovable && r.destructiveMigrations?.length) return `A change ${who} removes or rewrites database data (${r.destructiveMigrations.join(', ')}) and waits for your approval before it can merge. The lane does not run it on any database.`;
-  if (r.ownerApprovable && r.aiReading) return `A change ${who} touches a critical path: an AI reviewer (Opus, then Sonnet) is reading it now. It merges if a reviewer passes it; if every reviewer refuses, it comes to you.`;
-  if (r.ownerApprovable) return `A change ${who} waits for your approval before it can merge.`;
+  if (awaitingAnswer(r) && r.destructiveMigrations?.length) return `A change ${who} removes or rewrites database data (${r.destructiveMigrations.join(', ')}) and waits for your approval before it can merge. The lane does not run it on any database.`;
+  if (awaitingAnswer(r) && r.aiReading) return `A change ${who} touches a critical path: an AI reviewer (Opus, then Sonnet) is reading it now. It merges if a reviewer passes it; if every reviewer refuses, it comes to you.`;
+  if (awaitingAnswer(r)) return `A change ${who} waits for your approval before it can merge.`;
   switch (r.state) {
     case 'queued': return `A change ${who}, waiting in line (number ${r.position ?? '?'}). When its turn comes it is tested and merged into ${r.target || 'main'}${where ? `, then deployed to ${where}` : ''}.`;
     case 'running': return `A change ${who}, being checked now: ${stepText(stepOf(r))} (step ${lastTry(r.steps).steps.length || 1}). Started ${fmtAgo(r.startedAt ?? r.createdAt, now)}${waited ? ` after ${waited} in line` : ''}.${where ? ` If everything passes it goes live on ${where}.` : ' If everything passes it is merged into main.'}`;
@@ -217,16 +238,19 @@ export function stepsHtml(raw, now = Date.now()) {
 }
 
 // the request picked in the tile or the list: sentence, steps, then the technical facts in small print
-export function focusHtml(raw, now = Date.now(), collapsed = null) {
+export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null) {
   const r = normRequest(raw);
+  const waiting = awaitingAnswer(r);
   const tail = r.state === 'running' || BAD.includes(r.state) ? tailOf(r) : '';
   const fk = `focus:${r.id}`;
+  const badge = waiting ? heldBadge(r) : (LABEL[r.state] || r.state);
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
-    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(r.ownerApprovable ? (r.aiReading ? 'AI review' : 'needs approval') : LABEL[r.state] || r.state)}</span></div>`
+    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(badge)}</span></div>`
     + `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(r.branch)} <span class="dim">${esc(r.repo)}</span></h3>`
     + `<p class="iv-story">${esc(storyOf(r, now))}</p>`
     + (r.reason ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
     + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">what the lane did</h4>', stepsHtml(r, now), collapsed)
     + (tail ? foldHtml(`${fk}:tail`, 'lv-sub', '<h4 class="lv-h">last output</h4>', `<pre class="iv-tail">${esc(tail)}</pre>`, collapsed) : '')
-    + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div></section>`;
+    + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div>`
+    + (waiting ? approveHtml(r, armed) : '') + '</section>';
 }

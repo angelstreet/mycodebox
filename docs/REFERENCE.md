@@ -1612,7 +1612,7 @@ The NEEDS YOU strip, the top counts, the filters and the tab title use that same
 chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list, where the button Opus proposes has the green border and no header or proposal line is shown). The Needs you tile opens the questions themselves (`showNeedsList`, owner 2026-11-29): one header per session (the manager first), each question with its answer buttons, a session stopped without a question as its one line, Open per session and the needs-you filter at the foot. A tile with nothing in it is
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
-while the page is visible (the lane is not on the status websocket). Testing (owner 2026-11-30) is polled with it, from `GET /api/tester/open`
+while the page is visible, and `state=returned&limit=1` with them: that answer keeps every open approval hold, so the tile counts one the owner must answer as `1 needs you` (a manager hold still open as `1 waiting for approval`) instead of `Lane empty`. The lane is not on the status websocket. Testing (owner 2026-11-30) is polled with it, from `GET /api/tester/open`
 (`testerWorker.underway()`): `testers`, each started with no verdict on its latest run and not closed, and `waiting`, the merges whose tester
 has not started yet. A tester whose session is gone is left out, except for the first 10 min of its start; a queued one of a repo whose testers are switched off since (`offRepos`) is left out. A row
 leads with the session whose work is tested, then its repo and `testing` (its session works), `starting`, `no verdict yet` (stopped without one)
@@ -4013,8 +4013,12 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Own-job wake**: `STATUS: waiting: integration <id>` is the session's own job (`job-refs.js`, never a needs-you stop); `own-jobs.js` reads the request
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
-  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap. Every section is a foldable
-  `<details>` (owner 2026-12-03: "all sections must be collapsible"): each repo, its "waiting for approval" / queue / recent-results blocks, the integration-time
+  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap. A request still waiting on the
+  owner (`needsOwner`, including a hold that expired to the owner) or on a manager (`ownerApprovable`, the hold still open) stays in a **needs you** or
+  **waiting for approval** section, with its approve button, however old it is. The list cutoff (`integrate status` keeps the latest ten; the page asks
+  for the latest hundred) does not drop it, and `returned` does not file it under recent results. A newer request of the same branch supersedes it.
+  Every section is a foldable
+  `<details>` (owner 2026-12-03: "all sections must be collapsible"): each repo, its "needs you" / "waiting for approval" / queue / recent-results blocks, the integration-time
   block and each window; the folded keys are remembered in `ivFolded` (public/app.js) across the 4 s repaint and a reopen.
 - **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
   starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a

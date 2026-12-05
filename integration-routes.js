@@ -61,6 +61,8 @@ export const describeAfter = (a) => {
 export const afterState = (r) => (r?.testAfterResult ? (r.testAfterResult.ok ? 'passed' : 'failed') : r?.testAfter === 'pending' ? 'pending' : null);
 // the list line: a red run that a later one cleared must not read as still failed
 const afterMark = (r) => { const s = afterState(r); return s ? ` · test after the deploy: ${s}${s === 'failed' && r.clearedBy ? ', later marked landed' : s === 'failed' && r.testAfterResult?.fixedOn ? ', already fixed on the target' : ''}` : ''; };
+// an open hold is still a question, even though its state is `returned`
+const waitingMark = (r) => (r?.needsOwner ? ' · needs you' : r?.ownerApprovable ? ' · waiting for approval' : '');
 export const describeAfterResult = (r) => {
   const x = r.testAfterResult;
   return `Test after the deploy: ${afterState(r)} at ${x.at}, tested ${String(x.sha).slice(0, 12)}, in a run covering ${x.covers.length} merge${x.covers.length === 1 ? '' : 's'}${!x.ok && x.log ? `; output: ${x.log}` : ''}.${r.clearedBy ? ` A later run passed its failed file(s) (started at ${r.clearedBy.headId}): marked landed.` : ''}${x.fixedOn ? ` Its failing tests pass on the target ${String(x.fixedOn.sha).slice(0, 12)}: a later merge fixed them, nothing to fix (not returned).` : ''}`;
@@ -246,7 +248,7 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
         const q = url.searchParams;
         const requests = lane.list({ repo: q.get('repo') || undefined, state: q.get('state') || undefined, limit: q.get('limit') || 50 });
         const testAfter = lane.afterRuns?.(q.get('repo') || undefined) || [];
-        send(res, 200, { ok: true, requests, testAfter, flat: { count: requests.length }, tail: [...requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}${afterMark(r)}`), ...testAfter.map(describeAfter)].join('\n') }, fmt);
+        send(res, 200, { ok: true, requests, testAfter, flat: { count: requests.length }, tail: [...requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}${waitingMark(r)}${afterMark(r)}`), ...testAfter.map(describeAfter)].join('\n') }, fmt);
       } else if (req.method === 'GET' && (m = /^\/requests\/([\w-]{1,64})(\/wait)?$/.exec(sub))) {
         let r;
         if (m[2]) {

@@ -1941,13 +1941,14 @@ function syncAlertRowVisibility() {
 
 // the lane's dashboard reads need a same-origin signal that plain http (no Sec-Fetch-Site) does not give: integration-routes.js originOf
 const DASH_HDR = { 'x-ghosty-dashboard': '1' };
-// ---------- Integration tile: the lane's running and queued requests (not on the status websocket: a light poll while the page is seen) ----------
+// ---------- Integration tile: the lane's running and queued requests, plus open approval holds (not on the status websocket: a light poll while the page is seen) ----------
 async function fetchIntegration() {
   if (document.hidden || isPhone()) return;   // a phone never shows the row
   try {
-    const get = async (st) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=50`, { headers: DASH_HDR }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
-    const [run, queue] = await Promise.all([get('running'), get('queued')]);
-    state.integ = { requests: [...run, ...queue], error: null };
+    const get = async (st, limit = 50) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=${limit}`, { headers: DASH_HDR }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
+    // limit 1 still returns every open hold: the list keeps them past the cutoff. The newest returned row that is not a hold is ignored by the tile.
+    const [run, queue, held] = await Promise.all([get('running'), get('queued'), get('returned', 1)]);
+    state.integ = { requests: [...run, ...queue, ...held], error: null };
   } catch (err) { state.integ = { requests: [], error: err.message }; }
   renderIntegBar();
 }
