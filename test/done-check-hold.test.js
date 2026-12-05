@@ -70,7 +70,7 @@ const REMINDERS = {
   'goal check': [/Goal as given/, ({ dir, now }) => done(`STATUS: done — x · ${OK}`, { goalGate: gateIn(dir, now) })],
   reflection: [/Reflection/, ({ dir, now }) => ({ listDone: async () => [{ name: 'a', cwd: '/nowhere', verified: true, text: PROVEN }],
     goalEntryOf: () => ({ parts: ['the thing works'] }), goalGate: gateIn(dir, now) })],
-  'reflection reply missing': [/does not answer the reflection/, async ({ dir, now }) => {
+  'reflection reply missing': [/no reflection reply was recorded/, async ({ dir, now }) => {
     const goalGate = gateIn(dir, now);
     const asked = await goalGate.evaluate({ name: 'a', text: PROVEN, verified: true });
     assert.equal(asked?.kind, 'reflect');
