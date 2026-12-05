@@ -218,6 +218,7 @@ import { successorName, rotatePrompt, rotateRefusal, rotateModel, seatAgentOf } 
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
+import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
@@ -3068,7 +3069,13 @@ async function pollOnce() {
       ? turnMeter.compute({ name: s.name, agent, sentAt, stopAt: t.stopAt ?? null, claude: agent === 'claude' && reporter.liveOf(s.name) ? reporter.meterOf(s.name) : null, plain })
       : (turnMeter.forget(s.name), null);
 
-    const doneText = state === 'done' && isAgent && !offline ? closingLines(plain, 90).join('\n') : '';
+    // A pane in the alternate screen is one screenful (no scrollback): a closing block taller than the phone-size screen
+    // loses its Summary at the top, so the checks read the conversation file's whole last reply instead (2026-12-05).
+    let doneText = state === 'done' && isAgent && !offline ? closingLines(plain, 90).join('\n') : '';
+    if (doneText && agent === 'claude' && paneClosingIsCut({ paneText: doneText, alt: !!p.alt })) {
+      const reply = await transcriptReplyOf(s.name).catch(() => '');
+      doneText = closingTextFrom({ paneText: doneText, replyText: reply, alt: !!p.alt, agent });
+    }
     const heldNow = doneText ? suggestionHold(s.name, doneText, t.doneAt) : null;
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
