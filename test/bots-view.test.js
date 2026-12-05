@@ -41,7 +41,10 @@ test('done transitions, thread chips, messages, tools', () => {
   // the stats row VPT's AI chat has: the turn's time, the tokens in / out, the cached part, the copy button
   const stm = V.messagesHtml([{ id: 'b2', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z', ms: 9930, usage: { input: 10, output: 740, cacheRead: 14275, cacheWrite: 0, total: 15025 } }]);
   assert.match(stm, /9\.9s/); assert.match(stm, /↓10 ↑740/); assert.match(stm, /14,275 cached/); assert.match(stm, /data-copy-msg="b2" title="Copy the reply"/);
-  assert.doesNotMatch(V.messagesHtml([{ id: 'b3', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z' }]), /bt-s"|cached/);
+  // a reply with no tokens keeps the time on the stats line alone, and no bot name sits under it (owner 2026-12-06)
+  const bare = V.messagesHtml([{ id: 'b3', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z' }]);
+  assert.doesNotMatch(bare, /cached|↑|bt-meta|Hermes/);
+  assert.match(bare, /<div class="bt-stats">.*bt-s bt-t">\d{2}:\d{2}/);
   assert.equal(V.fmtSecs(9930), '9.9s'); assert.equal(V.fmtSecs(61000), '1m 01s'); assert.equal(V.fmtSecs(0), ''); assert.equal(V.fmtCount(14275), '14,275');
   assert.match(V.messagesHtml([]), /new Hermes session/);
   const t = V.toolsHtml([{ id: 'todo', label: 'Todo', on: true, source: 'shared' }, { id: 'web', label: 'Web', on: true, source: 'own' }, { id: 'terminal', label: 'Terminal', risky: true, on: false, source: 'blocked' }]);
