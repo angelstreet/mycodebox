@@ -54,7 +54,7 @@ export function defaultShared() {
     version: 1,
     skillsDir: SHARED_SKILLS,
     readOnly: true,
-    toolsets: ['todo', 'memory', 'session_search', 'skills'],
+    toolsets: ['todo', 'memory', 'session_search', 'skills', 'vision'],   // vision: an attached image is readable out of the box (owner 2026-12-06)
     soul: BASE_SOUL,
     connectors: [
       { id: 'housedocs', label: 'House rules (read)', kind: 'fs', roots: [{ name: 'house', path: `${SHARED_ROOT}/docs` }] },
