@@ -17,6 +17,8 @@
 import { join } from 'node:path';
 import { promises as fsp } from 'node:fs';
 
+import { WAIT_INT_ID } from './public/lane-note.js';
+
 export const CAP_DEFAULTS = {
   context: 50e3,      // tokens of context on the last call: the cap line
   step: 25e3,         // how much more the context must grow before the session is judged again
@@ -74,6 +76,27 @@ export function overCap(totals, cfg) {
 
 export const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 
+// The agent's last STATUS decides whether the rule may fire at all (owner 2026-12-05).
+// A session that said `done` is finished: a judge call, a wake and a "save your state" message on top of a finished turn are pure
+// waste (the judge kept saying so itself: "the task finished and was verified"). A session that waits on an integration has handed
+// its next step to the lane, and the lane wakes it with its own message; the rule would only add a second, bigger wake.
+// st = { status, info, waitLane }: the STATUS word the agent wrote, the text of that line, and the lane request it names.
+// -> { skip, why }
+// The lane's own wording for a held merge names the branch, not the id ("waiting: approval of feat/x", integration-notify.js).
+const LANE_BRANCH_RE = /\bapproval of\s+\S+\/\S+/i;
+export function skipsByStatus(st = {}) {
+  const s = st || {};
+  const status = String(s.status || '').toLowerCase();
+  if (status === 'done') return { skip: true, why: 'the agent said done' };
+  if (status === 'waiting') {
+    if (s.waitLane?.id) return { skip: true, why: `the agent waits on the integration ${s.waitLane.id}` };
+    const info = String(s.info || '');
+    if (WAIT_INT_ID.test(info)) return { skip: true, why: 'the agent waits on an integration' };
+    if (LANE_BRANCH_RE.test(info)) return { skip: true, why: 'the agent waits on the approval of its branch' };
+  }
+  return { skip: false, why: '' };
+}
+
 // The manager event: the line the judge reads.
 export function capEvent(e, cfg, at = new Date().toISOString()) {
   return {
@@ -85,9 +108,10 @@ export function capEvent(e, cfg, at = new Date().toISOString()) {
 }
 
 // The watcher. IO is injected: readRows() gives the ledger rows, record(event) writes a manager event, isLive(name) says the
-// board still knows the session.
+// board still knows the session, statusOf(name) gives the agent's last STATUS ({ status, info, waitLane }) so a finished or
+// lane-waiting session is never judged (skipsByStatus).
 // -> { tick, state }
-export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = () => [], record, isLive = () => true, now = Date.now, log = () => {}, fs = fsp } = {}) {
+export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = () => [], record, isLive = () => true, statusOf = () => null, now = Date.now, log = () => {}, fs = fsp } = {}) {
   const file = stateDir ? join(stateDir, FILE_NAME) : null;
   let seen = null;      // session -> { at, ctx }
   let busy = false;
@@ -120,6 +144,10 @@ export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = ()
       for (const e of overCap(totals, c)) {
         if (t - e.last > c.activeMin * 60000) continue;   // it stopped spending: it is not running any more
         if (!isLive(e.session)) continue;                 // the board does not know it any more
+        // the agent's own last STATUS: a finished turn or a wait on the lane is not judged (owner 2026-12-05)
+        let st = null;
+        try { st = statusOf(e.session); } catch { /* unknown: the rule fires as before */ }
+        if (skipsByStatus(st || {}).skip) continue;
         const prev = seen[e.session] || null;
         if (prev && t - (prev.at || 0) < c.cooldownMin * 60000) continue;             // judged recently
         if (prev && e.ctx >= prev.ctx && e.ctx < prev.ctx + c.step) continue;          // it did not grow enough since
