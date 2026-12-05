@@ -3855,17 +3855,19 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 /* Bots in the session list (TASK-280, mockup bots-in-sidebar.html): a bot row first in its project group, its sessions
    indented under it like threads, the bot icon of the header is a filter, the bot opens as a card over the board */
 .side-bots.on{ border:1px solid var(--hermes, #c08cf0); background:rgba(192,140,240,.12); border-radius:8px; }
-.session-list li.bot-row{ gap:8px; }
-.session-list li.bot-row .sub .mdl{ min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-3); }
+/* a bot row wears a session row's columns (model pill, age slot, tokens) so the two line up (owner 2026-12-06) */
+.session-list li.bot-row .sub .sst:empty{ visibility:hidden; }
 .session-list li.bot-row .bi{ color:var(--bot, var(--hermes, #c08cf0)); display:inline-flex; flex-shrink:0; }
 .session-list li.bot-row .name{ font-weight:600; }
 .session-list li.bot-row.on{ background:var(--bg-3); box-shadow:inset 3px 0 0 var(--bot, var(--hermes, #c08cf0)); }
 .session-list li.bot-row .bt-badge{ min-width:18px; height:18px; border-radius:9px; background:var(--done); color:#0b1220; font-size:11px; line-height:18px; text-align:center; padding:0 5px; flex-shrink:0; }
 .session-list li.bot-row .bt-badge.hidden{ display:none; }
+/* the gear takes the pin column (13px) so the token column ends where a session's does; a pinned bot sits on top, its pin is in the hover actions */
+body.side-docked .session-list li.bot-row .pinmark{ display:none; }
+body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; }
 .session-list li.bot-row .bgear{ background:transparent; border:0; color:var(--ink-3); width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
-body.side-docked .session-list li.bot-row.pinned .pinmark{ visibility:visible; }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
 .session-list li.thr{ position:relative; margin-left:22px; padding-left:8px; }
 .session-list li.thr::before{ content:""; position:absolute; left:-10px; top:0; height:50%; width:9px; border-left:1px solid var(--line-2); border-bottom:1px solid var(--line-2); }
