@@ -358,6 +358,8 @@ export function verificationRowsOf(text) {
     const l = lines[i].trim();
     if (!l) { if (rows.length) break; continue; }
     if (/^\W*STATUS:/i.test(l)) break;
+    // the session's own reflection answer sits above the done line (owner 2026-12-05): it ends the checks, it is not a wrapped row
+    if (/^(?:no suggestions|suggestions\s*:)/i.test(l)) break;
     const m = verificationRow(l);
     if (m) rows.push({ n: m.n, verdict: /^pass/i.test(m.word) ? 'pass' : /^fail/i.test(m.word) ? 'fail' : /^not/i.test(m.word) ? 'not checked' : 'dropped', text: m.text.slice(0, 200) });
     else if (rows.length && /^\s/.test(lines[i]) && !/^\d+\s*[.)]/.test(l)) { const r = rows[rows.length - 1]; r.text = `${r.text} ${l}`.slice(0, 400); }   // a row wrapped in the pane (bugs-fix-first 2026-11-12: 1 of 5 rows read)

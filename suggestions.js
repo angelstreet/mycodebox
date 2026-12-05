@@ -129,6 +129,22 @@ function recommendedKeep(listed, recommended) {
   return named.length ? new Set(named) : null;
 }
 
+// The answer the session carries in its own closing turn (owner 2026-12-05): the harness asks the reflection only when the session did not
+// answer it itself. A list of suggestions it recommends is the answer ('listed'), the single line `no suggestions` is the answer ('none'), and
+// a list it recommends none of is no suggestion at all ('none': the ledger keeps none of it either, owner 2026-12-04).
+// Pure. text -> 'listed' | 'none' | null.
+export function declaredAnswer(text) {
+  const words = agentWords(text);
+  const listed = suggestionsIn(words);
+  if (listed.length) {
+    const keep = recommendedKeep(listed, recommendedIn(words));
+    const kept = keep ? listed.filter((it) => keep.has(it.num)) : listed;
+    return kept.length ? 'listed' : 'none';
+  }
+  if (saysNoSuggestions(words)) return 'none';
+  return null;
+}
+
 // ---- reading the owner's answer ----
 const YES = new Set(['yes', 'y', 'do', 'build', 'implement', 'go', 'approve', 'approved', 'accept']);
 const NO = new Set(['no', 'n', 'skip', 'drop', 'not', 'reject', 'rejected', 'dont', 'never']);
@@ -442,6 +458,9 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const sig = textSig(text);
     // later: this turn ended after the question was asked (a reply may repeat the asked text word for word)
     const q = rec(name)?.asked, later = q && at ? at > q.at : null;
+    // fresh: this turn answers the question. It ended after the ask, or it is a different text than the asked one: a reply written before
+    // the ask reached the pane still counts (the harness asked a question the session had already answered, owner 2026-12-05).
+    const fresh = (asked) => sig !== asked.sig || later === true;
     const key = `${sig}:${later}`;
     if (seen.get(name) === key) return { added: [] };
     seen.set(name, key);
@@ -486,7 +505,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     // the numbers the session showed in its latest list -> item numbers: a second round's "1. 2." are items 5 and 6 here (2026-11-26: "do 1 and 2" recorded nothing)
     if (Object.keys(shown).length) { const r = ensure(name); if (JSON.stringify(r.shown) !== JSON.stringify(shown)) { r.shown = shown; if (!added.length) save(); } }
     const r = rec(name);
-    if (r?.asked && listed.length && (later ?? sig !== r.asked.sig) && !r.replied) { r.replied = { at: now(), how: 'listed' }; save(); }
+    if (r?.asked && listed.length && fresh(r.asked) && !r.replied) { r.replied = { at: now(), how: 'listed' }; save(); }
     // the last open items were reported built: nothing is left to answer
     if (marked && r && !added.length && !openOf(r).length && !r.clear && !r.items.some(unbuiltYes)) {
       r.clear = { at: now(), how: 'built' }; save(); resolved(name, 'built', { done: DONE_WORDS.has(ls.kind) });
@@ -494,7 +513,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (added.length) delete r.closeTold;   // a new list: not ready to close again until it is answered
     if (added.length) { note({ session: name, listed: added.map((i) => ({ n: i.n, tier: i.tier, text: i.text.slice(0, 120) })), status: ls.kind }); save(); return { added }; }
     // the answer to the question: `no suggestions`, in a turn written after it was asked
-    if (r?.asked && !r.clear && (later ?? sig !== r.asked.sig) && !listed.length && !openOf(r).length && saysNoSuggestions(text)) {
+    if (r?.asked && !r.clear && fresh(r.asked) && !listed.length && !openOf(r).length && saysNoSuggestions(text)) {
       r.clear = { at: now(), how: 'none' }; note({ session: name, reply: 'none', status: ls.kind }); save(); resolved(name, 'none', { done: DONE_WORDS.has(ls.kind) });
     }
     return { added };
@@ -515,6 +534,28 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     delete r.clear;
     seen.delete(name);
     note({ session: name, asked: true }); save();
+  }
+  // The session answered the reflection in its own closing turn (owner 2026-12-05): the harness asks no question and the round is settled.
+  // The bookkeeping of asked() (an approved item the done proves is built, one it does not prove is missed), but the answer stays: asked()
+  // wipes it, and the answer is the whole point here.
+  // kind: 'none' (no suggestions) or 'listed' (suggestions it recommends: they are items of their own).
+  function declared(name, text, { parts = [], doneAt = null, kind = 'none' } = {}) {
+    const r = ensure(name);
+    const waiting = r.items.filter(unbuiltYes), proven = provenItems(text, parts, waiting), missed = [];
+    for (const i of waiting) {
+      if (proven.has(i.n)) { Object.assign(i, { built: true, proof: { at: now(), line: proven.get(i.n), done: textSig(text) } }); delete i.missed; }
+      else if (!(doneAt && i.answeredAt > doneAt)) { i.missed ||= now(); missed.push(i.n); }
+    }
+    if (missed.length) note({ session: name, missed, why: 'the accepted done has no passing Verification row for them' });
+    r.asked = { at: now(), sig: textSig(text) };
+    if (kind === 'none') r.clear = { at: now(), how: 'declared' };
+    else r.replied = { at: now(), how: 'declared' };
+    delete r.missing;
+    seen.delete(name);
+    note({ session: name, declared: kind }); save();
+    const ls = lastStatus(text);
+    if (kind === 'none' && !openOf(r).length) resolved(name, 'none', { done: DONE_WORDS.has(ls?.kind) });
+    return { kind };
   }
   // The yes / no. answers: { n: 'yes'|'no' }; by: 'owner', or 'manager' for a session the manager started. Callers are the only judges of who is who.
   // -> { answered: [items], open: n, approved: [items] }
@@ -809,7 +850,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, declared, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

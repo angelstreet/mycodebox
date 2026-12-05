@@ -11,6 +11,7 @@ import { createFinalAccept } from '../final-accept.js';
 import { isReflectionAsk, reflectionQuestion, testerTriageMessage, ASK_WORDS } from '../reflection.js';
 import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, recommendedIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
 import { createGoalStore, approvedRound, worthAGoal } from '../goal-check.js';
+import { verificationRowsOf } from '../status-honesty.js';
 import { MAX_ASKS_PER_TICK, ASK_MAX_LOAD_PER_CORE } from '../done-check.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
@@ -92,6 +93,66 @@ test('done-check: every Verification row passes (goal question skipped) -> the r
   assert.equal(r.sent.length, 1);
   assert.equal(reflections(r.sent).length, 1);
   assert.equal(r.journal().filter((x) => x.kind === 'reflect').length, 1);
+});
+
+// Owner 2026-12-05: the session writes its own reflection in the first closing turn (the suggestion it would do, or the single line
+// `no suggestions`). The harness asks nothing and never sends the session back with "no reflection reply was recorded": the answer is the
+// closing block, not a reply to a question the harness had to ask first.
+const OWN = 'Summary:\n- The catch-up is fixed and merged.\n';
+const OWN_NONE = OWN + ROWS + '\n  no suggestions\n' + DONE;
+const OWN_LIST = OWN + ROWS + '\nSuggestions:\nWorth doing:\n1. show the held host in the lease view (an owner could not tell why a claim waited)\nRecommendation: 1. Should I do it?\n' + DONE;
+
+test('a done that carries its own answer is never asked again: no reflection, no missing-reply push, the session stays done', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(OWN_NONE);
+  const tick = await r.dc.tick();
+  assert.deepEqual(r.sent, [], 'the harness asks nothing');
+  assert.deepEqual(tick.goalCheck.reflected, [], 'no reflection');
+  assert.deepEqual(tick.goalCheck.accepted, ['a'], 'the done is accepted');
+  await r.dc.tick(); r.advance(30 * 60e3); await r.dc.tick();
+  assert.deepEqual(r.sent, [], 'no push on the next ticks either');
+  assert.equal(r.hold(OWN_NONE), null, 'the session stays done');
+  assert.deepEqual(r.resolved, [['a', 'none']], 'the answer is recorded');
+  assert.equal(r.ledger.get('a').clear.how, 'declared');
+  assert.equal(r.ledger.awaiting('a'), false, 'nothing waits for an answer');
+  assert.deepEqual(r.journal().filter((x) => x.kind === 'reflect'), [], 'the question was never asked');
+  assert.deepEqual(r.journal().filter((x) => x.kind === 'reflect-declared').map((x) => x.declared), ['none']);
+  assert.deepEqual(verificationRowsOf(OWN_NONE).map((x) => x.text), ['test/lease-service.test.js:40', 'int-1a1cbfa071'], 'the answer is not a wrapped check row');
+});
+
+test('a done that lists its own suggestions opens them and asks nothing: the owner gets the list, not another question', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(OWN_LIST);
+  await r.dc.tick();
+  assert.equal(r.sent.length, 1, 'one push: a done with an open suggestion must end needs-owner');
+  assert.match(r.sent[0][1], /you cannot be done, 1 improvement suggestion/);
+  assert.deepEqual(r.ledger.openOf('a').map((i) => i.n), [1], 'the item is open for the owner');
+  assert.deepEqual(reflections(r.sent), [], 'no reflection');
+  // the session ends needs-owner with its list: nothing more is asked
+  r.turn(OWN + ROWS + '\nSuggestions:\nWorth doing:\n1. show the held host in the lease view (an owner could not tell why a claim waited)\nRecommendation: 1. Should I do it?\n' + `STATUS: needs-owner: ${ASK_WORDS} — should I do 1?`);
+  await r.dc.tick();
+  assert.equal(r.sent.length, 1, 'no second push');
+  assert.deepEqual(r.ledger.openOf('a').map((i) => i.n), [1], 'the list is still the owner\'s to answer');
+});
+
+test('a reply that says "no suggestions" is the answer even when the turn did not end after the ask (the ping-pong is over)', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(VERIFIED); r.read(VERIFIED);
+  await r.dc.tick();                       // the question is asked
+  const reply = 'no suggestions\n' + VERIFIED;
+  r.read(reply);                           // read with the stamp of the ask: the reply is still the answer
+  assert.deepEqual(r.resolved, [['a', 'none']], 'the answer is recorded');
+  assert.equal(r.hold(reply), null, 'the session stays done');
+});
+
+test('a list the session recommends none of is no suggestion at all: nothing is proposed, nothing is asked', async () => {
+  const r = rig({ parts: PARTS });
+  const list = OWN + ROWS + '\nSuggestions:\nWorth doing:\n1. an idea it does not recommend\nRecommendation: none. Should I do it?\n' + DONE;
+  r.turn(list);
+  await r.dc.tick();
+  assert.deepEqual(r.sent, [], 'the harness asks nothing');
+  assert.deepEqual(r.ledger.openOf('a'), [], 'nothing is proposed to the owner');
+  assert.equal(r.hold(list), null, 'the session stays done');
 });
 
 test('done-check: after a passed goal check -> the reflection, once; the busy turns between do not lose the state', async () => {
@@ -616,6 +677,9 @@ test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet 
   const RULE = readFileSync(join(ROOT, 'docs/REFERENCE.md'), 'utf8').split('\n').find((l) => l.startsWith('**Reflection after an accepted done**'));
   assert.ok(RULE, 'docs/REFERENCE.md holds the canonical reflection rule');
   for (const re of [/awaiting its first verdict is never done: any turn that lists one/, /the single line `no suggestions` only when there truly were none/, /A recorded list answers the reflection/, /Opus triages first/, /workers too/]) assert.match(RULE, re);
+  // owner 2026-12-05: the answer is in the closing turn, so the harness asks nothing and never sends the session back
+  assert.match(RULE, /\*\*The answer is in the closing turn\*\* \(owner 2026-12-05\)/);
+  assert.match(RULE, /the harness asks nothing more/);
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
   for (const f of ['docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
     const text = norm(readFileSync(join(ROOT, f), 'utf8'));
@@ -627,6 +691,9 @@ test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet 
   assert.match(sheet, /suggestions beyond the goal are not leftovers/);
   assert.match(sheet, /STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>\?/);
   assert.match(sheet, /Only write `no suggestions` if none were proposed; once a recorded list is triaged/);
+  assert.match(sheet, /\*\*Write your answer in the first closing turn\*\* \(owner 2026-12-05\)/, 'the sheet tells the agent to answer in its first closing turn');
+  const opencode = readFileSync(join(ROOT, 'opencode-instructions.md'), 'utf8');
+  assert.match(opencode, /Your reflection in the closing turn/, 'an OpenCode session carries its own answer too');
 });
 
 test('ambiguousAnswer: "do the 4" of a list of 4 is asked back, clear replies are not', () => {

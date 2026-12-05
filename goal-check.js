@@ -22,7 +22,7 @@ import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
-import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
+import { createSuggestions, answersOf, roundLineOf, declaredAnswer } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { withChecklist } from './closing-checklist.js';
 
@@ -423,6 +423,17 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
+    // The session answered in its own closing turn (owner 2026-12-05): the harness asks nothing and never sends it back with
+    // "no reflection reply was recorded". The answer is recorded, the round is settled.
+    const declared = declaredAnswer(s.text);
+    if (declared) {
+      e.reflect = { at: now(), goal: goal || '', text: textSigOf(s.text), ...(s.doneAt ? { doneAt: s.doneAt } : {}) };
+      delete e.reflectDue;
+      ledger.declared(s.name, s.text, { parts, doneAt: s.doneAt, kind: declared });
+      await note({ session: s.name, kind: 'reflect-declared', declared });
+      await save();
+      return null;
+    }
     return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: testsOnly(s.name) ? testerReflectionQuestion() : reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
   }
   const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn, { parts: d.parts, doneAt: d.doneAt }); };
