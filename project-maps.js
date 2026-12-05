@@ -28,23 +28,27 @@ export function workerBuild({ root, skills = true, timeoutMs = 120_000 } = {}) {
 export function createProjectMaps({ build = workerBuild, now = () => Date.now(), ttlMs = MAP_TTL_MS, retryMs = 30_000, onError = () => {} } = {}) {
   const cache = new Map();
   const entryFor = (project) => {
-    if (!cache.has(project)) cache.set(project, { at: 0, data: null, building: false, error: null, failedAt: 0 });
+    if (!cache.has(project)) cache.set(project, { at: 0, data: null, building: false, error: null, failedAt: 0, promise: null });
     return cache.get(project);
   };
   const start = (project, root, skills) => {
     const e = entryFor(project);
-    if (e.building) return;
-    if (e.error && now() - e.failedAt < retryMs) return;   // a build that failed is not retried at once
+    if (e.building) return e.promise;
+    if (e.error && now() - e.failedAt < retryMs) return Promise.resolve(null);   // a build that failed is not retried at once
     e.building = true;
     e.error = null;
-    Promise.resolve(build({ root, skills })).then((data) => {
-      e.data = data; e.at = now(); e.building = false;
+    e.promise = Promise.resolve(build({ root, skills })).then((data) => {
+      e.data = data; e.at = now(); e.building = false; e.promise = null;
+      return data;
     }).catch((err) => {
       e.building = false;
+      e.promise = null;
       e.failedAt = now();
       e.error = String((err && err.message) || err);
       onError(project, e.error);
+      return null;
     });
+    return e.promise;
   };
   return {
     // The map of a project: the one that is ready, and whether a newer one is on the way.
@@ -53,6 +57,16 @@ export function createProjectMaps({ build = workerBuild, now = () => Date.now(),
       const fresh = e.data && now() - e.at < ttlMs;
       if (!fresh) start(project, root, skills);
       return { data: e.data, building: e.building && !e.data, refreshing: e.building && !!e.data, at: e.at, error: e.error, project };
+    },
+    // Draw a map before anyone asks for it: the build starts now, in the worker thread, and the answer is
+    // there when the first request comes. The server calls this when it starts, so a restart does not
+    // leave the owner waiting for a tree to be read. Nothing is written down: the map is still read out
+    // of the tree, it is just read earlier.
+    warm(project, root, { skills = true } = {}) {
+      const e = entryFor(project);
+      if (e.building) return e.promise;                    // a build is already on the way
+      if (e.data && now() - e.at < ttlMs) return Promise.resolve(e.data);   // it is fresh already
+      return start(project, root, skills);
     },
     // Put a map that was built elsewhere (the server's own, built in place) into the cache.
     set(project, data) { const e = entryFor(project); e.data = data; e.at = now(); e.building = false; e.error = null; },

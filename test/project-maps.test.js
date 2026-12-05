@@ -61,3 +61,40 @@ test('the worker really draws a map off the main thread', async () => {
   assert.ok(Array.isArray(data.nodes) && data.nodes.length > 50, 'the map has nodes');
   assert.ok(data.nodes.some((n) => n.id === 'server.js'), 'the server is in it');
 });
+
+test('warm: the map is drawn before anyone asks for it (owner 2026-12-05)', async () => {
+  let builds = 0;
+  const maps = createProjectMaps({ build: async ({ root }) => { builds++; return { root, nodes: [1] }; } });
+  await maps.warm('mycodebox', '/tmp/x');
+  assert.equal(builds, 1, 'the build ran at the warm-up, not on the first request');
+  const entry = maps.get('mycodebox', '/tmp/x');
+  assert.deepEqual(entry.data.nodes, [1], 'the answer is there at once');
+  assert.equal(entry.building, false, 'and nothing is being waited for');
+});
+
+test('warm: a map that is already fresh is not drawn again', async () => {
+  let builds = 0;
+  const maps = createProjectMaps({ build: async () => { builds++; return { nodes: [] }; } });
+  await maps.warm('p', '/tmp/x');
+  await maps.warm('p', '/tmp/x');
+  assert.equal(builds, 1, 'the second warm-up found the picture fresh');
+});
+
+test('warm: a build that fails is told, and it is drawn again once the retry window is over', async () => {
+  const errors = [];
+  let builds = 0;
+  let now = 1_000_000;
+  const maps = createProjectMaps({
+    build: async () => { builds++; if (builds === 1) throw new Error('no tree here'); return { nodes: ['ok'] }; },
+    now: () => now,
+    onError: (p, e) => errors.push(`${p}: ${e}`),
+  });
+  await maps.warm('p', '/tmp/x');
+  assert.deepEqual(errors, ['p: no tree here'], 'the failure is told, not swallowed');
+  assert.equal(maps.get('p', '/tmp/x').data, null, 'and there is no map to serve');
+  now += 31_000;                       // the retry window is over
+  maps.get('p', '/tmp/x');             // the next request draws it again
+  await new Promise((r) => setTimeout(r, 50));
+  const entry = maps.get('p', '/tmp/x');
+  assert.deepEqual(entry.data.nodes, ['ok'], 'the next request finds the map');
+});
