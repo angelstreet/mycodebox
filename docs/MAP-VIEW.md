@@ -111,6 +111,11 @@ sheet shows the copy it already has at once — the drawn picture is not drawn a
 fetched in the background once that copy is older than 60 s, the window the server keeps its own copy for.
 The Harness sheet does the same.
 
+**It keeps one height.** The sheet carries `map-sheet`: `height:min(86dvh, 860px)` whatever it holds — the
+*drawing the tree…* note, the matrix, a filtered list. A content-sized sheet opened small and jumped to full
+height once the picture arrived; switching project no longer reopens the sheet either, it swaps the picture in
+place.
+
 **And it is drawn when the server starts.** A restart empties the server's cache, so without this the first
 opening of the Map sheet would wait for the tree to be read (0.7 s for this repository, 6 s for a big one)
 and the page would show *drawing the tree…* until the answer was ready. The server now draws the maps in
