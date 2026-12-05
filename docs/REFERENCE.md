@@ -3947,9 +3947,7 @@ repository, run by the server in its own clone, one request at a time per repo (
   could write the damaged text to the target.
   A branch that edited a shipped section is returned with `release note conflict with main: ...` naming the line. A red test whose output says a shipped
   section differs from its tag is returned as `release note conflict with main: merge origin/main and keep main's shipped sections`, not as a branch failure.
-  **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
-  of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
-  (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
+  **mycodebox**: no union file (owner 2026-12-05: its `docs/RELEASE-NOTES.md` was removed; the repo owes no release note).
   **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
   between `// lane:union-list` and `// lane:union-list-end` (no file has one today: its one user, the temp folder prefix list, is gone since 2026-12-01) merges that block as a set: both sides'
   additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
@@ -4957,8 +4955,8 @@ id, repo, branch, files of the merge, commit subjects; last 12 h) and sends a do
 - **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) changed code (anything but `docs/`, `*.md`,
   `VERSION.txt`, lockfile) and no integration of that repo touched its release-note file, unless the closing review's `docs` says
   `release note none needed: <reason>`. The words "release note updated" without a diff do not pass. mycodebox owes no release note
-  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): `docs/RELEASE-NOTES.md` is kept
-  as history and is no longer written (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
+  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): its `docs/RELEASE-NOTES.md`
+  was removed on 2026-12-05 (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
 - **Bug record**: an integration's branch or commit subject says fix / bug / hotfix / regression (or the task goal does), and the `bugs:` field names no `bug-<hex>` id,
   is not `fixed — <what was broken>` (a bug inside the session's own task, which `found-bug` never files; manager 2026-11-26) and is not `none` with a reason after it.
   Only this round's merges are read for this (2026-11-29, the stored goal's `since`, as in [Proof by risk](#proof-by-risk-owner-2026-11-25)); with no `since`, all of them. The release-note part still reads all of them.

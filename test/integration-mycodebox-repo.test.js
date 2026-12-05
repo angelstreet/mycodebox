@@ -21,5 +21,5 @@ test('the mycodebox entry is valid: no test before the push, a self-deploy, no a
   assert.equal(r.testAfter, undefined, 'no post-deploy command is scheduled');
   assert.equal(r.uiReview, undefined, 'no automatic post-deploy UI review is configured');
   assert.equal(r.baseTest, undefined, 'no post-deploy failure rerun is configured');
-  assert.deepEqual(r.unionFiles, ['docs/RELEASE-NOTES.md']);
+  assert.deepEqual(r.unionFiles, [], 'no release-note file to merge: it was removed (owner 2026-12-05)');
 });

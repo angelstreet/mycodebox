@@ -143,7 +143,7 @@ export function closingReviewMessage({ bugsMissing = false } = {}) {
 // ended `closing review: docs updated (...) · bugs: none` with no release-note entry and no bug record; the owner had to ask. `integrations` are the session's
 // merged lane requests ({ id, repo, branch, files, subjects }, from integration-lane.js `mergedFor`). Pure.
 // Owner 2026-12-03 ("i dont want no release note at all on mycodebox this is only for virtualpytest"): the note is asked for VirtualPyTest merges only;
-// the bug record stays for both repositories. docs/RELEASE-NOTES.md is kept as history and is no longer written.
+// the bug record stays for both repositories. docs/RELEASE-NOTES.md was removed on 2026-12-05 (owner: mycodebox needs no release note).
 export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/ };
 const NOT_CODE = /(^|\/)docs\/|\.md$|^VERSION\.txt$|(^|\/)package-lock\.json$/;
 const isCode = (f) => isRuntimeDoc(f) || !NOT_CODE.test(f);   // a runtime skill .md is shipped behaviour: it owes a release note
