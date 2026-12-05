@@ -3598,6 +3598,10 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:
   the newest lane request whose `externalLabel` is `cloud-<label>` (`{ id, state, branch, repo, sha }`, else null). The Cloud view (More menu,
   `/?cloud=1`) lists them, with "open" for one that has a card. `scripts/cloud-setup.sh` switches the VM to Node 24 (codebox's major) from the `node-linux-<arch>` npm package.
+  `POST /api/cloud-sessions` with `agent: "codex"` starts an **OpenAI Codex Cloud task** instead (owner 2026-12-05): `scripts/codex-cloud-start` runs
+  `codex cloud exec` in an environment (`-e`, then `CODEX_CLOUD_ENV`, then the first line of `~/.codex/cloud-env`, else `mycodebox`), finds the new
+  task id by diffing `codex cloud list --json` before and after, and logs one line with `kind: "codex"`, `env`, `url: null` (no claude.ai link); the
+  view shows a `track` line instead of the hand-off (`codex cloud status <id>`). The task runs on OpenAI's side: no Claude Code, no unified seat.
 - **Cloud session cards** (`cloud-remote.js`, owner 2026-12-01; behaviour [CLOUD](CLOUD.md#in-the-dashboard-owner-2026-12-01-never-redirected)):
   rows `cloud:<label>` (fields of a tmux row, plus `cloud: { id, url, account, title }`) are added to what the page gets only: `/ws/status` and
   `GET /api/sessions?cloud=1`. They are never in the poll's status, so no harness rule can act on one. Source: `GET /v1/code/sessions` per

@@ -254,3 +254,24 @@ branch), `on` (a pass runs and merges without the manager), `off`. A branch that
 One cloud session per repo, Default environment, pushed `claude/cloud-proof-mycodebox-20261128` and
 `claude/cloud-proof-virtualpytest-20261128` (a small doc with the VM facts). The VM: Ubuntu, Node 22, Python 3.13,
 root, repo in `/home/user/<repo>`. Two mycodebox tests that only failed under Node 22 were fixed the same day.
+
+## Codex Cloud (OpenAI's hosted agent, since 2026-12-05)
+
+The New session dialog's **cloud** switch also works with the **codex** agent (owner 2026-12-05: "add the toggle … to
+open in cloud"). With Codex it starts a task on **OpenAI's Codex Cloud**, not a Claude session: `POST
+/api/cloud-sessions` with `agent: "codex"` runs `scripts/codex-cloud-start`, which calls `codex cloud exec`.
+
+- **Environment**: a task runs in a Codex Cloud environment, a per-repository setup created once in the Codex web UI
+  (ChatGPT → Codex → Environments; the CLI has no create command). This account has `mycodebox` for
+  `angelstreet/mycodebox`. The script takes the name from `-e`, then `CODEX_CLOUD_ENV`, then the first line of
+  `~/.codex/cloud-env`, else `mycodebox`.
+- **Same push rule as `cloud-start`**: the task clones the checkout's current branch from GitHub as pushed; a branch
+  with unpushed commits is refused.
+- **Track it**: `codex cloud list --json`, `codex cloud status <task>`, `codex cloud diff <task>`, `codex cloud apply
+  <task>` (apply writes the task's diff into a local checkout). The start logs one line in `cloud-sessions.jsonl` with
+  `kind: "codex"`, so the **Cloud** view lists it (badge `codex · <env>`, no open button: there is no claude.ai link
+  and no dashboard card).
+- **Not Claude Code**: OpenAI's servers run the agent; the unified Claude Code seats (`codex:main`) are not involved,
+  and neither is the Claude plan.
+- **Quota**: tasks count against the ChatGPT plan's Codex Cloud usage. `429 Too Many Requests — Usage limit exceeded`
+  at start means the plan's cloud tasks are used up, not that the environment is wrong.

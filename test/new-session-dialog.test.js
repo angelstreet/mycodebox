@@ -42,3 +42,10 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
   assert.match(app, /class="nsmodelrow"><div class="ucombo nsmodels">[\s\S]*?<label class="nsfree"/);
   assert.match(app, /body: JSON\.stringify\(\{ name, agent, cwd, priority,/);
 });
+
+test('the cloud toggle is offered to Codex too, with its own wording', () => {
+  assert.match(app, /const can = agent === 'claude' \|\| agent === 'codex';/);
+  assert.match(app, /Codex Cloud/);
+  assert.match(app, /if \(cloud && \(agent === 'claude' \|\| agent === 'codex'\)\) \{/);
+  assert.match(app, /nsmodelrow'\)\.classList\.toggle\('hidden', codex && on\)/);
+});
