@@ -122,6 +122,31 @@ test('cbsession: the handover Goal / Done when / Time box lines reach the prompt
   for (const n of ['bug-cbg-fix', 'cbg-feat']) { const p = promptOf(n); assert.match(p, /\n2\. deployed, live sha\n/); assert.match(p, /\*\*Goal first, verification last/); }
   const r = run('-x', '-n', 'cbg-h3', '-d', work, '-H', h, '-T', '3 h'); assert.match(promptOf('cbg-h3'), /\nTime box: 3 h\n/);
 });
+test('cbsession: -f and -t briefs retain one Goal, including wrapped text and an explicit -g override', () => {
+  const goal = 'Build the approved improvements for the session.';
+  const brief = `Goal: ${goal}\nDone when:\n1. merged, integration id\nTime box: 2 h\n`;
+  const file = path.join(home, 'single-goal.md'); fs.writeFileSync(file, brief);
+  for (const [name, args] of [['cbg-file', ['-f', file]], ['cbg-text', ['-t', brief]]]) {
+    const r = run('-x', '-n', name, '-d', work, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    const p = promptOf(name);
+    assert.equal((p.match(/^Goal: /gm) || []).length, 1, name);
+    assert.equal(goalOf(p), goal);
+    assert.match(p, /\nDone when:\n1\. merged, integration id\n/);
+  }
+  fs.writeFileSync(file, `Goal: ${goal}\n\nGoal: ${goal}\nDone when:\n1. merged, integration id\n`);
+  const duplicated = run('-x', '-n', 'cbg-double', '-d', work, '-f', file);
+  assert.equal(duplicated.status, 0, duplicated.stderr);
+  assert.equal((promptOf('cbg-double').match(/^Goal: /gm) || []).length, 1);
+  fs.writeFileSync(file, `Goal: the old goal\nwrapped onto another line\nDone when:\n1. merged, integration id\n`);
+  const r = run('-x', '-n', 'cbg-override', '-d', work, '-f', file, '-g', goal);
+  assert.equal(r.status, 0, r.stderr);
+  const p = promptOf('cbg-override');
+  assert.equal((p.match(/^Goal: /gm) || []).length, 1);
+  assert.equal(goalOf(p), goal);
+  assert.doesNotMatch(p, /the old goal|wrapped onto another line/);
+});
+
 test('cbsession: a hand-wrapped Goal and Done-when lines reach the prompt, the stored goal and the tester brief whole', () => {
   const goal = `a widget goes from request to shelf in one minute, however many are ${'queued '.repeat(40)}because only one step is serial, and a failed check reopens it.`;
   const h = path.join(home, 'hwrap.md');
