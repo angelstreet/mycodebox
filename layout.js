@@ -1,7 +1,7 @@
 // Where the owner put things: the order of the sessions, which are pinned, and the named groups. One small JSON file
 // (<state dir>/layout.json) so a refresh or another device shows the same list.
-//   { order: [session…], pins: [session…], groups: { session: groupName }, groupNames: [groupName…], groupOrder: [groupName…], collapsed: [sectionKey…], hidden: [session…], groupBy: ''|'project', favDirs: [path…] }
-// favDirs: the starred projects of the New session picker.
+//   { order: [session…], pins: [session…], botPins: [bot id…], groups: { session: groupName }, groupNames: [groupName…], groupOrder: [groupName…], collapsed: [sectionKey…], hidden: [session…], groupBy: ''|'project', favDirs: [path…] }
+// favDirs: the starred projects of the New session picker. botPins: the pinned bots (TASK-280), their own group on top.
 // groupBy 'project' = the list also sections itself by repo (manual groups still win).
 // groupOrder: the order of the group sections in the list (the owner sorts them with the arrows on the header).
 // Section keys: "pin" or "g:<groupName>". Unknown sessions are kept (a session may be down for a while).
@@ -22,7 +22,7 @@ export function normalizeLayout(x) {
   }
   const groupNames = uniq([...list(x?.groupNames), ...Object.values(groups)]);
   const groupOrder = list(x?.groupOrder);
-  return { order: list(x?.order), pins: list(x?.pins), groups, groupNames, groupOrder, collapsed: list(x?.collapsed), hidden: list(x?.hidden), groupBy: x?.groupBy === 'project' ? 'project' : '', favDirs: paths(x?.favDirs) };
+  return { order: list(x?.order), pins: list(x?.pins), botPins: list(x?.botPins), groups, groupNames, groupOrder, collapsed: list(x?.collapsed), hidden: list(x?.hidden), groupBy: x?.groupBy === 'project' ? 'project' : '', favDirs: paths(x?.favDirs) };
 }
 
 export function createLayoutStore({ file }) {

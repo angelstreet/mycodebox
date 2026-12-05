@@ -3790,3 +3790,31 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
   .bots-view.has-bot .bt-side{ display:none; }
   .bots-view.has-bot .bt-chat{ display:flex; }
 }
+
+/* Bots in the session list (TASK-280, mockup bots-in-sidebar.html): a bot row first in its project group, its sessions
+   indented under it like threads, the bot icon of the header is a filter, the bot opens as a card over the board */
+.side-bots.on{ border:1px solid var(--hermes, #c08cf0); background:rgba(192,140,240,.12); border-radius:8px; }
+.session-list li.bot-row{ gap:8px; }
+.session-list li.bot-row .bi{ color:var(--hermes, #c08cf0); display:inline-flex; flex-shrink:0; }
+.session-list li.bot-row .name{ font-weight:600; }
+.session-list li.bot-row.on{ background:var(--bg-3); box-shadow:inset 3px 0 0 var(--hermes, #c08cf0); }
+.session-list li.bot-row .bt-badge{ min-width:18px; height:18px; border-radius:9px; background:var(--done); color:#0b1220; font-size:11px; line-height:18px; text-align:center; padding:0 5px; flex-shrink:0; }
+.session-list li.bot-row .bt-badge.hidden{ display:none; }
+.session-list li.bot-row .bgear{ background:transparent; border:0; color:var(--ink-3); width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
+.session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
+.session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
+body.side-docked .session-list li.bot-row.pinned .pinmark{ visibility:visible; }
+@media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
+.session-list li.thr{ position:relative; margin-left:22px; padding-left:8px; }
+.session-list li.thr::before{ content:""; position:absolute; left:-10px; top:0; height:50%; width:9px; border-left:1px solid var(--line-2); border-bottom:1px solid var(--line-2); }
+.session-list li.bot-new{ padding:4px 6px; }
+.session-list li.bot-new button{ width:100%; background:transparent; border:1px dashed var(--line-2); color:var(--hermes, #c08cf0); border-radius:8px; padding:7px; font:inherit; font-size:12px; cursor:pointer; }
+.bots-view.as-card{ position:absolute; inset:0; z-index:30; grid-template-columns:minmax(0,1fr); padding-top:0; }
+.bots-view.as-card .bt-side{ display:none !important; }
+.bots-view.as-card .bt-chat{ display:flex !important; }
+.bots-view.as-card .bt-panel{ position:absolute; top:0; right:0; bottom:0; width:min(360px, 100%); z-index:2; transform:translateX(100%); transition:transform .18s; }
+.bots-view.as-card.panel-open .bt-panel{ transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
+.bots-view.as-card .bt-pclose{ display:inline-block; flex:0 0 40px; font-size:18px; }
+.bt-bi{ color:var(--hermes); display:inline-flex; }
+.bt-ico{ background:transparent; border:1px solid transparent; color:var(--ink-2); width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:18px; cursor:pointer; flex-shrink:0; }
+.bt-ico:hover{ border-color:var(--line-2); color:var(--ink); }

@@ -30,8 +30,12 @@ export function listHtml(bots, sel, { creating = false, newOpen = false } = {}) 
   return groups + form;
 }
 
-export function chatHeadHtml(b, models) {
+export function chatHeadHtml(b, models, { asCard = false } = {}) {
   if (!b) return '';
+  // a bot opened from the session list is a card (TASK-280): bot icon, status dot, chips, a gear for the panel and a close
+  if (asCard) return `<span class="bt-bi" aria-hidden="true">${BOT_SVG}</span><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
+    ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
+    <span class="grow"></span><button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
     ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
     <span class="grow"></span><button class="bt-ghost bt-panelbtn" data-panel-toggle aria-label="Bot settings">Settings</button>`;
@@ -89,23 +93,29 @@ export function settingsHtml(b, models, soul) {
     <button class="bt-danger" data-delete>Delete bot</button>`;
 }
 
+const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><line x1="9" y1="17" x2="15" y2="17"/>');
+const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
+
 export const PANEL_TABS = [['settings', 'Settings'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools']];
 
 // ---------------------------------------------------------------------------------------------------------------
 // DOM
 // ---------------------------------------------------------------------------------------------------------------
-export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, initialBot = null } = {}) {
+// asCard (TASK-280): the bot opened from the session list, as a card over the board (parent = the board's main area):
+// no bot list, the gear opens the panel, × closes. Without it: the old full-screen view (kept for the tests).
+export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, onBots = () => {}, onSelect = () => {}, initialBot = null, asCard = false, parent = null, panel = false } = {}) {
   const root = document.createElement('div');
-  root.className = 'bots-view';
+  root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
     <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div>
       <form class="bt-in" data-send><textarea name="text" rows="1" maxlength="4000" placeholder="Message"></textarea><button class="bt-btn">Send</button></form></section>
     <aside class="bt-panel" data-panel><div class="bt-ptabs" data-ptabs></div><div class="bt-pb" data-pb></div></aside>`;
   root.innerHTML = SHELL;
-  document.body.appendChild(root);
+  (parent || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
-    creating: false, newOpen: false, panelOpen: false, timer: null, sig: '', dead: false };
+    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -118,11 +128,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const bot = () => v.bots.find((b) => b.id === v.sel) || null;
   const narrow = () => matchMedia('(max-width: 900px)').matches;
 
-  function paintList() { $('[data-side]').innerHTML = '<div class="bt-tabs"><button class="bt-tab" data-close>Sessions</button><button class="bt-tab on">Bots</button></div>' + listHtml(v.bots, v.sel, { creating: v.creating, newOpen: v.newOpen }); }
+  function paintList() { if (asCard) return; $('[data-side]').innerHTML = '<div class="bt-tabs"><button class="bt-tab" data-close>Sessions</button><button class="bt-tab on">Bots</button></div>' + listHtml(v.bots, v.sel, { creating: v.creating, newOpen: v.newOpen }); }
   function paintChat() {
     const b = bot();
     root.classList.toggle('has-bot', !!b);
-    $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models) : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
+    $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
     $('[data-threads]').innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
@@ -152,6 +162,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const j = await api('/api/bots');
     const prev = v.bots;
     v.bots = j.bots; v.models = j.models; v.toolsets = j.toolsets;
+    onBots(v.bots);
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
     if (v.sel && !bot()) v.sel = null;
@@ -183,8 +194,10 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     try { await loadBots(); await loadThreads(); await markSeen(); paint(); }
     catch (e) { toast(e.message, 3000); }
   }
-  async function select(id) {
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.panelOpen = false;
+  async function select(id, { panel: openPanel = false } = {}) {
+    if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.panelOpen = !!openPanel;
+    onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
   }
@@ -194,6 +207,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
+    if ('back' in t.dataset && asCard) return handle.close();
     if ('back' in t.dataset) { v.sel = null; history.replaceState(null, '', '/?bots=1'); return paint(); }
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
@@ -261,6 +275,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     el: root,
     close() { v.dead = true; stop(); document.removeEventListener('visibilitychange', onVis); root.remove(); if (/[?&]bots=1/.test(location.search)) history.replaceState(null, '', '/'); onClose(); },
     select,
+    selected: () => v.sel,
   };
   (async () => {
     paint(); await tick(); loadPanel();

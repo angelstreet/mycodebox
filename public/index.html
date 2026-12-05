@@ -25,7 +25,6 @@
       <i data-icon="chevron-left" data-size="20"></i>
     </button>
     <div class="title" id="appTitle">mycodebox</div>
-    <button class="bots-btn" id="botsBtn" aria-label="Bots" title="Bots: chat with your Hermes bots">Bots<span class="bots-badge hidden" id="botsBadge"></span></button>
     <button class="icon-btn res-toggle" id="resToggle" aria-label="Show or hide codebox resources" title="Hide the codebox resources (CPU, RAM, quota) and show the workspace filter">
       <i data-icon="chevron-left" data-size="16"></i>
     </button>
@@ -251,7 +250,7 @@
     <div class="side-head">
       <span class="ttl">Sessions</span>
       <span class="count" id="sessionCount">0</span>
-      <button class="icon-btn side-bots" id="sideBotsBtn" aria-label="Bots" title="Bots: chat with your Hermes bots">
+      <button class="icon-btn side-bots" id="sideBotsBtn" aria-label="Show only bots" aria-pressed="false" title="Bots filter: show only the bots and the sessions they started">
         <i data-icon="bot" data-size="18"></i><span class="bots-badge hidden" id="sideBotsBadge"></span>
       </button>
       <button class="icon-btn dock-only" id="sideCollapseBtn" aria-label="Collapse list" title="Collapse the list">
@@ -273,6 +272,7 @@
     <div class="empty hidden" id="sideFilterEmpty">
       No sessions match your filters.<br><button class="clear-f" type="button" data-clear-session-filters>Clear filters</button>
     </div>
+    <div class="empty hidden" id="sideBotsEmpty">No bot yet.</div>
     <ul id="sessionList" class="session-list"></ul>
     <div id="parkBox" class="parkbox hidden"></div>
     <div id="tokenDays" class="token-days hidden"></div>
