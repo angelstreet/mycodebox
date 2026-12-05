@@ -42,8 +42,8 @@ export function chatHeadHtml(b, models, { asCard = false } = {}) {
 }
 
 export function threadsHtml(threads, cur) {
-  return (threads || []).map((t) => `<button class="bt-th${t.id === cur ? ' on' : ''}" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')
-    + `<button class="bt-th${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
+  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button><button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">✎</button></span>`).join('')
+    + `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
 }
 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
@@ -224,7 +224,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     root.classList.toggle('has-bot', !!b);
     $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
-    $('[data-threads]').innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    const thBox = $('[data-threads]');
+    if (!(thBox.contains(document.activeElement) && document.activeElement.matches('input'))) thBox.innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
@@ -310,6 +311,34 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     paint(); await refresh(); loadPanel();
   }
 
+  // Rename in place: the pencil turns the chip into an input; Enter saves, Escape or an empty name keeps the old title.
+  function startThreadRename(id) {
+    const th = v.threads.find((x) => x.id === id);
+    const wrap = th && root.querySelector(`[data-thwrap="${CSS.escape(id)}"]`);
+    if (!wrap) return;
+    wrap.innerHTML = `<input class="bt-th-in" maxlength="80" value="${esc(th.title)}" aria-label="Thread name">`;
+    const inp = wrap.querySelector('input');
+    let done = false;
+    const finish = async (save) => {
+      if (done) return; done = true;
+      const title = inp.value.trim();
+      if (save && title && title !== th.title) {
+        try {
+          const j = await api(`/api/bots/${v.sel}/thread`, { method: 'POST', body: { thread: id, title } });
+          v.threads = v.threads.map((x) => (x.id === id ? { ...x, title: j.thread.title } : x));
+          toast('thread renamed', 1500);
+        } catch (er) { toast(er.message, 4000); }
+      }
+      paint();
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    inp.focus(); inp.select();
+  }
+
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
@@ -320,6 +349,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
+    if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
     if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
     if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
     if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }

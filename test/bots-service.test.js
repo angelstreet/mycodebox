@@ -115,6 +115,23 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   assert.ok(!f.calls.slice(n).some((c) => / -z /.test(c.cmd)));
 });
 
+test('rename thread: title only, no reorder; unknown thread 404, empty or too long 422', async () => {
+  const { svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const r = svc.send('ops', { text: 'first thread' });
+  await svc.inflight.get('ops');
+  const r2 = svc.send('ops', { text: 'second thread' });
+  await svc.inflight.get('ops');
+  const before = svc.threads('ops').map((x) => x.id);
+  const t = svc.renameThread('ops', r.thread, '  Disk\ncheck  ');
+  assert.equal(t.title, 'Disk check'); assert.equal(t.resumable, true); assert.equal(t.id, r.thread);
+  assert.deepEqual(svc.threads('ops').map((x) => x.id), before);                       // lastAt untouched
+  assert.equal(svc.threads('ops').find((x) => x.id === r.thread).title, 'Disk check');
+  assert.throws(() => svc.renameThread('ops', 'nope', 'x'), (e) => e.status === 404);
+  assert.throws(() => svc.renameThread('ops', r.thread, '   '), (e) => e.status === 422);
+  assert.throws(() => svc.renameThread('ops', r.thread, 'x'.repeat(81)), (e) => e.status === 422);
+});
+
 test('a failed turn: failed + reason in the thread; ssh down and timeout', async () => {
   const { f, notes, svc } = setup();
   await svc.create({ label: 'Ops' });
