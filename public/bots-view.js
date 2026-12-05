@@ -69,7 +69,7 @@ const ICON = {
   cache: svg('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/>'),
   copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
 };
-export function statsHtml(m, at = null) {
+export function statsHtml(m, at = null, extra = '') {
   const u = m.usage || {}, parts = [], secs = fmtSecs(m.ms);
   if (secs) parts.push(`<span class="bt-s" title="Processing time: from your message to the reply, tool calls included">${ICON.clock}${secs}</span>`);
   const inp = Number(u.input) || 0, out = Number(u.output) || 0;
@@ -79,7 +79,7 @@ export function statsHtml(m, at = null) {
   if (Number(u.cacheRead) > 0) parts.push(`<span class="bt-s" title="${fmtCount(u.cacheRead)} tokens served from the prompt cache instead of being re-sent or rebilled as input">${ICON.cache}${fmtCount(u.cacheRead)} cached</span>`);
   const t = at ? hhmm(at) : '';
   if (t) parts.push(`<span class="bt-s bt-t">${t}</span>`);   // the reply's time, on the stats line (owner 2026-12-06: no bot name under it)
-  return `<div class="bt-stats">${parts.join('')}<button class="bt-copy" data-copy-msg="${esc(m.id || '')}" title="Copy the reply" aria-label="Copy the reply">${ICON.copy}</button></div>`;
+  return `<div class="bt-stats">${parts.join('')}<span class="bt-end">${extra}<button class="bt-copy" data-copy-msg="${esc(m.id || '')}" title="Copy the reply" aria-label="Copy the reply">${ICON.copy}</button></span></div>`;
 }
 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
@@ -87,7 +87,7 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = n
   const out = (msgs || []).map((m) => {
     if (m.from === 'owner') return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`;
     if (m.from === 'system') return `<div class="bt-m err">${esc(m.text)}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
-    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${chip ? `<div class="bt-acts">${chip(m.text)}</div>` : ''}${statsHtml(m, m.at)}</div>`;
+    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
