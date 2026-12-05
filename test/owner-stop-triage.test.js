@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { createOwnerStopTriage, ownerKeeps, labPublish, parseVerdict, proceedText, SYSTEM, FILE_NAME } from '../owner-stop-triage.js';
+import { createOwnerStopTriage, ownerKeeps, labPublish, parseVerdict, proceedText, SYSTEM, FILE_NAME, FLICKER_MS } from '../owner-stop-triage.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 
 const TECH = 'should I retry the flaky edge with a 2 s wait or raise its timeout to 20 s? I recommend the wait.';
@@ -260,4 +260,27 @@ test('CONTINUE never passes the floor, the switch off or a bare CONTINUE; Fable 
 test('routeAsk: a manager ask read as CONTINUE stays with the manager', async () => {
   const r = await routeAsk({ session: 'm', text: MINOR, ask: async () => ({ ok: true, text: 'CONTINUE - "No runs yet"' }) });
   assert.equal(r.verdict, 'manager'); assert.equal(r.opus, 'continue');
+});
+
+test('the same question back after a short working flicker keeps its verdict: no new model call (int-wordy 2026-12-05)', async () => {
+  const dir = makeTmp('owner-stop-flicker-');
+  let clock = 1e12, asks = 0;
+  const t = createOwnerStopTriage({ stateDir: dir, now: () => clock, log: { error() {} },
+    ask: async () => { asks++; return { ok: true, text: 'MANAGER - a retry choice' }; } });
+  try {
+    t.check('s1', { question: TECH });
+    await tick(); await tick();
+    assert.equal(t.stateOf('s1'), 'manager');
+    t.clear('s1'); clock += 60000;                       // the pane showed "working" for a moment
+    t.check('s1', { question: TECH });
+    assert.equal(t.stateOf('s1'), 'manager');
+    assert.equal(asks, 1);
+    t.clear('s1'); t.check('s1', { question: 'another question?' });   // a different question is a new stop
+    await tick(); await tick();
+    assert.equal(asks, 2);
+    t.clear('s1'); clock += FLICKER_MS + 1;              // the old question long after: asked again
+    t.check('s1', { question: 'another question?' });
+    await tick(); await tick();
+    assert.equal(asks, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
