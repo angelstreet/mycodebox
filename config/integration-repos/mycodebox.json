@@ -14,8 +14,6 @@
     "VERSION.txt"
   ],
   "conventionResolver": "take-target",
-  "unionFiles": [
-    "docs/RELEASE-NOTES.md"
-  ],
+  "unionFiles": [],
   "testAfter": null
 }

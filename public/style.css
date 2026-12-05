@@ -386,9 +386,11 @@ body{ display:flex; flex-direction:column; }
 .reader hr.rd-sep{ height:0; margin:18px 0 8px; border:0; border-top:1px solid var(--line-2); }
 .reader .rd-close{ margin:0 0 12px; padding:9px 12px 10px; border:1px solid var(--line-2); border-left:3px solid var(--accent); border-radius:8px; background:var(--bg-2); }
 .reader .rd-close-h{ margin:.1em 0 .6em; font-size:.8em; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--ink-2); }
+.reader .rd-close-sub{ margin:-.4em 0 .7em; color:var(--ink-2); }
 .reader .rd-close p{ margin:0 0 .55em; }
 .reader .rd-close p:last-child{ margin-bottom:0; }
-.reader .rd-status{ font-weight:700; color:#fff; }
+.reader .rd-status{ color:#fff; }
+.reader .rd-status b{ font-weight:700; }
 .card-pane.sl-r .cell{ animation: slin-r 220ms ease-out; }
 .card-pane.sl-l .cell{ animation: slin-l 220ms ease-out; }
 /* QF-04: same slide-in feedback when swiping a focused row in list mode. */
