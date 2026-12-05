@@ -1877,7 +1877,8 @@ function showParked(anchor) {
         if (review) {   // either answer settles it: a yes makes it the owner's own, which is not listed; a no drops it
           state.undelivered = state.undelivered.filter((i) => !same(i));
           state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by, i.plain || '']));
-          toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
+          // no toast on "no" (owner 2026-12-05): the row leaving already says it, and the toast covered the popup text
+          if (b.dataset.a === 'yes') toast(`${displayName(row.dataset.s)} ${row.dataset.n}: approved by you`, 2500);
           // the row leaves where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
           row.remove();
           if (!pop.querySelector('.prk, .und')) pop.remove();
@@ -1885,7 +1886,8 @@ function showParked(anchor) {
           return;
         }
         row.remove();
-        toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved, the session is told' : 'declined'}`, 2500);
+        // no toast on "no" (owner 2026-12-05): the row leaving already says it, and the toast covered the popup text
+        if (b.dataset.a === 'yes') toast(`${displayName(row.dataset.s)} ${row.dataset.n}: approved, the session is told`, 2500);
         // drop it here (the next poll then sees no change, so the strip is not redrawn under the open popup); the last one closes it
         state.parked = (state.parked || []).filter((i) => !same(i));
         state.parkedKey = JSON.stringify(state.parked.map((i) => [i.session, i.n]));
