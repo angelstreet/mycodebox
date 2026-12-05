@@ -179,6 +179,9 @@ Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it dir
 
 ## Handover
 
+- 2026-12-06: handover at `~/handovers/bot-font-handover.md` on codebox (branch `feat/bot-font`): the bot chat now uses the
+  session font and the S / M / L size, and each reply shows the VirtualPyTest stats row (time, ↓in ↑out, cached) plus a copy
+  button. Integration `int-1a24892c7812e9b1a` queued; the next session reads its result, then runs the optional browser check.
 - 2026-12-05 late: handover updated at `~/handovers/gro-bot-review-handover.md` on codebox (section "late update"): session
   `bots-shared-two` builds Phase S and the first two bots; owner items: Anthropic key on the VM for fallback 2, Tailscale sign-in for the VM.
 - 2026-12-05: session handover note at `~/handovers/gro-bot-review-handover.md` on codebox (Phase 1 ready with the existing GitHub
