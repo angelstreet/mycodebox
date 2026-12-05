@@ -45,7 +45,9 @@ test('create runs profile create with mcb-<id>, stores the record (no secret), d
   assert.match(f.calls[0].cmd, /profile create 'mcb-ops-assistant' --clone --no-alias/);
   assert.equal(f.calls[0].host, 'hermes-host');
   const cfg = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8'));
-  assert.deepEqual(cfg.bots[0], { id: 'ops-assistant', label: 'Ops assistant', type: 'hermes', project: 'mycodebox', model: 'MiniMax-M3', toolsets: ['todo', 'memory', 'session_search', 'skills'], profile: 'mcb-ops-assistant' });
+  assert.equal(cfg.bots[0].applied.model, 'MiniMax-M3');
+  delete cfg.bots[0].applied;
+  assert.deepEqual(cfg.bots[0], { id: 'ops-assistant', label: 'Ops assistant', type: 'hermes', project: 'mycodebox', model: 'MiniMax-M3', toolsets: ['todo', 'memory', 'session_search', 'skills', 'vision'], profile: 'mcb-ops-assistant' });
   // a second bot with the same name gets its own id and profile
   assert.equal((await svc.create({ label: 'Ops assistant' })).id, 'ops-assistant-2');
   await svc.remove('ops-assistant');
@@ -70,12 +72,13 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   let b = svc.list().bots[0];
   assert.equal(b.status, 'done'); assert.equal(b.unread, 1);
   const first = f.calls.at(-1);
-  assert.match(first.cmd, / -p 'mcb-ops' /); assert.match(first.cmd, / -t 'todo,memory,session_search,skills,mcp-housedocs' /);
+  assert.match(first.cmd, / -p 'mcb-ops' /); assert.match(first.cmd, / -t 'todo,memory,session_search,skills,vision,mcp-housedocs' /);
   assert.doesNotMatch(first.cmd, /--resume/);
   assert.equal(first.input, 'disk left?');
   assert.deepEqual(svc.thread('ops', r.thread).map((m) => [m.from, m.text]), [['owner', 'disk left?'], ['bot', 'echo: disk left?']]);
-  // the turn's usage rides on the reply message and feeds the bot's token chip (and its thread's)
+  // the turn's usage rides on the reply message and feeds the bot's token chip (and its thread's); the stats row reads it
   assert.deepEqual(svc.thread('ops', r.thread)[1].usage, { model: 'MiniMax-M3', input: 9, output: 0, cacheRead: 0, cacheWrite: 0, total: 9 });
+  assert.ok(svc.thread('ops', r.thread)[1].ms >= 0);
   assert.equal(svc.list().bots[0].usage.totalTokens, 9);
   assert.equal(svc.threads('ops').find((t) => t.id === r.thread).usage.totalTokens, 9);
   // the thread's usage line (the dock shows it for a bot target), like a session's
@@ -179,12 +182,12 @@ test('settings: only allowed keys are stored, tools as own switches on the share
   // terminal is a write toolset: the read-only shared setup blocks it whatever the bot asks
   assert.deepEqual([b.label, b.model, b.toolsets, b.project, b.sync.ok], ['Ops 2', 'MiniMax-M2.7-highspeed', ['todo', 'web'], 'VirtualPyTest', true]);
   const rec = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0];
-  assert.deepEqual([rec.toolsets, rec.toolsetsOn, rec.toolsetsOff], [undefined, ['web', 'terminal'], ['memory', 'session_search', 'skills']]);
-  const apply = f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd)).at(-1);
+  assert.deepEqual([rec.toolsets, rec.toolsetsOn, rec.toolsetsOff], [undefined, ['web', 'terminal'], ['memory', 'session_search', 'skills', 'vision']]);
+  const apply = f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1);
   assert.equal(JSON.parse(apply.input).set.model.default, 'MiniMax-M2.7-highspeed');
   svc.send('ops', { text: 'x' }); await svc.inflight.get('ops');
   assert.match(f.calls.at(-1).cmd, / -m 'MiniMax-M2.7-highspeed' -t 'todo,web,mcp-housedocs' /);
-  const eff = svc.effective('ops');
+  const eff = await svc.effective('ops');
   assert.deepEqual(eff.toolsets.filter((t) => t.id === 'terminal' || t.id === 'web' || t.id === 'memory').map((t) => [t.id, t.on, t.source]),
     [['memory', false, 'own'], ['web', true, 'own'], ['terminal', false, 'blocked']]);
 });
@@ -202,20 +205,20 @@ test('shared layer: seeded, validated, a PUT re-syncs every profile; host script
   const r = await svc.putShared({ soul: 'House rules v2.' });
   assert.deepEqual(r.sync.map((x) => [x.id, x.ok]), [['ops', true], ['docs', true]]);
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'bots-shared.json'), 'utf8')).soul, 'House rules v2.');
-  const applies = f.calls.slice(n).filter((c) => /mcb_profile_apply/.test(c.cmd)).map((c) => JSON.parse(c.input));
+  const applies = f.calls.slice(n).filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).map((c) => JSON.parse(c.input));
   assert.deepEqual(applies.map((a) => a.profile), ['mcb-ops', 'mcb-docs']);
   assert.match(applies[0].soul, /^House rules v2\./);
   await svc.updateSettings('ops', { repo: { github: 'acme/ops', clone: '~/hermes/work/repos/ops' }, connectors: [{ id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true }] });
-  const last = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd)).at(-1).input);
+  const last = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1).input);
   assert.deepEqual(Object.keys(last.set.mcp_servers), ['housedocs', 'github', 'repo']);
   assert.ok(last.set.mcp_servers.repo.args.includes('repo=~/hermes/work/repos/ops'));
   await assert.rejects(svc.updateSettings('ops', { connectors: [{ id: 'bad', label: 'Bad', kind: 'fs', roots: [{ name: 'r', path: '/etc' }] }] }), (e) => e.status === 422);
   // a read token: the panel learns from the sync whether its name is set on the VM, never the value
   const tok = (id, env) => ({ id, label: id, kind: 'http', base: 'https://vpt.example', allow: ['/server/health'], auth: { env, scheme: 'Bearer', allow: ['/server/devices*'] } });
   await svc.updateSettings('docs', { connectors: [tok('vptapi', 'MCB_RO_VPT'), tok('other', 'MCB_RO_SET')] });
-  const sent = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd)).at(-1).input);
+  const sent = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1).input);
   assert.deepEqual([sent.checkEnv, sent.set.mcp_servers.vptapi.env], [['MCB_RO_VPT', 'MCB_RO_SET'], { MCB_RO_VPT: '${MCB_RO_VPT}' }]);
-  assert.deepEqual(svc.effective('docs').connectors.filter((c) => c.auth).map((c) => [c.id, c.authSet]), [['vptapi', false], ['other', true]]);
+  assert.deepEqual((await svc.effective('docs')).connectors.filter((c) => c.auth).map((c) => [c.id, c.authSet]), [['vptapi', false], ['other', true]]);
   await assert.rejects(svc.updateSettings('docs', { connectors: [tok('k', 'MINIMAX_API_KEY')] }), (e) => e.status === 422);
   assert.equal((await svc.create({ label: 'Shared' })).id, 'shared-2');   // `shared` is the Shared row's id
 });
@@ -228,7 +231,7 @@ test('memory, skills, soul views; missing profile -> 404', async () => {
   const sv = await svc.soul('ops');
   assert.deepEqual([sv.soul, sv.own], ['Short answers.', '']); assert.match(sv.shared, /House rules/);
   await svc.setSoul('ops', 'Be brief.');
-  const applied = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd)).at(-1).input).soul;
+  const applied = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1).input).soul;
   assert.match(applied, /House rules[\s\S]*## This bot\n\nBe brief\.\n$/);
   assert.equal((await svc.soul('ops')).own, 'Be brief.');
   await assert.rejects(svc.setSoul('ops', 'x'.repeat(20001)), (e) => e.status === 422);
@@ -259,4 +262,40 @@ test('colour: listed with each bot; a colour-only change is saved without touchi
   assert.equal(f.calls.length, n);
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0].color, '#4fd6c8');
   await assert.rejects(svc.updateSettings('ops', { color: 'url(x)' }), (e) => e.status === 422);
+});
+
+test('two-way sync: an edit made in Hermes is read back into bots.json and the next push does not overwrite it', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const profile = { model: 'MiniMax-M3', soul: null, modelAt: 1, soulAt: 1 };
+  let written = null;
+  f.set((cmd, opts) => {
+    if (!/mcb_profile_apply\.py/.test(cmd) || !opts.input) return null;
+    const req = JSON.parse(opts.input);
+    if (req.read) return { stdout: JSON.stringify({ ok: true, current: profile }), stderr: '', sshCode: 0 };
+    written = req;
+    return { stdout: JSON.stringify({ ok: true, changed: [], env: {} }), stderr: '', sshCode: 0 };
+  });
+  profile.soul = (await svc.soul('ops')).soul;   // what the first push wrote (the fake file holds it)
+  const base = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0];
+  profile.soul = null;
+  // nobody edited: no pull, the push goes out
+  assert.deepEqual((await svc.syncBot('ops')).pulled, undefined);
+  // Hermes edit: new model and a new personality (base + own)
+  const shared = svc.getShared().shared;
+  profile.model = 'MiniMax-M2'; profile.soulAt = 5; profile.modelAt = 5;
+  profile.soul = `${shared.soul.trim()}\n\n## This bot\n\nEdited in Hermes.\n`;
+  const eff = await svc.effective('ops');
+  assert.equal(eff.models.main.model, 'MiniMax-M2'); assert.equal(eff.soul.own, 'Edited in Hermes.');
+  const stored = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0];
+  assert.equal(stored.model, 'MiniMax-M2'); assert.equal(stored.soulOwn, 'Edited in Hermes.');
+  // a startup/shared sync pushes the Hermes values back, not the old ones
+  await svc.syncAll();
+  assert.equal(written.set.model.default, 'MiniMax-M2'); assert.match(written.soul, /Edited in Hermes\./);
+  // a save here is newer than the profile: mycodebox wins and pushes
+  await new Promise((r) => setTimeout(r, 5));
+  profile.modelAt = 1;
+  await svc.updateSettings('ops', { model: 'MiniMax-M3' });
+  assert.equal(written.set.model.default, 'MiniMax-M3');
+  assert.ok(base.applied);
 });

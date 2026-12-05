@@ -56,6 +56,15 @@ def main():
     if os.path.exists(cfg_path):
         with open(cfg_path, encoding='utf-8') as f:
             cfg = yaml.load(f) or {}
+    if req.get('read'):   # read back what the profile holds now (model, personality, file times), write nothing
+        sp = os.path.join(pdir, 'SOUL.md')
+        model = cfg.get('model') if isinstance(cfg.get('model'), dict) else {}
+        print(json.dumps({'ok': True, 'current': {
+            'model': model.get('default'), 'provider': model.get('provider'),
+            'modelAt': int(os.path.getmtime(cfg_path) * 1000) if os.path.exists(cfg_path) else 0,
+            'soul': open(sp, encoding='utf-8').read() if os.path.exists(sp) else None,
+            'soulAt': int(os.path.getmtime(sp) * 1000) if os.path.exists(sp) else 0}}))
+        return
     changed = []
     for key, value in (req.get('set') or {}).items():
         if key not in MANAGED:

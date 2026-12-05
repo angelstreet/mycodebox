@@ -2629,7 +2629,7 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 | `DELETE /api/bots/:id {confirm: id}` | `hermes profile delete -y mcb-<id>`, the work folder, and the bot's threads here |
 | `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` (stored as own switches `toolsetsOn`/`toolsetsOff`), `connectors` (own), `connectorsOff`, `repo {github, clone}`; an unknown toolset is 422; then a sync |
 | `GET /api/bots/:id/effective`, `POST /api/bots/:id/sync` | the merged view (tools, connectors, model chain, each row `shared`/`own`/`blocked`) / write it into the profile again |
-| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=`, `POST /api/bots/:id/thread {thread, title}` | threads (newest first, each with its `usage` token chip), messages of one plus that thread's dock `usage` line (context, tokens, in/out, cache; the same shape as `GET /api/session-usage`), rename one (title only, at most 80 characters, no reorder) |
+| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=`, `POST /api/bots/:id/thread {thread, title}` | threads (newest first, each with its `usage` token chip), messages of one plus that thread's dock `usage` line (context, tokens, in/out, cache; the same shape as `GET /api/session-usage`), rename one (title only, at most 80 characters, no reorder); a bot reply carries `ms` (wall clock of the turn) and `usage {model, input, output, cacheRead, cacheWrite, total}` from the Hermes `--usage-file` (null when Hermes wrote none), shown under the answer with a copy button |
 | `POST /api/bots/:id/send {text, thread?}` | starts a turn and answers at once with the thread id; 409 `busy` while one runs; no `thread` = new thread |
 | `POST /api/bots/:id/seen` | unread to 0, a failure acknowledged |
 | `GET /api/bots/:id/memory`, `POST /api/bots/:id/memory/clear {confirm: id}` | `MEMORY.md` + `USER.md` of the profile (read-only) / empty both |
@@ -2665,6 +2665,15 @@ password gate) ← `tailscale serve --bg --https=9119 http://127.0.0.1:19120` (t
 Personality, model, tools and connectors stay editable here: `mcb_profile_apply.py` rewrites `SOUL.md`, `model`, `mcp_servers`
 and `skills.external_dirs` on every sync, so an edit in Hermes would be lost. Hermes holds the bot's own skills and the profile list.
 
+**Two-way sync with Hermes (TASK-280, owner 2026-12-06).** A bot's model and personality can be edited here or in the Hermes
+dashboard. `bots.json` keeps `applied` (the model, and a hash of the personality, last written to the profile) and `ownAt` (when
+each was last saved here). Before a panel opens (`/effective`, `/soul`) and before every push, `readProfile` reads the profile back
+(`mcb_profile_apply.py` with `"read": true`) and `reconcileBot` (`bots-shared.js`, `mergeField`) decides per field: only Hermes
+changed it -> Hermes wins and `bots.json` takes it (a personality that starts with the shared base keeps the rest as the bot's own;
+any other text is stored whole with `soulFull`); only mycodebox changed it -> pushed; both changed -> the newer file/save time wins;
+no baseline yet -> mycodebox wins. So create, settings save, Shared save and any sync never overwrite a Hermes edit. Toolsets are
+not in the profile (`-t` is passed per turn), so there is nothing to read back. Tests: `bots-shared.test.js`, `bots-service.test.js`.
+
 **Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
 (pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when
 missing; invalid = 503), edited from the Shared row.
@@ -2672,7 +2681,7 @@ missing; invalid = 503), edited from the Shared row.
 | Layer | Shared (`bots-shared.json`) | Own (the bot record in `bots.json`) |
 |---|---|---|
 | Skills | `~/hermes/shared/skills` on the host, in every profile's `skills.external_dirs` (live, no restart) | the profile's `skills/`; an own skill of the same name wins |
-| Tools | `toolsets` on by default; `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
+| Tools | `toolsets` on by default (`todo`, `memory`, `session_search`, `skills`, `vision`: an attached image is readable out of the box); `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
 | Connectors | `connectors` (kinds `fs`, `gh`, `http`; `enabled: false` = a slot, not written) | `connectors` (same id replaces the shared one), `connectorsOff`; `{repo}`/`{clone}` need the bot's `repo` |
 | Personality | `soul` (base) | `soulOwn`, appended under `## This bot` |
 | Models | `models.main` + `models.fallbacks` (an `enabled: false` slot is not written) and `retriesBeforeFallback` | `model` replaces main |

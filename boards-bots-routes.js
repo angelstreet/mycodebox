@@ -13,7 +13,7 @@
 //   GET    /api/bots/shared/skills        -> {ok, skills:[{name,category,source:'shared'}]}
 //   POST   /api/bots/shared/sync          -> {ok, sync:[{id, ok, changed|error}]}   (a PUT syncs every profile too)
 //   GET    /api/bots/:id/threads          -> {ok, threads:[{id,title,lastAt,resumable}]}
-//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?}], usage}  (usage: the dock's line)
+//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?,usage?}], usage}  (each message's turn tokens; usage: the dock's line)
 //   POST   /api/bots/:id/thread           {thread, title} -> {ok, thread}   renames a thread (title only, no reorder)
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
@@ -88,7 +88,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       return send(res, 200, await bots.remove(id));
     }
     if (sub === 'settings' && m === 'POST') return send(res, 200, { ok: true, bot: await bots.updateSettings(id, await body()) });
-    if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...bots.effective(id) });
+    if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.effective(id)) });
     if (sub === 'sync' && m === 'POST') return send(res, 200, { ok: true, sync: await bots.syncBot(id) });
     if (sub === 'threads' && m === 'GET') return send(res, 200, { ok: true, threads: bots.threads(id) });
     if (sub === 'thread' && m === 'GET') {

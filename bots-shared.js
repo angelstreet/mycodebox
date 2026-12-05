@@ -10,6 +10,7 @@
 // writes the merge into each profile's config.yaml and SOUL.md (profileApply). Connectors are read-only by construction:
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
+import { createHash } from 'node:crypto';
 import { TOOLSETS, PROFILE_PREFIX, ID_RE } from './bots-model.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
@@ -53,7 +54,7 @@ export function defaultShared() {
     version: 1,
     skillsDir: SHARED_SKILLS,
     readOnly: true,
-    toolsets: ['todo', 'memory', 'session_search', 'skills'],
+    toolsets: ['todo', 'memory', 'session_search', 'skills', 'vision'],   // vision: an attached image is readable out of the box (owner 2026-12-06)
     soul: BASE_SOUL,
     connectors: [
       { id: 'housedocs', label: 'House rules (read)', kind: 'fs', roots: [{ name: 'house', path: `${SHARED_ROOT}/docs` }] },
@@ -229,8 +230,44 @@ export function modelChain(shared, bot = {}) {
 
 export function soulOf(shared, bot = {}) {
   const own = String(bot.soulOwn || '').trim();
+  if (bot.soulFull) return `${own}\n`;   // edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
   return `${String(shared.soul || '').trim()}${own ? `\n\n## This bot\n\n${own}` : ''}\n`;
 }
+
+const sha = (t) => createHash('sha1').update(String(t)).digest('hex');
+// Two-way sync of one field between a bot record (own) and its Hermes profile (theirs), against base = what mycodebox last
+// wrote into the profile. Hermes changed it and mycodebox did not: Hermes wins; both changed: the newer edit wins; no base
+// (a profile written before this rule): mycodebox wins as before. -> {value, source: 'own'|'hermes'}
+export function mergeField({ base, own, theirs, ownAt = 0, theirsAt = 0 }) {
+  if (base === undefined || theirs === undefined || theirs === base || theirs === own) return { value: own, source: 'own' };
+  if (own === base) return { value: theirs, source: 'hermes' };
+  return theirsAt > ownAt ? { value: theirs, source: 'hermes' } : { value: own, source: 'own' };
+}
+
+// A bot + what the profile holds now ({model, soul, modelAt, soulAt}, times in ms) -> {bot, pulled:[...]}: the bot record with
+// the Hermes-side edits taken in (model, personality). `applied` is the baseline: what the last push wrote.
+export function reconcileBot(shared, bot, cur) {
+  const ap = bot.applied || {};
+  const at = bot.ownAt || {};
+  const next = { ...bot };
+  const pulled = [];
+  const m = mergeField({ base: ap.model, own: modelChain(shared, bot).main.model, theirs: cur?.model || undefined, ownAt: at.model, theirsAt: cur?.modelAt });
+  if (m.source === 'hermes') {
+    if (m.value === shared.models?.main?.model) delete next.model; else next.model = m.value;
+    pulled.push('model');
+  }
+  const s = mergeField({ base: ap.soul, own: sha(soulOf(shared, bot)), theirs: typeof cur?.soul === 'string' ? sha(cur.soul) : undefined, ownAt: at.soul, theirsAt: cur?.soulAt });
+  if (s.source === 'hermes') {
+    const text = cur.soul.trim(), base = String(shared.soul || '').trim();
+    if (base && text.startsWith(base)) { next.soulOwn = text.slice(base.length).replace(/^\s*## This bot\s*/, '').trim(); delete next.soulFull; }
+    else { next.soulOwn = text; next.soulFull = true; }
+    pulled.push('personality');
+  }
+  return { bot: next, pulled };
+}
+
+// What the profile holds after a push of this bot: the baseline for the next merge.
+export const appliedOf = (shared, bot) => ({ model: modelChain(shared, bot).main.model, soul: sha(soulOf(shared, bot)) });   // soul as a hash: bots.json stays small
 
 // -> the toolsets passed with -t on each turn: the effective built-in toolsets plus `mcp-<id>` for every connector on.
 export function effectiveToolsets(shared, bot = {}) {

@@ -3,6 +3,7 @@
 // show disabled until their backends are built. The pure builders are exported for tests; mountBots() owns the DOM.
 // No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
+import { copyText } from './copy-prompt.js';
 import { fmtTok } from './usage.js';
 import { icon } from './icons.js';
 
@@ -53,12 +54,38 @@ export function threadsHtml(threads, cur) {
     + `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
 }
 
+// The stats row VPT's AI chat shows under each answer (owner 2026-12-06): one time chip, the tokens in / out, the cached
+// part, and the copy button. Hermes reports no per-call timing, so the wall clock of the turn is the one time chip.
+export const fmtSecs = (ms) => {
+  const s = Number(ms) / 1000;
+  if (!Number.isFinite(s) || s < 0 || s === 0) return '';
+  return s < 10 ? `${s.toFixed(1)}s` : s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
+};
+export const fmtCount = (n) => Number(n).toLocaleString('en-US');
+const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const ICON = {
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  tok: svg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>'),
+  cache: svg('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/>'),
+  copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+};
+export function statsHtml(m) {
+  const u = m.usage || {}, parts = [], secs = fmtSecs(m.ms);
+  if (secs) parts.push(`<span class="bt-s" title="Processing time: from your message to the reply, tool calls included">${ICON.clock}${secs}</span>`);
+  const inp = Number(u.input) || 0, out = Number(u.output) || 0;
+  if (inp > 0 || out > 0) {
+    parts.push(`<span class="bt-s" title="Input: ${fmtCount(inp)} new tokens (billed) / Output: ${fmtCount(out)} tokens (generated)">${ICON.tok}↓${fmtCount(inp)} ↑${fmtCount(out)}</span>`);
+  }
+  if (Number(u.cacheRead) > 0) parts.push(`<span class="bt-s" title="${fmtCount(u.cacheRead)} tokens served from the prompt cache instead of being re-sent or rebilled as input">${ICON.cache}${fmtCount(u.cacheRead)} cached</span>`);
+  return `<div class="bt-stats">${parts.join('')}<button class="bt-copy" data-copy-msg="${esc(m.id || '')}" title="Copy the reply" aria-label="Copy the reply">${ICON.copy}</button></div>`;
+}
+
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
 export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null } = {}) {
   const out = (msgs || []).map((m) => {
     if (m.from === 'owner') return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`;
     if (m.from === 'system') return `<div class="bt-m err">${esc(m.text)}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
-    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${chip ? `<div class="bt-acts">${chip(m.text)}</div>` : ''}<div class="bt-meta">${esc(label)} · ${hhmm(m.at)}${m.ms ? ` · ${Math.max(1, Math.round(m.ms / 1000))} s` : ''}</div></div>`;
+    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${chip ? `<div class="bt-acts">${chip(m.text)}</div>` : ''}${statsHtml(m)}<div class="bt-meta">${esc(label)} · ${hhmm(m.at)}</div></div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
@@ -195,7 +222,6 @@ export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } =
   return `${tabs}<div class="bt-shared-b">${syncNote(sync)}${body}</div>`;
 }
 
-const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><line x1="9" y1="17" x2="15" y2="17"/>');
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
@@ -414,6 +440,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
     if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
     if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
+    if (t.dataset.copyMsg !== undefined) {
+      const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
+      if (m) toast((await copyText(m.text)) ? 'reply copied' : 'could not copy the reply', 1600);
+      return;
+    }
     if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
     if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }
     if ('openShared' in t.dataset) return select(SHARED_ID);

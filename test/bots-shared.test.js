@@ -36,13 +36,13 @@ test('tools: shared list + own switches; write toolsets blocked while read-only;
   const s = shared();
   const v = (b) => Object.fromEntries(S.toolsetView(s, b).map((t) => [t.id, `${t.on ? 'on' : 'off'}/${t.source}`]));
   const base = v(repoBot());
-  assert.equal(base.todo, 'on/shared'); assert.equal(base.web, 'off/shared'); assert.equal(base.terminal, 'off/blocked'); assert.equal(base.file, 'off/blocked');
+  assert.equal(base.todo, 'on/shared'); assert.equal(base.vision, 'on/shared'); assert.equal(base.web, 'off/shared'); assert.equal(base.terminal, 'off/blocked'); assert.equal(base.file, 'off/blocked');
   const own = v(repoBot({ toolsetsOn: ['web', 'terminal'], toolsetsOff: ['memory'] }));
   assert.deepEqual([own.web, own.memory, own.terminal], ['on/own', 'off/own', 'off/blocked']);
   // the owner lifts read-only on the Shared row: the bot's own switch then decides
   assert.equal(S.toolsetView({ ...s, readOnly: false }, repoBot({ toolsetsOn: ['terminal'] })).find((t) => t.id === 'terminal').source, 'own');
   // a record from before Phase S (a full toolsets list) reads as the same switches
-  assert.deepEqual(S.overridesFrom(s, ['todo', 'web']), { on: ['web'], off: ['memory', 'session_search', 'skills'] });
+  assert.deepEqual(S.overridesFrom(s, ['todo', 'web']), { on: ['web'], off: ['memory', 'session_search', 'skills', 'vision'] });
   assert.equal(v(repoBot({ toolsets: ['todo', 'web'] })).memory, 'off/own');
   assert.equal(v(repoBot({ toolsets: ['todo', 'memory', 'session_search', 'skills'] })).memory, 'on/shared');
 });
@@ -55,7 +55,7 @@ test('connectors: shared + own, own id wins, off per bot, {repo}/{clone} need th
   const repo = { id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true };
   const ownDocs = { id: 'housedocs', label: 'Own house docs', kind: 'fs', roots: [{ name: 'house', path: '~/hermes/work/docs' }] };
   assert.deepEqual(rows(repoBot({ connectors: [repo, ownDocs], connectorsOff: ['github'] })), ['github:shared:bot', 'langfuse:shared:disabled', 'repo:own:on', 'housedocs:own:on']);
-  assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
+  assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'vision', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
 });
 
 test('mcp entries: the read-only script, placeholders filled, no shell anywhere', () => {
@@ -124,4 +124,31 @@ test('a read token: only an MCB_RO_* env NAME is stored; the entry asks Hermes t
   const a = S.profileApply(s, { ...repoBot(), connectors: [ok] });
   assert.deepEqual(a.checkEnv, ['MCB_RO_VPT']);
   assert.deepEqual(S.profileApply(s, repoBot()).checkEnv, []);
+});
+
+import { mergeField, reconcileBot, appliedOf, soulOf } from '../bots-shared.js';
+test('mergeField: Hermes wins when only it changed; both changed = the newer; no baseline = mycodebox', () => {
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: 'b' }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'a' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 5, theirsAt: 9 }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 9, theirsAt: 5 }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: undefined, own: 'c', theirs: 'b' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: undefined }), { value: 'a', source: 'own' });
+});
+test('reconcileBot: a Hermes edit of the model and the personality is taken in; the startup push never overwrites it', async () => {
+  const shared = { soul: 'Base rules.', models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, toolsets: [], connectors: [] };
+  const bot = { id: 'ops', soulOwn: 'Short.' };
+  const applied = appliedOf(shared, bot);
+  assert.equal(applied.soul.length, 40);
+  const sh1 = (await import('node:crypto')).createHash('sha1').update('Base rules.\n\n## This bot\n\nShort.\n').digest('hex'); assert.equal(applied.soul, sh1);
+  const TEXT = 'Base rules.\n\n## This bot\n\nShort.\n';
+  const b = { ...bot, applied };
+  assert.deepEqual(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: TEXT }).pulled, []);
+  const r = reconcileBot(shared, b, { model: 'MiniMax-M2', soul: 'Base rules.\n\n## This bot\n\nVery short.\n', modelAt: 1, soulAt: 1 });
+  assert.deepEqual(r.pulled, ['model', 'personality']);
+  assert.equal(r.bot.model, 'MiniMax-M2'); assert.equal(r.bot.soulOwn, 'Very short.'); assert.ok(!r.bot.soulFull);
+  assert.equal(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: 'Whole new text', soulAt: 1 }).bot.soulFull, true);
+  assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), 'Whole\n');
+  // back to the shared main model drops the own model
+  assert.ok(!('model' in reconcileBot(shared, { ...b, model: 'MiniMax-M2', applied: { ...applied, model: 'MiniMax-M2' } }, { model: 'MiniMax-M3', soul: TEXT }).bot));
 });
