@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bots tab: how it works</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--text:#e6e8ee;--muted:#9aa3b2;--accent:#6ea8fe;--ok:#3fb950;--warn:#d29922}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 64px}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:32px 0 10px}
+.sub{color:var(--muted);margin:0 0 20px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.box{background:#1e2330;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.arrow{color:var(--muted)}table{width:100%;border-collapse:collapse;font-size:15px}td,th{border-top:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600}.ok{color:var(--ok)}.warn{color:var(--warn)}.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:13px;border:1px solid var(--line)}
+ol li,ul li{margin:4px 0}
+</style></head><body><main>
+<h1>Bots tab</h1>
+<p class="sub">How your Hermes bots work inside mycodebox, in plain words. 5 December 2026.</p>
+
+<h2>What it is</h2>
+<div class="card">A <b>Bots</b> tab next to Sessions. Each bot is a Hermes assistant that you chat with. Every bot has its own memory,
+skills and settings, and you can run several conversations ("threads") with each one. Hermes replaces Grok Bot.</div>
+
+<h2>How a message travels</h2>
+<div class="card flow">
+<span class="box">You type in the Bots tab</span><span class="arrow">→</span>
+<span class="box">mycodebox on codebox</span><span class="arrow">→</span>
+<span class="box">OpenClaw VM</span><span class="arrow">→</span>
+<span class="box">Hermes, using this bot's own profile</span><span class="arrow">→</span>
+<span class="box">MiniMax M3 model</span><span class="arrow">→</span>
+<span class="box">Reply back in the chat</span>
+</div>
+<div class="card">The bot's dot turns <b>blue (working)</b> while it thinks, then <b>green (done)</b> with an unread badge, a toast and a phone
+push. When you open it, it goes back to <b>idle</b>. If the VM can't be reached or the bot takes too long, the dot turns red and shows why.</div>
+
+<h2>One bot = one Hermes profile</h2>
+<table>
+<tr><th>Part</th><th>What it means</th></tr>
+<tr><td>Profile</td><td>Creating a bot makes its own Hermes profile on the VM. Deleting the bot (after a confirm) removes it. Bots never see each other's data.</td></tr>
+<tr><td>Threads</td><td>Each thread is its own Hermes conversation. Opening an old thread resumes it. "New thread" starts fresh.</td></tr>
+<tr><td>Memory</td><td>What the bot remembers about you. You can read it and clear it (with a confirm).</td></tr>
+<tr><td>Skills</td><td>The skills the bot has learned, listed in its panel.</td></tr>
+<tr><td>Tools</td><td>Switches for what the bot may do. On by default: memory, skills, to-do, search past chats. Off by default: terminal, files, browser.</td></tr>
+<tr><td>Settings</td><td>Name, project, model and personality.</td></tr>
+<tr><td>Logs and cost</td><td>Every reply is logged in the mycodebox Langfuse project, tagged with the bot and thread.</td></tr>
+</table>
+
+<h2>What you see on screen</h2>
+<div class="card"><ul>
+<li><b>Left:</b> your bots grouped (Hermes, then Native and OpenClaw, shown greyed out for now), each with a status dot and unread count, and "+ New Hermes bot".</li>
+<li><b>Middle:</b> the chat, with thread chips at the top.</li>
+<li><b>Right:</b> the bot's panel with four tabs: Settings, Memory, Skills, Tools.</li>
+<li><b>Phone:</b> a Bots button at the top, and also in the Sessions menu.</li>
+</ul>The approved mockup is in the repo: <code>docs/mockups/bots-tab-hermes.html</code>.</div>
+
+<h2>Where things stand</h2>
+<table>
+<tr><th>Item</th><th>State</th></tr>
+<tr><td>Bots tab, Hermes bots, threads, panel, phone button</td><td class="ok">Live</td></tr>
+<tr><td>A real test message: reply, push, Langfuse log</td><td class="ok">Checked live</td></tr>
+<tr><td>Login screen for Bots</td><td class="warn">Being removed: Tailscale access is enough, like the rest of mycodebox</td></tr>
+<tr><td>Native bots and OpenClaw bots</td><td>Shown greyed out, not built</td></tr>
+<tr><td>Grok Bot and outside webhooks</td><td>Dropped / parked</td></tr>
+</table>
+
+<h2>Safety limits</h2>
+<div class="card"><ul>
+<li>A bot only gets the tools you switched on for it.</li>
+<li>No key or password ever reaches the browser.</li>
+<li>On the VM, mycodebox only touches the Hermes folder. It never touches OpenClaw's own settings or its main agent.</li>
+</ul></div>
+</main></body></html>
