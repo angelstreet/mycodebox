@@ -3,7 +3,8 @@
 Harness task id: `T-261203-c34f84` (separate technical record; this number is the visible one).
 
 **Goal:** mycodebox gets three owner-only areas: **Boards** (GitHub issues of chosen repos as a board), **Bots**
-(chat with a bot backend: a local CLI, an OpenClaw agent on another box over ssh, or a webhook bot such as Grok), and
+(chat with bots: native agent sessions, and **Hermes as the owner's linked bot, instead of Grok Bot** (owner
+2026-12-05); OpenClaw stays as a second linked backend), and
 **Pages** (the published pages, refreshed from the dashboard). Every new route sits behind an owner login, and no
 token or key ever reaches the browser, a log or this public repo.
 
@@ -12,12 +13,12 @@ token or key ever reaches the browser, a log or this public repo.
 | Phase | What | State |
 |---|---|---|
 | 0 | Owner login, CSRF gate, secrets store, config validation | **Done** 2026-12-03 (live, landed) |
-| E | Evaluate each bot backend for real before the bot design is frozen | OpenClaw and Hermes done (adopt); Grok waits for the owner |
+| E | Evaluate each bot backend for real before the bot design is frozen | **Done**: OpenClaw and Hermes adopted; Grok dropped 2026-12-05 |
 | 1 | Boards (read GitHub issues of a sandbox repo) | Waits for the owner: a fine-grained GitHub token for a sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
-| 4A | Local CLI bots, then the OpenClaw `remote-cli` backend | After 3 |
-| 4B | Webhook bots (Grok) | After E for Grok |
+| 4A | Local CLI bots, then Hermes bots (T30c, T30d) and the OpenClaw `remote-cli` backend | After 3 |
+| 4B | Webhook bots (Grok) | **Parked** 2026-12-05: Hermes instead of Grok Bot |
 | 5 | Pages refresh from the dashboard | After 0 |
 
 ## Phase 0 — done when (all met 2026-12-03)
@@ -40,19 +41,31 @@ in `docs/RELEASE-NOTES.md`.
 - **OpenClaw:** adopt. Replies in 6-8 s, memory works within one agent. A turn always goes to the agent's `main`
   session whatever session id is sent, so the design is **one dedicated OpenClaw agent per bot**, validated before a
   send; empty output or a non-zero exit is a failure; ssh with a connect timeout; never `--deliver`.
-- **Grok:** waits for the owner: a throwaway webhook and key, and the reply channel. The dashboard is tailnet-only
-  and the repo's rule forbids a public tunnel, so a Grok callback cannot reach it; recommended reply channel: issue
-  comments in the sandbox repo.
+- **Grok:** dropped 2026-12-05 (Hermes instead of Grok Bot). It also could not call back into a tailnet-only dashboard.
 - **Hermes:** adopt (owner's choice of host: the same VM as OpenClaw, in its own folder with its own home and Python).
   Replies in about 2 s at about 2.5k input tokens per turn. Unlike OpenClaw, threads stay apart: one Hermes session
   per bot thread, resumed by the session id Hermes reports in its usage file. One-shot mode approves tool actions by
   itself, so a bot always runs with an explicit minimal toolset. Model is chosen per call. A timeout writes no usage
   file and maps to a failure. Ticket T30c, criterion L7.
 
+## Hermes bots in the app (design, 2026-12-05)
+
+- **Where:** the Bots tab (`Sessions | Boards | Bots | Pages`). The sidebar has a **Hermes** group next to the native
+  bots; each bot is one row with the usual status dot and unread badge, usually bound to a project.
+- **One bot = one Hermes profile; one thread = one Hermes session.** A profile is an isolated Hermes instance with its
+  own memory, skills, connectors and settings. Checked live: a fact saved in one profile's memory is unknown to another.
+- **Memory:** Hermes's built-in long-term memory per profile, shown read-only in the bot's Settings with Clear/Export.
+- **Skills:** per profile; listed with on/off, installs from a registry by the owner only; skills the bot learns show up
+  in the same list.
+- **Tools and connectors:** an explicit tool allowlist per bot (one-shot mode approves tool actions by itself, so the
+  allowlist is the only gate; terminal, files, browser off by default). Connectors that hold an account are added by
+  the owner only. Chat-app channels stay off: replies go to mycodebox.
+- **Settings:** name, project, model (per call), tools, personality text, memory, skills, connectors, delete bot.
+- Ticket T30d, criterion L8.
+
 ## Open for the owner
 
 - Fine-grained GitHub token for a sandbox repo, and the sandbox repo itself (Phase 1).
-- Grok throwaway webhook + key, and the reply channel choice (Phase E / 4B).
 
 ## Notes
 
