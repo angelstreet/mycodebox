@@ -44,3 +44,12 @@ test('the map page keeps its picture between openings: a copy younger than the w
   assert.match(app, /map-projects/, 'the sheet offers the projects to switch to');
   assert.match(app, /\/api\/map\?project=/, 'the map is asked for by project');
 });
+
+test('the map sheet keeps one fixed height, so it does not flash open small and jump once drawn', () => {
+  const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
+  assert.match(app, /classList\.add\('uv-sheet', 'map-sheet'\)/, 'the map sheet carries its own height class');
+  const rule = css.match(/\.sheet\.map-sheet\{([^}]*)\}/);
+  assert.ok(rule, 'the map sheet has a style rule');
+  assert.match(rule[1], /height:\s*min\(86dvh, 860px\)/, 'its height does not follow the content');
+});

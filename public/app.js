@@ -6733,7 +6733,7 @@ const mapProjects = () => [...new Set(state.sessions.map((s) => projectOf(s.name
 
 function openMap() {
   openSheet('Map', ({ body }) => {
-    body.closest('.sheet').classList.add('uv-sheet');
+    body.closest('.sheet').classList.add('uv-sheet', 'map-sheet');
     const projects = mapProjects();
     const wanted = state.fProject.length === 1 ? state.fProject[0] : '';
     if (!mapProject || !projects.includes(mapProject)) {
@@ -6746,7 +6746,12 @@ function openMap() {
       const b = document.createElement('button');
       b.className = `map-kind${p === mapProject ? ' on' : ''}`;
       b.textContent = p;
-      b.onclick = () => { mapProject = p; openMap(); };
+      // switch in place: reopening the sheet would flash it out and in over the whole screen
+      b.onclick = () => {
+        mapProject = p;
+        for (const x of row.children) x.classList.toggle('on', x === b);
+        loadMapFor(holder, p);
+      };
       row.appendChild(b);
     }
     const holder = document.createElement('div');
