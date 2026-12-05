@@ -18,6 +18,8 @@ token or key ever reaches the browser, a log or this public repo.
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
 | H | Bots tab with Hermes bots (T30c, T30d), built before Phases 1-3 | **Built** 2026-12-05 (branch `feat/bots-tab-hermes`) |
+| S | Shared bot setup: one root (skills, tools, connectors, personality) all Hermes bots use, plus each bot's own | **Next** (owner 2026-12-05) |
+| T | Tailscale on the OpenClaw VM so the Mac, phone, codebox and Proxmox reach it directly | **Next** (owner 2026-12-05); needs the owner's Tailscale sign-in |
 | 4A | Local CLI bots and the OpenClaw `remote-cli` backend (shown as disabled rows until then) | After 3 |
 | 4B | Webhook bots (Grok) | **Parked** 2026-12-05: Hermes instead of Grok Bot |
 | 5 | Pages refresh from the dashboard | After 0 |
@@ -86,9 +88,38 @@ in `docs/RELEASE-NOTES.md`.
   deleted after), and a headless run of the whole UI on a temp-state dashboard with a fake Hermes host (desktop and
   phone width).
 
+## Phase S — shared bot setup (next, owner 2026-12-05)
+
+Today each new bot is a one-time copy (`--clone`) of the default Hermes profile, the default toolsets are fixed in
+`bots-model.js`, and nothing is shared between bots. Owner: a root setup all bots use, then each bot's own on top.
+
+| Layer | Skills | Tools | Connectors (MCP) | Personality |
+|---|---|---|---|---|
+| Shared (all bots) | one folder on the VM, `~/hermes/shared/skills`, mounted in every profile through Hermes `skills.external_dirs` (live, no copy) | default on/off list, editable in the app (moves out of the code) | shared `mcp_servers` list kept by mycodebox | base personality text |
+| Per bot | the profile's own skills; Hermes already prefers a profile's own skill over an external one with the same name | switches on top of the shared list | extra servers | its own SOUL.md additions |
+
+- Connectors: Hermes keeps `mcp_servers` per profile only, so mycodebox merges shared + per-bot into each profile's
+  `config.yaml` on save and on every shared change. Secrets for connectors stay on the VM, never in the browser or the repo.
+- UI: a "Shared" row at the top of the bot list with the same four tabs; a bot's panel marks each item "shared" or "own".
+- Done when: a skill added to the shared folder shows in every bot without a restart; a per-bot skill of the same name wins;
+  a shared tool or connector change reaches all bots, a per-bot change only that bot; unit tests for the merge; one live check
+  on two `mcbtest*` profiles (deleted after); this doc, the explainer page and REFERENCE updated.
+
+## Phase T — Tailscale on the OpenClaw VM (next, owner 2026-12-05)
+
+Today the VM has no Tailscale; codebox reaches it by ssh over the Proxmox private network (enough for the Bots tab).
+Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it directly.
+
+- Owner step: a Tailscale sign-in (login link opened by the owner, or a one-use auth key). Never commit or print the key.
+- Install the official package, `tailscale up` with machine name `openclaw`; keep ssh on the private network as the fallback.
+- Done when: `openclaw` is listed in the tailnet and reachable from codebox and the Mac; the Bots tab still works; OpenClaw's own
+  config and its `main` agent untouched. Optional: the owner removes the two old `grokbot-user-*` machines from the tailnet.
+- No host names or tailnet addresses in this public repo.
+
 ## Open for the owner
 
-- Nothing (2026-12-05): GitHub access already exists; the bots mockup redraw is recorded as an owner item.
+- Phase T: a Tailscale sign-in for the OpenClaw VM (login link or one-use auth key).
+- Optional: remove the two old Grok Bot machines from the tailnet.
 
 ## Handover
 
