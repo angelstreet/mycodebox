@@ -211,11 +211,20 @@ export function doneWithoutGoalMessage(f) {
 // The closing review of a done line says `leftovers none` and `unverified none`. A filed bug id in leftovers is still work left; an unverified list is
 // a check not made. (A bug outside the task goes in `bugs: reported <id>`, which does not hold the line.) Before this, `leftovers <filed ids>` and any
 // `unverified` list passed: a Mac session wrote done with a hook not installed, two bugs open and three items unverified.
-// leftovers / unverified count as nothing only when bare: "none" (or nothing, n/a, -), or "none (checked: <what>)". Anything else after
-// none names open work and holds the done line (triage YES 2026-11-28: live lines read "none (only the PDF preview ... can't ...)",
-// "none for me (...)", "none beyond the open ...", "none I can act on (6 hosts unreachable ...)"; a hedge word list missed most).
-const NOTHING_RE = /^(?:none|nothing|n\/a|-)(?:\s*\(\s*checked\s*:[^)]*\))?$/i;
-const isNothing = (x) => NOTHING_RE.test(x.replace(/\s+/g, ' ').trim());
+// leftovers / unverified count as nothing when bare: "none" (or nothing, n/a, -), "none (checked: <what>)", or "none (<reason>)" (owner 2026-12-06).
+// Words between none and the bracket still hold the done line (triage YES 2026-11-28: "none for me (...)", "none beyond the open ...",
+// "none I can act on (...)"). A bracket reason that admits a check not made or work left ("only the PDF preview ... cannot be shown") holds it too,
+// unless it says the change is cosmetic: AGENTS.md needs no browser run for a cosmetic change (2026-12-05: "none (no browser run; the notice wording
+// is cosmetic)" sent a finished session to three judge calls).
+const NOTHING_RE = /^(?:none|nothing|n\/a|-)(?:\s*\(([^()]*)\))?$/i;
+const SKIPPED_RE = /\b(?:not|no|never|only|without|cannot|can'?t|couldn'?t|could not|didn'?t|did not|unable|skipped|untested|unverified|unchecked|pending|todo|later|open|left|remaining|follow-?up|next|owner|manager|blocked|waiting|tracked|partial(?:ly)?)\b/i;
+const COSMETIC_RE = /\b(?:cosmetic|wording|css|layout|spacing|docs?[- ]only|documentation only|comments? only)\b/i;
+const isNothing = (x) => {
+  const m = NOTHING_RE.exec(x.replace(/\s+/g, ' ').trim());
+  if (!m) return false;
+  const why = (m[1] || '').trim();
+  return !why || /^checked\s*:/i.test(why) || !SKIPPED_RE.test(why) || COSMETIC_RE.test(why);
+};
 const BUG_OR_IDEA = /\b(?:bug|idea)-[0-9a-f]{6,}\b/gi;
 // The way out when someone above the session has already decided (2026-11-29: the manager moved two leftover bugs to another session, then the check
 // told the first session to claim and fix them). Every push that asks for open work to be finished carries it.

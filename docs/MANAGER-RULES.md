@@ -85,6 +85,8 @@ session decides only the four judgement kinds, with the event and the session's 
 | `suggestion-orphan`, `suggestion-orphan-owner` | an approved suggestion nobody builds, with / without its session and item number | start one builder for the session's open items / owner notice |
 | `deploy-failed`, `deploy-covered` | a failed deploy; a host skipped for a lease or already covered by a catch-up | drop (the interrupt push already told the owner) / drop |
 | `over-cap` | a session over its context cap (`over-cap.js`) | judge (`over-cap`): waste / guidance / handover / owner |
+| `owner-ask` | a `needs-owner` question the owner-stop check sent on as technical (`ownerAsk` on the line; owner 2026-12-06) | one owner notice; no judge answers it in the owner's chat |
+| `done-open` (`technical-answer` on Opus) | a done whose closing review lists open items ("said done, not fully confirmed"; owner 2026-12-06) | straight to Opus (no Sonnet), once per closing text (`judged-once`); an accepted result is not judged again (`already-accepted`) |
 
 ## The judgement kinds
 

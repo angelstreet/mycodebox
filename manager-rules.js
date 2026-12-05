@@ -5,7 +5,8 @@
 // no model call, or names the kind of judgement a fresh short session (manager-judgement.js) must make. Pure: no clock, no files,
 // no network. It never sends or closes anything; the caller acts on the answer. See docs/MANAGER-RULES.md for the rule list.
 //
-//   decideEvent(rec, facts) -> { route, rule?, kind?, action?, why }
+//   decideEvent(rec, facts) -> { route, rule?, kind?, action?, model?, once?, why }
+//     (model: the first model of the doubt chain, when it is not the kind's own; once: a key the executor judges only once per session)
 //     route 'drop'     nothing to do, do not wake the manager (rule)
 //     route 'rule'     code does `action` itself (rule)
 //     route 'ai'       a fresh judgement session decides, `kind` is one of JUDGEMENT_KINDS (or the tiny 'ask-route' check)
@@ -27,6 +28,8 @@ export const AI_KINDS = [...JUDGEMENT_KINDS, 'ask-route'];
 
 export const DISK_ALERT_PCT = 90;
 export const LIMIT_RE = /\b(?:credits?|billing|payment|invoice|budget|spend(?:ing)? limit|weekly limit|quota|rate.?limit|out of (?:credit|funds)|top.?up)\b/i;
+// The body of a needs-manager event for a done whose closing review lists open items (stall.js managerAsk "said done, not fully confirmed: ...").
+export const DONE_OPEN_RE = /\bsaid done, not fully confirmed:\s*(.*)$/is;
 export const DESIGN_RE = /\b(?:design|architecture|scope|trade-?off|should we|which approach|option [a-d1-4]\b|no build yet|replay first)\b/i;
 
 // Kinds the wake policy already marks `ignore` (scripts/manager-event-policy.json) plus pure notices: ghosty tells the sessions itself.
@@ -122,6 +125,17 @@ export function decideEvent(rec = {}, facts = {}) {
   if (kind === 'deploy' && rec.state === 'failed') {
     if (/skipped \(leased\)|already covered|no new request|not requested/i.test(text(rec))) return drop('deploy-covered', 'the host was skipped for a lease or already covered by a catch-up, not failed');
     return drop('deploy-failed', 'the failed deploy already reached the owner as an interrupt push');
+  }
+
+  // A question the session put to the owner, which the owner-stop check sent on as technical (owner 2026-12-06: "stop the reviewer
+  // from answering in your own chat"; 2026-12-05 the judge answered "yes, do 1, 2 and 3" in the owner's chat after "explain first").
+  // No judge reads it: the owner hears of it once and answers in the chat.
+  if (isSessionKind(kind, 'needs-manager') && rec.ownerAsk) return rule('owner-ask', { type: 'owner-notify', reason: 'owner-ask', note: 'The session asked you. No reviewer answers it: reply in its chat.' }, 'a question the session put to the owner is never answered by the judge');
+  // A done whose closing review lists open items (owner 2026-12-06): only an Opus verdict can record it, so Sonnet is skipped, and one
+  // closing text is judged once (2026-12-05: switch-failed re-sent its closing block and Sonnet ran twice before Opus accepted it).
+  if (isSessionKind(kind, 'needs-manager') && DONE_OPEN_RE.test(text(rec))) {
+    const open = (DONE_OPEN_RE.exec(text(rec))[1] || '').replace(/\s*\[[^\]]*\]?\s*$/, '').replace(/\s+/g, ' ').trim();
+    return { ...ai('technical-answer', 'a done with open items: an Opus verdict records it or sends it back'), model: 'opus', once: `done-open:${open}` };
   }
 
   // The four judgement kinds.

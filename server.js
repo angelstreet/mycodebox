@@ -1929,7 +1929,7 @@ const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: owner
       // never type the name into the open MCP confirm form (only a person may fill it): Escape it, then the HTTP route with the evidence gate
       ? ` [dev -> prod userinterface publish: yours, not the owner's (owner 2026-11-28). Never type into its confirm form: POST /api/send/${session} {"keys":"Escape","by":"${MANAGER_ACTOR}"}, then tell it to publish via POST /server/userinterface/publish/<dev id> with require_evidence=true and its exclude list (virtualpytest PUBLISH_DELTA.md)]`
       : ` [model check: technical (${String(why || '').slice(0, 80)}). You answer: POST /api/send/${session} {"keys":"...","by":"${MANAGER_ACTOR}"}; owner-only after all: manager-ask.js --source ${session}]`;
-    managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: a technical question for you (asked the owner)`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default',
+    managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: a technical question for you (asked the owner)`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default', ownerAsk: true,
       body: `${`${session} asked the owner: ${String(question).replace(/\s+/g, ' ')}`.slice(0, Math.max(60, 300 - tail.length))}${tail}` }).catch((e) => console.error('[owner-stop-triage] event', e.message));
   },
   proceed: ({ session, question, go }) => {

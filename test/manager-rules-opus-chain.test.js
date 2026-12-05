@@ -86,3 +86,49 @@ test('final-accept: opus-approver accepts only through the approver path, and th
   assert.equal(mayAcceptFinal('some-session', { approver: true }), false);
   assert.match(acceptedLine({ by: OPUS_APPROVER }), /accepted as final by Opus/);
 });
+
+// Owner 2026-12-06: a done with open items goes straight to Opus, once per closing text; a question put to the owner is never judged.
+const DONE_OPEN = 'switch-failed needs the manager: said done, not fully confirmed: unverified: notice copy [final? record it: POST /api/manager/accept-final/switch-failed or "accept_final":true on your send]';
+const evDone = (body = DONE_OPEN) => ({ key: 'switch-failed:needs-manager', kind: 'needs-manager', session: 'switch-failed', title: 'switch-failed: needs the manager', body });
+
+test('a done with open items skips Sonnet: Opus records it', async () => {
+  const m = mk({ verdicts: [{ verdict: 'accept-final', reason: 'cosmetic, tested, pushed' }] });
+  await m.ex.handle(evDone());
+  assert.deepEqual(m.models, ['opus']);
+  assert.equal(m.accepted.length, 1); assert.match(m.accepted[0].note, /^opus:/);
+});
+
+test('one closing text is judged once: a re-sent block is dropped, new open items are judged', async () => {
+  const m = mk({ verdicts: [{ verdict: 'answer', message: 'check the notice on a phone', reason: 'not checked' }, { verdict: 'accept-final', reason: 'checked' }] });
+  await m.ex.handle(evDone());
+  await m.ex.handle(evDone());
+  assert.deepEqual(m.models, ['opus']);
+  assert.equal(m.actions.at(-1).rule, 'judged-once');
+  await m.ex.handle(evDone(DONE_OPEN.replace('notice copy', 'phone layout')));
+  assert.deepEqual(m.models, ['opus', 'opus']);
+});
+
+test('a done already accepted as final is not judged again', async () => {
+  const m = mk({ verdicts: [], facts: { managerStarted: false, acceptedFinal: true } });
+  await m.ex.handle(evDone());
+  assert.deepEqual(m.models, []); assert.equal(m.actions.at(-1).rule, 'already-accepted');
+});
+
+test('a question put to the owner (owner-stop check sent it on as technical) is never answered by the judge', async () => {
+  const m = mk({ verdicts: [{ verdict: 'answer', message: 'yes, do 1, 2 and 3' }] });
+  await m.ex.handle({ ...ev('manager-owner asked the owner: should I do 1, 2 and 3? [model check: technical]'), key: 'manager-owner:needs-manager', session: 'manager-owner', ownerAsk: true });
+  assert.deepEqual(m.models, []); assert.equal(m.sends.length, 0);
+  assert.equal(m.notices.length, 1); assert.equal(m.actions.at(-1).rule, 'owner-ask');
+});
+
+test('the same open items after 15 min (new work, same words) are judged again', async () => {
+  let t = 1_000_000;
+  const models = [];
+  const ex = createRulesExecutor({ config: () => ({ rulesAct: true }), appendAction: () => {}, send: async () => {}, ownerNotice: async () => {},
+    exec: async (args) => { models.push(modelOf(args)); return reply({ verdict: 'answer', message: 'verify it', reason: 'open' }); },
+    facts: async () => ({ managerStarted: false }), now: () => t, log: { error: () => {} } });
+  await ex.handle(evDone()); t += 60_000; await ex.handle(evDone());
+  assert.deepEqual(models, ['opus']);
+  t += 16 * 60_000; await ex.handle(evDone());
+  assert.deepEqual(models, ['opus', 'opus']);
+});
