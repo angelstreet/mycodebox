@@ -2244,7 +2244,7 @@ body.side-docked #tabs{ display:none; }
 .session-list li.grp .grow{ flex:1; }
 .session-list li.grp .gx{ background:transparent; border:0; color:var(--ink-3); padding:2px; display:inline-flex; opacity:0; }
 .session-list li.grp:hover .gx{ opacity:1; }
-/* the + that starts a session in this project (owner 2026-12-05): left of the fold arrow, always reachable on touch too */
+/* the + that starts a session in this project (owner 2026-12-05): on the right of the header, always reachable on touch too */
 .session-list li.grp .gnew{ background:transparent; border:0; color:var(--ink-3); padding:1px 2px; display:inline-flex; align-items:center; opacity:.65; flex-shrink:0; }
 .session-list li.grp .gnew[hidden]{ display:none; }
 .session-list li.grp .gnew:hover{ opacity:1; color:var(--ink); }
