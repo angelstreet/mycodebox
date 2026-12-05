@@ -12,7 +12,8 @@
     { "id": "cloud", "url": "/?cloud=1", "wait": ".sheet" },
     { "id": "integration", "url": "/?integration=1", "wait": ".sheet" },
     { "id": "platforms", "url": "/?platforms=1", "wait": ".sheet" },
-    { "id": "deploys", "url": "/?deploys=1", "wait": ".sheet" }
+    { "id": "deploys", "url": "/?deploys=1", "wait": ".sheet" },
+    { "id": "bots", "url": "/?bots=1", "wait": ".bots-view" }
   ],
   "usageTabs": ["Waste", "Trending"]
 }

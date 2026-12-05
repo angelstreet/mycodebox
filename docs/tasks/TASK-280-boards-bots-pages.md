@@ -17,7 +17,8 @@ token or key ever reaches the browser, a log or this public repo.
 | 1 | Boards (read GitHub issues of a sandbox repo) | Ready: uses the GitHub login already on the box (reads all the boards); the builder creates the sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
-| 4A | Local CLI bots, then Hermes bots (T30c, T30d) and the OpenClaw `remote-cli` backend | After 3 |
+| H | Bots tab with Hermes bots (T30c, T30d), built before Phases 1-3 | **Built** 2026-12-05 (branch `feat/bots-tab-hermes`) |
+| 4A | Local CLI bots and the OpenClaw `remote-cli` backend (shown as disabled rows until then) | After 3 |
 | 4B | Webhook bots (Grok) | **Parked** 2026-12-05: Hermes instead of Grok Bot |
 | 5 | Pages refresh from the dashboard | After 0 |
 
@@ -62,6 +63,28 @@ in `docs/RELEASE-NOTES.md`.
   the owner only. Chat-app channels stay off: replies go to mycodebox.
 - **Settings:** name, project, model (per call), tools, personality text, memory, skills, connectors, delete bot.
 - Ticket T30d, criterion L8.
+
+## Phase H — Bots tab with Hermes bots (built 2026-12-05)
+
+- **Tab:** a `Bots` button in the board's top bar (unread badge) opens a full-screen view with `Sessions | Bots` tabs;
+  deep link `/?bots=1&bot=<id>`. Three columns as in the mockup (list, chat, settings panel); one column at a time on a
+  phone. Native and Linked rows show disabled until their backends exist.
+- **Create / delete:** `+ New Hermes bot` runs `hermes profile create mcb-<id> --clone --no-alias` on the Hermes host;
+  Delete (confirm) runs `hermes profile delete -y mcb-<id>` and drops the bot's work folder and its threads here.
+- **Turn:** one at a time per bot. Send = `working`; the reply = `done` + unread + toast (when the view is open) + push
+  (quiet hours respected); opening the bot = `idle`; a timeout, ssh down, a Hermes failure or an empty reply = `failed`
+  with the reason in the thread. Each thread resumes its own Hermes `session_id`; `+ New thread` starts a new one.
+- **Every call** passes `-p mcb-<id>` and only the bot's allowlisted `-t` toolsets (default
+  `todo,memory,session_search,skills`; messaging toolsets are never allowed). The text goes over stdin, never the
+  command line.
+- **Settings panel:** name, project, model, personality (`SOUL.md`); Memory (read-only, Clear with confirm); Skills
+  (list); Tools (toggles, risky ones in red). No secret reaches the browser (answers go through `redact()`).
+- **Tracing:** each turn is a Langfuse trace (tags `agent:hermes`, `bot:`, `project:`, `thread:`, `model:`).
+- Code: `bots-model.js` (pure), `bots-service.js`, `boards-bots-routes.js`, `public/bots-view.js`. Tests:
+  `test/bots-model.test.js`, `test/bots-service.test.js`, `test/bots-view.test.js`.
+- Proof: unit tests, a live run on a `mcbtest` profile (create, two turns with resume, memory, skills, timeout; profile
+  deleted after), and a headless run of the whole UI on a temp-state dashboard with a fake Hermes host (desktop and
+  phone width).
 
 ## Open for the owner
 

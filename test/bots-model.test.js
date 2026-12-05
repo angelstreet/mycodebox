@@ -1,0 +1,147 @@
+// bots-model.js: status, thread store, toolset allowlist, the Hermes command builder and the output parsers (T21, T30c, T30d).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { tmp } from './helpers-tmp.js';
+import * as M from '../bots-model.js';
+
+test('status: working while a turn runs, done with unread, failed until seen, idle otherwise', () => {
+  assert.equal(M.statusOf({}), 'idle');
+  let s = M.nextState({}, { type: 'send', thread: 't1', msgId: 'm', at: '2026-12-05T10:00:00Z' });
+  assert.equal(M.statusOf(s), 'working');
+  s = M.nextState(s, { type: 'reply', at: '2026-12-05T10:00:05Z' });
+  assert.equal(M.statusOf(s), 'done'); assert.equal(s.unread, 1);
+  s = M.nextState(s, { type: 'seen', at: '2026-12-05T10:01:00Z' });
+  assert.equal(M.statusOf(s), 'idle'); assert.equal(s.unread, 0);
+  s = M.nextState(M.nextState(s, { type: 'send', thread: 't1', at: 'x' }), { type: 'fail', reason: 'ssh: host unreachable', at: '2026-12-05T10:02:00Z' });
+  assert.equal(M.statusOf(s), 'failed'); assert.equal(s.lastError, 'ssh: host unreachable');
+  s = M.nextState(s, { type: 'seen', at: '2026-12-05T10:03:00Z' });
+  assert.equal(M.statusOf(s), 'idle');
+  // a reply after a failure clears it
+  s = M.nextState(M.nextState({}, { type: 'fail', reason: 'x', at: 'a' }), { type: 'reply', at: 'b' });
+  assert.equal(M.statusOf(s), 'done'); assert.equal(s.lastError, null);
+  // seen while running keeps it working
+  s = M.nextState(M.nextState({}, { type: 'send', thread: 't', at: 'a' }), { type: 'seen', at: 'b' });
+  assert.equal(M.statusOf(s), 'working');
+});
+
+test('threads: new thread first, touch stores a valid session id only, sorted by last activity', () => {
+  let st = M.addThread({ threads: [] }, { id: 'a', text: 'How much disk is left on the build box right now, please?', at: '2026-12-05T10:00:00Z' });
+  assert.equal(st.threads[0].title, 'How much disk is left on the build box…');
+  assert.equal(st.threads[0].sessionId, null);
+  st = M.addThread(st, { id: 'b', text: 'Weekly report', at: '2026-12-05T11:00:00Z' });
+  assert.deepEqual(st.threads.map((t) => t.id), ['b', 'a']);
+  st = M.touchThread(st, 'a', { at: '2026-12-05T12:00:00Z', sessionId: 'local-abc123' });
+  assert.equal(M.findThread(st, 'a').sessionId, 'local-abc123');
+  st = M.touchThread(st, 'a', { sessionId: 'bad id; rm -rf /' });
+  assert.equal(M.findThread(st, 'a').sessionId, 'local-abc123');
+  assert.deepEqual(M.sortedThreads(st).map((t) => t.id), ['a', 'b']);
+  assert.equal(M.findThread(st, 'zz'), null);
+  assert.equal(M.titleOf('   '), 'New thread');
+});
+
+test('toolset allowlist: canonical order, unknown names dropped, never empty', () => {
+  assert.deepEqual(M.DEFAULT_TOOLSETS, ['todo', 'memory', 'session_search', 'skills']);
+  assert.deepEqual(M.allowedToolsets(['skills', 'whatsapp', 'terminal', 'todo', 'hermes-telegram']), ['todo', 'skills', 'terminal']);
+  assert.deepEqual(M.allowedToolsets([]), M.DEFAULT_TOOLSETS);
+  assert.deepEqual(M.allowedToolsets(['discord']), M.DEFAULT_TOOLSETS);
+  assert.deepEqual(M.badToolsets(['todo', 'discord']), ['discord']);
+  assert.deepEqual(M.settingsPatch({ toolsets: ['todo', 'slack'] }), { ok: false, errors: ['tools: not allowed: slack'] });
+  assert.deepEqual(M.settingsPatch({ toolsets: ['terminal', 'todo'] }), { ok: true, patch: { toolsets: ['todo', 'terminal'] } });
+  assert.equal(M.settingsPatch({ toolsets: [] }).ok, false);
+});
+
+test('settings patch and bot record validation', () => {
+  assert.deepEqual(M.settingsPatch({ label: ' Ops ', project: '', model: 'MiniMax-M3', extra: 1 }), { ok: true, patch: { label: 'Ops', project: null, model: 'MiniMax-M3' } });
+  assert.equal(M.settingsPatch({ label: '' }).ok, false);
+  assert.equal(M.settingsPatch({ model: "x'; rm -rf ~" }).ok, false);
+  assert.deepEqual(M.validateHermesBot({ id: 'ops', label: 'Ops', type: 'hermes', profile: 'mcb-ops', toolsets: ['todo'] }), []);
+  assert.match(M.validateHermesBot({ id: 'ops', label: 'Ops', profile: 'default' }).join(), /profile: must be mcb-ops/);
+  assert.match(M.validateHermesBot({ id: 'Ops!', label: '' }).join(), /id:.*label:/);
+  assert.match(M.validateHermesBot({ id: 'ops', label: 'x', toolsets: ['telegram'] }).join(), /not allowed: telegram/);
+  assert.equal(M.slugOf('Ops assistant', []), 'ops-assistant');
+  assert.equal(M.slugOf('Ops assistant', ['ops-assistant']), 'ops-assistant-2');
+  assert.equal(M.slugOf('Été — café', []), 'ete-cafe');
+  assert.equal(M.slugOf('!!!', []), 'bot');
+});
+
+test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a session, text on stdin', () => {
+  const c = M.turnCommand({ id: 'ops', toolsets: ['todo', 'memory', 'session_search', 'skills', 'whatsapp'] });
+  assert.match(c, / -p 'mcb-ops' /);
+  assert.match(c, / -t 'todo,memory,session_search,skills' /);
+  assert.doesNotMatch(c, /whatsapp|--resume/);
+  assert.match(c, /-z "\$\(cat\)"/);
+  assert.match(c, /HERMES_HOME="\$HOME"\/'hermes\/home'/);
+  assert.match(c, /timeout 300 /);
+  const r = M.turnCommand({ id: 'ops', sessionId: 'local-d813', model: 'MiniMax-M2.7-highspeed', timeoutS: 60 });
+  assert.match(r, / --resume 'local-d813' /);
+  assert.match(r, / -m 'MiniMax-M2.7-highspeed' /);
+  assert.match(r, /timeout 60 /);
+  assert.throws(() => M.turnCommand({ id: 'ops', sessionId: "x'; rm -rf ~" }), /invalid session id/);
+  assert.throws(() => M.turnCommand({ id: 'Ops;ls' }), /invalid bot id/);
+  assert.throws(() => M.turnCommand({ id: 'ops', model: "a'b" }), /invalid model/);
+  // the command is valid shell
+  execFileSync('bash', ['-n', '-c', r]);
+  for (const f of [M.profileCreateCommand, M.profileDeleteCommand, M.memoryReadCommand, M.memoryClearCommand, M.skillsListCommand, M.soulReadCommand, M.soulWriteCommand]) {
+    execFileSync('bash', ['-n', '-c', f('ops')]);
+    assert.match(f('ops'), /'mcb-ops'/);
+  }
+  assert.equal(M.profileCreateCommand('ops'), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/hermes' profile create 'mcb-ops' --clone --no-alias`);
+  assert.equal(M.sq("it's"), `'it'\\''s'`);
+});
+
+test('turn command runs in a real shell: text stays data, the rc and usage come back', () => {
+  // a fake hermes: echoes the prompt it got as -z, writes a usage file, exits 0
+  const dir = tmp('bots-shell-');
+  const bin = path.join(dir, 'fake-hermes');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const a = process.argv.slice(2), u = a[a.indexOf('--usage-file') + 1];
+require('fs').writeFileSync(u, JSON.stringify({ session_id: 'local-1', completed: true, failed: false }));
+console.log('ECHO:' + a[a.indexOf('-z') + 1] + '|' + a[a.indexOf('-p') + 1] + '|' + a[a.indexOf('-t') + 1]);
+`, { mode: 0o755 });
+  const cmd = M.turnCommand({ id: 'mcbtestshell', toolsets: ['todo', 'discord'] }, { home: dir, bin, work: dir });
+  const out = execFileSync('bash', ['-c', cmd], { input: 'hello $(id) `x` \'q\'', encoding: 'utf8' });
+  const p = M.parseTurn({ stdout: out, sshCode: 0 });
+  assert.equal(p.ok, true);
+  assert.equal(p.reply, "ECHO:hello $(id) `x` 'q'|mcb-mcbtestshell|todo");
+  assert.equal(p.sessionId, 'local-1');
+});
+
+test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
+  const usage = JSON.stringify({ session_id: 'local-abc', completed: true, failed: false, model: 'MiniMax-M3', input_tokens: 10 });
+  let p = M.parseTurn({ stdout: `KITE-9\n\n__MCB_RC=0\n${usage}`, sshCode: 0 });
+  assert.deepEqual([p.ok, p.reply, p.sessionId, p.usage.input_tokens], [true, 'KITE-9', 'local-abc', 10]);
+  p = M.parseTurn({ stdout: `\n__MCB_RC=124\n`, sshCode: 0 });
+  assert.equal(p.ok, false); assert.match(p.reason, /^timeout/);
+  p = M.parseTurn({ stdout: `bad model\n__MCB_RC=2\n${JSON.stringify({ failed: true, turn_exit_reason: 'error' })}`, sshCode: 0 });
+  assert.equal(p.ok, false); assert.match(p.reason, /Hermes failed \(exit 2\): error: bad model/);
+  p = M.parseTurn({ stdout: '', stderr: 'ssh: connect to host openclaw port 22: No route to host', sshCode: 255 });
+  assert.equal(p.ok, false); assert.match(p.reason, /^ssh: host unreachable \(ssh: connect/);
+  p = M.parseTurn({ timedOut: true });
+  assert.match(p.reason, /^timeout/);
+  p = M.parseTurn({ stdout: `\n__MCB_RC=0\n${usage}`, sshCode: 0 });
+  assert.equal(p.ok, false); assert.match(p.reason, /empty reply/);
+});
+
+test('parsers: memory files and skills', () => {
+  assert.deepEqual(M.parseMemory('__MCB_FILE=MEMORY.md\nOwner is in France.\n\n__MCB_FILE=USER.md\n\n'), { memory: 'Owner is in France.', user: '' });
+  assert.deepEqual(M.parseSkills('./creative/p5js\n./apple/apple-notes\n.\n'), [{ name: 'p5js', category: 'creative' }, { name: 'apple-notes', category: 'apple' }]);
+});
+
+test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
+  let n = 0;
+  const ev = M.turnTraceEvents({ bot: { id: 'ops', project: 'mycodebox' }, thread: 't1', turnId: 'm1', input: 'hi', output: 'yo',
+    usage: { model: 'MiniMax-M3', input_tokens: 100, output_tokens: 5, cache_read_tokens: 50, session_id: 'local-x' }, startMs: 0, endMs: 2000, model: 'MiniMax-M3' },
+  { uuid: () => `u${n++}`, hash: (s) => s.padEnd(40, '0') });
+  assert.deepEqual(ev.map((e) => e.type), ['trace-create', 'generation-create']);
+  assert.deepEqual(ev[0].body.tags, ['agent:hermes', 'bot:ops', 'project:mycodebox', 'thread:t1', 'model:MiniMax-M3']);
+  assert.equal(ev[0].body.metadata.agent, 'hermes');
+  assert.deepEqual(ev[1].body.usageDetails, { input: 100, output: 5, cache_read: 50, cache_creation: 0 });
+  assert.equal(ev[1].body.traceId, ev[0].body.id);
+  assert.equal(ev[1].body.level, undefined);
+  const bad = M.turnTraceEvents({ bot: { id: 'ops' }, thread: 't', turnId: 'm', error: 'timeout', startMs: 0, endMs: 1, model: 'M' }, { uuid: () => 'u', hash: (s) => s });
+  assert.equal(bad[1].body.level, 'ERROR');
+  assert.ok(!bad[0].body.tags.some((t) => t.startsWith('project:')));
+});
