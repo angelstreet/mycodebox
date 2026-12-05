@@ -210,6 +210,7 @@ import { createSessionMeta } from './session-meta.js';
 import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
 import { createGitInfo } from './git-info.js';
 import { createProjectMaps, workerBuild } from './project-maps.js';
+import { projectName } from './public/project-names.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
@@ -4119,7 +4120,7 @@ async function mainCheckoutOf(cwd) {
 }
 
 // The name a checkout is known by: the repo on its origin, else its folder.
-async function projectNameOf(dir) {
+async function checkoutProjectName(dir) {
   try {
     const r = await exec('git', ['-C', dir, 'remote', 'get-url', 'origin'], { timeout: 3000 });
     const url = String(r.stdout || '').trim();
@@ -4135,7 +4136,7 @@ async function projectRoots() {
   const own = dirname(fileURLToPath(import.meta.url));
   out.set(OWN_PROJECT, own);
   for (const st of Object.values((latest || lastPolled)?.status || {})) {
-    const project = st?.project || st?.repo;
+    const project = projectName(st?.project || st?.repo);
     if (!project || out.has(project)) continue;
     const root = await mainCheckoutOf(st.cwd);
     if (root) out.set(project, root);
@@ -4146,7 +4147,7 @@ async function projectRoots() {
       if (name.startsWith('.')) continue;
       const dir = join(HOME, name);
       try { if (!statSync(join(dir, '.git')).isDirectory()) continue; } catch { continue; }   // a worktree, not a checkout
-      const project = await projectNameOf(dir);
+      const project = projectName(await checkoutProjectName(dir));
       if (project && !out.has(project)) out.set(project, dir);
     }
   } catch { /* no home folder to read */ }
@@ -4156,7 +4157,7 @@ async function projectRoots() {
 // The map of a project, with the sessions that run in it folded in (the live layer).
 async function brainForProject(project) {
   const roots = await projectRoots();
-  const name = project || OWN_PROJECT;
+  const name = projectName(project) || OWN_PROJECT;
   const root = roots.get(name);
   if (!root) return { ok: false, error: 'unknown project', project: name, projects: [...roots.keys()] };
   const entry = projectMaps.get(name, root, { skills: name === OWN_PROJECT });

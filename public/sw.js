@@ -38,6 +38,7 @@ const SHELL_FILES = [
   '/usage.js',
   '/usage-view.js',
   '/map-view.js',
+  '/project-names.js',
   '/review.js',
   '/jev-view.js',
   '/anthropic-chips.js',
