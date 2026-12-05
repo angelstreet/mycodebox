@@ -3,13 +3,14 @@
 // by a done-check message minutes later. The reporter plugin's Stop guard does not run on Team accounts (cc-plugin-sec-default skips
 // every classic.* plugin hook, bug-81f093be), so this is a plain settings hook. It blocks the stop ONCE (never when stop_hook_active):
 //   - no STATUS line at all;
-//   - a closing STATUS (done / failed / blocked / needs-*) without a `Summary:` block of 1 to 10 lines of at most 160 characters.
+//   - a closing STATUS (done / failed / blocked / needs-*) without a `Summary:` block of 1 to 10 lines of at most 160 characters;
+//     a reply that is only a done STATUS line (a follow-up after the done, owner 2026-12-05) owes none.
 // Same parsers as the reader and done-check.js (public/status-line.js, public/reader-summary.js), so the two never disagree.
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
 // Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { lastStatus } from '../public/status-line.js';
+import { lastStatus, isBareStatus } from '../public/status-line.js';
 import { summaryOf } from '../public/reader-summary.js';
 import { isEntry } from './is-entry.js';
 
@@ -26,7 +27,7 @@ export function closingGap(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
-  if (!SUMMARY_KINDS.has(st.kind)) return null;
+  if (!SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const sm = summaryOf(text);
   return sm?.lines.length && !sm.tooLong ? null : SUMMARY_REASON;
 }

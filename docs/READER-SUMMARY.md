@@ -237,6 +237,9 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 > in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may
 > carry one. Missing or too long, the done-check sends it back once (link: `docs/READER-SUMMARY.md`).
 
+Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
+account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked).
+
 **`scripts/cbsession` brief**, new line after "End every turn with one STATUS line …":
 
 > Before `Verification:` and the STATUS line, write `Summary:` and 1 to 10 short plain-language lines for the owner
