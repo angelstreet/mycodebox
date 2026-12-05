@@ -170,7 +170,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
 
   function publicBot(b) {
     const s = stateOf(b.id);
-    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, unread: s.unread || 0 };
+    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, color: M.colorOf(b), unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
       toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
@@ -179,7 +179,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   function safeToolsets(b) { try { return S.toolsetView(sharedCfg(), b).filter((t) => t.on).map((t) => t.id); } catch { return M.allowedToolsets(b.toolsets); } }
 
   function list() {
-    return { bots: config().bots.map(publicBot), models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
+    return { bots: config().bots.map(publicBot), colors: M.BOT_COLORS, models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
   }
 
   function threads(id) {
@@ -244,6 +244,8 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       return next;
     }) });
     const b = config().bots.find((x) => x.id === id);
+    // a colour is the dashboard's own: nothing to send to the Hermes host
+    if (Object.keys(p.patch).every((k) => k === 'color')) return publicBot(b);
     return { ...publicBot(b), sync: await syncBot(b) };
   }
 

@@ -240,3 +240,15 @@ test('restart during a turn: the lost turn is failed, not working forever', asyn
   svc2.recover();
   assert.equal(svc2.list().bots[0].status, 'failed');
 });
+
+test('colour: listed with each bot; a colour-only change is saved without touching the Hermes host', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  assert.ok(svc.list().colors.includes(svc.list().bots[0].color));
+  const n = f.calls.length;
+  const b = await svc.updateSettings('ops', { color: '#4fd6c8' });
+  assert.equal(b.color, '#4fd6c8');
+  assert.equal(f.calls.length, n);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0].color, '#4fd6c8');
+  await assert.rejects(svc.updateSettings('ops', { color: 'url(x)' }), (e) => e.status === 422);
+});

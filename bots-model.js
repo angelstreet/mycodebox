@@ -131,12 +131,22 @@ export function validateHermesBot(b) {
   return errs;
 }
 
+// A bot's own colour (owner 2026-12-06): its icon in the session list and its reply bubbles, so its answers stand apart from
+// the owner's orange ones. Picked in Settings from this list; a bot without one gets a stable colour from its id.
+export const BOT_COLORS = ['#c08cf0', '#6aa8ff', '#4fd6c8', '#f06ba8', '#9fd66a', '#e6c84f', '#7ad0ff', '#b0b8ff'];
+export function colorOf(b) {
+  if (BOT_COLORS.includes(b?.color)) return b.color;
+  let h = 0; for (const c of String(b?.id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return BOT_COLORS[h % BOT_COLORS.length];
+}
+
 // The Settings patch the owner may send -> {ok, patch} | {ok:false, errors}. Only these keys are ever written.
 export function settingsPatch(body = {}) {
   const patch = {}, errors = [];
   if ('label' in body) { const l = String(body.label ?? '').trim(); if (!l || l.length > 60) errors.push('name: required, at most 60 characters'); else patch.label = l; }
   if ('project' in body) { const p = String(body.project ?? '').trim(); if (p.length > 60) errors.push('project: at most 60 characters'); else patch.project = p || null; }
   if ('model' in body) { if (!isModel(body.model)) errors.push('model: not a model name'); else patch.model = body.model; }
+  if ('color' in body) { if (!BOT_COLORS.includes(body.color)) errors.push('color: pick one of the offered colours'); else patch.color = body.color; }
   if ('toolsets' in body) {
     const bad = badToolsets(body.toolsets);
     if (!Array.isArray(body.toolsets) || !body.toolsets.length) errors.push('tools: at least one');
