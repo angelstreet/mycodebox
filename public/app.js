@@ -1584,8 +1584,8 @@ function byUrgency(list) {
 // Tasks is off by default and never applies in the phone view: the funnel and its chips are hidden there, so a list
 // cut down to the TASK sessions could not be undone (owner 2026-11-29: "I only see 1 session").
 const LS_FILTERS = 'ghosty.filters';
-const LS_FTASK = 'ghosty.fTask';
-const LS_FBOTS = 'ghosty.fBots';   // the bot icon of the list header (TASK-280): '1' = the list shows only bots and their threads   // '1' / '0'; absent = use the viewport default
+const LS_FTASK = 'ghosty.fTask';   // '1' / '0'; absent = use the viewport default
+const LS_FBOTS = 'ghosty.fBots';   // the bot icon of the list header (TASK-280): '1' = the list shows only bots and their threads
 // Owner 2026-11-12: the GitHub name virtualpytest-internal reads as virtualpytest, and a session in no repo (notes folders,
 // removed daily-game worktrees) belongs to virtualpytest too: there is no "no repo" or agent-named group.
 
@@ -7424,6 +7424,7 @@ if ('serviceWorker' in navigator) {
   // the bot icon of the list header is a filter (TASK-280): on, the list shows only the bots and their threads; kept in this browser
   $('#sideBotsBtn')?.addEventListener('click', () => setBotsFilter(!state.fBots));
   $('#sideBotsBtn')?.classList.toggle('on', state.fBots);
+  $('#sideBotsBtn')?.setAttribute('aria-pressed', String(state.fBots));
   // the bot rows of the list: status, unread, project; read every 20 s while the page shows (an open bot card polls faster itself)
   const botsTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {}); };
   botsTick(); setInterval(botsTick, 20000);
