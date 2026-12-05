@@ -67,6 +67,11 @@ in `docs/RELEASE-NOTES.md`.
 
 - Fine-grained GitHub token for a sandbox repo, and the sandbox repo itself (Phase 1).
 
+## Handover
+
+- 2026-12-05: session handover note at `~/handovers/gro-bot-review-handover.md` on codebox (open items: owner's GitHub
+  token + sandbox repo for Phase 1; bots mockup redraw recorded as an owner item).
+
 ## Notes
 
 - The live cookie has no `Secure` flag because the live `PUBLIC_URL` is `http://`; `Secure` is set when it is https.
