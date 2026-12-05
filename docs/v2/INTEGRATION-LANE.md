@@ -368,3 +368,10 @@ When a request ends `merged` or `deployed`, the lane removes the requesting work
 A merge whose files are all docs (`isDocFile`, convention files ignored) is final at the push: no CI wait and no registry
 deploy, even with `--deploy`; the next code deploy carries it. A self deploy (mycodebox) pulls the live checkout and does
 not restart for a docs-only range. Numbers and the rule: [REFERENCE "Integration lane"](../REFERENCE.md#integration-lane-round-13-owner-2026-10-18).
+
+**Merged in the same call (owner 2026-12-05: "we should never require integration for a docs-only merge, it should be done
+directly").** `integrate request` reads the branch's files against origin's default branch with the same rule (`VERSION.txt`
+left out, runtime skill markdown is not a doc). A docs-only branch waits for its merge inside the call (up to 15 min) and
+prints the result: the session finishes its turn on `done`, never on `STATUS: waiting`. A conflict or a refusal comes back in
+the same call. The lane stays the only writer of main (leak gate, `VERSION.txt`). `INTEGRATE_DOCS_INLINE=0` turns it off;
+test: `test/integrate-cli-docs-inline.test.js`.
