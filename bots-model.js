@@ -1,0 +1,263 @@
+// Bots: the pure parts (DEV plan §3, §6.4; tickets T21, T30c, T30d; criteria D4, L7, L8). No I/O here, so every rule is
+// unit-tested: bot status, the thread store, the Hermes toolset allowlist and the ssh command that runs one Hermes turn.
+//
+// One Hermes bot = one Hermes profile `mcb-<id>` on the Hermes host; one mycodebox thread = one Hermes session (its
+// session_id comes back in --usage-file and the next turn passes --resume <session_id>). `-z` approves every tool action
+// by itself, so the toolset allowlist (`-t`) is the only gate on what a bot may do: only names from TOOLSETS ever reach it.
+
+export const PROFILE_PREFIX = 'mcb-';
+export const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,79}$/;
+const SID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const MAX_TEXT = 4000;
+export const DEFAULT_TIMEOUT_S = 300;
+
+// The toolsets a bot may be given (Settings > Tools). Anything else, the messaging platforms above all, is never passed.
+export const TOOLSETS = [
+  { id: 'todo', label: 'Todo list', default: true },
+  { id: 'memory', label: 'Memory', default: true },
+  { id: 'session_search', label: 'Search past threads', default: true },
+  { id: 'skills', label: 'Skills', default: true },
+  { id: 'web', label: 'Web fetch' },
+  { id: 'search', label: 'Web search' },
+  { id: 'vision', label: 'Vision' },
+  { id: 'image_gen', label: 'Image generation' },
+  { id: 'file', label: 'Files', risky: true },
+  { id: 'terminal', label: 'Terminal', risky: true },
+  { id: 'code_execution', label: 'Code execution', risky: true },
+  { id: 'browser', label: 'Browser', risky: true },
+  { id: 'computer_use', label: 'Computer use', risky: true },
+  { id: 'cronjob', label: 'Scheduled jobs', risky: true },
+  { id: 'delegation', label: 'Delegation', risky: true },
+];
+export const DEFAULT_TOOLSETS = TOOLSETS.filter((t) => t.default).map((t) => t.id);
+const ALLOWED = new Set(TOOLSETS.map((t) => t.id));
+
+// The models offered in Settings (per call, `-m`). The provider is the Hermes profile's own (its key lives on the VM).
+export const MODELS = [
+  { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax' },
+  { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax' },
+];
+export const DEFAULT_MODEL = MODELS[0].id;
+
+// -> the toolsets in the canonical order, unknown names dropped, never empty (an empty list falls back to the defaults).
+export function allowedToolsets(list) {
+  const want = new Set((Array.isArray(list) ? list : []).filter((x) => ALLOWED.has(x)));
+  const out = TOOLSETS.map((t) => t.id).filter((id) => want.has(id));
+  return out.length ? out : [...DEFAULT_TOOLSETS];
+}
+export function badToolsets(list) { return (Array.isArray(list) ? list : []).filter((x) => !ALLOWED.has(x)); }
+
+export const profileOf = (id) => `${PROFILE_PREFIX}${id}`;
+export const isModel = (m) => typeof m === 'string' && MODEL_RE.test(m);
+export const isSessionId = (s) => typeof s === 'string' && SID_RE.test(s);
+
+// A new id from a label: "Ops assistant" -> "ops-assistant", made unique against `taken`.
+export function slugOf(label, taken = []) {
+  let base = String(label || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'bot';
+  if (!/^[a-z0-9]/.test(base)) base = `b${base}`;
+  const t = new Set(taken);
+  if (!t.has(base)) return base;
+  for (let i = 2; ; i++) if (!t.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Status (D4): working while a turn runs; done when a reply arrived and the bot was not opened since; failed when the
+// last turn failed and nothing newer; idle otherwise.
+// ---------------------------------------------------------------------------------------------------------------
+export function statusOf(st = {}) {
+  if (st.running) return 'working';
+  if (st.lastError && !(st.lastSeenAt && st.lastSeenAt >= st.lastErrorAt)) return 'failed';
+  if ((st.unread || 0) > 0) return 'done';
+  return 'idle';
+}
+
+// The state after an event. Pure: returns a new object. Events: send, reply, fail, seen.
+export function nextState(st = {}, ev = {}) {
+  const s = { unread: 0, ...st };
+  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at } };
+  if (ev.type === 'reply') return { ...s, running: null, unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
+  if (ev.type === 'fail') return { ...s, running: null, unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
+  if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(s.running ? {} : { lastError: null, lastErrorAt: null }) };
+  return s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Threads (store: <state>/bots/<id>/threads.json = {threads:[{id,title,sessionId,createdAt,lastAt}]})
+// ---------------------------------------------------------------------------------------------------------------
+export const titleOf = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > 40 ? `${t.slice(0, 39).trimEnd()}…` : t || 'New thread'; };
+
+export function addThread(store, { id, text, at }) {
+  const threads = [...(store?.threads || [])];
+  threads.unshift({ id, title: titleOf(text), sessionId: null, createdAt: at, lastAt: at });
+  return { threads };
+}
+export function touchThread(store, threadId, { at, sessionId } = {}) {
+  return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId } : {}) })) };
+}
+export const findThread = (store, threadId) => (store?.threads || []).find((t) => t.id === threadId) || null;
+export const sortedThreads = (store) => [...(store?.threads || [])].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Hermes bot record kept in <state>/bots.json (no secret in it).
+// ---------------------------------------------------------------------------------------------------------------
+export function validateHermesBot(b) {
+  const errs = [];
+  if (!ID_RE.test(b?.id || '')) errs.push('id: must be a lowercase slug (a-z, 0-9, -)');
+  if (typeof b?.label !== 'string' || !b.label.trim() || b.label.length > 60) errs.push('label: required, at most 60 characters');
+  if (b?.project !== undefined && b.project !== null && (typeof b.project !== 'string' || b.project.length > 60)) errs.push('project: a project name or empty');
+  if (b?.model !== undefined && !isModel(b.model)) errs.push('model: letters, digits and . _ / : - only');
+  if (b?.provider !== undefined && !PROVIDER_RE.test(b.provider)) errs.push('provider: a lowercase provider id');
+  if (b?.toolsets !== undefined) {
+    if (!Array.isArray(b.toolsets) || !b.toolsets.length) errs.push('toolsets: a non-empty list');
+    else { const bad = badToolsets(b.toolsets); if (bad.length) errs.push(`toolsets: not allowed: ${bad.join(', ')}`); }
+  }
+  if (b?.profile !== undefined && b.profile !== profileOf(b.id)) errs.push(`profile: must be ${profileOf(b?.id || '<id>')}`);
+  return errs;
+}
+
+// The Settings patch the owner may send -> {ok, patch} | {ok:false, errors}. Only these keys are ever written.
+export function settingsPatch(body = {}) {
+  const patch = {}, errors = [];
+  if ('label' in body) { const l = String(body.label ?? '').trim(); if (!l || l.length > 60) errors.push('name: required, at most 60 characters'); else patch.label = l; }
+  if ('project' in body) { const p = String(body.project ?? '').trim(); if (p.length > 60) errors.push('project: at most 60 characters'); else patch.project = p || null; }
+  if ('model' in body) { if (!isModel(body.model)) errors.push('model: not a model name'); else patch.model = body.model; }
+  if ('toolsets' in body) {
+    const bad = badToolsets(body.toolsets);
+    if (!Array.isArray(body.toolsets) || !body.toolsets.length) errors.push('tools: at least one');
+    else if (bad.length) errors.push(`tools: not allowed: ${bad.join(', ')}`);
+    else patch.toolsets = allowedToolsets(body.toolsets);
+  }
+  return errors.length ? { ok: false, errors } : { ok: true, patch };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Remote commands. Every value placed in a command is validated first (slug, model, session id, toolset names) and
+// single-quoted on top; the message text never enters the command: it goes in on stdin (`-z "$(cat)"`).
+// ---------------------------------------------------------------------------------------------------------------
+export const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work' };
+// `~/x` -> `"$HOME"/'x'`: the home expands on the remote, the rest stays quoted.
+export function remotePath(p) {
+  const s = String(p);
+  if (s === '~') return '"$HOME"';
+  if (s.startsWith('~/')) return `"$HOME"/${sq(s.slice(2))}`;
+  return sq(s);
+}
+function env(h) { return `HERMES_HOME=${remotePath(h.home)}`; }
+function need(ok, what) { if (!ok) throw Object.assign(new Error(`invalid ${what}`), { status: 400 }); }
+
+// One Hermes turn. -> the remote shell string (the ssh argument). The output is: reply text, then a `__MCB_RC=<n>` line,
+// then the --usage-file JSON (absent when Hermes was killed by the timeout).
+export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, sessionId = null, timeoutS = DEFAULT_TIMEOUT_S }, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  need(isModel(model), 'model');
+  need(PROVIDER_RE.test(provider), 'provider');
+  need(sessionId === null || isSessionId(sessionId), 'session id');
+  need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
+  const ts = allowedToolsets(toolsets);
+  const work = `${remotePath(h.work)}/${sq(id)}`;
+  const args = ['-p', sq(profileOf(id)), '--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(',')), '--usage-file', '"$U"',
+    ...(sessionId ? ['--resume', sq(sessionId)] : []), '-z', '"$(cat)"'];
+  return `U=$(mktemp) && mkdir -p ${work} && cd ${work} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
+}
+export function profileCreateCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  return `${env(h)} ${remotePath(h.bin)} profile create ${sq(profileOf(id))} --clone --no-alias`;
+}
+export function profileDeleteCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  return `${env(h)} ${remotePath(h.bin)} profile delete -y ${sq(profileOf(id))} && rm -rf ${remotePath(h.work)}/${sq(id)}`;
+}
+const profileDir = (id, h) => `${remotePath(h.home)}/profiles/${sq(profileOf(id))}`;
+// Read-only views. Memory: MEMORY.md and USER.md; skills: every SKILL.md path under skills/ (category/name).
+export function memoryReadCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  const d = profileDir(id, h);
+  return `test -d ${d} || { echo "__MCB_NOPROFILE"; exit 3; }; for f in MEMORY.md USER.md; do echo "__MCB_FILE=$f"; head -c 20000 ${d}/memories/$f 2>/dev/null; echo; done`;
+}
+export function memoryClearCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  const d = profileDir(id, h);
+  return `test -d ${d} || exit 3; for f in MEMORY.md USER.md; do test -f ${d}/memories/$f && : > ${d}/memories/$f; done; true`;
+}
+export function skillsListCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  const d = profileDir(id, h);
+  return `test -d ${d} || exit 3; cd ${d}/skills && find . -maxdepth 4 -name SKILL.md -printf '%h\\n' | sort | head -500`;
+}
+export function soulReadCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  return `head -c 20000 ${profileDir(id, h)}/SOUL.md`;
+}
+// The new SOUL.md comes in on stdin and replaces the file atomically.
+export function soulWriteCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  const d = profileDir(id, h);
+  return `test -d ${d} || exit 3; cat > ${d}/SOUL.md.mcb-tmp && mv ${d}/SOUL.md.mcb-tmp ${d}/SOUL.md`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Parsing what came back
+// ---------------------------------------------------------------------------------------------------------------
+// -> {ok, reply, usage, sessionId, reason?}. `sshCode` is the ssh process exit code; `timedOut` our own kill.
+export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = false }) {
+  if (timedOut) return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
+  const m = /\n?__MCB_RC=(\d+)\s*\n?/.exec(stdout);
+  if (!m) {
+    const err = lastLine(stderr) || lastLine(stdout);
+    if (sshCode === 255) return { ok: false, reason: `ssh: host unreachable${err ? ` (${err})` : ''}`, reply: '', usage: null };
+    return { ok: false, reason: `no answer from Hermes (exit ${sshCode})${err ? `: ${err}` : ''}`, reply: '', usage: null };
+  }
+  const reply = stdout.slice(0, m.index).trim();
+  const rc = Number(m[1]);
+  let usage = null;
+  const tail = stdout.slice(m.index + m[0].length).trim();
+  if (tail) { try { usage = JSON.parse(tail); } catch { usage = null; } }
+  const sessionId = isSessionId(usage?.session_id) ? usage.session_id : null;
+  if (rc === 124) return { ok: false, reason: 'timeout: Hermes did not finish in time', reply, usage, sessionId };
+  if (rc !== 0 || usage?.failed) return { ok: false, reason: `Hermes failed (exit ${rc})${usage?.turn_exit_reason ? `: ${usage.turn_exit_reason}` : ''}${reply ? `: ${reply.slice(0, 200)}` : lastLine(stderr) ? `: ${lastLine(stderr)}` : ''}`, reply, usage, sessionId };
+  if (!reply) return { ok: false, reason: 'Hermes returned an empty reply', reply, usage, sessionId };
+  return { ok: true, reply, usage, sessionId };
+}
+function lastLine(s) { return String(s || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || ''; }
+
+export function parseMemory(stdout) {
+  const out = { memory: '', user: '' };
+  const parts = String(stdout || '').split(/^__MCB_FILE=/m).slice(1);
+  for (const p of parts) {
+    const nl = p.indexOf('\n'), name = p.slice(0, nl).trim(), body = p.slice(nl + 1).trim();
+    if (name === 'MEMORY.md') out.memory = body; else if (name === 'USER.md') out.user = body;
+  }
+  return out;
+}
+// "./creative/p5js" -> {name:'p5js', category:'creative'}
+export function parseSkills(stdout) {
+  return String(stdout || '').split('\n').map((l) => l.trim().replace(/^\.\//, '')).filter((l) => l && l !== '.')
+    .map((l) => { const parts = l.split('/'); return { name: parts.at(-1), category: parts.length > 1 ? parts.slice(0, -1).join('/') : '' }; });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Langfuse events of one turn (same project as the sessions: agent "hermes", the bot, its project and thread).
+// ---------------------------------------------------------------------------------------------------------------
+export function turnTraceEvents({ bot, thread, turnId, input, output, usage, error, startMs, endMs, model }, { uuid, hash }) {
+  const traceId = hash(`trace:hermes:${bot.id}:${thread}`).slice(0, 32);
+  const stamp = new Date(endMs).toISOString();
+  const project = bot.project || null;
+  const u = usage || {};
+  return [
+    { id: uuid(), type: 'trace-create', timestamp: stamp, body: {
+      id: traceId, name: `hermes:${bot.id}`, sessionId: traceId, timestamp: new Date(startMs).toISOString(),
+      tags: ['agent:hermes', `bot:${bot.id}`, ...(project ? [`project:${project}`] : []), `thread:${thread}`, `model:${u.model || model}`],
+      metadata: { agent: 'hermes', bot: bot.id, project, thread, session: `bot:${bot.id}` } } },
+    { id: uuid(), type: 'generation-create', timestamp: stamp, body: {
+      id: hash(`gen:hermes:${turnId}`).slice(0, 32), traceId, name: 'hermes-turn',
+      startTime: new Date(startMs).toISOString(), endTime: new Date(endMs).toISOString(), model: u.model || model,
+      input: String(input || '').slice(0, 4000), output: String(output || '').slice(0, 8000),
+      usageDetails: { input: u.input_tokens || 0, output: u.output_tokens || 0, cache_read: u.cache_read_tokens || 0, cache_creation: u.cache_write_tokens || 0 },
+      ...(error ? { level: 'ERROR', statusMessage: String(error).slice(0, 500) } : {}),
+      metadata: { agent: 'hermes', bot: bot.id, project, thread, hermesSession: u.session_id || null, apiCalls: u.api_calls ?? null } } },
+  ];
+}

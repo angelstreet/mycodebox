@@ -74,7 +74,7 @@ test('server: login, gate, CSRF, rate limit, permissions, redaction; existing ro
 
   // A1 with cookie
   assert.deepEqual(await (await fetch(`${base}/api/boards`, { headers: { cookie } })).json(), { ok: true, boards: [] });
-  assert.deepEqual(await (await fetch(`${base}/api/bots`, { headers: { cookie } })).json(), { ok: true, bots: [] });
+  { const j = await (await fetch(`${base}/api/bots`, { headers: { cookie } })).json(); assert.equal(j.ok, true); assert.deepEqual(j.bots, []); }
   assert.equal((await (await fetch(`${base}/api/auth/me`, { headers: { cookie } })).json()).csrf, csrf);
   // a forged cookie (right shape, wrong signature) is refused
   assert.equal((await fetch(`${base}/api/boards`, { headers: { cookie: cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) } })).status, 401);

@@ -1,0 +1,222 @@
+// Bots service (T22, T27, T30c, T30d): the Hermes bots of the Bots tab. The pure rules are in bots-model.js; this file
+// holds the I/O: <state>/bots.json (the bot records, no secret), <state>/bots/<id>/{state.json,threads.json,messages.jsonl},
+// the ssh calls to the Hermes host, the reply notification and the Langfuse trace of each turn.
+//
+// A send returns at once with the bot `working`; the ssh child runs in the background and its exit turns the bot `done`
+// (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn marks it failed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { randomUUID, createHash } from 'node:crypto';
+import * as M from './bots-model.js';
+import { validateBots } from './boards-config.js';
+
+const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+const hash = (s) => createHash('sha1').update(s).digest('hex');
+
+// ssh <host> <cmd> with stdin. -> {stdout, stderr, sshCode, timedOut}. Never throws.
+export function sshRunner({ connectTimeoutS = 8 } = {}) {
+  return (host, cmd, { input = '', timeoutMs = 60000 } = {}) => new Promise((resolve) => {
+    if (!SSH_HOST_RE.test(host || '')) return resolve({ stdout: '', stderr: 'bad ssh host', sshCode: 255, timedOut: false });
+    let out = '', err = '', timedOut = false, done = false;
+    const ch = spawn('ssh', ['-o', `ConnectTimeout=${connectTimeoutS}`, '-o', 'BatchMode=yes', host, cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const t = setTimeout(() => { timedOut = true; ch.kill('SIGKILL'); }, timeoutMs);
+    ch.stdout.on('data', (d) => { if (out.length < 400000) out += d; });
+    ch.stderr.on('data', (d) => { if (err.length < 20000) err += d; });
+    const finish = (code) => { if (done) return; done = true; clearTimeout(t); resolve({ stdout: out, stderr: err, sshCode: code ?? 255, timedOut }); };
+    ch.on('error', (e) => { err += String(e.message); finish(255); });
+    ch.on('close', finish);
+    ch.stdin.on('error', () => {});
+    ch.stdin.end(input);
+  });
+}
+
+function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
+function writeJson(file, v) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+}
+const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
+
+export function createBotsService({ stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
+  host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S } = {}) {
+  const botsFile = path.join(stateDir, 'bots.json');
+  const dirOf = (id) => path.join(stateDir, 'bots', id);
+  const iso = () => new Date(now()).toISOString();
+  const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
+
+  function config() {
+    let text;
+    try { text = fs.readFileSync(botsFile, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { version: 1, bots: [] }; throw httpErr(503, `bots.json: unreadable (${e.code})`); }
+    let cfg; try { cfg = JSON.parse(text); } catch (e) { throw httpErr(503, `bots.json: not valid JSON (${e.message})`); }
+    const errors = validateBots(cfg);
+    if (errors.length) throw httpErr(503, 'bots.json is invalid', { errors: errors.map((e) => `bots.json: ${e}`) });
+    return cfg;
+  }
+  function saveConfig(cfg) {
+    const errors = validateBots(cfg);
+    if (errors.length) throw httpErr(422, errors.join('; '));
+    writeJson(botsFile, cfg);
+  }
+  function hermesBot(id) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b) throw httpErr(404, 'no such bot');
+    if (b.type !== 'hermes') throw httpErr(400, `${b.type} bots are not built yet; only Hermes bots can chat here`);
+    return b;
+  }
+  const hostOf = (b) => b.host || host;
+
+  const stateOf = (id) => readJson(path.join(dirOf(id), 'state.json'), { unread: 0 });
+  const setState = (id, ev) => { const s = M.nextState(stateOf(id), ev); writeJson(path.join(dirOf(id), 'state.json'), s); return s; };
+  const threadsOf = (id) => readJson(path.join(dirOf(id), 'threads.json'), { threads: [] });
+  const setThreads = (id, v) => writeJson(path.join(dirOf(id), 'threads.json'), v);
+  function appendMsg(id, m) {
+    fs.mkdirSync(dirOf(id), { recursive: true });
+    const msg = { id: randomUUID(), at: iso(), ...m, text: redact(String(m.text || '')) };
+    fs.appendFileSync(path.join(dirOf(id), 'messages.jsonl'), JSON.stringify(msg) + '\n');
+    return msg;
+  }
+  function messagesOf(id, thread) {
+    let text = ''; try { text = fs.readFileSync(path.join(dirOf(id), 'messages.jsonl'), 'utf8'); } catch {}
+    return text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((m) => m && (!thread || m.thread === thread));
+  }
+
+  // A turn the server lost (restart while running) is failed, never left `working` forever.
+  function recover() {
+    let cfg; try { cfg = config(); } catch { return; }
+    for (const b of cfg.bots) {
+      const s = stateOf(b.id);
+      if (s.running && !inflight.has(b.id)) {
+        appendMsg(b.id, { thread: s.running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
+        setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
+      }
+    }
+  }
+
+  function publicBot(b) {
+    const s = stateOf(b.id);
+    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, unread: s.unread || 0 };
+    if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
+    return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
+      toolsets: M.allowedToolsets(b.toolsets), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
+  }
+
+  function list() {
+    return { bots: config().bots.map(publicBot), models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
+  }
+
+  function threads(id) {
+    hermesBot(id);
+    return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId }));
+  }
+  function thread(id, threadId) {
+    hermesBot(id);
+    if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
+    return messagesOf(id, threadId);
+  }
+
+  async function create({ label, project = null, model = M.DEFAULT_MODEL } = {}) {
+    const cfg = config();
+    const id = M.slugOf(label, cfg.bots.map((b) => b.id));
+    const bot = { id, label: String(label || '').trim(), type: 'hermes', project: project ? String(project).trim() : null, model, toolsets: [...M.DEFAULT_TOOLSETS], profile: M.profileOf(id) };
+    const errs = M.validateHermesBot(bot);
+    if (errs.length) throw httpErr(422, errs.join('; '));
+    const r = await run(host, M.profileCreateCommand(id, hermes), { timeoutMs: 120000 });
+    if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `could not create the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || lastLine(r.stdout) || `exit ${r.sshCode}`)}`);
+    saveConfig({ ...cfg, bots: [...cfg.bots, bot] });
+    return publicBot(bot);
+  }
+
+  async function remove(id) {
+    const b = hermesBot(id);
+    if (inflight.has(id)) throw httpErr(409, 'a turn is running; wait for it to end');
+    const r = await run(hostOf(b), M.profileDeleteCommand(id, hermes), { timeoutMs: 120000 });
+    const gone = r.sshCode === 0 || /does not exist/i.test(r.stderr + r.stdout);
+    if (!gone) throw httpErr(502, `could not delete the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || `exit ${r.sshCode}`)}`);
+    const cfg = config();
+    saveConfig({ ...cfg, bots: cfg.bots.filter((x) => x.id !== id) });
+    fs.rmSync(dirOf(id), { recursive: true, force: true });
+    return { ok: true };
+  }
+
+  function updateSettings(id, body) {
+    hermesBot(id);
+    const p = M.settingsPatch(body);
+    if (!p.ok) throw httpErr(422, p.errors.join('; '));
+    const cfg = config();
+    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, ...p.patch } : b)) });
+    return publicBot(config().bots.find((b) => b.id === id));
+  }
+
+  // send -> {msg, thread}; the reply lands later in the thread.
+  function send(id, { text, thread: threadId = null } = {}) {
+    const b = hermesBot(id);
+    const t = String(text ?? '').trim();
+    if (!t) throw httpErr(400, 'empty message');
+    if (t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
+    if (inflight.has(id) || stateOf(id).running) throw httpErr(409, `${b.label} is still answering; wait for the reply`, { code: 'busy' });
+    let store = threadsOf(id), th;
+    if (threadId) { th = M.findThread(store, threadId); if (!th) throw httpErr(404, 'no such thread'); }
+    else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: t, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
+    const msg = appendMsg(id, { thread: th.id, from: 'owner', text: t });
+    setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
+    setState(id, { type: 'send', thread: th.id, msgId: msg.id, at: msg.at });
+    const p = turn(b, th, t, msg).finally(() => inflight.delete(id));
+    inflight.set(id, p);
+    return { msg, thread: th.id };
+  }
+
+  async function turn(b, th, text, msg) {
+    const start = now();
+    let res;
+    try {
+      const cmd = M.turnCommand({ id: b.id, model: b.model || M.DEFAULT_MODEL, toolsets: b.toolsets, sessionId: th.sessionId || null, timeoutS }, hermes);
+      res = M.parseTurn(await run(hostOf(b), cmd, { input: text, timeoutMs: (timeoutS + 30) * 1000 }));
+    } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
+    const end = now();
+    const at = new Date(end).toISOString();
+    if (res.ok) {
+      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL });
+      setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
+      setState(b.id, { type: 'reply', at });
+      safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
+    } else {
+      const reason = redact(res.reason);
+      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason });
+      if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
+      setState(b.id, { type: 'fail', reason, at });
+      safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
+    }
+    if (trace) {
+      const events = M.turnTraceEvents({ bot: b, thread: th.id, turnId: msg.id, input: text, output: res.reply ? redact(res.reply) : '', usage: res.usage, error: res.ok ? null : res.reason, startMs: start, endMs: end, model: b.model || M.DEFAULT_MODEL }, { uuid: randomUUID, hash });
+      Promise.resolve().then(() => trace(events)).catch((e) => console.error('[bots] langfuse trace:', e.message));
+    }
+  }
+
+  function seen(id) { hermesBot(id); setState(id, { type: 'seen', at: iso() }); return publicBot(hermesBot(id)); }
+
+  async function remote(id, cmdOf, opts = {}) {
+    const b = hermesBot(id);
+    const r = await run(hostOf(b), cmdOf(id, hermes), { timeoutMs: 30000, ...opts });
+    if (r.sshCode === 3) throw httpErr(404, `the Hermes profile ${M.profileOf(id)} is missing on the host`);
+    if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `Hermes host: ${redact(lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`))}`);
+    return r.stdout;
+  }
+  const memory = async (id) => M.parseMemory(redact(await remote(id, M.memoryReadCommand)));
+  const clearMemory = async (id) => { await remote(id, M.memoryClearCommand); return memory(id); };
+  const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
+  const soul = async (id) => ({ soul: redact(await remote(id, M.soulReadCommand)) });
+  async function setSoul(id, text) {
+    const t = String(text ?? '');
+    if (!t.trim() || t.length > 20000) throw httpErr(422, 'personality: 1 to 20000 characters');
+    await remote(id, M.soulWriteCommand, { input: t });
+    return soul(id);
+  }
+
+  return { list, threads, thread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight };
+}
+
+function lastLine(s) { return String(s || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || ''; }
+function safe(fn) { try { const r = fn(); if (r?.catch) r.catch((e) => console.error('[bots] notify:', e.message)); } catch (e) { console.error('[bots] notify:', e.message); } }

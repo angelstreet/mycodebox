@@ -2614,8 +2614,40 @@ line in `server.js`). Tests: `test/auth.test.js`, `test/secrets-store.test.js`, 
 | Secrets folder | `<state>/secrets/` 0700, files 0600, written atomically 0600 from creation, no symlinks. A wider mode turns every gated route into 503 with the `chmod` to run; nothing reads a secret meanwhile |
 | Redaction | every gated answer goes through `redact()`: stored values (longest first) and token shapes (`gh[pousr]_`, `github_pat_`, `sk-`, `xox?-`, `AKIA`, `Bearer/Basic/token <value>`) become `[redacted]` |
 | Config | `<state>/boards.json`, `<state>/bots.json` (real, never committed); `config/*.example.json` (fake, tests only). A missing file is an empty valid config. Validation names the field (`boards.json: boards.2.repo: must be owner/name`). A field named like a secret or a token-shaped value is refused: secrets go in `<state>/secrets/` and are referenced with `secretRef "<file>:<entry>"` |
-| Bot types | `native`, `local` (agent CLI on this box), `remote-cli` (OpenClaw over `ssh`, one dedicated remote agent per bot, never `main`), `webhook` (`secretRef`, `replyChannel` `http-callback` or `github-issue-comments`) |
+| Bot types | `hermes` (a Hermes profile `mcb-<id>`, section below), `native`, `local` (agent CLI on this box), `remote-cli` (OpenClaw over `ssh`, one dedicated remote agent per bot, never `main`), `webhook` (`secretRef`, `replyChannel` `http-callback` or `github-issue-comments`) |
 | Bot reply callback (Phase 4B) | server-to-server, so it uses a per-bot callback token, not the cookie + CSRF. The service stays tailnet-only (see Security): a cloud bot that cannot reach it replies through `github-issue-comments` |
+
+
+### Bots tab: Hermes bots (TASK-280, 2026-12-05)
+
+Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands, output parsers, trace events),
+`bots-service.js` (state, ssh runner, turns), routes in `boards-bots-routes.js`, view `public/bots-view.js` (deep link
+`/?bots=1&bot=<id>`). All routes need the owner login; writes need the CSRF header.
+
+| Route | What |
+|---|---|
+| `GET /api/bots` / `POST /api/bots {label, project?}` | list (status, unread, models, toolsets) / create: `hermes profile create mcb-<id> --clone --no-alias`, then the record in `<state>/bots.json` |
+| `DELETE /api/bots/:id {confirm: id}` | `hermes profile delete -y mcb-<id>`, the work folder, and the bot's threads here |
+| `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` only; an unknown toolset is 422 |
+| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=` | threads (newest first), messages of one |
+| `POST /api/bots/:id/send {text, thread?}` | starts a turn and answers at once with the thread id; 409 `busy` while one runs; no `thread` = new thread |
+| `POST /api/bots/:id/seen` | unread to 0, a failure acknowledged |
+| `GET /api/bots/:id/memory`, `POST /api/bots/:id/memory/clear {confirm: id}` | `MEMORY.md` + `USER.md` of the profile (read-only) / empty both |
+| `GET /api/bots/:id/skills`, `GET`/`PUT /api/bots/:id/soul` | skills in the profile / the personality `SOUL.md` |
+
+- **Host:** `GHOSTY_HERMES_HOST` (ssh alias, default `openclaw`); Hermes lives in `~/hermes` there (`home`, `venv314`,
+  `work/<id>`). Only `~/hermes/home/profiles/mcb-*` and `~/hermes/work/<id>` are touched. `GHOSTY_HERMES_TIMEOUT_S`
+  (default 300) bounds a turn.
+- **A turn:** `timeout <s> hermes -p mcb-<id> --provider minimax -m <model> -t <allowlist> --usage-file <tmp> [--resume
+  <session_id>] -z "$(cat)"`, the text on stdin. The usage file gives the `session_id` the thread resumes next time.
+- **State:** `<state>/bots/<id>/state.json` (running, unread, last error), `threads.json`, `messages.jsonl`. A restart
+  during a turn marks it failed.
+- **Notify:** a reply or failure sends a push (`push.record` in quiet hours), url `/?bots=1&bot=<id>`.
+- **Langfuse:** with `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` in the service env, each turn posts one trace + one
+  generation straight to Langfuse (tags `agent:hermes`, `bot:`, `project:`, `thread:`, `model:`). It is not in the
+  usage page's ledger.
+- Tests: `test/bots-model.test.js`, `test/bots-service.test.js` (fake ssh runner), `test/bots-view.test.js`. A profile a
+  test creates on the host is named `mcb-mcbtest*` and deleted after.
 
 ## Security
 

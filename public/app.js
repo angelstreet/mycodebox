@@ -8,6 +8,7 @@ import { byPriority, PRIORITIES, DEFAULT_PRIORITY } from '/prio.js';
 import { wireImageViewer, closeImageViewer } from '/image-viewer.js';
 import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
+import { mountBots, totalUnread } from '/bots-view.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
@@ -245,6 +246,14 @@ function placeToast() {
     .sort((a, b) => (Math.abs(a.right - b.right) > 2 ? b.right - a.right : a.top - b.top))[0];
   els.toast.style.top = head ? `${Math.round(head.bottom) + 6}px` : '';
   els.toast.style.right = head ? `${Math.round(innerWidth - head.right) + 8}px` : '';
+}
+// Bots tab (TASK-280): a full-screen view over the board; its own Sessions tab closes it. Deep link /?bots=1&bot=<id>.
+let botsView = null;
+function setBotsBadge(n) { const el = $('#botsBadge'); if (!el) return; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); }
+function openBots(bot = null) {
+  if (botsView) { if (bot) botsView.select(bot); return; }
+  if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
+  botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; }, onUnread: setBotsBadge, initialBot: bot });
 }
 function toast(msg, ms=1800) {
   els.toast.textContent = msg;
@@ -7325,6 +7334,11 @@ if ('serviceWorker' in navigator) {
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
+  $('#botsBtn')?.addEventListener('click', () => openBots());
+  // the Bots badge on the board: unread replies, read every minute while the page shows (a 401 = not signed in yet: no badge)
+  const botsBadgeTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) setBotsBadge(totalUnread(j.bots)); }).catch(() => {}); };
+  botsBadgeTick(); setInterval(botsBadgeTick, 60000);
+  if (new URLSearchParams(location.search).get('bots')) openBots(new URLSearchParams(location.search).get('bot'));
   const openPlat = ['platforms', 'deploys'].some((k) => new URLSearchParams(location.search).get(k));
   const view = new URLSearchParams(location.search).get('view');
   if (['card', 'grid', 'list'].includes(view)) state.mode = view;

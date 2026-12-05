@@ -4,9 +4,10 @@
 // secrets go to <state>/secrets/ (secrets-store.js) and are referenced by name (`secretRef`).
 import fs from 'node:fs';
 import path from 'node:path';
+import { validateHermesBot } from './bots-model.js';
 
 export const CANONICAL = ['Backlog', 'To do', 'In progress', 'In review', 'Done'];
-export const BOT_TYPES = ['native', 'local', 'remote-cli', 'webhook'];
+export const BOT_TYPES = ['native', 'local', 'remote-cli', 'webhook', 'hermes'];
 export const REPLY_CHANNELS = ['http-callback', 'github-issue-comments'];
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const REPO_RE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
@@ -91,6 +92,11 @@ export function validateBots(cfg) {
       if (b.cli !== 'openclaw') errs.push(`${at('cli')}: must be "openclaw" (the only remote CLI evaluated so far)`);
       if (!ID_RE.test(b.remoteAgent || '')) errs.push(`${at('remoteAgent')}: required, the dedicated remote agent id (never the owner's "main")`);
       else if (b.remoteAgent === 'main') errs.push(`${at('remoteAgent')}: "main" is the owner's own chat session; create a dedicated agent`);
+    }
+    if (b.type === 'hermes') {
+      // One Hermes profile per bot on the Hermes host (DEV plan §6.4); `host` is an ssh alias, default GHOSTY_HERMES_HOST.
+      for (const e of validateHermesBot(b)) errs.push(`${at()}.${e}`);
+      if (b.host !== undefined && !SSH_HOST_RE.test(b.host)) errs.push(`${at('host')}: an ssh alias (letters, digits, . _ -)`);
     }
     if (b.type === 'webhook') {
       if (!REF_RE.test(b.secretRef || '')) errs.push(`${at('secretRef')}: required, "<secrets file>:<entry>" (the URL and key live in <state>/secrets/)`);

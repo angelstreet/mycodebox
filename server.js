@@ -13,7 +13,7 @@
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
 //                                 each stopped agent also has `lastTurn` {at, elapsedMs, tokens{in,out,cacheRead,cacheWrite,total}, status, info, line, source} (turn-meter.js; null parts = unknown)
-//   POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, GET /api/boards, GET /api/bots → boards-bots-routes.js (owner login cookie,
+//   POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, GET /api/boards, /api/bots[/:id/...] (Hermes bots: create, delete, settings, threads, send, seen, memory, skills, soul) → boards-bots-routes.js (owner login cookie,
 //                                 strict Origin + X-Ghosty-CSRF on writes; docs/REFERENCE.md "Boards, Bots and Pages")
 //   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl, with the main thread's times (event-loop-lag.js)
 //   GET  /api/sessions?full=1   → same, plus `reply` text per session
@@ -322,6 +322,7 @@ import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
+import { postBatch as lfPostBatch } from './usage/lf-common.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
@@ -3399,7 +3400,12 @@ async function readJsonBody(req) {
 }
 
 // Boards, Bots and Pages routes (Phase 0: login, CSRF, secrets store, config stubs). Cheap to build: no timers, no I/O until a request.
-const boardsBotsRoutes = createBoardsBotsRoutes({ stateDir: STATE_DIR, publicUrl: PUBLIC_URL, json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r) });
+// Hermes bot replies: a push (feed only in quiet hours, like the other callers); each turn is one trace in the same Langfuse
+// project as the sessions (agent "hermes"), skipped when the service env holds no Langfuse keys.
+const botsLf = { langfuseUrl: (process.env.LANGFUSE_URL || 'http://127.0.0.1:3100').replace(/\/+$/, ''), publicKey: process.env.LANGFUSE_PUBLIC_KEY || '', secretKey: process.env.LANGFUSE_SECRET_KEY || '' };
+const boardsBotsRoutes = createBoardsBotsRoutes({ stateDir: STATE_DIR, publicUrl: PUBLIC_URL, json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
+  notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
+  trace: botsLf.publicKey && botsLf.secretKey ? (events) => lfPostBatch(botsLf, events, { timeoutMs: 15000 }).then((errs) => { if (errs.length) console.error('[bots] langfuse rejected:', JSON.stringify(errs.slice(0, 2))); }) : null });
 
 // V2 task engine: opt-in (GHOSTY_V2=1). Off means nothing is imported or constructed: no store, no timers, no lease.
 // On: orchestration/v2-runtime.js assembles the engine (one store handle for routes and goal loop) and starts the loop
