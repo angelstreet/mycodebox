@@ -61,10 +61,19 @@ test('done-with-unverified: "none (checked: ...)" stays none', () => {
 
 // strict none (triage YES 2026-11-28): the live hedges a word list missed
 for (const v of ['none (only the PDF preview inside the sign page cannot be shown)', 'none for me (the production observation is tracked by the manager)',
-  'none beyond the open Power auto-match', 'none I can act on (6 hosts unreachable)', 'none new', 'none (all three checked live)']) {
+  'none beyond the open Power auto-match', 'none I can act on (6 hosts unreachable)', 'none new',
+  'none (no browser run on the new API route)', 'none (the deploy is pending)']) {
   test(`done-with-unverified: strict none: "unverified ${v}" is open`, () => {
     const r = classifyStall({ plain: pane([`STATUS: done — x · closing review: docs none needed · leftovers none · unverified ${v} · bugs: none`]), raw: null, state: 'done' });
     assert.equal(r.case, 'needs_manager');
+  });
+}
+
+// none (<reason>) (owner 2026-12-06): a reason is fine; one that admits a skipped check holds the line unless the change is cosmetic
+for (const v of ['none (all three checked live)', 'none (no browser run; the notice wording is cosmetic)', 'none (CSS spacing only, no screenshot)', 'none (the unit test covers it)']) {
+  test(`done-with-unverified: "unverified ${v}" is none`, () => {
+    const r = classifyStall({ plain: pane([`STATUS: done — x · closing review: docs none needed · leftovers none · unverified ${v} · bugs: none`]), raw: null, state: 'done' });
+    assert.equal(r.case, 'done', v);
   });
 }
 

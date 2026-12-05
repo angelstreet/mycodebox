@@ -137,7 +137,7 @@ with watched(base, status=STATUS, mode='grid') as c:
         c.goto()
         why = c.page.locator('.mwhy:visible')
         assert wait_for(c, lambda: why.count() == 1), f'{why.count()} manager lines visible'
-        assert why.first.inner_text().startswith('Not for you (manager): the four checks pass'), why.first.inner_text()
+        assert why.first.inner_text().startswith('Not for you (AI review): the four checks pass'), why.first.inner_text()
         c.page.locator('#askPopup').evaluate('(e) => e.classList.add("hidden")')
         shot(c, 'desktop-manager-card')
         assert not c.errors, c.errors

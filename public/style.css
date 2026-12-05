@@ -422,7 +422,7 @@ body{ display:flex; flex-direction:column; }
   background:rgba(255,95,95,0.10); border-bottom:1px solid rgba(255,95,95,0.3);
   font-size:11px; color:#ffb3b3;
 }
-/* the manager reason under a "needs manager" header: two lines in a grid card, more in the full card */
+/* the manager reason under a "AI review" header (was "needs manager"): two lines in a grid card, more in the full card */
 /* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
 .cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
 .cell .mwhy.starter{ color:var(--starter); }
@@ -2522,7 +2522,7 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
   .dock .row > #sizeBtn{ display:none; }
   .cell .h .fsz{ display:inline-block; flex-shrink:0; min-width:36px; height:30px; padding:0 8px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 }
-/* owner 2026-11-29 / 30: a card header says "needs you" / "needs manager" in words, not with a dot */
+/* owner 2026-11-29 / 30: a card header says "needs you" / "AI review" (was "needs manager") in words, not with a dot */
 .state .ny{ display:none; }
 .cell .h .state.waiting .dot, .cell .h .state.manager .dot, .cell .h .state.starter .dot{ display:none; }
 .cell .h .state.waiting .ny, .cell .h .state.manager .ny, .cell .h .state.starter .ny{ display:inline; white-space:nowrap; }

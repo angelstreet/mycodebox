@@ -109,7 +109,7 @@ export function managerReasonOf(status) {
   if (status && displayState(status) === 'starter') { const q = String(status.stall?.starterAsk || status.stall?.managerAsk || status.stall?.question || '').replace(/\s+/g, ' ').trim(); return `needs ${status.starter}${q ? `: ${q}` : ''}`; }
   if (!status || displayState(status) !== 'manager') return '';
   const a = String(status.stall?.managerAsk || '').replace(/\s+/g, ' ').trim();
-  return a ? `for the manager, not for you: ${a}` : '';
+  return a ? `for the AI reviewer, not for you: ${a}` : '';   // owner 2026-12-06: no manager runs, the AI review chain (Opus first for a done) acts
 }
 
 // The badge of a row in the left list: the model the session runs, not the CLI name (owner 2026-12-03: with the unified seats
