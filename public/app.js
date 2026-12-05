@@ -1657,6 +1657,26 @@ async function parkSession(name) {
   } catch (err) { topToast(`Can't park ${name}: ${err.message}`, 9000); }
   fetchParking();
 }
+// Rotate a long session (owner 2026-12-05): the server parks its conversation and starts a fresh session that continues
+// the work on a small context. The new card takes over; the parked conversation only comes back if the owner resumes it.
+async function rotateSession(name) {
+  toast(`rotating ${name} into a fresh session…`, 5000);
+  try {
+    const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/rotate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { topToast(`Can't rotate ${name}: ${j.error || `HTTP ${r.status}`}`, 9000); return; }
+    if (state.status[name]) { delete state.status[name]; onStatus(); }
+    topToast(`${name} rotated into ${j.name}: its long conversation is parked`, 9000);
+    // the fresh session appears on the next status tick; bring its card up once it does
+    let tries = 0;
+    const focus = () => {
+      if (state.status[j.name]) { focusSession(j.name); return; }
+      if (++tries < 10) setTimeout(focus, 800);
+    };
+    setTimeout(focus, 800);
+  } catch (err) { topToast(`Can't rotate ${name}: ${err.message}`, 9000); }
+  fetchParking();
+}
 async function forgetParked(name, btn) {
   if (btn) btn.disabled = true;
   try {
@@ -2542,6 +2562,7 @@ function buildSideRow(s) {
 <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts">
     <button class="edit pin" aria-label="Pin" title="Pin to the top">${icon('pin', 15)}</button>
     <button class="edit park" aria-label="Park session" title="Park: save the conversation, free its RAM (Resume brings it back)">${icon('archive', 15)}</button>
+    <button class="edit rot" aria-label="Rotate session" title="Rotate: park this long conversation and continue its work in a fresh session">${icon('rotate-ccw', 15)}</button>
     <button class="edit" aria-label="Rename">${icon('pencil', 15)}</button>
     <button class="edit acct" aria-label="Switch Claude account" title="Move this conversation to another Claude account" hidden>${icon('refresh', 15)}</button>
     <button class="edit kill" aria-label="Kill session">${icon('x', 15)}</button></span>`;   // delete is last, at the far right (owner 2026-11-30)
@@ -2566,8 +2587,9 @@ function buildSideRow(s) {
     saveLayout(); sortSessions(); renderTabStrip(); if (state.mode === 'grid') renderGrid(); syncAll();
   };
   li.querySelector('.park').onclick = (e) => { e.stopPropagation(); parkSession(s.name); };
+  li.querySelector('.rot').onclick = (e) => { e.stopPropagation(); rotateSession(s.name); };
   li.querySelector('.acct').onclick = (e) => { e.stopPropagation(); openSeatOrAccount(s.name); };
-  li.querySelector('.edit:not(.kill):not(.pin):not(.park):not(.acct):not(.hide)').onclick = (e) => { e.stopPropagation(); beginRename(li, s.name); };
+  li.querySelector('.edit:not(.kill):not(.pin):not(.park):not(.rot):not(.acct):not(.hide)').onclick = (e) => { e.stopPropagation(); beginRename(li, s.name); };
   li.querySelector('.kill').onclick = (e) => { e.stopPropagation(); confirmKill(s.name); };
   return li;
 }
@@ -2725,6 +2747,7 @@ function buildCell(s) {
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
+      <button class="rot" aria-label="Rotate session" title="Rotate: park this long conversation and continue its work in a fresh session">${icon('rotate-ccw', 13)}</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
       <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
@@ -2744,6 +2767,7 @@ function buildCell(s) {
     </div>`;
   cell.querySelector('.rd').onclick = (e) => { e.stopPropagation(); cell.classList.remove('doc-on'); toggleReader(); };
   cell.querySelector('.td').onclick = (e) => { e.stopPropagation(); toggleTaskDoc(cell, s.name); };
+  cell.querySelector('.rot').onclick = (e) => { e.stopPropagation(); rotateSession(s.name); };
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
   // dock chip, grid card) is covered by the same check.

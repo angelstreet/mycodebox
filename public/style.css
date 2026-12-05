@@ -403,6 +403,14 @@ body{ display:flex; flex-direction:column; }
 .cell .h .open{
   background:transparent; border:0; color:var(--ink-3); padding:2px; display:flex;
 }
+/* Rotate (owner 2026-12-05): park a long conversation and continue its work in a fresh session */
+.cell .h .rot{
+  flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; padding:2px;
+  background:none; border:0; color:var(--ink-3); cursor:pointer; opacity:.55; border-radius:4px;
+}
+.cell .h .rot:hover{ opacity:1; color:var(--accent); background:var(--bg-3); }
+.cell .h .rot:active{ opacity:1; color:var(--accent); background:var(--bg-3); }
+@media (hover:hover){ .cell .h .rot{ opacity:0; } .cell .h:hover .rot, .cell .h .rot:focus-visible{ opacity:.7; } }
 .cell .ask{
   display:flex; align-items:center; gap:6px; flex-wrap:wrap;
   padding:6px 10px; flex-shrink:0;
@@ -3581,9 +3589,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .newsess .nscloud input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
 .newsess .nscloud input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
 .newsess .nscloud.hidden{ display:none; }
-/* a cloud card has no terminal, rename, priority or pause (cloud-remote.js) */
-.cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio,
-[data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz{ display:none !important; }
+/* a cloud card has no terminal, rename, priority or pause (cloud-remote.js); a cloud or Mac session cannot be rotated (no pane here) */
+.cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio, .cell.cloudcell .rot,
+[data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz, [data-session^="cloud:"] .rot,
+[data-session^="mac:"] .rot{ display:none !important; }
 
 /* the shared dropdown (public/dropdown.js): a native select marked data-dd stays in the page but is hidden; a button and a panel
    take its place, and the panel always opens downwards, under the field (owner 2026-12-03: one list, one place, everywhere). */
