@@ -26,6 +26,7 @@ import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
 import { qLevel, OPENROUTER_LOW_USD } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
+import { askedItems } from '/suggestion-offer.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
@@ -3545,6 +3546,10 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   // (owner 2026-12-05: the summary / verification / STATUS section needed a readable separator). One frame per turn, from the
   // `Summary:` line to the STATUS line; a turn cut before its STATUS line closes at the end of the reply.
   let closing = false;
+  // the transcript's last STATUS line: only that turn's ask gets the ledger's suggestions under it (an older turn's "should I do 1?"
+  // names the items of its own round, not today's)
+  let lastStatusAt = -1;
+  for (let i = 0; i < lines.length; i++) if (closingKind(lines[i]) === 'status') lastStatusAt = i;
   const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
   const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); out.push(`<hr class="rd-sep"><div class="rd-close">${head}`); closing = true; };
   for (let li = 0; li < lines.length; li++) {
@@ -3607,7 +3612,11 @@ function renderReply(text, ai = [], openTools = null, session = '') {
       while (k < lines.length && /^\s{2,}\S/.test(lines[k]) && !closingKind(lines[k].trim())) { t += ' ' + lines[k].trim(); k++; }
       flushPara(); flushCode();
       const m = /^(\W*STATUS\s*:)\s*(.*)$/i.exec(t);
-      out.push(`<p class="rd-status"><b>${inlineMd((m ? m[1] : t).replace(/[*_]/g, ''))}</b>${m && m[2] ? ' ' + inlineMd(m[2]) : ''}</p></div>`); closing = false; li = k - 1; continue;
+      // what "1" is, inside the same frame (owner 2026-12-05: "should I do 1?" must not send the owner scrolling up the discussion)
+      const items = li === lastStatusAt && session ? askedItems(state.status?.[session], t) : [];
+      const clip = (x) => (x.length > 300 ? `${x.slice(0, 299)}…` : x);
+      const sug = items.length ? `<div class="rd-close-sug">${items.map((i) => `<div class="rd-sug"><span class="rd-sug-n">${i.n}.</span><span>${inlineMd(clip(i.text))}</span></div>`).join('')}</div>` : '';
+      out.push(`<p class="rd-status"><b>${inlineMd((m ? m[1] : t).replace(/[*_]/g, ''))}</b>${m && m[2] ? ' ' + inlineMd(m[2]) : ''}</p>${sug}</div>`); closing = false; li = k - 1; continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) { if (closing) closeBlock(); flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
