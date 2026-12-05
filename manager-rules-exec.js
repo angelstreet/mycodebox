@@ -35,6 +35,7 @@ export const DIGEST_KEY = 'manager-rules:digest';
 const SEND_COOLDOWN_MS = 10 * 60 * 1000;   // one judge message per session per 10 min (a stop re-worded seconds later is one stop)
 const OWNER_COOLDOWN_MS = 6 * 60 * 60 * 1000;   // one owner decision notice per session per 6 h
 const DIGEST_MAX = 200;
+const ONCE_WINDOW_MS = 15 * 60 * 1000;   // a re-sent closing block (a Stop-hook rewrite, a seconds-later re-send) is the same stop; the same words after new work are judged again
 
 // What the manager does with an over-cap verdict (owner 2026-12-04, over-cap.js). The judge names the class; the code does
 // the action, so the owner is asked only for the one class only the owner can decide. 'waste' and 'handover' have a fixed
@@ -82,6 +83,7 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
   const lastSend = new Map();
   const lastOwner = new Map();   // session -> ms of the last owner decision notice
   const lastNotice = new Map();   // notice key -> ms of the last owner-notify (kept apart from the decision notices)
+  const judgedOnce = new Map();   // session -> { key, at }: the `once` key of its last judged closing text (manager-rules.js decideEvent)
   let digest = { items: [], lastSent: 0 };
   try { const d = digestStore?.load(); if (d && Array.isArray(d.items)) digest = { items: d.items.slice(-DIGEST_MAX), lastSent: Number(d.lastSent) || 0 }; } catch { /* fresh */ }
   const saveDigest = () => { try { digestStore?.save(digest); } catch (e) { log.error?.('[rules-exec] digest save', e.message); } };
@@ -234,7 +236,17 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
     try {
       if (d.route === 'drop') return write(rec, { by: 'rules', route: 'drop', rule: d.rule }, { action: 'none (dropped)', reason: d.why });
       if (d.route === 'manager') { toDigest(rec, 'no rule matched'); return write(rec, { by: 'rules', route: 'manager' }, { action: 'digest (no rule matched; kept in the feed)', reason: d.why }); }
-      if (d.route === 'ai') return judge(rec, d.kind, f, s);
+      if (d.route === 'ai') {
+        // one judgement per closing text (decideEvent `once`): a re-sent closing block of the same stop is not judged again
+        const who = sessionOf(rec) || rec.session || '';
+        if (d.once) {
+          if (f.acceptedFinal) return write(rec, { by: 'rules', route: 'drop', rule: 'already-accepted' }, { action: 'none (dropped)', reason: 'the result is already accepted as final' });
+          const prev = judgedOnce.get(who);
+          if (prev?.key === d.once && now() - prev.at < ONCE_WINDOW_MS) return write(rec, { by: 'rules', route: 'drop', rule: 'judged-once' }, { action: 'none (dropped)', reason: 'this closing text was already judged' });
+          judgedOnce.set(who, { key: d.once, at: now() });
+        }
+        return judge(rec, d.kind, f, s, 'judge', d.model || null);
+      }
       const base = { by: 'rules', route: 'rule', rule: d.rule };
       if (!allowed(s, id)) { toDigest(rec, `rule ${id} is off`); return write(rec, base, { action: 'digest', reason: `${id} not in rulesActRules` }); }
       const a = d.action || {};

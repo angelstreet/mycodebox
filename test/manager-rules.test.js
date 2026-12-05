@@ -121,3 +121,12 @@ test('shadow: the feed line carries rules only when switched on', async () => {
   assert.deepEqual(on.lines[0].rules, { route: 'drop', rule: 'notice' });
   assert.equal(off.lines[0].rules, undefined);
 });
+
+test('decideEvent (owner 2026-12-06): done with open items -> Opus once; an owner ask -> owner, never the judge', async () => {
+  const { decideEvent } = await import('../manager-rules.js');
+  const d = decideEvent({ kind: 'needs-manager', session: 'a', body: 'a needs the manager: said done, not fully confirmed: unverified: x [final? record it]' });
+  assert.equal(d.route, 'ai'); assert.equal(d.kind, 'technical-answer'); assert.equal(d.model, 'opus'); assert.equal(d.once, 'done-open:unverified: x');
+  const o = decideEvent({ kind: 'needs-manager', session: 'a', ownerAsk: true, body: 'a asked the owner: should I?' });
+  assert.equal(o.route, 'rule'); assert.equal(o.rule, 'owner-ask'); assert.equal(o.action.type, 'owner-notify');
+  assert.equal(decideEvent({ kind: 'needs-manager', session: 'a', body: 'a needs the manager: which port?' }).model, undefined);
+});

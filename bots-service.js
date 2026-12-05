@@ -89,6 +89,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   }
   // The host scripts are pushed once per server process (so a deploy refreshes them), before the first profile write.
   let installed = null;
+  const envSeen = new Map();   // bot id -> {MCB_RO_X: true|false} from the last sync (whether a read token is on the VM; never a value)
   function ensureInstalled(h) {
     if (!installed) {
       installed = (async () => {
@@ -102,14 +103,38 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return installed;
   }
   // One profile <- shared + own. -> {id, ok, changed?, error?}; never throws.
+  // What the profile holds now (model, personality) -> {ok, cur} | {ok:false, error}; the applier writes nothing in this mode.
+  async function readProfile(b) {
+    await ensureInstalled(hostOf(b));
+    const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify({ profile: M.profileOf(b.id), read: true }), timeoutMs: 30000 });
+    let out = null; try { out = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop()); } catch {}   // not lastLine(): it cuts at 200 characters
+    if (r.sshCode === 3) return { ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
+    if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
+    return { ok: true, cur: out.current };
+  }
+  const saveBot = (b) => { const cfg = config(); saveConfig({ ...cfg, bots: cfg.bots.map((x) => (x.id === b.id ? b : x)) }); return b; };
+  // Take the Hermes-side edits into bots.json (Hermes wins when newer than the last save here). -> {ok, bot, pulled} | {ok:false, error}
+  async function pullBot(b, shared = sharedCfg()) {
+    const p = await readProfile(b);
+    if (!p.ok) return p;
+    const m = S.reconcileBot(shared, b, p.cur);
+    if (!m.pulled.length) return { ok: true, bot: b, pulled: [] };
+    return { ok: true, bot: saveBot({ ...m.bot, applied: { ...(b.applied || {}), ...S.appliedOf(shared, m.bot) } }), pulled: m.pulled };
+  }
   async function syncBot(b, shared = sharedCfg()) {
     try {
+      const pl = await pullBot(b, shared);   // first read the profile: a field changed in Hermes is never overwritten
+      if (!pl.ok) return { id: b.id, ok: false, error: pl.error };
+      b = pl.bot;
       await ensureInstalled(hostOf(b));
       const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify(S.profileApply(shared, b)), timeoutMs: 30000 });
       let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
       if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
       if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
-      return { id: b.id, ok: true, changed: out.changed || [] };
+      envSeen.set(b.id, { ...(out.env || {}) });
+      const applied = S.appliedOf(shared, b);
+      if (JSON.stringify(applied) !== JSON.stringify(b.applied)) saveBot({ ...(config().bots.find((x) => x.id === b.id) || b), applied });
+      return { id: b.id, ok: true, changed: out.changed || [], ...(pl.pulled.length ? { pulled: pl.pulled } : {}) };
     } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
   }
   async function syncAll() {
@@ -131,9 +156,13 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { ...getShared(), sync: await syncAll() };
   }
   // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
-  function effective(id) {
-    const b = hermesBot(id), shared = sharedCfg();
-    return { toolsets: S.toolsetView(shared, b), connectors: S.connectorView(shared, b), models: S.modelChain(shared, b),
+  async function effective(id) {
+    let b = hermesBot(id);
+    const shared = sharedCfg();
+    try { const p = await pullBot(b, shared); if (p.ok) b = p.bot; } catch { /* host down: show what bots.json holds */ }
+    const seen = envSeen.get(b.id);
+    const connectors = S.connectorView(shared, b).map((c) => (c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c));
+    return { toolsets: S.toolsetView(shared, b), connectors, models: S.modelChain(shared, b),
       soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir, repo: b.repo || null, readOnly: shared.readOnly };
   }
 
@@ -152,6 +181,25 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((m) => m && (!thread || m.thread === thread));
   }
 
+  const usageCache = new Map();   // bot id -> { key, bot, threads }: the token chip shapes, recomputed when messages.jsonl moves
+  // The bot's turns grouped for the token chips: `bot` = its primary model's tokens over the window, `threads` = the same
+  // per thread. Cached by the messages file's size + mtime and by UTC day (today's split rolls over at midnight).
+  function usageIndex(b) {
+    const file = path.join(dirOf(b.id), 'messages.jsonl');
+    let st = null; try { st = fs.statSync(file); } catch {}
+    const key = st ? `${st.mtimeMs}:${st.size}:${new Date(now()).toISOString().slice(0, 10)}` : 'none';
+    const hit = usageCache.get(b.id);
+    if (hit && hit.key === key) return hit;
+    const msgs = st ? messagesOf(b.id) : [];
+    const model = b.model || M.DEFAULT_MODEL;
+    const byThread = new Map();
+    for (const m of msgs) { if (!m.thread) continue; if (!byThread.has(m.thread)) byThread.set(m.thread, []); byThread.get(m.thread).push(m); }
+    const out = { key, bot: M.usageSummary(msgs, { model, now: now() }), threads: new Map() };
+    for (const [id, list] of byThread) out.threads.set(id, M.usageSummary(list, { model, now: now() }));
+    usageCache.set(b.id, out);
+    return out;
+  }
+
   // A turn the server lost (restart while running) is failed, never left `working` forever.
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
@@ -166,26 +214,40 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
 
   function publicBot(b) {
     const s = stateOf(b.id);
-    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, unread: s.unread || 0 };
+    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, color: M.colorOf(b), unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
+      usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
       toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
   }
 
   function safeToolsets(b) { try { return S.toolsetView(sharedCfg(), b).filter((t) => t.on).map((t) => t.id); } catch { return M.allowedToolsets(b.toolsets); } }
 
   function list() {
-    return { bots: config().bots.map(publicBot), models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
+    return { bots: config().bots.map(publicBot), colors: M.BOT_COLORS, models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
   }
 
   function threads(id) {
-    hermesBot(id);
-    return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId }));
+    const b = hermesBot(id);
+    const idx = usageIndex(b);
+    return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId, usage: idx.threads.get(t.id) || null }));
   }
   function thread(id, threadId) {
     hermesBot(id);
     if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
     return messagesOf(id, threadId);
+  }
+  // Rename only: the thread keeps its id, Hermes session and place in the list (lastAt is untouched).
+  function renameThread(id, threadId, title) {
+    hermesBot(id);
+    const store = threadsOf(id);
+    if (!M.findThread(store, threadId)) throw httpErr(404, 'no such thread');
+    if (String(title ?? '').trim().length > M.MAX_TITLE) throw httpErr(422, `title: at most ${M.MAX_TITLE} characters`);
+    const t = M.cleanTitle(title);
+    if (!t) throw httpErr(422, 'title: required');
+    setThreads(id, M.renameThread(store, threadId, t));
+    const { sessionId, ...pub } = M.findThread(threadsOf(id), threadId);
+    return { ...pub, resumable: !!sessionId };
   }
 
   async function create({ label, project = null, model = M.DEFAULT_MODEL } = {}) {
@@ -209,6 +271,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     if (!gone) throw httpErr(502, `could not delete the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || `exit ${r.sshCode}`)}`);
     const cfg = config();
     saveConfig({ ...cfg, bots: cfg.bots.filter((x) => x.id !== id) });
+    usageCache.delete(id);
     fs.rmSync(dirOf(id), { recursive: true, force: true });
     return { ok: true };
   }
@@ -224,10 +287,13 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     saveConfig({ ...cfg, bots: cfg.bots.map((b) => {
       if (b.id !== id) return b;
       const next = { ...b, ...patch };
+      if ('model' in patch) next.ownAt = { ...(b.ownAt || {}), model: Date.now() };   // the merge rule compares this with the profile file's time
       if (toolsets) delete next.toolsets;
       return next;
     }) });
     const b = config().bots.find((x) => x.id === id);
+    // a colour is the dashboard's own: nothing to send to the Hermes host
+    if (Object.keys(p.patch).every((k) => k === 'color')) return publicBot(b);
     return { ...publicBot(b), sync: await syncBot(b) };
   }
 
@@ -275,13 +341,13 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const end = now();
     const at = new Date(end).toISOString();
     if (res.ok) {
-      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, stats: M.turnStats(res.usage) });
+      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
       setState(b.id, { type: 'reply', at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {
       const reason = redact(res.reason);
-      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason });
+      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
       setState(b.id, { type: 'fail', reason, at });
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
@@ -306,7 +372,8 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
   // The personality: the shared base (Shared row) + this bot's own additions; the profile's SOUL.md is the merge.
   const soul = async (id) => {
-    const b = hermesBot(id);
+    let b = hermesBot(id);
+    try { const p = await pullBot(b); if (p.ok) b = p.bot; } catch { /* host down: show what bots.json holds */ }
     return { soul: redact(await remote(id, M.soulReadCommand)), shared: sharedCfg().soul, own: b.soulOwn || '' };
   };
   async function setSoul(id, text) {
@@ -314,13 +381,13 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const t = String(text ?? '').trim();
     if (t.length > S.MAX_SOUL) throw httpErr(422, `personality: at most ${S.MAX_SOUL} characters`);
     const cfg = config();
-    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, soulOwn: t } : b)) });
+    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, soulOwn: t, ownAt: { ...(b.ownAt || {}), soul: Date.now() } } : b)) });
     const r = await syncBot(config().bots.find((b) => b.id === id));
     if (!r.ok) throw httpErr(502, `saved, but the Hermes profile was not updated: ${r.error}`);
     return soul(id);
   }
 
-  return { list, threads, thread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+  return { list, threads, thread, renameThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

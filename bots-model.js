@@ -88,9 +88,18 @@ export function nextState(st = {}, ev = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Threads (store: <state>/bots/<id>/threads.json = {threads:[{id,title,sessionId,createdAt,lastAt}]})
+// Threads (store: <state>/bots/<id>/threads.json = {threads:[{id,title,sessionId,createdAt,lastAt}]}; a rename changes
+// only the title)
 // ---------------------------------------------------------------------------------------------------------------
 export const titleOf = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > 40 ? `${t.slice(0, 39).trimEnd()}…` : t || 'New thread'; };
+
+// A thread name the owner typed: one line, whitespace collapsed, at most MAX_TITLE characters.
+export const MAX_TITLE = 80;
+export const cleanTitle = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
+// Rename in place: the thread keeps its id, session and lastAt (renaming does not reorder the list).
+export function renameThread(store, threadId, title) {
+  return { threads: (store?.threads || []).map((t) => (t.id === threadId ? { ...t, title: cleanTitle(title) } : t)) };
+}
 
 export function addThread(store, { id, text, at }) {
   const threads = [...(store?.threads || [])];
@@ -122,12 +131,22 @@ export function validateHermesBot(b) {
   return errs;
 }
 
+// A bot's own colour (owner 2026-12-06): its icon in the session list and its reply bubbles, so its answers stand apart from
+// the owner's orange ones. Picked in Settings from this list; a bot without one gets a stable colour from its id.
+export const BOT_COLORS = ['#c08cf0', '#6aa8ff', '#4fd6c8', '#f06ba8', '#9fd66a', '#e6c84f', '#7ad0ff', '#b0b8ff'];
+export function colorOf(b) {
+  if (BOT_COLORS.includes(b?.color)) return b.color;
+  let h = 0; for (const c of String(b?.id || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return BOT_COLORS[h % BOT_COLORS.length];
+}
+
 // The Settings patch the owner may send -> {ok, patch} | {ok:false, errors}. Only these keys are ever written.
 export function settingsPatch(body = {}) {
   const patch = {}, errors = [];
   if ('label' in body) { const l = String(body.label ?? '').trim(); if (!l || l.length > 60) errors.push('name: required, at most 60 characters'); else patch.label = l; }
   if ('project' in body) { const p = String(body.project ?? '').trim(); if (p.length > 60) errors.push('project: at most 60 characters'); else patch.project = p || null; }
   if ('model' in body) { if (!isModel(body.model)) errors.push('model: not a model name'); else patch.model = body.model; }
+  if ('color' in body) { if (!BOT_COLORS.includes(body.color)) errors.push('color: pick one of the offered colours'); else patch.color = body.color; }
   if ('toolsets' in body) {
     const bad = badToolsets(body.toolsets);
     if (!Array.isArray(body.toolsets) || !body.toolsets.length) errors.push('tools: at least one');
@@ -251,15 +270,6 @@ export function soulWriteCommand(id, h = HERMES_DEFAULTS) {
 // ---------------------------------------------------------------------------------------------------------------
 // Parsing what came back
 // ---------------------------------------------------------------------------------------------------------------
-// The per-reply stats the bot chat shows (the VirtualPyTest AI chat row, owner 2026-12-06): the tokens the --usage-file
-// reports. Hermes writes no per-call timing, so the turn's wall clock (ms, kept on the message) is the one time chip;
-// -> null when Hermes wrote no usage file (a dead ssh, a timeout) so the row shows only that time.
-export function turnStats(usage) {
-  if (!usage) return null;
-  const n = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-  return { in: n(usage.input_tokens), out: n(usage.output_tokens), cacheRead: n(usage.cache_read_tokens) };
-}
-
 // -> {ok, reply, usage, sessionId, reason?}. `sshCode` is the ssh process exit code; `timedOut` our own kill.
 export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = false }) {
   if (timedOut) return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
@@ -306,6 +316,40 @@ export function parseSkills(stdout) {
   }
   const own = new Set(out.filter((s) => s.source === 'own').map((s) => s.name));
   return out.map((s) => (s.source === 'shared' && own.has(s.name) ? { ...s, shadowed: true } : s));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Token usage (the session list's token chip, for a bot): the turns' tokens on the bot's primary model.
+// ---------------------------------------------------------------------------------------------------------------
+// One Hermes turn's token split, as stored on its message. Hermes writes these names in its --usage-file JSON;
+// `model` is the model that actually served the turn (a fallback, when the primary one was down).
+export function usageOfTurn(u) {
+  if (!u || typeof u !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
+  const input = n(u.input_tokens), output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens);
+  return { model: isModel(u.model) ? u.model : null, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite };
+}
+
+// The session row's token chip shape (public/usage.js `sessionTokenChip`) for one bot: the tokens of the turns that
+// ran on its primary model over the last `days` UTC days, plus today's split. null when none burned a token.
+// `turns`: the bot's stored messages ({ at, usage }).
+export function usageSummary(turns = [], { model, days = 14, now = Date.now() } = {}) {
+  const start = now - days * 86400000;
+  const day = new Date(now).toISOString().slice(0, 10);
+  let totalTokens = 0, todayTokens = 0, todayInput = 0, todayOutput = 0, todayCacheRead = 0, todayCacheWrite = 0;
+  for (const m of turns) {
+    const u = m?.usage;
+    if (!u) continue;
+    if (model && u.model && u.model !== model) continue;                 // a fallback model's turn is not the primary model's
+    const at = Date.parse(m.at);
+    if (!Number.isFinite(at) || at < start) continue;
+    totalTokens += u.total;
+    if (new Date(at).toISOString().slice(0, 10) === day) {
+      todayTokens += u.total; todayInput += u.input; todayOutput += u.output; todayCacheRead += u.cacheRead; todayCacheWrite += u.cacheWrite;
+    }
+  }
+  if (!totalTokens) return null;
+  return { totalTokens, todayTokens, todayInput, todayOutput, todayCacheRead, todayCacheWrite, todayFresh: true, windowDays: days };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

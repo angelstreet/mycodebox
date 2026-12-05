@@ -40,6 +40,13 @@ test('threads: new thread first, touch stores a valid session id only, sorted by
   assert.deepEqual(M.sortedThreads(st).map((t) => t.id), ['a', 'b']);
   assert.equal(M.findThread(st, 'zz'), null);
   assert.equal(M.titleOf('   '), 'New thread');
+  // a rename changes the title only: same id, session and place in the list
+  const rn = M.renameThread(st, 'a', '  Disk\ncheck  ');
+  assert.equal(M.findThread(rn, 'a').title, 'Disk check');
+  assert.equal(M.findThread(rn, 'a').lastAt, M.findThread(st, 'a').lastAt);
+  assert.deepEqual(M.sortedThreads(rn).map((t) => t.id), ['a', 'b']);
+  assert.equal(M.cleanTitle(''), ''); assert.equal(M.cleanTitle('x'.repeat(100)).length, M.MAX_TITLE);
+  assert.equal(M.findThread(M.renameThread(st, 'zz', 'x'), 'zz'), null);
 });
 
 test('toolset allowlist: canonical order, unknown names dropped, never empty', () => {
@@ -125,19 +132,26 @@ test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
   assert.equal(p.ok, false); assert.match(p.reason, /empty reply/);
 });
 
-test('turnStats: the tokens the usage file reports, one reply row; null when Hermes wrote none', () => {
-  assert.deepEqual(M.turnStats({ input_tokens: 10, output_tokens: 740, cache_read_tokens: 14275, api_calls: 3, estimated_cost_usd: 0.01 }), { in: 10, out: 740, cacheRead: 14275 });
-  assert.deepEqual(M.turnStats({ input_tokens: null }), { in: null, out: null, cacheRead: null });
-  assert.deepEqual(M.turnStats({ input_tokens: '9' }), { in: 9, out: null, cacheRead: null });
-  assert.equal(M.turnStats(null), null);
-});
-
 test('parsers: memory files and skills', () => {
   assert.deepEqual(M.parseMemory('__MCB_FILE=MEMORY.md\nOwner is in France.\n\n__MCB_FILE=USER.md\n\n'), { memory: 'Owner is in France.', user: '' });
   assert.deepEqual(M.parseSkills('./creative/p5js\n./apple/apple-notes\n.\n'), [{ name: 'p5js', category: 'creative', source: 'own' }, { name: 'apple-notes', category: 'apple', source: 'own' }]);
   // own then shared; a shared skill the bot also has is shadowed (the own one wins in Hermes)
   assert.deepEqual(M.parseSkills('__MCB_SRC=own\n./mcb/probe\n__MCB_SRC=shared\n./mcb/probe\n./github\n'),
     [{ name: 'probe', category: 'mcb', source: 'own' }, { name: 'probe', category: 'mcb', source: 'shared', shadowed: true }, { name: 'github', category: '', source: 'shared' }]);
+});
+
+test('token usage: a turn maps to its split; the summary counts the primary model over the window, today apart', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, output_tokens: 5, cache_read_tokens: 50, cache_write_tokens: 7 }),
+    { model: 'MiniMax-M3', input: 100, output: 5, cacheRead: 50, cacheWrite: 7, total: 162 });
+  assert.equal(M.usageOfTurn(null), null);
+  const u = (at, model, input) => ({ at, usage: { model, input, output: 0, cacheRead: 0, cacheWrite: 0, total: input } });
+  const turns = [u('2026-12-06T10:00:00Z', 'MiniMax-M3', 10), u('2026-12-06T11:00:00Z', 'MiniMax-M3', 10),
+    u('2026-12-05T10:00:00Z', 'MiniMax-M3', 30), u('2026-12-06T10:30:00Z', 'fallback-model', 999), u('2026-11-01T10:00:00Z', 'MiniMax-M3', 500)];
+  assert.deepEqual(M.usageSummary(turns, { model: 'MiniMax-M3', days: 14, now }),
+    { totalTokens: 50, todayTokens: 20, todayInput: 20, todayOutput: 0, todayCacheRead: 0, todayCacheWrite: 0, todayFresh: true, windowDays: 14 });
+  assert.equal(M.usageSummary(turns, { model: 'nothing-ran-on-it', days: 14, now }), null);
+  assert.equal(M.usageSummary([], { model: 'MiniMax-M3' }), null);
 });
 
 test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
@@ -179,4 +193,12 @@ test('attachments: only `@<uploads dir>/<upload name>` tokens are copied; the up
   assert.throws(() => M.uploadCommand('../x', '1765000000000-a1b2c3.png'), /bot id/);
   assert.equal(M.uploadedPath('noise\n__MCB_UP=/home/h/hermes/work/ops/uploads/x.png\n'), '/home/h/hermes/work/ops/uploads/x.png');
   assert.equal(M.uploadedPath(''), null);
+});
+
+test('bot colour: an offered colour is kept, anything else is refused; a bot without one gets a stable colour from its id', () => {
+  assert.deepEqual(M.settingsPatch({ color: M.BOT_COLORS[3] }), { ok: true, patch: { color: M.BOT_COLORS[3] } });
+  assert.equal(M.settingsPatch({ color: 'red;}' }).ok, false);
+  assert.equal(M.colorOf({ id: 'ops', color: M.BOT_COLORS[2] }), M.BOT_COLORS[2]);
+  assert.equal(M.colorOf({ id: 'ops', color: '#000' }), M.colorOf({ id: 'ops' }));
+  assert.ok(M.BOT_COLORS.includes(M.colorOf({ id: 'ops' })));
 });

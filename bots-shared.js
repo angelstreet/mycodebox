@@ -10,6 +10,7 @@
 // writes the merge into each profile's config.yaml and SOUL.md (profileApply). Connectors are read-only by construction:
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
+import { createHash } from 'node:crypto';
 import { TOOLSETS, PROFILE_PREFIX, ID_RE } from './bots-model.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
@@ -29,6 +30,7 @@ export const KINDS = ['fs', 'gh', 'http'];
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const ROOT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const PATH_RE = /^~\/hermes\/[A-Za-z0-9._/-]{1,200}$/;
+export const AUTH_ENV_RE = /^MCB_RO_[A-Z0-9_]{1,40}$/;   // only these names can be sent: no other secret on the VM leaves it
 const BASE_RE = /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._/-]*)?$/;
 const ALLOW_RE = /^\/[A-Za-z0-9._/-]{0,200}\*?$/;
 const PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -94,7 +96,18 @@ export function validateConnector(c, at = 'connector') {
   if (c.kind === 'gh' && c.repo !== '{repo}' && !REPO_RE.test(c.repo || '')) e.push(`${at}.repo: "{repo}" or owner/name`);
   if (c.kind === 'http') {
     if (!BASE_RE.test(c.base || '')) e.push(`${at}.base: an http(s) URL`);
-    if (!Array.isArray(c.allow) || !c.allow.length || c.allow.length > 30 || c.allow.some((p) => !ALLOW_RE.test(p) || p.includes('..'))) e.push(`${at}.allow: 1 to 30 paths like /api/health or /api/leases*`);
+    const paths = (l, min) => Array.isArray(l) && l.length >= min && l.length <= 30 && l.every((p) => typeof p === 'string' && ALLOW_RE.test(p) && !p.includes('..'));
+    if (!paths(c.allow, c.auth ? 0 : 1)) e.push(`${at}.allow: 1 to 30 paths like /api/health or /api/leases*`);
+    if (c.auth !== undefined) {
+      // a read token: only its env NAME is stored here; the value stays in the profile's .env on the VM
+      const a = c.auth || {};
+      if (!AUTH_ENV_RE.test(a.env || '')) e.push(`${at}.auth.env: an env var name MCB_RO_<NAME> (the token stays on the VM)`);
+      if (a.header !== undefined && (!/^[A-Za-z][A-Za-z0-9-]{0,40}$/.test(a.header) || ['host', 'cookie', 'content-length'].includes(a.header.toLowerCase()))) e.push(`${at}.auth.header: a header name`);
+      if (a.scheme !== undefined && !/^[A-Za-z]{1,20}$/.test(a.scheme)) e.push(`${at}.auth.scheme: a word such as Bearer`);
+      if (!paths(a.allow, 1)) e.push(`${at}.auth.allow: 1 to 30 paths read with the token`);
+      const extra = Object.keys(a).filter((k) => !['env', 'header', 'scheme', 'allow'].includes(k));
+      if (extra.length) e.push(`${at}.auth: unknown ${extra.join(', ')} (never put a token here)`);
+    }
   }
   return e;
 }
@@ -194,7 +207,16 @@ export function mcpEntry(c, bot = {}) {
   let args;
   if (c.kind === 'fs') args = ['fs', ...c.roots.flatMap((r) => ['--root', `${r.name}=${fill(r.path)}`]), ...(c.git ? ['--git'] : [])];
   else if (c.kind === 'gh') args = ['gh', '--repo', fill(c.repo)];
-  else args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];
+  else {
+    args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];
+    if (c.auth) {
+      args.push('--auth-env', c.auth.env, ...c.auth.allow.flatMap((p) => ['--auth-allow', p]));
+      if (c.auth.header) args.push('--auth-header', c.auth.header);
+      if (c.auth.scheme) args.push('--auth-scheme', c.auth.scheme);
+      // Hermes fills ${VAR} from the profile's .env when it starts the server; unset, the literal stays and the script refuses
+      return { command: 'python3', args: [MCP_SCRIPT, ...args], env: { [c.auth.env]: `\${${c.auth.env}}` }, timeout: 60, connect_timeout: 20 };
+    }
+  }
   return { command: 'python3', args: [MCP_SCRIPT, ...args], timeout: 60, connect_timeout: 20 };
 }
 
@@ -208,8 +230,44 @@ export function modelChain(shared, bot = {}) {
 
 export function soulOf(shared, bot = {}) {
   const own = String(bot.soulOwn || '').trim();
+  if (bot.soulFull) return `${own}\n`;   // edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
   return `${String(shared.soul || '').trim()}${own ? `\n\n## This bot\n\n${own}` : ''}\n`;
 }
+
+const sha = (t) => createHash('sha1').update(String(t)).digest('hex');
+// Two-way sync of one field between a bot record (own) and its Hermes profile (theirs), against base = what mycodebox last
+// wrote into the profile. Hermes changed it and mycodebox did not: Hermes wins; both changed: the newer edit wins; no base
+// (a profile written before this rule): mycodebox wins as before. -> {value, source: 'own'|'hermes'}
+export function mergeField({ base, own, theirs, ownAt = 0, theirsAt = 0 }) {
+  if (base === undefined || theirs === undefined || theirs === base || theirs === own) return { value: own, source: 'own' };
+  if (own === base) return { value: theirs, source: 'hermes' };
+  return theirsAt > ownAt ? { value: theirs, source: 'hermes' } : { value: own, source: 'own' };
+}
+
+// A bot + what the profile holds now ({model, soul, modelAt, soulAt}, times in ms) -> {bot, pulled:[...]}: the bot record with
+// the Hermes-side edits taken in (model, personality). `applied` is the baseline: what the last push wrote.
+export function reconcileBot(shared, bot, cur) {
+  const ap = bot.applied || {};
+  const at = bot.ownAt || {};
+  const next = { ...bot };
+  const pulled = [];
+  const m = mergeField({ base: ap.model, own: modelChain(shared, bot).main.model, theirs: cur?.model || undefined, ownAt: at.model, theirsAt: cur?.modelAt });
+  if (m.source === 'hermes') {
+    if (m.value === shared.models?.main?.model) delete next.model; else next.model = m.value;
+    pulled.push('model');
+  }
+  const s = mergeField({ base: ap.soul, own: sha(soulOf(shared, bot)), theirs: typeof cur?.soul === 'string' ? sha(cur.soul) : undefined, ownAt: at.soul, theirsAt: cur?.soulAt });
+  if (s.source === 'hermes') {
+    const text = cur.soul.trim(), base = String(shared.soul || '').trim();
+    if (base && text.startsWith(base)) { next.soulOwn = text.slice(base.length).replace(/^\s*## This bot\s*/, '').trim(); delete next.soulFull; }
+    else { next.soulOwn = text; next.soulFull = true; }
+    pulled.push('personality');
+  }
+  return { bot: next, pulled };
+}
+
+// What the profile holds after a push of this bot: the baseline for the next merge.
+export const appliedOf = (shared, bot) => ({ model: modelChain(shared, bot).main.model, soul: sha(soulOf(shared, bot)) });   // soul as a hash: bots.json stays small
 
 // -> the toolsets passed with -t on each turn: the effective built-in toolsets plus `mcp-<id>` for every connector on.
 export function effectiveToolsets(shared, bot = {}) {
@@ -222,9 +280,11 @@ export function profileApply(shared, bot) {
   if (!ID_RE.test(bot?.id || '')) throw new Error('invalid bot id');
   const chain = modelChain(shared, bot);
   const servers = {};
-  for (const c of connectorView(shared, bot)) if (c.on) servers[c.id] = mcpEntry(c, bot);
+  const checkEnv = [];
+  for (const c of connectorView(shared, bot)) if (c.on) { servers[c.id] = mcpEntry(c, bot); if (c.auth) checkEnv.push(c.auth.env); }
   return {
     profile: `${PROFILE_PREFIX}${bot.id}`,
+    checkEnv,   // the host answers which of these names are set (never a value)
     set: {
       'skills.external_dirs': [shared.skillsDir || SHARED_SKILLS],
       mcp_servers: servers,

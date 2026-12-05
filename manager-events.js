@@ -181,6 +181,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     rec.body = typeof event.body === 'string' ? event.body.slice(0, 300) : '';
     rec.url = typeof event.url === 'string' ? event.url : '/';
     rec.priority = typeof event.priority === 'string' ? event.priority : 'default';
+    if (event.ownerAsk === true && /(^|:)needs-manager$/.test(cls.kind)) rec.ownerAsk = true;   // a question put to the owner, sent on as technical: no judge answers it (manager-rules.js owner-ask)
     if (event.turn && typeof event.turn === 'object') rec.turn = event.turn;   // the stopped turn: { elapsedMs, tokens, status, info, line, source }
     // which stop this request belongs to (turnOf: the session's last finished turn, else the last send to it). A re-send of one stop keeps it;
     // an answer or new work ends in a new turn, so the same words are then a new request for this dedupe and the wake filter's (2026-11-29: 8 never woke).

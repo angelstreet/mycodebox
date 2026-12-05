@@ -107,3 +107,48 @@ test('shared patch: only known keys, toolsets in canonical order, invalid refuse
   assert.equal(S.sharedPatch(s, { toolsets: ['todo', 'nope'] }).ok, false);
   assert.equal(S.sharedPatch(s, { models: { main: { provider: 'minimax', model: 'bad model!' }, fallbacks: [] } }).ok, false);
 });
+
+test('a read token: only an MCB_RO_* env NAME is stored; the entry asks Hermes to fill it; the host is asked if it is set', () => {
+  const ok = { id: 'vptapi', label: 'VPT', kind: 'http', base: 'https://vpt.example', allow: ['/server/health'], auth: { env: 'MCB_RO_VPT', scheme: 'Bearer', allow: ['/server/devices*'] } };
+  assert.deepEqual(S.validateConnector(ok), []);
+  const bad = (auth) => S.validateConnector({ ...ok, auth }).join();
+  assert.match(bad({ ...ok.auth, env: 'MINIMAX_API_KEY' }), /MCB_RO_/);           // no other secret on the VM can be sent
+  assert.match(bad({ ...ok.auth, token: 'abc' }), /never put a token here/);
+  assert.match(bad({ ...ok.auth, header: 'Cookie' }), /header/);
+  assert.match(bad({ ...ok.auth, allow: [] }), /auth.allow/);
+  assert.deepEqual(S.validateConnector({ ...ok, allow: [] }), []);                 // token-only paths are fine
+  const e = S.mcpEntry(ok, {});
+  assert.deepEqual(e.args.slice(1), ['http', '--base', 'https://vpt.example', '--allow', '/server/health', '--auth-env', 'MCB_RO_VPT', '--auth-allow', '/server/devices*', '--auth-scheme', 'Bearer']);
+  assert.deepEqual(e.env, { MCB_RO_VPT: '${MCB_RO_VPT}' });
+  const s = S.defaultShared();
+  const a = S.profileApply(s, { ...repoBot(), connectors: [ok] });
+  assert.deepEqual(a.checkEnv, ['MCB_RO_VPT']);
+  assert.deepEqual(S.profileApply(s, repoBot()).checkEnv, []);
+});
+
+import { mergeField, reconcileBot, appliedOf, soulOf } from '../bots-shared.js';
+test('mergeField: Hermes wins when only it changed; both changed = the newer; no baseline = mycodebox', () => {
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: 'b' }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'a' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 5, theirsAt: 9 }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 9, theirsAt: 5 }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: undefined, own: 'c', theirs: 'b' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: undefined }), { value: 'a', source: 'own' });
+});
+test('reconcileBot: a Hermes edit of the model and the personality is taken in; the startup push never overwrites it', async () => {
+  const shared = { soul: 'Base rules.', models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, toolsets: [], connectors: [] };
+  const bot = { id: 'ops', soulOwn: 'Short.' };
+  const applied = appliedOf(shared, bot);
+  assert.equal(applied.soul.length, 40);
+  const sh1 = (await import('node:crypto')).createHash('sha1').update('Base rules.\n\n## This bot\n\nShort.\n').digest('hex'); assert.equal(applied.soul, sh1);
+  const TEXT = 'Base rules.\n\n## This bot\n\nShort.\n';
+  const b = { ...bot, applied };
+  assert.deepEqual(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: TEXT }).pulled, []);
+  const r = reconcileBot(shared, b, { model: 'MiniMax-M2', soul: 'Base rules.\n\n## This bot\n\nVery short.\n', modelAt: 1, soulAt: 1 });
+  assert.deepEqual(r.pulled, ['model', 'personality']);
+  assert.equal(r.bot.model, 'MiniMax-M2'); assert.equal(r.bot.soulOwn, 'Very short.'); assert.ok(!r.bot.soulFull);
+  assert.equal(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: 'Whole new text', soulAt: 1 }).bot.soulFull, true);
+  assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), 'Whole\n');
+  // back to the shared main model drops the own model
+  assert.ok(!('model' in reconcileBot(shared, { ...b, model: 'MiniMax-M2', applied: { ...applied, model: 'MiniMax-M2' } }, { model: 'MiniMax-M3', soul: TEXT }).bot));
+});

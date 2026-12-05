@@ -4,11 +4,17 @@
 // No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
 import { copyText } from './copy-prompt.js';
+import { fmtTok } from './usage.js';
+import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
 export const groupOf = (b) => (b.type === 'hermes' ? 'hermes' : b.type === 'native' ? 'native' : 'linked');
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+// The Hermes web dashboard (TASK-280): the same host the page is on, https on the Serve port; a bot is its profile `mcb-<id>`.
+export const HERMES_PORT = 9119;
+export const hermesUrl = (loc, path = '', profile = '') =>
+  `https://${loc.hostname}:${HERMES_PORT}/${path}${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`;
 export const modelLabel = (models, id) => (models || []).find((m) => m.id === id)?.label || id || '';
 export const totalUnread = (bots) => (bots || []).reduce((n, b) => n + (b.disabled ? 0 : b.unread || 0), 0);
 
@@ -43,8 +49,9 @@ export function chatHeadHtml(b, models, { asCard = false } = {}) {
 }
 
 export function threadsHtml(threads, cur) {
-  return (threads || []).map((t) => `<button class="bt-th${t.id === cur ? ' on' : ''}" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button>`).join('')
-    + `<button class="bt-th${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
+  // a thread's chip carries its tokens on the bot's primary model over the usage window, like a session row's chip (owner 2026-12-06)
+  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button>${t.usage ? `<span class="bt-th-tok" title="${esc(`${t.usage.totalTokens.toLocaleString('en-US')} tokens in the last ${t.usage.windowDays} days`)}">${fmtTok(t.usage.totalTokens)}</span>` : ''}<button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">${icon('pencil', 12)}</button></span>`).join('')
+    + `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
 }
 
 // The stats row VPT's AI chat shows under each answer (owner 2026-12-06): one time chip, the tokens in / out, the cached
@@ -63,13 +70,13 @@ const ICON = {
   copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
 };
 export function statsHtml(m) {
-  const s = m.stats || {}, parts = [], secs = fmtSecs(m.ms);
+  const u = m.usage || {}, parts = [], secs = fmtSecs(m.ms);
   if (secs) parts.push(`<span class="bt-s" title="Processing time: from your message to the reply, tool calls included">${ICON.clock}${secs}</span>`);
-  if (Number.isFinite(s.in) || Number.isFinite(s.out)) {
-    const inp = Number.isFinite(s.in) ? fmtCount(s.in) : '?', out = Number.isFinite(s.out) ? fmtCount(s.out) : '?';
-    parts.push(`<span class="bt-s" title="Input: ${inp} new tokens (billed) / Output: ${out} tokens (generated)">${ICON.tok}↓${inp} ↑${out}</span>`);
+  const inp = Number(u.input) || 0, out = Number(u.output) || 0;
+  if (inp > 0 || out > 0) {
+    parts.push(`<span class="bt-s" title="Input: ${fmtCount(inp)} new tokens (billed) / Output: ${fmtCount(out)} tokens (generated)">${ICON.tok}↓${fmtCount(inp)} ↑${fmtCount(out)}</span>`);
   }
-  if (Number.isFinite(s.cacheRead) && s.cacheRead > 0) parts.push(`<span class="bt-s" title="${fmtCount(s.cacheRead)} tokens served from the prompt cache instead of being re-sent or rebilled as input">${ICON.cache}${fmtCount(s.cacheRead)} cached</span>`);
+  if (Number(u.cacheRead) > 0) parts.push(`<span class="bt-s" title="${fmtCount(u.cacheRead)} tokens served from the prompt cache instead of being re-sent or rebilled as input">${ICON.cache}${fmtCount(u.cacheRead)} cached</span>`);
   return `<div class="bt-stats">${parts.join('')}<button class="bt-copy" data-copy-msg="${esc(m.id || '')}" title="Copy the reply" aria-label="Copy the reply">${ICON.copy}</button></div>`;
 }
 
@@ -100,10 +107,19 @@ export function toolsHtml(rows) {
 
 const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
 // rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
+// A read token lives only on the VM (the profile's .env); the panel says whether the last sync found its name set.
+export function authLine(c) {
+  if (!c.auth) return '';
+  const open = (c.allow || []).join(', ') || 'nothing';
+  const paths = (c.auth.allow || []).join(', ');
+  if (c.authSet === true) return `<span class="bt-dim bt-cnote">Token ${esc(c.auth.env)} is on the VM: ${esc(paths)} read with it.</span>`;
+  const why = c.authSet === false ? 'is not set on the VM' : 'not checked yet (save or sync)';
+  return `<span class="bt-cnote bt-warn">${esc(c.auth.env)} ${why}: only ${esc(open)} for now; ${esc(paths)} need it.</span>`;
+}
 export function connectorsHtml(rows) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
   return `<p class="bt-note">Connectors are read-only (files, GitHub, API reads); a bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}</span>`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
       + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }
@@ -133,12 +149,18 @@ export function memoryHtml(mem) {
 }
 
 // soul: {soul, shared, own} from GET /soul (null while loading); chain: .models of /effective ({main, source, fallbacks}).
-export function settingsHtml(b, models, soul, chain = null) {
+// The colour picker (owner 2026-12-06): one swatch per offered colour; the bot's colour marks its icon and its reply bubbles.
+export function colorsHtml(colors, cur) {
+  if (!colors?.length) return '';
+  return `<div class="bt-f"><label>Colour</label><div class="bt-colors">${colors.map((c) => `<label class="bt-cs" style="--c:${esc(c)}" title="${esc(c)}"><input type="radio" name="color" value="${esc(c)}" ${c === cur ? 'checked' : ''} aria-label="Colour ${esc(c)}"><span></span></label>`).join('')}</div></div>`;
+}
+export function settingsHtml(b, models, soul, chain = null, colors = null) {
   const fb = (chain?.fallbacks || []).map((f) => `${esc(modelLabel(models, f.model))}${f.enabled ? '' : ` <span class="bt-dim">(off${f.note ? `: ${esc(f.note)}` : ''})</span>`}`).join(' · ');
   return `<form class="bt-settings" data-settings>
     <div class="bt-f"><label>Name</label><input name="label" maxlength="60" value="${esc(b.label)}"></div>
     <div class="bt-f"><label>Project</label><input name="project" maxlength="60" value="${esc(b.project || '')}" placeholder="none"></div>
     <div class="bt-f"><label>Model ${chain ? srcTag(chain.source) : ''}</label><select name="model">${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === b.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+    ${colorsHtml(colors, b.color)}
     ${chain ? `<div class="bt-dim bt-chain">Fallbacks ${srcTag('shared')} ${fb || 'none'}</div>` : ''}
     <button class="bt-btn">Save</button></form>
     <form class="bt-settings" data-soul>
@@ -148,6 +170,21 @@ export function settingsHtml(b, models, soul, chain = null) {
     <div class="bt-dim">Hermes profile <code>${esc(b.profile)}</code> · ${SHARED_LINK}</div>
     <button class="bt-danger" data-delete>Delete bot</button>`;
 }
+
+// One fallback row of the shared chain: the model picker, the on switch and a remove button. A model already in the
+// chain but not in the catalog (Sonnet, say) stays selectable, so turning its slot off and on never loses it.
+export function fallbackRowHtml(fb, models, { num = 1 } = {}) {
+  const list = models || [];
+  const opts = [...list, ...(fb?.model && !list.some((m) => m.id === fb.model) ? [{ id: fb.model, label: fb.model }] : [])]
+    .map((m) => `<option value="${esc(m.id)}" ${m.id === fb?.model ? 'selected' : ''}>${esc(m.label || m.id)}</option>`).join('');
+  return `<div class="bt-sw bt-fbrow" data-fb-row data-fb-orig="${esc(fb?.model || '')}"${fb?.note ? ` data-fb-note="${esc(fb.note)}"` : ''}>
+    <span class="bt-fbnum">${num}</span>
+    <select data-fb-model aria-label="Fallback ${num} model">${opts}</select>
+    <span class="bt-sw-r"><label class="bt-fb-on"><input type="checkbox" data-fb-on ${fb?.enabled !== false ? 'checked' : ''}> on</label>
+    <button type="button" class="bt-ico" data-fb-del aria-label="Remove fallback ${num}" title="Remove">×</button></span>
+    ${fb?.note ? `<span class="bt-dim bt-cnote bt-fbnote">${esc(fb.note)}</span>` : ''}</div>`;
+}
+export const fallbackRowsHtml = (fallbacks, models) => (fallbacks || []).map((f, i) => fallbackRowHtml(f, models, { num: i + 1 })).join('');
 
 // ---- the Shared row: one setup every bot uses (GET /api/bots/shared) ----
 export const SHARED_TABS = [['settings', 'Personality'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
@@ -168,7 +205,8 @@ export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } =
       <button class="bt-btn">Save personality</button></form>
       <form class="bt-settings" data-shared-models>
       <div class="bt-f"><label>Main model</label><select name="main">${opt(sh.models.main.model)}</select></div>
-      <div class="bt-f"><label>Fallbacks, in order</label>${sh.models.fallbacks.map((f, i) => `<label class="bt-sw"><span>${esc(modelLabel(d.models, f.model))} <span class="bt-dim">${esc(f.provider)}</span>${f.note ? `<span class="bt-dim bt-cnote">${esc(f.note)}</span>` : ''}</span><input type="checkbox" data-fb="${i}" ${f.enabled !== false ? 'checked' : ''}></label>`).join('')}</div>
+      <div class="bt-f"><label>Fallbacks, in order (at most 5)</label><div data-fb-rows>${fallbackRowsHtml(sh.models.fallbacks, d.models)}</div>
+      <button type="button" class="bt-ghost" data-fb-add ${sh.models.fallbacks.length >= 5 ? 'disabled' : ''}>+ Add a fallback</button></div>
       <button class="bt-btn">Save models</button></form>
       <p class="bt-note">A bot's own model replaces the main one; the fallbacks are the same for every bot.</p>`;
   } else if (tab === 'tools') {
@@ -209,7 +247,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false };
+    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -240,8 +278,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     v.shSig = '';
     const b = bot();
     root.classList.toggle('has-bot', !!b);
+    if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
     $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
-    $('[data-threads]').innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    const thBox = $('[data-threads]');
+    const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
@@ -260,10 +301,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
     $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
+      + `<a class="bt-pt bt-hermes" target="_blank" rel="noopener" href="${esc(hermesUrl(location, v.tab === 'skills' ? 'skills' : 'profiles', b.profile))}" title="Edit this bot's own skills and profile in the Hermes dashboard">Edit in Hermes ↗</a>`
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
-    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
+    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
       : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
   }
   const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
@@ -271,7 +313,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function loadBots() {
     const j = await api('/api/bots');
     const prev = v.bots;
-    v.bots = j.bots; v.models = j.models; v.toolsets = j.toolsets;
+    v.bots = j.bots; v.models = j.models; v.colors = j.colors || null; v.toolsets = j.toolsets;
     onBots(v.bots);
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
@@ -321,15 +363,63 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
   }
 
+  // Rename in place: the pencil turns the chip into an input; Enter saves, Escape or an empty name keeps the old title.
+  function startThreadRename(id) {
+    const th = v.threads.find((x) => x.id === id);
+    const wrap = th && root.querySelector(`[data-thwrap="${CSS.escape(id)}"]`);
+    if (!wrap) return;
+    wrap.innerHTML = `<input class="bt-th-in" maxlength="80" value="${esc(th.title)}" aria-label="Thread name">`;
+    const inp = wrap.querySelector('input');
+    let done = false;
+    v.renaming = true;
+    const finish = async (save) => {
+      if (done) return; done = true;
+      const title = inp.value.trim();
+      if (save && title && title !== th.title) {
+        try {
+          const j = await api(`/api/bots/${v.sel}/thread`, { method: 'POST', body: { thread: id, title } });
+          v.threads = v.threads.map((x) => (x.id === id ? { ...x, title: j.thread.title } : x));
+          toast('thread renamed', 1500);
+        } catch (er) { toast(er.message, 4000); }
+      }
+      v.renaming = false;
+      paint();
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    inp.focus(); inp.select();
+  }
+
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
+    // the shared fallback chain: add a row, remove one, keep the numbers and the 5-row cap right (values are read on Save)
+    if (isShared() && ('fbAdd' in t.dataset || 'fbDel' in t.dataset)) {
+      const box = t.closest('[data-shared-models]'); if (!box) return;
+      const rows = () => [...box.querySelectorAll('[data-fb-row]')];
+      if ('fbAdd' in t.dataset) {
+        if (rows().length >= 5) return toast('at most 5 fallbacks', 2500);
+        const first = (v.models || [])[0] || { id: 'MiniMax-M3' };
+        box.querySelector('[data-fb-rows]').insertAdjacentHTML('beforeend', fallbackRowHtml({ model: first.id, enabled: true }, v.models, { num: rows().length + 1 }));
+      } else t.closest('[data-fb-row]')?.remove();
+      const left = rows();
+      left.forEach((r, i) => {
+        r.querySelector('.bt-fbnum').textContent = i + 1;
+        r.querySelector('[data-fb-model]')?.setAttribute('aria-label', `Fallback ${i + 1} model`);
+        r.querySelector('[data-fb-del]')?.setAttribute('aria-label', `Remove fallback ${i + 1}`);
+      });
+      const add = box.querySelector('[data-fb-add]'); if (add) add.disabled = left.length >= 5;
+      return;
+    }
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
     if ('back' in t.dataset && asCard) return handle.close();
@@ -337,6 +427,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
+    if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
     if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
     if (t.dataset.copyMsg !== undefined) {
       const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
@@ -400,8 +491,16 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       if ('sharedSoul' in f.dataset) return putShared({ soul: f.soul.value });
       if ('sharedModels' in f.dataset) {
         const m = (v.models || []).find((x) => x.id === f.main.value);
-        return putShared({ models: { main: { provider: m?.provider || sh.models.main.provider, model: f.main.value },
-          fallbacks: sh.models.fallbacks.map((fb, i) => ({ ...fb, enabled: !!f.querySelector(`[data-fb="${i}"]`)?.checked })) } });
+        const fallbacks = [...f.querySelectorAll('[data-fb-row]')].map((r) => {
+          const model = r.querySelector('[data-fb-model]')?.value || '';
+          const same = model === r.dataset.fbOrig;
+          const orig = (sh.models.fallbacks || []).find((x) => x.model === r.dataset.fbOrig) || {};
+          const cat = (v.models || []).find((x) => x.id === model);
+          const fb = { provider: cat?.provider || (same ? orig.provider : null) || sh.models.main.provider || 'minimax', model, enabled: !!r.querySelector('[data-fb-on]')?.checked };
+          if (r.dataset.fbNote && same) fb.note = r.dataset.fbNote;   // the note belongs to that model's slot
+          return fb;
+        });
+        return putShared({ models: { main: { provider: m?.provider || sh.models.main.provider, model: f.main.value }, fallbacks } });
       }
       if ('sharedConn' in f.dataset) {
         let list; try { list = JSON.parse(f.json.value); } catch (er) { return toast(`not valid JSON: ${er.message}`, 5000); }
@@ -410,7 +509,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if ('settings' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value, ...(f.color?.value ? { color: f.color.value } : {}) } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
       catch (er) { toast(er.message, 4000); }
       return;
     }

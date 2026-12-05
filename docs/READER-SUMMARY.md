@@ -317,7 +317,7 @@ length, and only the manager's questions had a wording gate, with no "if you do 
   the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits. Approvals not yet passed to
   their Mac session are rewritten the same way (also once the session is gone); that line then names the rows it covers, and each approved row
   says its own: yes keeps it, no drops it, no answer leaves it approved (the owner's own approval has nothing to answer).
-- **Manager lines**: a card's reason and its tooltip start with "Not for you (manager)" / "for the manager, not for you".
+- **Manager lines**: a card's reason and its tooltip start with "Not for you (AI review)" / "for the AI reviewer, not for you" (was "manager" until 2026-12-06: no manager runs).
 
 ## 9. How the numbers in section 2 were made
 

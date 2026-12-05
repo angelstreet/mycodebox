@@ -2625,11 +2625,11 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 
 | Route | What |
 |---|---|
-| `GET /api/bots` / `POST /api/bots {label, project?}` | list (status, unread, models, toolsets) / create: `hermes profile create mcb-<id> --clone --no-alias`, its bundled skills removed, the record in `<state>/bots.json`, then a sync (below); `shared` is a reserved id |
+| `GET /api/bots` / `POST /api/bots {label, project?}` | list (status, unread, models, toolsets, each bot's `usage` = its primary model's token chip) / create: `hermes profile create mcb-<id> --clone --no-alias`, its bundled skills removed, the record in `<state>/bots.json`, then a sync (below); `shared` is a reserved id |
 | `DELETE /api/bots/:id {confirm: id}` | `hermes profile delete -y mcb-<id>`, the work folder, and the bot's threads here |
 | `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` (stored as own switches `toolsetsOn`/`toolsetsOff`), `connectors` (own), `connectorsOff`, `repo {github, clone}`; an unknown toolset is 422; then a sync |
 | `GET /api/bots/:id/effective`, `POST /api/bots/:id/sync` | the merged view (tools, connectors, model chain, each row `shared`/`own`/`blocked`) / write it into the profile again |
-| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=` | threads (newest first), messages of one; a bot reply carries `ms` (wall clock of the turn) and `stats {in, out, cacheRead}` from the Hermes `--usage-file` (null when Hermes wrote none), shown under the answer with a copy button |
+| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=`, `POST /api/bots/:id/thread {thread, title}` | threads (newest first, each with its `usage` token chip), messages of one, rename one (title only, at most 80 characters, no reorder); a bot reply carries `ms` (wall clock of the turn) and `usage {model, input, output, cacheRead, cacheWrite, total}` from the Hermes `--usage-file` (null when Hermes wrote none), shown under the answer with a copy button |
 | `POST /api/bots/:id/send {text, thread?}` | starts a turn and answers at once with the thread id; 409 `busy` while one runs; no `thread` = new thread |
 | `POST /api/bots/:id/seen` | unread to 0, a failure acknowledged |
 | `GET /api/bots/:id/memory`, `POST /api/bots/:id/memory/clear {confirm: id}` | `MEMORY.md` + `USER.md` of the profile (read-only) / empty both |
@@ -2656,6 +2656,24 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
   header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row, plus a `+ New bot` row.
 
+**Hermes web dashboard (TASK-280, 2026-12-06).** The More menu's `Hermes` opens `https://<location.hostname>:9119/` in a new tab;
+the bot panel's `Edit in Hermes` opens `/profiles?profile=mcb-<id>` (`/skills?profile=` on the Skills tab). Chain, all loopback:
+`hermes-dashboard.service` (user service on the Hermes host, `hermes dashboard --host 127.0.0.1 --port 9119`) ← ssh tunnel
+`hermes-tunnel.service` (codebox, `127.0.0.1:19119`, restart always) ← `hermes-proxy.service` (codebox, `scripts/hermes/host-proxy.js`,
+`127.0.0.1:19120`, rewrites Host/Origin to loopback because Hermes refuses any other Host and a declared public URL would switch on its
+password gate) ← `tailscale serve --bg --https=9119 http://127.0.0.1:19120` (tailnet only). The first start builds the web UI (~1 min).
+Personality, model, tools and connectors stay editable here: `mcb_profile_apply.py` rewrites `SOUL.md`, `model`, `mcp_servers`
+and `skills.external_dirs` on every sync, so an edit in Hermes would be lost. Hermes holds the bot's own skills and the profile list.
+
+**Two-way sync with Hermes (TASK-280, owner 2026-12-06).** A bot's model and personality can be edited here or in the Hermes
+dashboard. `bots.json` keeps `applied` (the model, and a hash of the personality, last written to the profile) and `ownAt` (when
+each was last saved here). Before a panel opens (`/effective`, `/soul`) and before every push, `readProfile` reads the profile back
+(`mcb_profile_apply.py` with `"read": true`) and `reconcileBot` (`bots-shared.js`, `mergeField`) decides per field: only Hermes
+changed it -> Hermes wins and `bots.json` takes it (a personality that starts with the shared base keeps the rest as the bot's own;
+any other text is stored whole with `soulFull`); only mycodebox changed it -> pushed; both changed -> the newer file/save time wins;
+no baseline yet -> mycodebox wins. So create, settings save, Shared save and any sync never overwrite a Hermes edit. Toolsets are
+not in the profile (`-t` is passed per turn), so there is nothing to read back. Tests: `bots-shared.test.js`, `bots-service.test.js`.
+
 **Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
 (pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when
 missing; invalid = 503), edited from the Shared row.
@@ -2672,6 +2690,11 @@ missing; invalid = 503), edited from the Shared row.
   under named roots inside `~/hermes`, optional `git log/show`; `gh`: issues, PRs, runs via `gh api` GET only; `http`: GET
   on allowlisted paths). A connector is reachable in a turn only as `-t mcp-<id>`; Hermes's tool bridge cannot reach the
   terminal. Any connector secret stays in the host env, never in this config or the browser.
+- **Read token (2026-12-06):** an `http` connector may add `auth {env, allow, header?, scheme?}`: the `auth.allow` paths
+  are read with header `<scheme> $MCB_RO_<NAME>`. Only the env NAME (`MCB_RO_*`, so no other secret on the host can be
+  sent) is stored; the value lives in the profile's `.env` on the host and Hermes passes it to the connector. Unset, those
+  paths answer "needs MCB_RO_<NAME> on the VM" and the panel says only the open paths work; a token request follows no
+  redirect. Each sync reports whether the name is set (never the value).
 - **Sync:** on every save (shared or own) `mcb_profile_apply.py` (Hermes's Python, ruamel) rewrites only
   `skills.external_dirs`, `mcp_servers`, `model`, `fallback_providers`, `agent.api_max_retries` in the profile's
   `config.yaml`, and `SOUL.md`, atomically; the answer lists each bot `ok` or its error.
@@ -4166,11 +4189,13 @@ success flags. Canonical rule text (the VirtualPyTest AGENTS.md, the `cbsession`
 | 1 | `done` | The goal is reached, you have the proof, nothing of yours is still running, **nothing is left and nothing is unverified** | A part is open, a bug of the task is filed and not fixed, an item is unverified, a worker or job of yours still runs, or it is "merged, not checked" | Nobody |
 | 2 | `running` | Work **of yours** is still going: your background job, a worker session you started. You will be woken and continue | Nothing is actually running | Nobody; the harness wakes you |
 | 3 | `waiting` | You depend on something **not yours** that ends by itself: a lane request, a deploy, a lease ticket, another session's work, a named time | You could work on something else meanwhile, or nothing will ever end it | Nobody; the harness wakes you |
-| 4 | `needs-manager` | You need a decision or an answer (technical, merge, deploy, lease, design) | You have a recommendation and the choice is reversible: decide | Manager |
+| 4 | `needs-manager` | You need a decision or an answer (technical, merge, deploy, lease, design) | You have a recommendation and the choice is reversible: decide | The AI review chain (below) |
 | 5 | `needs-starter` | Another agent session started you (the brief says which) and you need its answer: a question, a decision, your suggestion list | No session started you (the owner, the dashboard or the manager did) | The session that started you; gone: the next one up, the manager, else the owner |
 | 6 | `needs-owner` | Money, customers, deleting shared data, a credential only the owner holds, a physical action, or your yes / no on an improvement suggestion the session listed | Anything else, any session the manager started (it ends `needs-manager`) and any session another session started (it ends `needs-starter`) | Owner |
-| 7 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | Manager |
-| 8 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | Manager |
+| 7 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | The AI review chain (below) |
+| 8 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | The AI review chain (below) |
+
+**The AI review chain** (owner 2026-12-05 / 06): no AI manager runs. A `needs-manager`, `blocked` or `failed` stop is read by the rules engine; a judgement goes Sonnet -> Opus -> Fable, then one owner notice. A `done` whose closing review lists open items goes straight to Opus, once per closing text; only an Opus or Fable verdict accepts it. The card reads "AI review". A `needs-owner` question is never answered by a reviewer: the owner answers it in the chat ([MANAGER-RULES](MANAGER-RULES.md)). `leftovers` / `unverified` count as none when bare, `none (checked: ...)` or `none (<reason>)`, unless the reason admits a check not made or work left on a change that is not cosmetic.
 
 Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `needs-starter: <the question or decision for the session that started you>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
 
@@ -4191,7 +4216,7 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 - **How a Verification row is read** (`status-honesty.js` `verificationRow`, suggestion 13, 2026-12-03): the word after the row number is the verdict when a separator (`—` `–` `:` `-` `.` `**`) or the end follows it; else a label-first row `<n>. <label>: pass — <evidence>` takes the verdict after the label's colon (the label stays in the evidence); else a bare leading verdict word (`1. pass ok`). Before, `1. Failed opener writes are logged: pass.` read as fail and the label-first rows after it were not read at all.
 - **Why a session needs the manager** (dashboard): `manager.js` `stallOf` sends `stall.managerAsk` in the status frame (needs-manager only, cut to
   600 characters); `public/state.js` `managerReasonOf` shows it on the board row, in the sidebar dot's hover text and, since 2026-11-30, as a
-  line under the "needs manager" header of the grid and full card (2 lines, 4 in the full card; hover for the whole text).
+  line under the "AI review" header (was "needs manager" until 2026-12-06) of the grid and full card (2 lines, 4 in the full card; hover for the whole text).
 - **`failed`** (`stall.js`): case `needs_manager` with `failed: true` and `managerAsk: goal not achieved: ...`: a manager event and the manager
   LED, never a finished turn, never parked as one (`status-honesty.js` `failedOf` parses why / tried). The Mac Stop hook posts the text and the
   server parses it the same way. `scripts/manager-status-scan.sh` lists `failed` lines.

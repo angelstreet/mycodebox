@@ -259,7 +259,7 @@ state.fBots = false;
 const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
 function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function onBots(bots) {
-  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled]));
+  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.usage?.totalTokens, b.usage?.todayTokens]));
   const changed = sig(bots) !== sig(state.bots);
   state.bots = bots || [];
   state.botProjects = listBots().map((b) => b.project).filter(Boolean);
@@ -291,7 +291,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div></div><span class="bt-badge hidden"></span>
+  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
@@ -323,7 +323,9 @@ function paintBotRow(li, b) {
   const st = b.status || 'idle';
   li.querySelector('.dot').className = `dot ${st === 'working' ? 'working' : st === 'failed' ? 'waiting' : st === 'done' ? 'done' : 'idle'}`;
   li.querySelector('.name').textContent = b.label;
+  if (b.color) li.style.setProperty('--bot', b.color); else li.style.removeProperty('--bot');
   li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
+  paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
   badge.classList.toggle('hidden', !b.unread);
@@ -483,7 +485,8 @@ function stateText(name) {
 }
 
 // the states a card header says in words, with the same wording for both (owner 2026-11-30)
-const CARD_WORDS = { waiting: 'needs you', manager: 'needs manager', starter: 'needs starter' };
+// 'manager' reads 'AI review' (owner 2026-12-06): no manager runs; the rules engine, then Opus, Fable and only then the owner act on it
+const CARD_WORDS = { waiting: 'needs you', manager: 'AI review', starter: 'needs starter' };
 function stateBadgeHtml(name) {
   const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
@@ -2756,9 +2759,10 @@ function parkable(n) {
 }
 // The token chip of a session row: the session's tokens over the usage window ("12.3M"), the tooltip
 // naming today's split. No figure to show = the chip stays hidden (the session never burned a token).
-function syncTokenChip(el, n) {
+// `what` (optional) leads the tooltip, so a bot's chip names the model its tokens are counted for.
+function paintTokenChip(el, u, what = '') {
   if (!el) return;
-  const chip = sessionTokenChip((state.status[n] || {}).usage);
+  const chip = sessionTokenChip(u);
   el.dataset.level = chip?.level || '';
   const html = chip ? `<b>${chip.text}</b><span class="tk-u">tok</span>` : '';
   if (el.dataset.h !== html) {
@@ -2767,10 +2771,13 @@ function syncTokenChip(el, n) {
   }
   // the chip slot stays in the layout even when empty (no token usage yet): reserving its space keeps
   // the row's badges aligned instead of shifting when a figure appears later
-  const title = chip ? chip.title : '';
+  const title = chip ? (what ? `${what}\n${chip.title}` : chip.title) : '';
   // the framed tooltip (tip.js) took the title away while the pointer rests on the chip: keep its copy in step
   if (el.dataset.tip != null) el.dataset.tip = title;
   else if (el.title !== title) el.title = title;
+}
+function syncTokenChip(el, n) {
+  paintTokenChip(el, (state.status[n] || {}).usage);
 }
 function syncSide() {
   sidePanel?.sync();
@@ -3149,12 +3156,12 @@ function syncAsk(cell, n) {
   // A token ask has no answer popup (owner 2026-12-04): its chip opens the card, where the owner reads the ask and answers in the dock.
   ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (st.silent) return openCard(n); if (popupApi) popupApi.showFor(n); };
 }
-// Why the card reads "needs manager". The header already says who, so the line is the reason only; the whole text is in the tooltip.
+// Why the card reads "AI review". The header already says who, so the line is the reason only; the whole text is in the tooltip.
 function syncManagerWhy(el, n) {
   const why = ['manager', 'starter'].includes(listStateOf(n)) ? managerReasonOf(state.status[n]) : '';
   el.classList.toggle('hidden', !why);
   el.classList.toggle('starter', listStateOf(n) === 'starter');
-  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^for the manager, not for you: /, 'Not for you (manager): '); }
+  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^for the AI reviewer, not for you: /, 'Not for you (AI review): '); }
 }
 function prefillDock(n, text) {
   focusSession(n);
@@ -6891,6 +6898,7 @@ function openMapFile(project, path) {
     });
 }
 $('#mapBtn').onclick = openMap;
+$('#hermesBtn').onclick = () => { window.open(`https://${location.hostname}:9119/`, '_blank', 'noopener'); };   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
 
 // ----- Session log (⋮ menu): one session's stats, the owner's prompts, its STATUS lines and the manager's events in time order -----

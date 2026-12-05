@@ -27,13 +27,19 @@ test('list: Hermes and Linked groups, dot per status, unread badge, escaped labe
 test('done transitions, thread chips, messages, tools', () => {
   assert.deepEqual(V.newlyFinished([{ id: 'ops', status: 'working' }, { id: 'q', status: 'done' }], [{ id: 'ops', status: 'done' }, { id: 'q', status: 'done' }, { id: 'n', status: 'done' }]).map((b) => b.id), ['ops']);
   const th = V.threadsHtml([{ id: 'a', title: 'Disk' }, { id: 'b', title: 'Report' }], 'b');
-  assert.match(th, /bt-th" data-thread="a"/); assert.match(th, /bt-th on" data-thread="b"/); assert.match(th, /data-thread="">\+ New thread/);
-  assert.match(V.threadsHtml([], null), /bt-th on" data-thread="">\+ New thread/);
+  assert.match(th, /bt-th-t" data-thread="a"/); assert.match(th, /bt-th on" data-thwrap="b"/); assert.match(th, /bt-th-t" data-thread="b"/);
+  assert.match(th, /data-th-edit="a" aria-label="Rename thread Disk"[^>]*><svg class="ico"/); assert.match(th, /data-thread="">\+ New thread/);
+  assert.match(V.threadsHtml([], null), /bt-th bt-th-new on" data-thread="">\+ New thread/);
+  assert.match(V.threadsHtml([{ id: 'a', title: 'A <b>' }], 'a'), /Rename thread A &lt;b&gt;/);
+  // a thread's chip shows its tokens on the primary model (owner 2026-12-06), like a session row's chip
+  const thTok = V.threadsHtml([{ id: 'a', title: 'Disk', usage: { totalTokens: 1234567, windowDays: 14 } }], 'a');
+  assert.match(thTok, /bt-th-tok" title="1,234,567 tokens in the last 14 days">1.2M<\/span>/);
+  assert.doesNotMatch(V.threadsHtml([{ id: 'b', title: 'No tokens' }], null), /bt-th-tok/);
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
   assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /bt-stats/); assert.match(m, /2\.1s/); assert.match(m, /data-copy-msg="b1"/);
   assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
   // the stats row VPT's AI chat has: the turn's time, the tokens in / out, the cached part, the copy button
-  const stm = V.messagesHtml([{ id: 'b2', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z', ms: 9930, stats: { in: 10, out: 740, cacheRead: 14275 } }]);
+  const stm = V.messagesHtml([{ id: 'b2', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z', ms: 9930, usage: { input: 10, output: 740, cacheRead: 14275, cacheWrite: 0, total: 15025 } }]);
   assert.match(stm, /9\.9s/); assert.match(stm, /↓10 ↑740/); assert.match(stm, /14,275 cached/); assert.match(stm, /data-copy-msg="b2" title="Copy the reply"/);
   assert.doesNotMatch(V.messagesHtml([{ id: 'b3', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z' }]), /bt-s"|cached/);
   assert.equal(V.fmtSecs(9930), '9.9s'); assert.equal(V.fmtSecs(61000), '1m 01s'); assert.equal(V.fmtSecs(0), ''); assert.equal(V.fmtCount(14275), '14,275');
@@ -46,6 +52,11 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.skillsHtml([], { shared: true }), /hermes\/shared\/skills.*No skills in the shared folder/s);
   const cn = V.connectorsHtml([{ id: 'github', label: 'GitHub (read)', kind: 'gh', source: 'shared', on: false, off: 'bot' }, { id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: true },
     { id: 'langfuse', label: 'Langfuse', kind: 'http', source: 'shared', on: false, off: 'disabled', note: 'needs a key' }]);
+  const au = { id: 'vptapi', label: 'VPT', kind: 'http', source: 'own', on: true, allow: ['/server/health'], auth: { env: 'MCB_RO_VPT', allow: ['/server/devices*'] } };
+  assert.match(V.connectorsHtml([{ ...au, authSet: false }]), /bt-warn">MCB_RO_VPT is not set on the VM: only \/server\/health for now/);
+  assert.match(V.authLine({ ...au, authSet: null }), /not checked yet/);
+  assert.match(V.authLine({ ...au, authSet: true }), /Token MCB_RO_VPT is on the VM/);
+  assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
   assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*mcb-ops.*data-delete/s);
@@ -61,7 +72,16 @@ test('the Shared row editor: tabs, personality + model chain, tools with read-on
     toolsets: [{ id: 'todo', label: 'Todo' }, { id: 'terminal', label: 'Terminal', risky: true }], models: [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], blocked: ['terminal'] };
   assert.match(V.sharedHtml(null), /loading/);
   const p = V.sharedHtml(d);
-  assert.match(p, /data-stab="settings"/); assert.match(p, /data-shared-soul.*>Base<\/textarea>/s); assert.match(p, /data-fb="0" checked/); assert.match(p, /data-fb="1" >/);
+  assert.match(p, /data-stab="settings"/); assert.match(p, /data-shared-soul.*>Base<\/textarea>/s);
+  // the fallback chain: two editable rows, one per model, a model outside the catalog still selectable, the on switches,
+  // the note of the Sonnet slot, and the add button
+  assert.match(p, /data-fb-rows/); assert.match(p, /data-fb-model[^>]*>.*MiniMax-M3.1-Flash.*selected/s);
+  assert.match(p, /data-fb-orig="MiniMax-M3.1-Flash"[^>]*>.*data-fb-on checked/s);
+  assert.match(p, /data-fb-orig="claude-sonnet-5-5"[^>]*data-fb-note="owner".*data-fb-on >/s);
+  assert.match(p, /<option value="claude-sonnet-5-5" selected>claude-sonnet-5-5<\/option>/);
+  assert.match(p, /data-fb-add/);
+  assert.match(V.fallbackRowHtml({ model: 'X-1', enabled: false }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], { num: 2 }), /<span class="bt-fbnum">2<\/span>.*aria-label="Fallback 2 model".*MiniMax M3.*data-fb-on >.*Remove fallback 2/s);
+  assert.match(V.sharedHtml({ ...d, shared: { ...d.shared, models: { ...d.shared.models, fallbacks: [1, 2, 3, 4, 5].map((i) => ({ provider: 'minimax', model: `M-${i}`, enabled: true })) } } }), /data-fb-add disabled/);
   const t = V.sharedHtml(d, { tab: 'tools' });
   assert.match(t, /data-readonly checked/); assert.match(t, /data-stool="todo" checked/); assert.match(t, /blocked<.*data-stool="terminal"  disabled/s);
   const c = V.sharedHtml(d, { tab: 'connectors', sync: [{ id: 'codebox', ok: true }, { id: 'vpt', ok: false, error: 'missing' }] });
@@ -78,4 +98,19 @@ test('one bar (owner 2026-12-06): the card has no input of its own; a reply carr
   const src = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /data-send|bt-in\b|<textarea name="text"/);
   assert.match(src, /async send\(text\)/);
+});
+
+test('colour picker: one swatch per colour, the bot\'s own checked; Settings shows it', () => {
+  const h = V.colorsHtml(['#c08cf0', '#6aa8ff'], '#6aa8ff');
+  assert.equal((h.match(/type="radio" name="color"/g) || []).length, 2);
+  assert.match(h, /value="#6aa8ff" checked/);
+  assert.doesNotMatch(h, /value="#c08cf0" checked/);
+  assert.equal(V.colorsHtml(null, '#6aa8ff'), '');
+  assert.match(V.settingsHtml({ label: 'Ops', color: '#6aa8ff', profile: 'mcb-ops' }, [], null, null, ['#6aa8ff']), /name="color" value="#6aa8ff" checked/);
+});
+
+test('hermesUrl: built from the page host, the Serve port and the bot profile (no host in the repo)', () => {
+  assert.equal(V.hermesUrl({ hostname: 'box.example' }), 'https://box.example:9119/');
+  assert.equal(V.hermesUrl({ hostname: 'box.example' }, 'skills', 'mcb-ops'), 'https://box.example:9119/skills?profile=mcb-ops');
+  assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
 });

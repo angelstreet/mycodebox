@@ -2,7 +2,7 @@
 // One builder for the dashboard (server.js: new sessions and moves) and for scripts/cbsession (via scripts/unified-launch.js),
 // so a seat is launched the same way everywhere. Credentials never enter the command text: an API key or the MiniMax login
 // token is read by Claude Code's apiKeyHelper from a settings file (mode 0600) or by the child shell from a key file.
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +35,18 @@ export function credentialPresent(ref, opts = {}) {
   const r = String(ref || '');
   if (r.startsWith('mcode-login:')) return mcodeLoginPresent(r.slice('mcode-login:'.length), opts);
   return !!credentialFile(r, opts);
+}
+
+// A move onto a gateway seat keeps the conversation (owner 2026-12-06: Sonnet -> MiniMax opened an empty session).
+// Gateway launches unset CLAUDE_CONFIG_DIR, so Claude Code reads ~/.claude: resume only when the parked conversation's
+// transcript is there (a native account with its own config dir keeps its transcript elsewhere: start fresh as before).
+export function gatewayResumeArgs(sessionId, { home = homedir(), list = readdirSync, exists = existsSync } = {}) {
+  const id = String(sessionId || '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return '';
+  const root = join(home, '.claude', 'projects');
+  let dirs = [];
+  try { dirs = list(root); } catch { return ''; }
+  return dirs.some((d) => exists(join(root, d, `${id}.jsonl`))) ? ` --resume ${id}` : '';
 }
 
 // The launch command for one seat. `write` makes the per-session settings file; tests pass a fake.
