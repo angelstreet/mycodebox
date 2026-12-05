@@ -2672,6 +2672,11 @@ missing; invalid = 503), edited from the Shared row.
   under named roots inside `~/hermes`, optional `git log/show`; `gh`: issues, PRs, runs via `gh api` GET only; `http`: GET
   on allowlisted paths). A connector is reachable in a turn only as `-t mcp-<id>`; Hermes's tool bridge cannot reach the
   terminal. Any connector secret stays in the host env, never in this config or the browser.
+- **Read token (2026-12-06):** an `http` connector may add `auth {env, allow, header?, scheme?}`: the `auth.allow` paths
+  are read with header `<scheme> $MCB_RO_<NAME>`. Only the env NAME (`MCB_RO_*`, so no other secret on the host can be
+  sent) is stored; the value lives in the profile's `.env` on the host and Hermes passes it to the connector. Unset, those
+  paths answer "needs MCB_RO_<NAME> on the VM" and the panel says only the open paths work; a token request follows no
+  redirect. Each sync reports whether the name is set (never the value).
 - **Sync:** on every save (shared or own) `mcb_profile_apply.py` (Hermes's Python, ruamel) rewrites only
   `skills.external_dirs`, `mcp_servers`, `model`, `fallback_providers`, `agent.api_max_retries` in the profile's
   `config.yaml`, and `SOUL.md`, atomically; the answer lists each bot `ok` or its error.
