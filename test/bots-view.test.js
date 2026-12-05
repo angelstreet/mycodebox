@@ -102,3 +102,9 @@ test('colour picker: one swatch per colour, the bot\'s own checked; Settings sho
   assert.equal(V.colorsHtml(null, '#6aa8ff'), '');
   assert.match(V.settingsHtml({ label: 'Ops', color: '#6aa8ff', profile: 'mcb-ops' }, [], null, null, ['#6aa8ff']), /name="color" value="#6aa8ff" checked/);
 });
+
+test('hermesUrl: built from the page host, the Serve port and the bot profile (no host in the repo)', () => {
+  assert.equal(V.hermesUrl({ hostname: 'box.example' }), 'https://box.example:9119/');
+  assert.equal(V.hermesUrl({ hostname: 'box.example' }, 'skills', 'mcb-ops'), 'https://box.example:9119/skills?profile=mcb-ops');
+  assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
+});

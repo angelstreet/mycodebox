@@ -6897,6 +6897,7 @@ function openMapFile(project, path) {
     });
 }
 $('#mapBtn').onclick = openMap;
+$('#hermesBtn').onclick = () => { window.open(`https://${location.hostname}:9119/`, '_blank', 'noopener'); };   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
 
 // ----- Session log (⋮ menu): one session's stats, the owner's prompts, its STATUS lines and the manager's events in time order -----
