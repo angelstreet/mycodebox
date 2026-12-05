@@ -105,6 +105,25 @@ Today each new bot is a one-time copy (`--clone`) of the default Hermes profile,
   a shared tool or connector change reaches all bots, a per-bot change only that bot; unit tests for the merge; one live check
   on two `mcbtest*` profiles (deleted after); this doc, the explainer page and REFERENCE updated.
 
+## The first two bots (design, owner 2026-12-05)
+
+Page: `docs/explain/first-two-bots.html`. Both bots are read-only at first: they read, explain and draft; real changes go to a
+visible builder session. Built on Phase S (shared + own layers).
+
+- **Codebox bot** (`mcb-codebox`, project mycodebox) and **VPT bot** (`mcb-vpt`, project virtualpytest).
+- Models, both bots, through Hermes `fallback_providers`: main MiniMax M3; fallback 1 MiniMax M3.1 Flash (same key, own quota);
+  fallback 2 Anthropic Claude Sonnet 5.5 (needs an Anthropic key on the VM: owner yes).
+- Shared skills: codebase-inspection, systematic-debugging, requesting-code-review, github (read), grounded-citations, plain summary,
+  draft-a-task. Shared tools on: memory, skills, todo, session_search, read-only files in the bot's own clone; off: terminal, browser,
+  file writes. Shared docs: the owner's house rules. Shared connectors: GitHub (read), Langfuse (read own traces), mycodebox read API.
+  Shared harness: read-only, never merge/deploy/restart/delete, Langfuse per turn, time and cost cap per turn, changes become drafted tasks.
+- Codebox bot own: skills codebox-sessions, harness-audit (read-only), skills-audit; docs README, MAP, REFERENCE, HARNESS, GOALS, open
+  tasks; connectors mycodebox details (panes, lane, deploys, quota) and a read-only mycodebox clone.
+- VPT bot own: skills vpt-device-control (status only), deploy/lease rules (read), vpt-headless-verify, tv-requirements; docs VPT INDEX,
+  get-started, features, api, LEASE-RULES, bugs; connectors VPT server read API, lease registry (read), GitHub CI runs, read-only clone.
+- Done when (with Phase S): both bots exist in the Bots tab under a Shared row; each answers one real question from its own docs; the
+  panel marks shared vs own; the fallback order is proven with a forced main failure; no write tool reachable.
+
 ## Phase T — Tailscale on the OpenClaw VM (next, owner 2026-12-05)
 
 Today the VM has no Tailscale; codebox reaches it by ssh over the Proxmox private network (enough for the Bots tab).
@@ -118,6 +137,7 @@ Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it dir
 
 ## Open for the owner
 
+- First two bots: yes to an Anthropic key on the VM for fallback 2, or another fallback.
 - Phase T: a Tailscale sign-in for the OpenClaw VM (login link or one-use auth key).
 - Optional: remove the two old Grok Bot machines from the tailnet.
 
