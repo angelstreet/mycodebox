@@ -1,9 +1,12 @@
 // Over-cap watcher (owner 2026-12-04): a session whose context passed the cap line is judged once, and the judgement says what
 // to do with it: waste, guidance, handover, or a decision for the owner.
 //
-// What "over 50k" means: the context of the session's last call — what the model re-reads on every turn — not its spend. The
-// spend side has its own budget (token-budget.js: warn at 25M, park at 60M). A 50k context is an early, cheap signal: the
-// conversation is big enough that each turn costs more than it should, long before the session is a runaway.
+// What "over the cap" means (owner 2026-12-05): the context the session ADDED, not its size. Every session starts at ~49k
+// (system prompt, tools, skills, AGENTS.md, MEMORY.md) before it does anything, so an absolute 50k line judged almost every
+// session on its second call (101 judged, median 58k). The watcher now measures growth: the context of the newest call minus
+// the smallest context the session had in the window (its start, or its last compaction). 75k of growth is a conversation
+// that keeps piling up and re-reading what it piled up — the waste this rule exists for. The spend side has its own budget
+// (token-budget.js: warn at 25M, park at 60M).
 //
 // The watcher only DETECTS and RECORDS: one manager event per session, nothing else. The decision belongs to the rules engine
 // (manager-rules.js routes an `over-cap` line to the `over-cap` judgement kind; manager-rules-exec.js sends what the judge said
@@ -25,7 +28,7 @@ import { promises as fsp } from 'node:fs';
 import { WAIT_INT_ID } from './public/lane-note.js';
 
 export const CAP_DEFAULTS = {
-  context: 50e3,      // tokens of context on the last call: the cap line
+  growth: 75e3,       // tokens the context grew past the session's smallest call in the window: the cap line
   step: 25e3,         // how much more the context must grow before the session is judged again
   cooldownMin: 90,    // one judgement per session per this many minutes
   windowH: 24,        // the window the volume is counted over
@@ -44,7 +47,7 @@ export function capConfig(raw = {}) {
   const c = { ...CAP_DEFAULTS };
   const r = raw && typeof raw === 'object' ? raw : {};
   c.mode = (r.mode === 'off' || r.mode === false) ? 'off' : 'live';
-  c.context = num(r.context, 1e3, 50e6, c.context);
+  c.growth = num(r.growth, 1e3, 50e6, c.growth);
   c.step = num(r.step, 0, 50e6, c.step);
   c.cooldownMin = num(r.cooldownMin, 1, 24 * 60, c.cooldownMin);
   c.windowH = num(r.windowH, 1, 24 * 7, c.windowH);
@@ -57,8 +60,9 @@ export function capConfig(raw = {}) {
 export const ctxOf = (r) => { const u = r?.usage || {}; return (u.input || 0) + (u.cache_read || 0) + (u.cache_write_5m || 0) + (u.cache_write_1h || 0); };
 const sizeOf = (u) => (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write_5m || 0) + (u.cache_write_1h || 0);
 
-// The sessions in the rows of (from, to] -> Map(name -> { session, agent, ctx, tokens, calls, last }).
-// ctx is the context of the NEWEST call of the session (what it re-reads now); tokens is everything it spent in the window.
+// The sessions in the rows of (from, to] -> Map(name -> { session, agent, ctx, base, growth, tokens, calls, last }).
+// ctx is the context of the NEWEST call of the session (what it re-reads now); base is its SMALLEST call in the window (the
+// start-up load, or what a compaction left); growth = ctx - base; tokens is everything it spent in the window.
 export function sessionContexts(rows, from, to, { agents = [] } = {}) {
   const out = new Map();
   for (const r of rows || []) {
@@ -67,17 +71,20 @@ export function sessionContexts(rows, from, to, { agents = [] } = {}) {
     if (agents.length && !agents.includes(r.agent)) continue;
     const name = r.label || String(r.session || '').slice(0, 8);
     if (!name) continue;
-    const e = out.get(name) || { session: name, agent: r.agent, ctx: 0, tokens: 0, calls: 0, last: 0 };
+    const e = out.get(name) || { session: name, agent: r.agent, ctx: 0, base: Infinity, growth: 0, tokens: 0, calls: 0, last: 0 };
+    const c = ctxOf(r);
     e.tokens += sizeOf(r.usage || {}); e.calls++;
-    if (r.ts >= e.last) { e.last = r.ts; e.ctx = ctxOf(r); e.agent = r.agent; }
+    if (c > 0 && c < e.base) e.base = c;
+    if (r.ts >= e.last) { e.last = r.ts; e.ctx = c; e.agent = r.agent; }
     out.set(name, e);
   }
+  for (const e of out.values()) { if (!Number.isFinite(e.base)) e.base = 0; e.growth = Math.max(0, e.ctx - e.base); }
   return out;
 }
 
-// The sessions over the cap line, the biggest context first.
+// The sessions whose context grew past the cap line, the biggest growth first.
 export function overCap(totals, cfg) {
-  return [...(totals?.values() || [])].filter((e) => e.ctx >= cfg.context).sort((a, b) => b.ctx - a.ctx);
+  return [...(totals?.values() || [])].filter((e) => e.growth >= cfg.growth).sort((a, b) => b.growth - a.growth);
 }
 
 export const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
@@ -110,8 +117,8 @@ export function skipsByStatus(st = {}) {
 export function capEvent(e, cfg, at = new Date().toISOString()) {
   return {
     at, key: `${e.session}:over-cap`, priority: 'low', session: e.session,
-    title: `${e.session}: over the context cap (${fmtK(e.ctx)} tokens)`,
-    body: `Its last call carried ${fmtK(e.ctx)} context tokens (the cap line is ${fmtK(cfg.context)}) and it re-reads them on every turn: ${fmtK(e.tokens)} tokens in ${cfg.windowH} h over ${e.calls} calls. A judgement says what it needs: waste, guidance, handover or an owner decision.`,
+    title: `${e.session}: over the context cap (+${fmtK(e.growth)} tokens)`,
+    body: `Its context grew by ${fmtK(e.growth)} tokens (from ${fmtK(e.base)} to ${fmtK(e.ctx)}; the cap line is +${fmtK(cfg.growth)}) and it re-reads them on every turn: ${fmtK(e.tokens)} tokens in ${cfg.windowH} h over ${e.calls} calls. A judgement says what it needs: waste, guidance, handover or an owner decision.`,
     url: `/?s=${encodeURIComponent(e.session)}`,
   };
 }

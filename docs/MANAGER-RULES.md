@@ -96,9 +96,13 @@ The problem: nothing watched a session's *context*. A session at 50k tokens re-r
 without doing more work, and nobody said anything until the spend was visible (the token budget, `token-budget.js`, watches the
 spend, much later).
 
-What runs: `over-cap.js` on the usage tick (30 s). Over the cap line (the context of the session's newest call, 50k by default) it
-writes ONE `<session>:over-cap` event. One judgement per session per 90 min, and only again once the context grew by 25k more;
+What runs: `over-cap.js` on the usage tick (30 s). Over the cap line it writes ONE `<session>:over-cap` event. One judgement per session per 90 min, and only again once the context grew by 25k more;
 the state is in `<state>/over-cap.json`, so a restart does not fire a wave of judge calls. The watcher never acts on a session.
+
+The cap line is GROWTH, not size (owner 2026-12-05): the context of the newest call minus the smallest call of the session in
+the window (its start-up load, or what its last compaction left), 75k by default. Every session starts at ~49k before it does
+anything (system prompt, tools, skills, AGENTS.md, MEMORY.md), so the old absolute 50k line judged almost every session on its
+second call (101 sessions judged, median 58k): a false "waste" verdict and an extra turn on a session that had barely started.
 
 The agent's own last STATUS gates the watcher (owner 2026-12-05): a session that wrote `STATUS: done` is finished, one that wrote
 `STATUS: handoff` has already handed its turn to another session, and a session that wrote `STATUS: waiting: integration <id>` has
@@ -118,7 +122,7 @@ last prompt and its last turn). The judge names one class, and `manager-rules-ex
 | `owner` | nothing is sent to the session; the judge writes the question for the owner | one notice (per session per 6 h) + the digest |
 
 So a session over the cap costs one short model call and no owner time, unless only the owner can decide. The owner may raise the
-line (`manager.json` `overCap`: `{ context: 80000 }`), switch the watcher off (`overCap: { mode: "off" }`), or switch the kind off
+line (`manager.json` `overCap`: `{ growth: 100000 }`), switch the watcher off (`overCap: { mode: "off" }`), or switch the kind off
 alone (`rulesActRules`). The judge is bounded by `rulesJudgePerHour` (12/h, shared with the other kinds).
 
 ## Replay a past day
