@@ -3760,9 +3760,6 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-th-t{ max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; border:0; color:inherit; padding:4px 4px 4px 10px; font:inherit; font-size:12px; cursor:pointer; }
 .bt-th-e{ display:inline-flex; align-items:center; background:transparent; border:0; color:var(--ink-3); padding:4px 8px 4px 2px; font:inherit; font-size:12px; cursor:pointer; }
 .bt-th-e:hover, .bt-th-e:focus-visible{ color:var(--ink); }
-/* the thread's tokens on the bot's primary model over the usage window: the session row's chip, in a chip (owner 2026-12-06) */
-.bt-th-tok{ padding:0 2px; color:var(--ink-3); font-size:10px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.bt-th.on .bt-th-tok{ color:var(--ink-2); }
 .bt-th-new{ padding:4px 10px; cursor:pointer; }
 .bt-th-in{ width:180px; max-width:60vw; background:var(--bg-2); border:0; color:var(--ink); border-radius:14px; padding:4px 10px; font:inherit; font-size:12px; outline:none; }
 .bt-msgs{ flex:1; overflow-y:auto; padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
