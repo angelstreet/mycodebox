@@ -285,8 +285,9 @@ reason `needs owner approval: touches critical paths ...`) until it is opened fo
   `ai-review:<step>` for that commit only. A pass is bound to the commit it read: a push since voids it.
 - **The reviewer reads the whole diff** (owner 2026-12-05): the approver's budget is 200 000 characters (the advice read's is
   60 000). A diff that does not fit is cut, and a cut diff fails closed: the reviewer did not read the change, so the verdict is
-  void, not a refusal — the commit is read again once the budget has grown (`r.aiReview.cut`). A diff that still does not fit
-  stays refused and comes to the owner.
+  void, not a refusal — the commit is read again once the budget has grown (`r.aiReview.cut`). A diff over the budget is not sent
+  to the chain at all (no reviewer can pass a cut read): the request carries the diff size and the one action that restores a
+  full read — split the branch into smaller ones — and the owner still gets it as the manual fallback.
 
 Not `--approved-by manager`, not an agent's own merge (the free path for infra paths). The owner is not asked before the reviewers
 read it: when every reviewer refuses (or none can run, after its three tries), the request comes to the owner with their reasons
