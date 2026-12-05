@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The first two bots</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--text:#e6e8ee;--muted:#9aa3b2;--a:#6ea8fe;--b:#3fb950;--s:#d29922}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:30px 0 10px}
+.sub{color:var(--muted);margin:0 0 18px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{border-top:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600}
+.tag{display:inline-block;border-radius:999px;padding:0 9px;font-size:13px;border:1px solid var(--line);margin:2px 3px 2px 0}
+.s{border-color:var(--s);color:var(--s)}.a{border-color:var(--a);color:var(--a)}.b{border-color:var(--b);color:var(--b)}
+ul{margin:6px 0;padding-left:20px}li{margin:3px 0}.muted{color:var(--muted)}
+</style></head><body><main>
+<h1>The first two bots</h1>
+<p class="sub">Codebox bot and VPT bot: what they share, what each has alone, and which models they use. Design only, 5 December 2026.</p>
+
+<div class="grid">
+<div class="card"><span class="tag a">Codebox bot</span><br><b>Knows mycodebox.</b> Answers "what is running, what broke, what is waiting for me",
+reads the code and docs, explains a session or a merge, and drafts a task for a builder session.</div>
+<div class="card"><span class="tag b">VPT bot</span><br><b>Knows VirtualPyTest.</b> Answers "which test failed and why, which device is free, what changed",
+reads the code, docs and test results, and drafts a bug or a test plan.</div>
+</div>
+<div class="card muted">Both start read-only: they read, explain and draft. They never merge, deploy, restart, take a device or send anything outside.
+Real changes still go to a normal builder session that you can see on the dashboard.</div>
+
+<h2>Models (same for both bots)</h2>
+<table>
+<tr><th></th><th>Provider and model</th><th>Why</th></tr>
+<tr><td><b>Main</b></td><td>MiniMax M3</td><td>Passed all ten bot tests, fast and cheap; its key is already on the VM.</td></tr>
+<tr><td><b>Fallback 1</b></td><td>MiniMax M3.1 Flash</td><td>Same key, free, its own quota: used when M3 is busy or its 5-hour quota is spent.</td></tr>
+<tr><td><b>Fallback 2</b></td><td>Anthropic Claude Sonnet 5.5</td><td>A different company, so a MiniMax outage doesn't stop the bots. Needs an Anthropic key placed on the VM (your yes).</td></tr>
+</table>
+<p class="muted">Hermes tries them in that order on its own when a call fails.</p>
+
+<h2>Shared by both bots <span class="tag s">Shared</span></h2>
+<table>
+<tr><th>Kind</th><th>What</th></tr>
+<tr><td>Skills</td><td>Read code, find the cause of a bug, review a change, GitHub (read), cite sources, write a plain summary, draft a task for a builder session</td></tr>
+<tr><td>Tools</td><td><b>On:</b> memory, skills, to-do, search past chats, read files in the bot's own copy of its code.<br><b>Off:</b> terminal, browser, writing files.</td></tr>
+<tr><td>Docs</td><td>Your house rules: plain words, Paris time, no secrets or addresses in public places, who decides what, how work is shipped</td></tr>
+<tr><td>Connectors</td><td>GitHub (read issues, pull requests, commits) · Langfuse (read the bot's own cost and logs) · mycodebox (read sessions, tasks, merges, mockups)</td></tr>
+<tr><td>Harness rules</td><td>Read-only by default · never merge, deploy, restart or delete · every reply logged in Langfuse · a time and cost limit per message · a request for a real change becomes a drafted task you approve</td></tr>
+<tr><td>Personality</td><td>Short, plain answers in English; say what it checked and what it did not; ask only when it truly can't decide</td></tr>
+</table>
+
+<h2>Only for one bot</h2>
+<div class="grid">
+<div class="card"><span class="tag a">Codebox bot</span>
+<ul>
+<li><b>Skills:</b> codebox sessions (who is running what), harness audit (read-only), skills audit</li>
+<li><b>Docs:</b> mycodebox README, code map, API reference, harness, goals, the open tasks</li>
+<li><b>Connectors:</b> mycodebox details (session screens, merge queue, deploys, quota), its own copy of the mycodebox code</li>
+<li><b>Personality:</b> "the mycodebox operator": starts from what needs you now</li>
+</ul></div>
+<div class="card"><span class="tag b">VPT bot</span>
+<ul>
+<li><b>Skills:</b> device control (read status only), deploy rules and device leases (read who holds what), page check, TV requirements</li>
+<li><b>Docs:</b> VPT docs index, get started, features, API, lease rules, bugs</li>
+<li><b>Connectors:</b> VPT server (read test runs, devices, results), device lease list (read), CI runs on GitHub, its own copy of the VPT code</li>
+<li><b>Personality:</b> "the test lab assistant": starts from failures and free devices</li>
+</ul></div>
+</div>
+
+<h2>What you will see</h2>
+<div class="card"><ul>
+<li>In the Bots tab: a <b>Shared</b> row on top, then <b>Codebox bot</b> and <b>VPT bot</b>.</li>
+<li>Each bot's panel marks every skill, tool and connector as <span class="tag s">Shared</span> or <span class="tag a">own</span>.</li>
+<li>Later, a bot can be given more rights one by one (for example running tests), each with your yes.</li>
+</ul></div>
+
+<h2>What needs you</h2>
+<div class="card"><ul>
+<li>Fallback 2: say yes to putting an Anthropic key on the VM, or pick another fallback.</li>
+<li>Tailscale on the VM: a sign-in (login link or one-use key).</li>
+</ul></div>
+</main></body></html>
