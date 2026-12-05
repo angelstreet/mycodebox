@@ -12,9 +12,9 @@ import {
 
 const NOW = 1_800_000_000_000;
 const accounts = [
-  { id: 'default', label: 'Default', configDir: null },
-  { id: 'team1', label: 'Team 1', configDir: '/h/.c1' },
-  { id: 'team2', label: 'Team 2', configDir: '/h/.c2' },
+  { id: 'default', label: 'Default', email: 'default@example.com', configDir: null },
+  { id: 'team1', label: 'Team 1', email: 'team1@example.com', configDir: '/h/.c1' },
+  { id: 'team2', label: 'Team 2', email: 'team2@example.com', configDir: '/h/.c2' },
 ];
 
 function registry(over = {}, opts = {}) {
@@ -137,6 +137,33 @@ test('move options and capability table keep every target seat visible and hones
   assert.ok(table.every((row) => row.liveAcceptance === 'not-run'));
   assert.equal(table.find((r) => r.seat === 'minimax:main').capability, 'blocked');
   assert.equal(table.find((r) => r.seat === 'anthropic-api:seat-a').executor, 'anthropic-api-key');
+});
+
+test('move options carry the usage naming for every provider: account label and mailbox, product and plan, pay as you go', () => {
+  const config = {
+    enabled: true,
+    seats: {
+      'claude:seat-a': { enabled: true },
+      'claude:seat-b': { enabled: true },
+      'codex:main': { enabled: true, mode: 'gateway', provider: 'codex', billing: 'subscription', executor: 'claude-code-proxy', baseUrl: 'http://127.0.0.1:18765', credentialRef: 'env:PROXY', models: ['gpt-x'] },
+      'minimax:main': { enabled: true, billing: 'subscription' },
+      'opencode-go:main': { enabled: true },
+      'anthropic-api:seat-a': { enabled: true },
+      'openrouter:main': { enabled: true },
+    },
+  };
+  const reg = buildRegistry({ config: normalizeUnified(config), accounts, proxyHealthy: true, credentialPresent: () => true });
+  const opts = moveOptions(reg, { currentSeat: 'claude:seat-a' });
+  const by = (id) => opts.find((o) => o.id === id);
+  assert.equal(by('claude:seat-a').displayLabel, 'Default');
+  assert.equal(by('claude:seat-a').displayDetail, 'default@example.com');
+  assert.equal(by('claude:seat-b').displayLabel, 'Team 1');
+  assert.equal(by('claude:seat-b').displayDetail, 'team1@example.com');
+  assert.deepEqual([by('codex:main').displayLabel, by('codex:main').displayDetail], ['Codex', 'ChatGPT Plus']);
+  assert.deepEqual([by('minimax:main').displayLabel, by('minimax:main').displayDetail], ['MiniMax', 'Token Plan']);
+  assert.deepEqual([by('opencode-go:main').displayLabel, by('opencode-go:main').displayDetail], ['OpenCode', 'Go']);
+  assert.deepEqual([by('anthropic-api:seat-a').displayLabel, by('anthropic-api:seat-a').displayDetail], ['Anthropic API A', 'Pay as you go']);
+  assert.deepEqual([by('openrouter:main').displayLabel, by('openrouter:main').displayDetail], ['OpenRouter', 'Pay as you go']);
 });
 
 test('resolveLaunch: native clears gateway/API vars, gateway refuses without an executor', () => {

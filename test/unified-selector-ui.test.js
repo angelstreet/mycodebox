@@ -32,6 +32,12 @@ test('the move posts expectedRevision and an idempotency key to the move route',
   assert.match(fn, /idempotencyKey: key/);
 });
 
+test('the seat sheet shows the usage naming when the server supplies it', () => {
+  const fn = app.slice(app.indexOf('async function openMoveSheet'));
+  assert.match(fn, /o\.displayLabel \|\| o\.label/);
+  assert.match(fn, /o\.displayDetail/);
+});
+
 test('a seat with model choices (MiniMax M3/M4) moves on the picked model, M3 preselected', () => {
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /data-model/);

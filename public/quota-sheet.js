@@ -12,6 +12,7 @@
 // Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit, /api/credits, /api/runpod-credit),
 // so it is unit tested in node like usage-view.js. No DOM, no fetch.
 import { isFull, qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
+import { USAGE_NAMES, PAY_AS_YOU_GO } from './account-names.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -24,8 +25,6 @@ export const PROVIDERS = [
   { id: 'opencode', label: 'OpenCode', dot: 'opencode' },
 ];
 const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax', opencode: 'opencode' };
-// What the subscription is called, next to its price. The poll reports the price; the name is the product behind it.
-const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'Token Plan', opencode: 'Go' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const usd = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)).toFixed(2)}`);
@@ -107,7 +106,7 @@ const subscriptionGroup = (p, now) => {
   const head = [{ t: 'Account' }, { t: 'Plan' }, ...names.map((name) => ({ t: `${name} / reset` }))];
   const rows = accounts.map((a) => {
     const personal = a.id === 'default';
-    const product = a.planLabel || (p.accounts?.length ? (personal ? 'Max' : 'Team') : PRODUCT[p.plan] || p.label || p.plan);
+    const product = a.planLabel || (p.accounts?.length ? (personal ? 'Max' : 'Team') : USAGE_NAMES[p.plan]?.plan || p.label || p.plan);
     // Never attribute the personal Max fee to a team seat.
     const price = a.price || (p.accounts?.length ? (personal ? p.price : '') : p.price);
     const plan = `${product}${price ? ` · ${compactPrice(price)}` : ''}`;
@@ -334,7 +333,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
     const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
     const measure = MEASURE[p.plan] || null;
     for (const a of accounts) {
-      const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
+      const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : USAGE_NAMES[p.plan]?.plan || p.label || p.plan);
       const detail = p.plan === 'claude' ? a.email : product;
       const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now, tokenOf(p.plan, p.accounts?.length ? a.id : null, name), measure)).join('');
       rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot(a)}<span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
@@ -352,7 +351,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const shownSub = active ? rows.filter((r) => r.provider === active) : rows;
   const shownMoney = active ? moneyRows.filter((r) => r.provider === active) : moneyRows;
   const sub = shownSub.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('subscriptions')}">Subscriptions</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div>` : '';
-  const pay = shownMoney.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('pay')}">Pay as you go</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
+  const pay = shownMoney.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('pay')}">${PAY_AS_YOU_GO}</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="${PAY_AS_YOU_GO} usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
   const expandable = (id, html) => html ? `<section class="qsprov qsusage${collapsed.has(id) ? ' collapsed' : ''}" data-p="${id}">${html.replace('<div class="qst-scroll', '<div class="qsb"><div class="qst-scroll')}</div></section>` : '';
   return filterBar(available, active) + expandable('subscriptions', sub) + expandable('pay', pay);
 };

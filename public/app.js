@@ -472,13 +472,15 @@ async function openMoveSheet(name) {
   openSheet(`Seat for ${name}`, ({ body, close }) => {
     body.innerHTML = j.options.map((o) => {
       const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
+      const label = o.displayLabel || o.label || o.id;
+      const detail = o.displayLabel ? (o.displayDetail || '') : sub;
       // A gateway seat with several models (MiniMax M3/M4) picks one here; its documented default is preselected.
       const pick = o.eligible && Array.isArray(o.models) && o.models.length > 1
-        ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(o.label || o.id)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : '';
+        ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(label)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : '';
       const right = o.current ? '<span class="dim">current</span>'
         : (o.eligible ? `${pick}<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
       const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
-      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(o.label || o.id)}</b><small>${escapeHtml(sub)}${why}</small></span>${right}</div>`;
+      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(label)}</b><small>${escapeHtml(detail)}${why}</small></span>${right}</div>`;
     }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
     body.onclick = async (e) => {
       const b = e.target.closest('[data-seat]');

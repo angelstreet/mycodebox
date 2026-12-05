@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OPENROUTER_MODELS } from './new-session.js';
+import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
@@ -205,6 +206,8 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
       billing: s.billing,
       executor: s.executor || (s.mode === 'native' ? 'native-claude-resume' : 'none'),
       ...(s.account ? { account: s.account } : {}),
+      ...(account?.label ? { accountLabel: account.label } : {}),
+      ...(account?.email ? { accountEmail: account.email } : {}),
       ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
       ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
       ...(s.compactWindow ? { compactWindow: s.compactWindow } : {}),
@@ -301,12 +304,26 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   };
 }
 
+// The name and line the switch-account sheet shows for a seat (owner 2026-12-05: same naming as the usage table,
+// every provider). A native Claude seat borrows its account's label and mailbox. A known subscription provider borrows
+// the usage plan's account and product names. A metered seat says what the usage table says: pay as you go.
+function usageNaming(seat) {
+  if (seat.mode === 'native' && seat.provider === 'claude' && seat.accountLabel) {
+    return { displayLabel: seat.accountLabel, ...(seat.accountEmail ? { displayDetail: seat.accountEmail } : {}) };
+  }
+  const plan = SEAT_USAGE_PLAN[seat.provider];
+  const names = plan && USAGE_NAMES[plan];
+  if (names) return { displayLabel: names.account, displayDetail: names.plan };
+  if (seat.billing === 'metered') return { displayLabel: seat.label, displayDetail: PAY_AS_YOU_GO };
+  return {};
+}
+
 export function moveOptions(registry, { currentSeat = null, allowMetered = false } = {}) {
   return registry.seats.map((s) => {
-    if (currentSeat && s.id === currentSeat) return { id: s.id, label: s.label, current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode };
+    if (currentSeat && s.id === currentSeat) return { id: s.id, label: s.label, ...usageNaming(s), current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode };
     const v = currentSeat ? validateMove(registry, { from: currentSeat, to: s.id, allowMetered }) : { ok: false, reason: s.reason || 'no current seat' };
     return {
-      id: s.id, label: s.label, current: false, eligible: !!v.ok,
+      id: s.id, label: s.label, ...usageNaming(s), current: false, eligible: !!v.ok,
       ...(v.ok ? { transition: v.transition } : { reason: v.reason, code: v.code }),
       billing: s.billing, provider: s.provider, mode: s.mode, available: s.available, warnings: v.warnings || [],
       // A gateway target with several models (MiniMax: M3[1m], M4, M3.1-Flash) lets the owner pick one; the seat's
