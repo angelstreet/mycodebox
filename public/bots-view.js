@@ -236,7 +236,7 @@ export const SHARED_ID = 'shared';
 // No input of its own (owner 2026-12-06): the dashboard's message bar sends through handle.send(); focusInput puts the
 // cursor there; chip / wireChips are the reader's play button for each reply.
 export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, onBots = () => {}, onSelect = () => {}, initialBot = null, asCard = false, parent = null, panel = false,
-  focusInput = () => {}, chip = null, wireChips = () => {} } = {}) {
+  focusInput = () => {}, chip = null, wireChips = () => {}, onUsage = () => {} } = {}) {
   const root = document.createElement('div');
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
@@ -245,7 +245,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.innerHTML = SHELL;
   (parent || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
-  const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
+  const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
     creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
 
@@ -319,14 +319,25 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     onUnread(totalUnread(v.bots));
     if (v.sel && !bot() && !isShared()) v.sel = null;
   }
+  // The thread's usage line (context window, tokens, cache): the dock shows it for a bot target as it does for a session.
+  // onUsage fires only when it changes, so an idle poll costs no repaint of the bar.
+  const setUsage = (u) => {
+    const next = u || null, sig = JSON.stringify(next);
+    if (sig === JSON.stringify(v.usage)) return;
+    v.usage = next;
+    onUsage();
+  };
   async function loadThreads() {
     const b = bot();
-    if (!b || b.disabled) { v.threads = []; v.msgs = []; return; }
+    if (!b || b.disabled) { v.threads = []; v.msgs = []; setUsage(null); return; }
     v.threads = (await api(`/api/bots/${b.id}/threads`)).threads;
     if (v.thread && !v.threads.some((t) => t.id === v.thread)) v.thread = null;
     if (v.thread === undefined || (v.thread === null && v.autoPick)) v.thread = v.threads[0]?.id || null;
     v.autoPick = false;
-    v.msgs = v.thread ? (await api(`/api/bots/${b.id}/thread?thread=${encodeURIComponent(v.thread)}`)).messages : [];
+    if (!v.thread) { v.msgs = []; setUsage(null); return; }
+    const j = await api(`/api/bots/${b.id}/thread?thread=${encodeURIComponent(v.thread)}`);
+    v.msgs = j.messages;
+    setUsage(j.usage);
   }
   async function markSeen() {
     const b = bot();
@@ -363,7 +374,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.usage = null; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -528,6 +539,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     close() { v.dead = true; stop(); document.removeEventListener('visibilitychange', onVis); root.remove(); if (/[?&]bots=1/.test(location.search)) history.replaceState(null, '', '/'); onClose(); },
     select,
     selected: () => v.sel,
+    usage: () => v.usage,
     // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
     async send(text) {
       const b = bot();

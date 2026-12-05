@@ -13,7 +13,7 @@
 //   GET    /api/bots/shared/skills        -> {ok, skills:[{name,category,source:'shared'}]}
 //   POST   /api/bots/shared/sync          -> {ok, sync:[{id, ok, changed|error}]}   (a PUT syncs every profile too)
 //   GET    /api/bots/:id/threads          -> {ok, threads:[{id,title,lastAt,resumable}]}
-//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?,usage?}]}  usage: the turn's tokens or null
+//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?,usage?}], usage}  (each message's turn tokens; usage: the dock's line)
 //   POST   /api/bots/:id/thread           {thread, title} -> {ok, thread}   renames a thread (title only, no reorder)
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
@@ -91,7 +91,10 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.effective(id)) });
     if (sub === 'sync' && m === 'POST') return send(res, 200, { ok: true, sync: await bots.syncBot(id) });
     if (sub === 'threads' && m === 'GET') return send(res, 200, { ok: true, threads: bots.threads(id) });
-    if (sub === 'thread' && m === 'GET') return send(res, 200, { ok: true, messages: bots.thread(id, q.get('thread') || '') });
+    if (sub === 'thread' && m === 'GET') {
+      const tid = q.get('thread') || '';
+      return send(res, 200, { ok: true, messages: bots.thread(id, tid), ...(tid ? { usage: bots.threadUsage(id, tid) } : {}) });
+    }
     if (sub === 'thread' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, thread: bots.renameThread(id, b.thread, b.title) }); }
     if (sub === 'send' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.send(id, { text: b.text, thread: b.thread || null }) }); }
     if (sub === 'seen' && m === 'POST') return send(res, 200, { ok: true, bot: bots.seen(id) });

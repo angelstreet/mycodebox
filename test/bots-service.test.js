@@ -81,6 +81,10 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   assert.ok(svc.thread('ops', r.thread)[1].ms >= 0);
   assert.equal(svc.list().bots[0].usage.totalTokens, 9);
   assert.equal(svc.threads('ops').find((t) => t.id === r.thread).usage.totalTokens, 9);
+  // the thread's usage line (the dock shows it for a bot target), like a session's
+  const du = svc.threadUsage('ops', r.thread);
+  assert.equal(du.total.tokens, 9);
+  assert.deepEqual(du.context, { used: 9, window: 1000000, pct: 0 });
   assert.equal(notes.length, 1); assert.equal(notes[0].title, 'Ops replied'); assert.equal(notes[0].url, '/?bots=1&bot=ops');
   await new Promise((res) => setImmediate(res));
   assert.equal(traces.length, 1); assert.ok(traces[0][0].body.tags.includes('project:mycodebox'));

@@ -35,15 +35,17 @@ export const DEFAULT_TOOLSETS = TOOLSETS.filter((t) => t.default).map((t) => t.i
 const ALLOWED = new Set(TOOLSETS.map((t) => t.id));
 
 // The models offered in Settings (per call, `-m`). The provider is the Hermes profile's own (its key lives on the VM).
+// `context` is the model's window (models.dev, 2026-12-06): a model without one shows its used tokens alone.
 export const MODELS = [
-  { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax' },
-  { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash', provider: 'minimax' },
-  { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax' },
+  { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax', context: 1_000_000 },
+  { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash', provider: 'minimax', context: 1_000_000 },
+  { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax', context: 204_800 },
 ];
 // Ids a bot can never take: `shared` is the Shared row (/api/bots/shared).
 export const RESERVED_IDS = ['shared'];
 const CONNECTOR_RE = /^[a-z][a-z0-9]{0,19}$/;
 export const DEFAULT_MODEL = MODELS[0].id;
+export const contextWindowOf = (model) => MODELS.find((m) => m.id === model)?.context || null;
 
 // -> the toolsets in the canonical order, unknown names dropped, never empty (an empty list falls back to the defaults).
 export function allowedToolsets(list) {
@@ -322,12 +324,14 @@ export function parseSkills(stdout) {
 // Token usage (the session list's token chip, for a bot): the turns' tokens on the bot's primary model.
 // ---------------------------------------------------------------------------------------------------------------
 // One Hermes turn's token split, as stored on its message. Hermes writes these names in its --usage-file JSON;
-// `model` is the model that actually served the turn (a fallback, when the primary one was down).
+// `model` is the model that actually served the turn (a fallback, when the primary one was down), and `apiCalls`
+// (when Hermes reported it) is how many calls that turn made: the split is their sum, not one call's context.
 export function usageOfTurn(u) {
   if (!u || typeof u !== 'object') return null;
   const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
-  const input = n(u.input_tokens), output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens);
-  return { model: isModel(u.model) ? u.model : null, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite };
+  const input = n(u.input_tokens), output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens), apiCalls = n(u.api_calls);
+  return { model: isModel(u.model) ? u.model : null, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite,
+    ...(apiCalls ? { apiCalls } : {}) };
 }
 
 // The session row's token chip shape (public/usage.js `sessionTokenChip`) for one bot: the tokens of the turns that
@@ -350,6 +354,39 @@ export function usageSummary(turns = [], { model, days = 14, now = Date.now() } 
   }
   if (!totalTokens) return null;
   return { totalTokens, todayTokens, todayInput, todayOutput, todayCacheRead, todayCacheWrite, todayFresh: true, windowDays: days };
+}
+
+// The session's usage line, for a bot thread (the same shape session-usage.js gives the dock for a session):
+//   context   the last turn's prompt (input + cache read + cache write) over the window of the model that served it;
+//             Hermes reports a turn's counters summed over its API calls, so a multi-call turn is divided by
+//             `apiCalls` (the average context it read) - never a guessed window for a model we do not know
+//   session   every turn of the thread: in / out / cache, and the cache read share of what was asked
+// `turns`: the thread's stored messages ({ at, usage }). null when nothing burned a token.
+export function usageDetail(turns = [], { model = null } = {}) {
+  const total = { tokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let last = null;
+  for (const m of turns) {
+    const u = m?.usage;
+    if (!u) continue;
+    total.tokens += u.total; total.input += u.input; total.output += u.output; total.cacheRead += u.cacheRead; total.cacheWrite += u.cacheWrite;
+    const at = Date.parse(m.at);
+    if (!last || (Number.isFinite(at) && at >= last.at)) last = { at: Number.isFinite(at) ? at : last.at, usage: u };
+  }
+  if (!total.tokens) return null;
+  const served = last?.usage.model || model || null;
+  const prompt = last ? last.usage.input + last.usage.cacheRead + last.usage.cacheWrite : 0;
+  const used = prompt ? Math.round(prompt / (last.usage.apiCalls || 1)) : null;
+  const win = used ? contextWindowOf(served) : null;
+  const window = win && used <= win ? win : null;                    // a window smaller than what is in it is stale: show the tokens alone
+  const asked = total.input + total.cacheRead + total.cacheWrite;
+  return {
+    agent: 'hermes',
+    model: served,
+    context: used == null ? null : { used, window, pct: window ? Math.min(100, Math.round((used / window) * 100)) : null },
+    total,
+    subagents: { tokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cachePct: asked ? Math.floor((total.cacheRead / asked) * 100) : null,   // floor: never "100%" while something was not cached
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

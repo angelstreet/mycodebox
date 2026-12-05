@@ -144,6 +144,8 @@ test('token usage: a turn maps to its split; the summary counts the primary mode
   const now = Date.parse('2026-12-06T12:00:00Z');
   assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, output_tokens: 5, cache_read_tokens: 50, cache_write_tokens: 7 }),
     { model: 'MiniMax-M3', input: 100, output: 5, cacheRead: 50, cacheWrite: 7, total: 162 });
+  assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, api_calls: 3 }),
+    { model: 'MiniMax-M3', input: 100, output: 0, cacheRead: 0, cacheWrite: 0, total: 100, apiCalls: 3 });
   assert.equal(M.usageOfTurn(null), null);
   const u = (at, model, input) => ({ at, usage: { model, input, output: 0, cacheRead: 0, cacheWrite: 0, total: input } });
   const turns = [u('2026-12-06T10:00:00Z', 'MiniMax-M3', 10), u('2026-12-06T11:00:00Z', 'MiniMax-M3', 10),
@@ -152,6 +154,28 @@ test('token usage: a turn maps to its split; the summary counts the primary mode
     { totalTokens: 50, todayTokens: 20, todayInput: 20, todayOutput: 0, todayCacheRead: 0, todayCacheWrite: 0, todayFresh: true, windowDays: 14 });
   assert.equal(M.usageSummary(turns, { model: 'nothing-ran-on-it', days: 14, now }), null);
   assert.equal(M.usageSummary([], { model: 'MiniMax-M3' }), null);
+});
+
+test('usage detail: the bot thread\'s dock line (context, session, in/out, cache)', () => {
+  assert.equal(M.usageDetail([]), null);
+  assert.equal(M.usageDetail([{ at: 'x', from: 'owner', text: 'hi' }]), null);
+  const t = (at, u) => ({ at, usage: u });
+  const turns = [
+    t('2026-12-06T10:00:00Z', { model: 'MiniMax-M3', input: 1000, output: 10, cacheRead: 3000, cacheWrite: 0, total: 4010 }),
+    t('2026-12-06T11:00:00Z', { model: 'MiniMax-M3', input: 2000, output: 20, cacheRead: 118000, cacheWrite: 0, total: 120020, apiCalls: 2 }),
+  ];
+  const d = M.usageDetail(turns, { model: 'MiniMax-M3' });
+  assert.equal(d.agent, 'hermes'); assert.equal(d.model, 'MiniMax-M3');
+  assert.deepEqual(d.total, { tokens: 124030, input: 3000, output: 30, cacheRead: 121000, cacheWrite: 0 });
+  // the last turn read 120k over two calls: 60k of context, in a 1M window
+  assert.deepEqual(d.context, { used: 60000, window: 1000000, pct: 6 });
+  assert.equal(d.cachePct, 97);
+  // a model with no known window: the used tokens alone, never a guessed window
+  assert.deepEqual(M.usageDetail([t('2026-12-06T10:00:00Z', { model: 'mystery', input: 5, output: 1, cacheRead: 5, cacheWrite: 0, total: 11 })]).context,
+    { used: 10, window: null, pct: null });
+  // a window smaller than what the thread read is stale: tokens alone
+  assert.deepEqual(M.usageDetail([t('2026-12-06T10:00:00Z', { model: 'MiniMax-M2.7-highspeed', input: 300000, output: 1, cacheRead: 0, cacheWrite: 0, total: 300001 })]).context,
+    { used: 300000, window: null, pct: null });
 });
 
 test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
