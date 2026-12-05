@@ -8,7 +8,7 @@ For agents working in, or installing, the `mycodebox` repository. Mycodebox rule
 
 After a change: run the touched tests yourself, commit by explicit path, `git push -u origin <branch>`, then `integrate request <branch> [--deploy frontend|server|host]`. Never ask permission for these steps, never end a turn with an offer the rules already authorise. End every turn with a STATUS line.
 
-- **Proof by risk (owner 2026-11-25; cosmetic rule 2026-12-03):** a cosmetic change (wording, layout, CSS, spacing, docs) needs no browser run: no temporary dashboard, no screenshot on the deployed URL, no release note. A UI fix or feature = a headless check on the deployed URL after the deploy, with the screenshot path and URL in the closing text, never by asking the owner to look.
+- **Proof by risk (owner 2026-11-25; cosmetic rule 2026-12-03):** a cosmetic change (wording, layout, CSS, spacing, docs) needs no browser run: no temporary dashboard, no screenshot on the deployed URL, no release note. A UI fix or feature: a headless check on the deployed URL is the agent's choice (owner 2026-12-05), never required and never pushed by the done-check; if you run one, quote the screenshot path and URL, and never ask the owner to look.
 - **A small ask is a small change** (owner 2026-12-03): do what was asked and nothing around it; a change over a few files, or one that needs a second deploy, is a new ask: say it in the STATUS line.
 - **Links the owner reads are tailnet links** (owner 2026-12-03): the tailnet base URL (`https://<machine>.<tailnet>.ts.net`, the `PUBLIC_URL` of the service env), never `http://127.0.0.1:7777`.
 
