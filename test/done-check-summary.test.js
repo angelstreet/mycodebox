@@ -107,7 +107,9 @@ test('tick (R): the closing-review push adds no summary ask when the full reply 
   s = [row()];
   await h.w.tick();
   assert.equal(h.sent.length, 1);
-  assert.doesNotMatch(h.sent[0][1], /Summary:/);
+  // the closing review names the `Summary:` block in its combined checklist (owner 2026-12-04); what must not ride along is the separate summary ask
+  assert.ok(!h.sent[0][1].includes(summaryMessage()));
+  assert.doesNotMatch(h.sent[0][1], /has no `Summary:` block/);
 });
 
 test('tick (R): a session on another machine is listed, never sent to', async (t) => {
