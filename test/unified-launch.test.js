@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { credentialFile, credentialPresent, gatewayCommand, liveRegistry, seatRefusal } from '../unified-launch.js';
+import { credentialFile, credentialPresent, gatewayCommand, gatewayResumeArgs, liveRegistry, seatRefusal } from '../unified-launch.js';
 import { buildRegistry } from '../unified-seats.js';
 
 // A fake home with an API key file (0600) and a signed-in mcode; nothing under the real home is touched.
@@ -93,4 +93,16 @@ test('liveRegistry reads the registry file from the given state dir and probes t
   assert.notEqual(seatRefusal(down, 'codex:main'), null);
   const none = await liveRegistry({ stateDir: tmp('unified-launch-empty-'), home, fetchImpl: async () => ({}) });
   assert.match(seatRefusal(none, 'minimax:main'), /turned off/);
+});
+
+test('gatewayResumeArgs resumes a parked conversation only when its transcript is in ~/.claude (owner 2026-12-06)', () => {
+  const home = tmp('gw-resume-');
+  const id = '4a94012d-1f73-43db-a10d-134e312d6723';
+  assert.equal(gatewayResumeArgs(id, { home }), '');   // no ~/.claude/projects at all
+  mkdirSync(join(home, '.claude', 'projects', '-repo'), { recursive: true });
+  assert.equal(gatewayResumeArgs(id, { home }), '');   // transcript elsewhere (another account's config dir)
+  writeFileSync(join(home, '.claude', 'projects', '-repo', `${id}.jsonl`), '{}\n');
+  assert.equal(gatewayResumeArgs(id, { home }), ` --resume ${id}`);
+  assert.equal(gatewayResumeArgs('not-a-uuid; rm -rf /', { home }), '');
+  assert.equal(gatewayResumeArgs(null, { home }), '');
 });
