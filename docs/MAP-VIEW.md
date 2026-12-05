@@ -115,7 +115,10 @@ The Harness sheet does the same.
 
 - **The matrix.** One row per area, one column per kind (Harness · Routines · Skills · Scripts · Core · Views ·
   Tests · Docs · Running). A cell holds up to six dots (one per file) and the count, so a big cell reads as "many"
-  instead of noise. Search filters the rows; the kind chips dim the columns you do not care about.
+  instead of noise. Search removes the rows that do not match. A **kind chip hides the other columns**: the picked
+  kind is the only column left, and a row that holds nothing of that kind is hidden too. Nothing is dimmed — a
+  dimmed column is still a column of faint text, and a phone cannot read it. Click the chip again to bring every
+  column back.
 - **The chain.** The selected node in the middle, what leads into it on the left, what it leads to on the
   right, every edge labelled. It is plain SVG: the sheet scales it, so the type is drawn small to read at
   its real size, and on a phone the picture scrolls sideways in its own box.

@@ -27,6 +27,7 @@ cannot lie about the code.
 | 2026-12-05 | The map **keeps its picture** between openings | every click on Map redrew the whole thing; the tree rarely moves |
 | 2026-12-05 | **One map per project** (chips + per-project cache + a worker thread) | a workspace is a repo, so a global map mixes repos that have nothing to do with each other |
 | 2026-12-05 | The dashboard and the server **name a project the same way** | the alias lived in two places and the map 404'd on the second project |
+| 2026-12-05 | The kind chips **hide** the other columns, in the map list and in the graph mockup | a dimmed column is still a column of faint text; "show me only the skills" has to mean only the skills |
 
 Every step went through the integration lane (branch → push → `integrate request` → the lane merges),
 was deployed, and was verified on the live box. Nothing was merged by hand.
@@ -200,6 +201,31 @@ the server and into `public/project-names.js`, shared by both sides — otherwis
 `virtualpytest` while the server answered for `virtualpytest-internal`, and the second project showed
 an empty map.
 
+## Step 9 — the kind chips hide instead of dim (2026-12-05)
+
+**Branch** `fix/map-chips-hide`
+
+*It is hard to read on the list — it should be hidden, not dimmed. Same in the graph.*
+
+Two places dimmed what they should have hidden.
+
+**In the map list** (`public/map-view.js`), clicking a kind chip dimmed the other columns to
+`opacity: .22` and kept every row. The result was a list of faint columns next to one readable one: the
+owner had to read the faint text to work out that it was not the answer. So the chip now **picks a
+column**: the other columns are gone from the table, and a row that holds nothing of that kind is gone
+too, so the list holds only what was asked for. Clicking the chip again brings every column back. The
+CSS rule `.map-cell.dim` is deleted with it.
+
+**In the graph mockup** (`/p/map-as-a-graph/`), the same two things happened. The kind chips were
+independent on/off toggles that dimmed their own label (`.chip.off { opacity: .35 }` — an unreadable
+label), and the search faded the nodes that did not match to `opacity: .1` instead of removing them.
+Now a kind chip **isolates** that kind (with an **All kinds** button to bring them back), the search
+**hides** what does not match, an off chip is dashed and hollow rather than dimmed, and selecting a node
+shows only its neighbourhood — the unrelated nodes are hidden, not faded out.
+
+Two tests in `test/brain.test.js` hold the rule: one that the other columns are gone (no header, no
+cell, no `dim` class) and one that the rows without that kind are gone with them.
+
 ## What the map measures today
 
 Read from the live box on 2026-12-05, `GET /api/map?project=mycodebox`:
@@ -220,12 +246,13 @@ itself; a **skill** **uses** the repo files its `SKILL.md` names.
 
 ## How the pieces read today
 
-**The kind chips dim, they do not filter.** A chip is a column of the matrix; clicking one dims the
-other columns (`opacity: .22` on `.map-cell.dim`) and keeps every row, so the shape of the whole
-repository stays visible. Only the **search box removes rows**. This is the honest answer to "if I click
-on Skills the list is the same": the list *is* the same on purpose — the chip says *look here*, the
-search says *only here*. Three alternatives were offered (a skills list panel, chips that filter, skills
-in every project) and none was chosen yet.
+**The kind chips hide, they do not dim.** A chip is a column of the matrix. Clicking one picks it: the other
+columns are **hidden** (they are gone, not faint) and a row that holds nothing of that kind is hidden too, so
+the list holds only what was asked for. Clicking the chip again brings every column back. This is the answer to
+"if I click on Skills the list is the same": the list is no longer the same — it is the skills, and only the
+skills. The rule is the same in the graph mockup (`/p/map-as-a-graph/`): a kind chip isolates that kind, the
+search hides what does not match, and an off chip is dashed and hollow rather than dimmed into unreadability
+(owner 2026-12-05).
 
 **The skills column belongs to the server's own project.** The 51 skill nodes are the packages on the
 box; they are attached to `mycodebox` because that is where they are readable from. Another project's

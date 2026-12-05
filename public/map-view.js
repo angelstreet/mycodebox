@@ -68,28 +68,36 @@ export function indexMap(data) {
 
 // The matrix: one row per area, one column per kind. A cell holds up to six dots (one per file) and the
 // count, so a big cell reads as "many" instead of as noise.
+//
+// A kind chip picks a column. The other columns are HIDDEN, not dimmed: a dimmed column is still a column of
+// faint text, and a phone cannot read it. With a kind picked, a row that holds nothing of that kind is
+// hidden too, so the list holds only what was asked for.
 export function mapMatrixHtml(data, { q = '', kind = null } = {}) {
   const ix = indexMap(data);
   const needle = q.trim().toLowerCase();
+  const kinds = kind ? [kind] : KIND_ORDER;
   const rows = ix.areas.map((a) => {
     const members = a.nodes.filter((n) => !needle || (n.label || '').toLowerCase().includes(needle) || (n.id || '').toLowerCase().includes(needle));
     if (!members.length) return null;
+    if (kind && !members.some((n) => n.kind === kind)) return null;
     const counts = {};
     for (const n of members) counts[n.kind] = (counts[n.kind] || 0) + 1;
     return { ...a, members, counts };
   }).filter(Boolean);
-  if (!rows.length) return `<div class="map-empty">nothing matches “${esc(q)}”</div>`;
+  if (!rows.length) {
+    const what = kind ? `${KIND_LABEL[kind] || kind}${q ? ` matching “${esc(q)}”` : ''}` : `“${esc(q)}”`;
+    return `<div class="map-empty">nothing matches ${what}</div>`;
+  }
 
-  const cells = (r) => KIND_ORDER.map((k) => {
+  const cells = (r) => kinds.map((k) => {
     const ns = r.members.filter((n) => n.kind === k).sort((x, y) => (y.degree || 0) - (x.degree || 0));
     if (!ns.length) return '<td class="map-cell empty"></td>';
     const dots = ns.slice(0, 6).map((n) => `<i class="map-dot k-${k}" style="background:${areaColor(r.area || r.name)}" title="${esc(n.id)}" data-map-node="${esc(n.id)}"></i>`).join('');
     const more = ns.length > 6 ? `<b class="map-n">${ns.length}</b>` : '';
-    const dim = kind && kind !== k ? ' dim' : '';
-    return `<td class="map-cell${dim}" data-map-cell="${esc(r.name)}|${k}">${dots}${more}</td>`;
+    return `<td class="map-cell" data-map-cell="${esc(r.name)}|${k}">${dots}${more}</td>`;
   }).join('');
 
-  const head = KIND_ORDER.map((k) => `<th class="k-${k}">${KIND_LABEL[k]}</th>`).join('');
+  const head = kinds.map((k) => `<th class="k-${k}">${KIND_LABEL[k]}</th>`).join('');
   const body = rows.map((r) => {
     const total = r.members.length;
     return `<tr data-map-area="${esc(r.name)}">
