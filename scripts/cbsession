@@ -192,7 +192,7 @@ if [ -n "$HANDOVER" ]; then
   # which silently ran the integration commands and emptied them out of the prompt (2026-10-20).
   if [ "$RULES_IN_REPO" = 1 ]; then cat > "$P" <<EOF
 You are picking up work in a fresh session on this host. Working directory: $DIR.
-Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\`; never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.
+Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.
 0. First command: \`git worktree list\`; create or reuse your worktree (\`git worktree add <dir> -b <branch> origin/main\`) and
    work only there, never in a shared checkout (~/ghosty-sessions, ~/virtualpytest): a guard reports edits made there.
 1. Read the handover: $HANDOVER, then the files it links as needed.
@@ -212,7 +212,7 @@ Before \`Verification:\` and the STATUS line, write \`Summary:\` and 1 to 10 sho
 EOF
   else cat > "$P" <<EOF
 You are picking up work in a fresh session on this host. Working directory: $DIR.
-Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\`; never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.
+Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.
 0. First command: \`git worktree list\`; create or reuse your worktree (\`git worktree add <dir> -b <branch> origin/main\`) and
    work only there, never in a shared checkout (~/ghosty-sessions, ~/virtualpytest): a guard reports edits made there.
 1. Read the handover: $HANDOVER, then the files it links as needed.
@@ -256,8 +256,8 @@ EOF
   fi
   [ "$WAIT" = 1 ] && printf '\nReview only (owner asked): after step 2, propose the next step and stop; do not start step 3.\n' >> "$P"
   [ -n "$TEXT" ] && printf '\nExtra instruction from the owner: %s\n' "$TEXT" >> "$P"
-elif [ -n "$PFILE" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]`; never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.'; cat "$PFILE"; } > "$P"; BUGRULE=1
-elif [ -n "$TEXT" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]`; never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.'; printf '%s\n' "$TEXT"; } > "$P"; BUGRULE=1
+elif [ -n "$PFILE" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.'; cat "$PFILE"; } > "$P"; BUGRULE=1
+elif [ -n "$TEXT" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI yourself with headless Playwright (skill vpt-headless-verify); end with a STATUS line.'; printf '%s\n' "$TEXT"; } > "$P"; BUGRULE=1
 else echo "cbsession: give -H HANDOVER, -f PROMPT_FILE or -t TEXT" >&2; exit 2; fi
 [ -n "$PFILE_TMP" ] && rm -f "$PFILE_TMP"
 
@@ -341,7 +341,7 @@ if [ -z "$TB" ] && ! grep -qiE '^[*_#> -]*time[ -]?box ?[:=]' "$P"; then
 fi
 [ -n "$TB" ] && printf '\nTime box: %s\n' "$TB" >> "$P"
 if [ "$DOCSTASK" = 1 ]; then
-  printf '\n%s\n' 'Docs-only task: no lease and no deploy are needed. Ship with `integrate request <branch>` (no `--deploy`): the lane merges a docs-only diff without waiting for CI or a deploy (mycodebox: pulled live, no restart), usually in under a minute. If the work grows into code, say so and re-estimate the time box.' >> "$P"
+  printf '\n%s\n' 'Docs-only task: no lease and no deploy are needed. Ship with `integrate request <branch>` (no `--deploy`; in mycodebox skip it: push and end STATUS done, the harness ships a docs-only branch): the lane merges a docs-only diff without waiting for CI or a deploy (mycodebox: pulled live, no restart), usually in under a minute. If the work grows into code, say so and re-estimate the time box.' >> "$P"
 fi
 if [ "$HAVE_GOAL" = 0 ] && ! grep -qiE '^[*_#> ]*goal ?:' "$P"; then
   echo "cbsession: warning: the brief has no 'Goal:' line (or -g); the goal check will use the first task line. Add 'Goal: <one line>'." >&2

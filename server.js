@@ -172,6 +172,7 @@ import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-on
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
+import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
@@ -2201,6 +2202,19 @@ const laneQueueOf = (n) => { try { return integrationLane.queueSpans(n); } catch
 // Live truth of deploys (deploy-live.js): "deployed" is not "live" while a leased host's restart waits for its catch-up deploy.
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
+// Auto ship (auto-ship.js, owner 2026-12-05): a `STATUS: done` stop on a pushed low-risk branch (public/, docs, tests; no protected file)
+// gets its lane request from the harness, so the agent has no integration step to wait on. Journal: auto-ship.jsonl.
+const autoShip = createAutoShip({
+  git: async (cwd, args) => (await exec('git', ['-C', cwd, ...args], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })).stdout,
+  repoForCwd: (cwd) => integrationLane.repoForCwd(cwd),
+  requests: () => integrationLane.list({ limit: 500 }),
+  enqueue: (input) => integrationLane.enqueue(input),
+  mode: () => { try { return autoShipModeOf(readManagerConfig().autoShip); } catch { return 'live'; } },
+  repos: () => { try { const l = readManagerConfig().autoShipRepos; return Array.isArray(l) ? l.map(String) : DEFAULT_AUTO_SHIP_REPOS; } catch { return DEFAULT_AUTO_SHIP_REPOS; } },
+  record: (e) => { appendFile(join(STATE_DIR, 'auto-ship.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n', () => {}); },
+  log: (e) => console.error('[auto-ship]', JSON.stringify(e)),
+});
+
 const doneCheck = createDoneCheck({
   finalAccepted, handedOff, lastMessageAt: (n) => Math.max(lastSend.at(n) ?? 0, reporter.messageAt(n) ?? 0) || null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
@@ -3032,6 +3046,11 @@ async function pollOnce() {
 
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
+    // a turn that ended `STATUS: done` on a pushed low-risk branch: the harness files the lane request (auto-ship.js), once per finished turn
+    if (stallNow && state === 'done' && t.autoShipAt !== t.doneAt && statusLine(closingTextOf(stallNow).split('\n'))?.kind === 'done') {
+      t.autoShipAt = t.doneAt;
+      autoShip.check({ name: s.name, cwd: p.cwd || null }).catch(() => {});
+    }
 
     const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     // the lane state of the integration this session names (2026-12-03, suggestion 1): the card shows the truth beside the claim.

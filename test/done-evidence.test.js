@@ -98,8 +98,14 @@ test('done-check (O) by round: the stored goal\'s start is used', async () => {
 
 test('mycodebox owes no release note (owner 2026-12-03: only VirtualPyTest has them); its bug record is still asked', async () => {
   const { evidenceGapOf } = await import('../done-check.js');
-  const fix = { id: 'int-mc', repo: 'mycodebox', branch: 'fix/dock', files: ['public/style.css'], subjects: ['fix: dock token line'] };
+  const fix = { id: 'int-mc', repo: 'mycodebox', branch: 'fix/dock', files: ['stall.js'], subjects: ['fix: dock token line'] };
   assert.equal(evidenceGapOf('STATUS: done — dock aligned · closing review: docs none needed · leftovers none · unverified none · bugs: fixed — the token line sat left of the message box', [fix]), null, 'no note, no push');
   assert.deepEqual(evidenceGapOf(line('docs none needed', 'none'), [fix]).bug, { ids: ['int-mc'] }, 'a fix that says nothing about its bug is still asked');
   assert.equal(evidenceGapOf(line('docs none needed', 'fixed — the token line sat left of the message box'), [fix]), null, 'nothing is asked: no note, the bug is said in words');
+});
+
+test('a low-risk mycodebox fix (public/, docs, tests only: auto-ship.js) owes no bug record (owner 2026-12-05)', async () => {
+  const { evidenceGapOf } = await import('../done-check.js');
+  const css = { id: 'int-css', repo: 'mycodebox', branch: 'fix/pill', files: ['public/style.css', 'test/pill.test.js'], subjects: ['fix(css): move the pill'] };
+  assert.equal(evidenceGapOf('STATUS: done — pill moved · closing review: docs none needed · leftovers none · unverified none · bugs: none', [css]), null);
 });
