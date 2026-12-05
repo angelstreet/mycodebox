@@ -31,7 +31,7 @@ export function reflectionQuestion({ manager = false } = {}) {
     + 'Only with none at all: write the single line `no suggestions`, then repeat your done line with its Verification block, closing review and bugs field. If you listed suggestions, the ledger retains that reply; after triage says no work remains for you, repeat your done line without claiming `no suggestions`.';
 }
 // A tester only tests (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester
-// just test"). Its suggestions are judged by Opus as anyone's; the approved ones go to the manager, who starts a Sonnet builder. It builds none.
+// just test"). Its suggestions are judged by Opus as anyone's; the approved ones go to the manager, who starts a builder (OpenCode DeepSeek, else MiniMax, Sonnet last). It builds none.
 export function testerReflectionQuestion() {
   return 'Reflection (your verdict is recorded; asked once): any suggestion of improvement you noticed while testing? You only test: build NONE of them, file none, and do not fix anything. '
     + 'Write `Suggestions:` then a short ranked list of the suggestions you recommend, best first, one numbered line each (what and why) — an idea you would not do yourself is not written down at all — or the single line `no suggestions`. '

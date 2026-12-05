@@ -167,6 +167,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
+import { builderChain, startOnChain, builderHint, onCheapBuilder } from './suggestion-builder.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1786,9 +1787,10 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
   } });
 // Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
 // A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; its approved items are the manager's backlog
-// at once (suggestionBacklog), and the manager starts a Sonnet builder.
+// at once (suggestionBacklog), and the manager starts a builder (OpenCode DeepSeek, else MiniMax, Sonnet last; suggestion-builder.js).
 const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
   void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
+const suggestionBuilders = () => { try { return builderChain(readManagerConfig()?.suggestionBuilders); } catch { return builderChain(); } };
 const BIG_CONTEXT_TOKENS = Number(process.env.SUGGESTION_BIG_CONTEXT) || 80000;
 const BIG_CONTEXT_NAME = /(^|[-_])(review|design|audit)([-_]|$)/i;
 // One small new session for the approved items of a big-context session: cbsession on the main checkout of the session's repo (it makes its own worktree).
@@ -1800,11 +1802,15 @@ async function startFreshForSuggestions(name, items) {
   const fresh = `${String(name).replace(/-sug\d*$/, '').slice(0, 40)}-sug${String(Date.now()).slice(-4)}`;
   const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
   const text = [`Goal: ${goal}`, `Done when:`, ...items.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
-    `Context: ${name} did the original task and has a large context; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
+    `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
   const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
   writeFileSync(promptFile, text + '\n');
-  await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', fresh, '-d', repo, '-p', 'claude', '-m', 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
-  return { name: fresh };
+  // OpenCode DeepSeek first, then MiniMax, Sonnet only as the last resort (suggestion-builder.js, owner 2026-12-05)
+  const cbsession = join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession');
+  const { builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
+    run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) });
+  logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key) });
+  return { name: fresh, builder: builder.key };
 }
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
@@ -1843,10 +1849,13 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     if (r.approved.length && !opts.skipRound) return startRound(name, r.approved).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
     return null;
   },
-  // a session whose context is large (or a review / design session) does not build its approved items: a new small session does (suggestion-triage.js)
+  // a session whose context is large (or a review / design session) does not build its approved items: a new small session does (suggestion-triage.js).
+  // Nor does a session that is not on a cheap builder (owner 2026-12-05): its items go to OpenCode DeepSeek / MiniMax, Sonnet last (suggestion-builder.js)
   bigContext: async (name) => {
     if (BIG_CONTEXT_NAME.test(String(name))) return true;
     const st = (latest || lastPolled)?.status?.[name];
+    const cur = await unifiedCurrentSession(name).catch(() => null);
+    if (!onCheapBuilder({ seat: cur?.seat, agent: st?.agent })) return true;
     if (st?.agent !== 'claude' || !st.claudeSessionId) return false;
     const u = await sessionUsage.claude(st.claudeSessionId).catch(() => null);
     return (u?.context?.used || 0) >= BIG_CONTEXT_TOKENS;
@@ -1917,8 +1926,8 @@ async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
   if (!listOk || !fresh.length) return;   // a failed tmux list would call every session gone
   for (const b of fresh.slice(0, 10)) {
-    const wrote = await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a Sonnet builder' : 'the session is gone'})`,
-      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
+    const wrote = await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a builder' : 'the session is gone'})`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : `Start a builder for it: ${builderHint(suggestionBuilders())}`}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch((e) => { console.error('[suggestions] backlog', e.message); return null; });
     if (wrote !== null) suggestions.backlogTold([b]);   // null: not written, the next sweep tries again. Saved item by item: a restart mid-list repeats none
   }
