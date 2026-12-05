@@ -32,6 +32,12 @@ test('the move posts expectedRevision and an idempotency key to the move route',
   assert.match(fn, /idempotencyKey: key/);
 });
 
+test('the seat sheet shows the usage naming when the server supplies it', () => {
+  const fn = app.slice(app.indexOf('async function openMoveSheet'));
+  assert.match(fn, /o\.displayLabel \|\| o\.label/);
+  assert.match(fn, /o\.displayDetail/);
+});
+
 test('a waiting-idle move (HTTP 202) is reported, never claimed as done', () => {
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /r\.status === 202/);

@@ -472,10 +472,12 @@ async function openMoveSheet(name) {
   openSheet(`Seat for ${name}`, ({ body, close }) => {
     body.innerHTML = j.options.map((o) => {
       const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
+      const label = o.displayLabel || o.label || o.id;
+      const detail = o.displayLabel ? (o.displayDetail || '') : sub;
       const right = o.current ? '<span class="dim">current</span>'
         : (o.eligible ? `<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
       const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
-      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(o.label || o.id)}</b><small>${escapeHtml(sub)}${why}</small></span>${right}</div>`;
+      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(label)}</b><small>${escapeHtml(detail)}${why}</small></span>${right}</div>`;
     }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
     body.onclick = async (e) => {
       const b = e.target.closest('[data-seat]');

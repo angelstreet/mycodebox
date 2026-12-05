@@ -17,6 +17,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { USAGE_NAMES } from './public/account-names.js';
 
 export const POLL_MS = 5 * 60e3;   // Codex and MiniMax are asked at most this often; polls in between serve the cache
 const CODEX_TIMEOUT_MS = 20e3;
@@ -122,7 +123,7 @@ async function cachedRead(cfg, key, now, base, ask) {
 }
 
 export async function readCodex(cfg, now) {
-  const base = { plan: 'codex', label: 'Codex', price: '20 EUR/month (ChatGPT Plus)', windows: [], source: 'codex app-server', at: null, stale: true };
+  const base = { plan: 'codex', label: USAGE_NAMES.codex.account, price: '20 EUR/month (ChatGPT Plus)', windows: [], source: 'codex app-server', at: null, stale: true };
   const out = await cachedRead(cfg, 'codex', now, base, async () => {
     const rl = await askCodex(cfg.codexCmd);
     const windows = windowsOf(rl);
@@ -137,7 +138,7 @@ export async function readCodex(cfg, now) {
 export async function readClaude(cfg, now) {
   const acct = cfg.claudeAccounts?.() || null;
   const active = acct?.accounts?.find((a) => a.active) || null;
-  const label = active && acct.accounts.length > 1 ? `Claude (${active.label})` : 'Claude Max';
+  const label = active && acct.accounts.length > 1 ? `Claude (${active.label})` : USAGE_NAMES.claude.account;
   const base = { plan: 'claude', label, price: '200 EUR/month', windows: [], source: 'status-line hook', at: null, stale: true, ...(acct && acct.accounts.length > 1 ? { account: active?.id ?? null, accounts: acct.accounts } : {}) };
   const file = typeof cfg.claudeFile === 'function' ? cfg.claudeFile() : cfg.claudeFile;
   let j;
@@ -197,7 +198,7 @@ async function readOpencodeFile(file, now) {
 }
 
 export async function readOpenCode(cfg, now) {
-  const base = { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', windows: [], source: 'opencode go /usage', at: null, stale: true };
+  const base = { plan: 'opencode', label: USAGE_NAMES.opencode.account, price: '20 EUR/month (OpenCode Go)', windows: [], source: 'opencode go /usage', at: null, stale: true };
   return cachedRead(cfg, 'opencode', now, base, async () => {
     const login = await (cfg.opencodeLogin ? cfg.opencodeLogin() : readOpencodeLogin(cfg.opencodeAuthFile));
     if (login?.key) {
@@ -282,7 +283,7 @@ async function writeMinimaxSnapshot(file, plan) {
 }
 
 export async function readMinimax(cfg, now) {
-  const base = { plan: 'minimax', label: 'MiniMax', price: '40 EUR/month (Token Plan)', windows: [], source: 'minimax coding_plan/remains', at: null, stale: true };
+  const base = { plan: 'minimax', label: USAGE_NAMES.minimax.account, price: '40 EUR/month (Token Plan)', windows: [], source: 'minimax coding_plan/remains', at: null, stale: true };
   return cachedRead(cfg, 'minimax', now, base, async () => {
     const login = await (cfg.minimaxLogin ? cfg.minimaxLogin() : readMinimaxLogin(cfg.minimaxAuthFile));
     if (!login?.accessToken) throw new Error('mcode login expired — open mcode once');
