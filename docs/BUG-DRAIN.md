@@ -57,4 +57,6 @@ until the 4 h limit), and a filer that is still live gets the send-back once (`f
 A blocking filing goes to the drain first: the server runs `node scripts/bug-drain-tick.js --bug <id>` 3 s after it (`GHOSTY_BUG_DRAIN_ON_BLOCKING=0` switches it off).
 A blocking bug of a live filer is not held for the 2 h send-back window. The manager is not woken by the filing (the event filter defers every `kind: bug`); it gets one
 urgent `bug-drain-cannot:<id>` line only when the tick could not start a worker (owner-only, host not reachable, claimed, dry mode, quota, disk, cbsession error),
-once per bug (`<state>/bug-drain/escalated.txt`). While `mode` is `dry` every blocking bug therefore still reaches the manager, through that line.
+once per bug (`<state>/bug-drain/escalated.txt`). The tick posts that line to `POST /api/manager/event` (loopback only; a direct file append
+when the dashboard does not answer), so the rules executor's `bug-drain-cannot` rule pushes one owner notice per bug even while the AI manager is
+paused; the dashboard writes the same line to the feed. While `mode` is `dry` every blocking bug therefore still reaches the owner, through that line.

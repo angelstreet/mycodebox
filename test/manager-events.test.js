@@ -73,6 +73,22 @@ test('a suggestion-orphan line records the session it is about and the item numb
   assert.equal(row.n, 6);
 });
 
+// 2026-12-05: the drain's escalation key was read as kind "bug-1", session "bug-drain-cannot".
+test('classifyKey: bug-drain-cannot keeps its kind and the bug id, not a session', () => {
+  assert.deepEqual(classifyKey('bug-drain-cannot:bug-1'), { kind: 'bug-drain-cannot', bugId: 'bug-1' });
+  assert.deepEqual(classifyKey('bug-drain-cannot:bug-1bea25d8'), { kind: 'bug-drain-cannot', bugId: 'bug-1bea25d8' });
+});
+
+test('a bug-drain-cannot line records the bug id and the filing session named on the event', async () => {
+  const dir = tmp('me-drain-');
+  const feed = createManagerEvents({ stateDir: dir });
+  assert.equal(await feed.record({ key: 'bug-drain-cannot:bug-1', kind: 'bug-drain-cannot', session: 'filer-1', title: 'blocking bug-1 not started by the drain: x' }), true);
+  const [row] = await feed.tail({ limit: 1 });
+  assert.equal(row.kind, 'bug-drain-cannot');
+  assert.equal(row.bugId, 'bug-1');
+  assert.equal(row.session, 'filer-1');
+});
+
 test('classifyKey: quota / disk / openrouter / other / manager-agent', () => {
   assert.deepEqual(classifyKey('quota:codex:5h'), { kind: 'quota', quotaKey: 'codex:5h' });
   assert.deepEqual(classifyKey('disk:/'), { kind: 'disk', diskPath: '/' });

@@ -176,3 +176,28 @@ test('a blocking bug from a live filer is drainable at once; cannotStart names b
   assert.match(out.find((x) => x.id === a.id).why, /owner-only/);
   assert.deepEqual(cannotStart({ considered: [a, b], p, startedIds: new Set([b.id]), already: new Set([a.id]) }), []);
 });
+
+test('tick hands a bug it cannot start to the dashboard instead of only appending the feed', async () => {
+  const blocked = bug({ id: 'bug-00000009', blocking: true, why: 'owner-floor' });
+  const f = await fakeServer([blocked]);
+  const state = makeTmp('bd-'), posted = [];
+  try {
+    const r = await tick({ reachable: () => new Set(), url: f.url, stateDir: state, mode: 'dry', now: NOW, cbsession: 'x', dir: '/x', diskPct: 50,
+      postEvent: async (e) => { posted.push(e); return true; } });
+    assert.deepEqual(r.escalated, ['bug-00000009']);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].key, 'bug-drain-cannot:bug-00000009');
+    assert.equal(posted[0].kind, 'bug-drain-cannot');
+    assert.equal(posted[0].session, 'gone-session');
+    const kinds = readFileSync(path.join(state, 'manager-events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).kind);
+    assert.deepEqual(kinds, ['bug-drain'], 'the escalation went through the dashboard, not the file');
+    // the route missing (an older server) keeps the line in the feed: nothing is lost
+    const state2 = makeTmp('bd-'), posted2 = [];
+    const r2 = await tick({ reachable: () => new Set(), url: f.url, stateDir: state2, mode: 'dry', now: NOW, cbsession: 'x', dir: '/x', diskPct: 50,
+      postEvent: async (e) => { posted2.push(e); return false; } });
+    assert.deepEqual(r2.escalated, ['bug-00000009']);
+    assert.equal(posted2.length, 1);
+    const kinds2 = readFileSync(path.join(state2, 'manager-events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).kind);
+    assert.deepEqual(kinds2, ['bug-drain-cannot', 'bug-drain'], 'a failed hand-over falls back to the file');
+  } finally { f.srv.close(); }
+});

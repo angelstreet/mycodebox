@@ -84,6 +84,9 @@ test('the four events that waited in the digest (2026-12-05)', () => {
   assert.deepEqual(d({ kind: 'suggestion-orphan', session: 'tester-1', n: 2 }).action, { type: 'build-suggestion', session: 'tester-1', n: 2 });
   assert.equal(d({ kind: 'suggestion-orphan', session: 's1', n: 2 }).rule, 'suggestion-orphan');
   assert.equal(d({ kind: 'suggestion-orphan' }).rule, 'suggestion-orphan-owner');
+  // a bug the drain could not start: the owner hears of it now, keyed by the bug, not hours later in the digest
+  assert.deepEqual(d({ kind: 'bug-drain-cannot', bugId: 'bug-1', session: 'filer-1' }).action, { type: 'owner-notify', reason: 'bug-drain-cannot', subject: 'bug-1', note: 'The bug drain could not start a worker for it: start one, or give it to a session.' });
+  assert.equal(d({ kind: 'bug-drain-cannot' }).rule, 'bug-drain-cannot');
 });
 
 test('coverage counts what needs no model', () => {

@@ -5,13 +5,15 @@
 //
 //   node scripts/bug-drain-tick.js [--dry | --live] [--json] [--bug <id>]
 // --bug <id>: only that bug (the server runs it right after a blocking filing). A blocking bug the tick cannot start becomes one urgent
-// `bug-drain-cannot` line for the manager (once per bug); a blocking filing itself no longer wakes the manager (bug-67c65223).
+// `bug-drain-cannot` line for the manager (once per bug); a blocking filing itself no longer wakes the manager (bug-67c65223). The line
+// goes through the dashboard's `POST /api/manager/event` so the rules executor acts while the AI manager is paused; a file append is
+// the fallback when that route is missing.
 // Mode: `dry` (prints what it would start, claims and starts nothing) unless <state>/bug-drain/mode says `live` (the manager flips
 // it after reading one dry tick). --dry / --live on the command line win over the file. Never starts anything at disk >= 90 %.
 // Env: GHOSTY_URL (default http://127.0.0.1:$PORT|7777), GHOSTY_STATE_DIR, BUG_DRAIN_CBSESSION (default: cbsession next to this
 // file's repo on PATH), BUG_DRAIN_DIR (the main checkout the workers get a worktree of, default ~/ghosty-sessions).
-// Reads the ledger and the quota over the loopback API; the only writes are the journal, scorecard.json, one manager-events.jsonl
-// line and (live) `POST /api/bugs/<id>/claim` before a worker starts.
+// Reads the ledger and the quota over the loopback API; the only writes are the journal, scorecard.json, one manager event (posted to
+// the dashboard, or appended to manager-events.jsonl when it cannot be) and (live) `POST /api/bugs/<id>/claim` before a worker starts.
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statfsSync } from 'node:fs';
@@ -219,7 +221,7 @@ export function cannotStart({ considered, p, startedIds, already = new Set(), on
   return out;
 }
 
-export async function tick({ only = null, reachable = defaultReachable, url, stateDir, mode, now = Date.now(), cbsession, dir, diskPct, fetchJson = get, run = (cmd, args, env) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 240000, env: { ...process.env, ...env } }) }) {
+export async function tick({ only = null, reachable = defaultReachable, url, stateDir, mode, now = Date.now(), cbsession, dir, diskPct, fetchJson = get, postEvent = null, run = (cmd, args, env) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 240000, env: { ...process.env, ...env } }) }) {
   const out = join(stateDir, 'bug-drain');
   mkdirSync(out, { recursive: true });
   const [openRes, allRes, sess, quota] = await Promise.all([
@@ -258,10 +260,23 @@ export async function tick({ only = null, reachable = defaultReachable, url, sta
   try { already = new Set(readFileSync(escFile, 'utf8').split('\n').filter(Boolean)); } catch { /* none yet */ }
   const startedIds = new Set(started.filter((r) => !r.error && mode === 'live').map((r) => r.id));
   const escalate = cannotStart({ considered: bugs, p, startedIds, already, only });
+  // A bug the drain could not start is the rules executor's (manager-rules.js bug-drain-cannot): hand the line to the dashboard so it
+  // records it and acts while the AI manager is paused; an old server or a dead one gets the plain file append (2026-12-05).
+  const recordManagerEvent = async (event) => {
+    if (postEvent) {
+      try { if (await postEvent(event)) return; } catch { /* fall back to the file */ }
+    } else if (url) {
+      try {
+        const r = await fetch(`${url}/api/manager/event`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: j(event) });
+        if (r.ok) return;
+      } catch { /* fall back to the file */ }
+    }
+    appendFileSync(join(stateDir, 'manager-events.jsonl'), j(event) + '\n');
+  };
   for (const e of escalate) {
     const b = bugs.find((x) => x.id === e.id);
-    appendFileSync(join(stateDir, 'manager-events.jsonl'), j({ at: line.at, key: `bug-drain-cannot:${e.id}`, kind: 'bug-drain-cannot', session: b.session, title: `${b.blocking ? 'blocking ' : ''}${e.id}${testerFiled(b) ? ' (filed by a tester)' : ''} not started by the drain: ${e.why}`.slice(0, 160),
-      body: `${b.session}: ${b.title} (${e.id}). The bug drain could not start a worker: ${e.why}. Decide: start a worker yourself, or ${testerFiled(b) ? 'give it to another session (a tester does not fix what it files)' : `tell ${b.session}`}.`.slice(0, 400), url: '/', priority: b.blocking ? 'high' : 'normal', bug: { id: e.id, blocking: !!b.blocking } }) + '\n');
+    await recordManagerEvent({ at: line.at, key: `bug-drain-cannot:${e.id}`, kind: 'bug-drain-cannot', session: b.session, title: `${b.blocking ? 'blocking ' : ''}${e.id}${testerFiled(b) ? ' (filed by a tester)' : ''} not started by the drain: ${e.why}`.slice(0, 160),
+      body: `${b.session}: ${b.title} (${e.id}). The bug drain could not start a worker: ${e.why}. Decide: start a worker yourself, or ${testerFiled(b) ? 'give it to another session (a tester does not fix what it files)' : `tell ${b.session}`}.`.slice(0, 400), url: '/', priority: b.blocking ? 'high' : 'normal', bug: { id: e.id, blocking: !!b.blocking } });
     appendFileSync(escFile, e.id + '\n');
   }
   appendFileSync(join(stateDir, 'manager-events.jsonl'), j(ev) + '\n');

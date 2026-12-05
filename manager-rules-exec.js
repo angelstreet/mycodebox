@@ -122,7 +122,7 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
   // An owner notice now, not hours later in the digest (2026-12-05: a bug nobody fixes while the drain is dry). One per reason
   // and subject per 6 h; the event is also listed in the digest so a cooled-down notice still leaves its line.
   async function ownerNotify(rec, base, a, why) {
-    const subject = sessionOf(rec) || rec.session || rec.kind || 'event';
+    const subject = a.subject || sessionOf(rec) || rec.session || rec.kind || 'event';
     const key = `${a.reason || 'notice'}:${subject}`;
     toDigest(rec, `owner notice (${a.reason || 'rule'}): ${clip(why, 80)}`);
     if (now() - (lastNotice.get(key) || 0) < OWNER_COOLDOWN_MS) return write(rec, base, { action: 'owner: notice already sent, listed in the digest', reason: why });

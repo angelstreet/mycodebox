@@ -93,6 +93,8 @@
 //   GET  /api/deploys/:id/log?tail=200      → the runner's log of that deploy (text)
 //   (the runner itself only starts deploys when manager.json has deployRunner:true, see deploy-runner.js)
 //   POST /api/alert             → {title, body, url?, priority?, tag?} the manager agent's alert; loopback + reporter token, max 10/h
+//   POST /api/manager/event     → {key, title, body?, url?, priority?, ...} a timer script's manager-feed line (bug-drain-tick.js), recorded
+//                                 through this process so the rules executor acts on it while the AI manager is paused; loopback only
 //   POST /api/reporter/event    → ghosty-reporter plugin events; loopback peers + x-ghosty-reporter-token (state dir reporter.token) only
 //   GET  /api/reporter/:session → latest reported turn / prompt / waiting / agents of a session
 //   GET  /api/usage also carries `minimax` (per-session calls this 5h window / 24 h, minimax-meter.js)
@@ -4335,6 +4337,17 @@ async function handleHttp(req, res) {
       const r = await alertApi.handle({ remoteAddress: req.socket.remoteAddress, headers: req.headers, readBody: () => readJsonBody(req) });
       return json(res, r.status, r.body);
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
+  if (req.method === 'POST' && p === '/api/manager/event') {   // a timer script's manager-feed line (bug-drain-tick.js), loopback only
+    // Appending to manager-events.jsonl from another process only reaches the file: the rules executor (manager-rules-exec.js) acts on
+    // the lines recorded here, so a line a script records straight to the file would wait in the digest while the AI manager is paused.
+    if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
+    try {
+      const e = await readJsonBody(req);
+      if (!e || typeof e.key !== 'string' || !e.key) return json(res, 400, { ok: false, error: 'key is required' });
+      const wrote = await managerEvents.record(e);
+      return json(res, 200, { ok: true, wrote });
+    } catch (err) { return json(res, err instanceof SyntaxError ? 400 : 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'POST' && p === '/api/mockups') {   // a session posts a mockup to the owner's feed (loopback + reporter token)
     try {
