@@ -39,6 +39,11 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.skillsHtml([], { shared: true }), /hermes\/shared\/skills.*No skills in the shared folder/s);
   const cn = V.connectorsHtml([{ id: 'github', label: 'GitHub (read)', kind: 'gh', source: 'shared', on: false, off: 'bot' }, { id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: true },
     { id: 'langfuse', label: 'Langfuse', kind: 'http', source: 'shared', on: false, off: 'disabled', note: 'needs a key' }]);
+  const au = { id: 'vptapi', label: 'VPT', kind: 'http', source: 'own', on: true, allow: ['/server/health'], auth: { env: 'MCB_RO_VPT', allow: ['/server/devices*'] } };
+  assert.match(V.connectorsHtml([{ ...au, authSet: false }]), /bt-warn">MCB_RO_VPT is not set on the VM: only \/server\/health for now/);
+  assert.match(V.authLine({ ...au, authSet: null }), /not checked yet/);
+  assert.match(V.authLine({ ...au, authSet: true }), /Token MCB_RO_VPT is on the VM/);
+  assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
   assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*mcb-ops.*data-delete/s);

@@ -72,10 +72,19 @@ export function toolsHtml(rows) {
 
 const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
 // rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
+// A read token lives only on the VM (the profile's .env); the panel says whether the last sync found its name set.
+export function authLine(c) {
+  if (!c.auth) return '';
+  const open = (c.allow || []).join(', ') || 'nothing';
+  const paths = (c.auth.allow || []).join(', ');
+  if (c.authSet === true) return `<span class="bt-dim bt-cnote">Token ${esc(c.auth.env)} is on the VM: ${esc(paths)} read with it.</span>`;
+  const why = c.authSet === false ? 'is not set on the VM' : 'not checked yet (save or sync)';
+  return `<span class="bt-cnote bt-warn">${esc(c.auth.env)} ${why}: only ${esc(open)} for now; ${esc(paths)} need it.</span>`;
+}
 export function connectorsHtml(rows) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
   return `<p class="bt-note">Connectors are read-only (files, GitHub, API reads); a bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}</span>`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
       + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }

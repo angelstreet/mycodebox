@@ -87,6 +87,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   }
   // The host scripts are pushed once per server process (so a deploy refreshes them), before the first profile write.
   let installed = null;
+  const envSeen = new Map();   // bot id -> {MCB_RO_X: true|false} from the last sync (whether a read token is on the VM; never a value)
   function ensureInstalled(h) {
     if (!installed) {
       installed = (async () => {
@@ -107,6 +108,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
       if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
       if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
+      envSeen.set(b.id, { ...(out.env || {}) });
       return { id: b.id, ok: true, changed: out.changed || [] };
     } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
   }
@@ -131,7 +133,9 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
   function effective(id) {
     const b = hermesBot(id), shared = sharedCfg();
-    return { toolsets: S.toolsetView(shared, b), connectors: S.connectorView(shared, b), models: S.modelChain(shared, b),
+    const seen = envSeen.get(b.id);
+    const connectors = S.connectorView(shared, b).map((c) => (c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c));
+    return { toolsets: S.toolsetView(shared, b), connectors, models: S.modelChain(shared, b),
       soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir, repo: b.repo || null, readOnly: shared.readOnly };
   }
 

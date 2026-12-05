@@ -2,9 +2,10 @@
 """Write the merged shared + own setup into one Hermes bot profile (TASK-280 Phase S).
 
 Run on the Hermes host with Hermes's own Python (ruamel.yaml), HERMES_HOME set. Reads one JSON object on stdin:
-  {"profile": "mcb-<id>", "set": {"<dotted.key>": <value>, ...}, "soul": "<text>" | null}
+  {"profile": "mcb-<id>", "set": {"<dotted.key>": <value>, ...}, "soul": "<text>" | null, "checkEnv": ["MCB_RO_X", ...]}
 Only the keys named in "set" change (a null value removes the key); every other line of config.yaml stays as it is.
-Both files are replaced atomically. Prints {"ok": true, "changed": [...]} or {"ok": false, "error": "..."}.
+Both files are replaced atomically. Prints {"ok": true, "changed": [...], "env": {"MCB_RO_X": true|false}} or
+{"ok": false, "error": "..."}. "env" says only whether each name has a value in the profile's or Hermes's .env, never the value.
 """
 import io
 import json
@@ -22,6 +23,20 @@ def atomic(path, text):
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def env_set(names, files):
+    found = {n: False for n in names if re.match(r'^MCB_RO_[A-Z0-9_]{1,40}$', n or '')}
+    for path in files:
+        try:
+            lines = open(path, encoding='utf-8').read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            k, sep, v = line.strip().removeprefix('export ').partition('=')
+            if sep and k.strip() in found and v.strip().strip('"\''):
+                found[k.strip()] = True
+    return found
 
 
 def main():
@@ -70,7 +85,8 @@ def main():
         if old != soul:
             atomic(sp, soul)
             changed.append('SOUL.md')
-    print(json.dumps({'ok': True, 'changed': changed}))
+    env = env_set(req.get('checkEnv') or [], [os.path.join(pdir, '.env'), os.path.join(home, '.env')])
+    print(json.dumps({'ok': True, 'changed': changed, 'env': env}))
 
 
 if __name__ == '__main__':
