@@ -1785,7 +1785,7 @@ function noteReadyToClose(name) {
   const accepted = finalAccept.has(name);
   if (accepted ? suggestions.openOf(name).length || !finalAccept.claimReadyToClose(name) : !suggestions.claimReadyToClose(name)) return;
   managerEvents.record({ key: `${name}:ready-to-close`, title: `${name}: ${accepted ? 'accepted as final' : 'done'}, ready to close (you started it)`,
-    body: `${accepted ? 'Result accepted as final (not marked passed)' : 'Done accepted'}, no suggestion open. Check its ${accepted ? 'last' : 'done'} line, then close it: DELETE /api/sessions/${name}?confirm=${name} with by "manager". Nothing closes it automatically.`, url: `/?s=${encodeURIComponent(name)}`, priority: 'default' })
+    body: `${accepted ? 'Result accepted as final (passed)' : 'Done accepted'}, no suggestion open. Check its ${accepted ? 'last' : 'done'} line, then close it: DELETE /api/sessions/${name}?confirm=${name} with by "manager". Nothing closes it automatically.`, url: `/?s=${encodeURIComponent(name)}`, priority: 'default' })
     .catch((e) => console.error('[manager-owned] event', e.message));
 }
 // What holds a session's done: null | { state: 'open' | 'pending', open?, items? }. text: its closing text. The manager's own sessions are not held.

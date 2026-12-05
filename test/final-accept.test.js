@@ -244,7 +244,7 @@ test('self acceptance (owner 2026-12-05): only the session itself, only when the
   assert.throws(() => fa.accept('solo', { by: 'peer', self: true }), /403|only the owner/, 'another session never self-accepts');
   const rec = fa.accept('solo', { by: 'solo', self: true, note: 'rules judge said record it' });
   assert.equal(rec.self, true);
-  assert.match(acceptedLine(rec), /by the session itself, the manager being away \(the result is not marked passed\)/);
+  assert.match(acceptedLine(rec), /by the session itself, the manager being away — passed/);
   assert.equal(fa.accept('m', { by: 'manager-agent', self: true }).self, undefined, 'the manager keeps its own record kind');
 });
 

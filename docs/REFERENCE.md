@@ -3219,7 +3219,7 @@ verified (`sender-verify.js`): a pane that claims another session's name is reco
 **What shows** (2026-11-29, a POST with no message left the card on "needs-manager: record your acceptance"). The status row carries
 `acceptedFinal {at, by}` while the session is not working: it no longer reads as the manager's turn (`needs-manager` stop, or the
 `needs-owner` stop of a manager-started session; a live prompt and open suggestions still do), and the card line reads "accepted as
-final by the manager (the result is not marked passed)" instead of its last STATUS line. A manager-started session with no open
+final by the manager — passed" instead of its last STATUS line (owner 2026-12-05: an accepted result is passed; the line no longer says "not marked passed"). A manager-started session with no open
 suggestion also raises `<s>:ready-to-close`, once per acceptance (with open ones: when the last is answered). Nothing closes it.
 The pane and the reader transcript keep the session's own words. A reopen restores the normal state.
 
@@ -3236,8 +3236,9 @@ recorded; it names the POST call above (which accepts a Mac session) and says to
 
 Not covered: results of requests the session itself made (integration lane, lease grants and nudges about a lease it holds).
 
-**It changes nothing about the result.** No Verification row, STATUS or goal check is marked passed; a failed row stays failed.
-The session is not closed.
+**An acceptance reads as passed** (owner 2026-12-05), on the card line and in the ready-to-close notice. The session's own words are
+not rewritten: no Verification row, STATUS or goal check changes, and a failed row stays as the session wrote it. The session is
+not closed.
 
 **Reopen:** a later text sent to the session through `/api/send`, `/api/send-many` or the send queue by `owner` (the
 dashboard's default), `owner-*` or `manager-agent`, without `accept_final: true`, drops the record and every check resumes. So a
