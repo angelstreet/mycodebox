@@ -134,7 +134,7 @@ test('Mac: question, accepted reply (loop-guarded) gets the reflection once; its
   const a = await answerOf(r);
   assert.match(a.answer, /^Reflection \(your done is accepted/);
   assert.match(a.answer, /STATUS: needs-owner: improvement suggestions above, nothing built/);
-  assert.match(a.answer, /leaves you done\.$/, 'not cut by the answer limit');
+  assert.match(a.answer, /without claiming `no suggestions`\.$/, 'not cut by the answer limit');
   await new Promise((res) => setTimeout(res, 100));
   const done = await post('no suggestions\n' + CLEAN, { stop_hook_active: true });
   assert.equal(done.body.reflect, undefined);

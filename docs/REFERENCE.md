@@ -4539,11 +4539,14 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   `owner-floor` reasons do not) is sent back with each bug's `--why-not-fixed` text: small ones are fixed now (`found-bug --claim`, fix,
   `integrate request`, `found-bug --resolve`). Leftovers that are neither none nor ids stay with (B).
 - **The owner's question**, once per done: "Goal check: Goal as given: "<goal>". Did you reach it? Quote the evidence for each part ... If not,
-  continue the work now." The next done turn is the reply (`goalReplyOf`): accepted only when it restates the goal (half of its words, 2..6, or
-  a `Goal:` line when none was recorded), cites evidence (file path, run / integration id, commit, URL, screenshot, KPI number with unit, n/N
+  continue the work now." The next done turn is the reply (`goalReplyOf`): accepted only when it restates the goal in its own words (two of
+  its meaningful words in any form or common synonym, e.g. "summaries" / "summary" and "repeated" / "duplicated"; generic words such as
+  "too", "many" or "why" never count, and the goal words are used only when the goal has nothing else), or a `Goal:` line when none was
+  recorded, cites evidence (file path, run / integration id, commit, URL, screenshot, KPI number with unit, n/N
   tests) and does not say a part is not reached. When the first prompt has a numbered list (`taskPartsOf`: the first list 1..n, 2 to 8 items,
   not the cbsession preamble's steps; stored as `parts` with the goal), the question lists the parts and each one needs its own reply line with
-  evidence (named by its number or two of its words, `partsWithoutEvidence`). Otherwise it is bounced with what is missing.
+  evidence (named by its number or two of its words, `partsWithoutEvidence`). Otherwise it is bounced with what is missing. Every send-back
+  in the goal, closing and status checks also carries the one shared `closing-checklist.js` list, so one rewrite answers all of them.
 - **Caps**: a bounce is a fix-first push or a rejected reply (the question itself is not one); at most 2 per session per day (`BOUNCES_PER_DAY`),
   then one manager event `goal-check-cap:<session>` and silence until the next day. Never closes a session.
 - **Mac**: the gate answers the stop itself at once (no countdown; the manager journals the stop but schedules no answer). The reply arrives with
@@ -4556,7 +4559,8 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   `stalls.jsonl` (2026-11-11: 240 distinct done lines, 26 caught; a filed bug that "stays open" is not a catch). A Mac done line without
   `goal: achieved` and `evidence:` is refused once the goal check has nothing to ask (`doneWithoutGoalOf`). (b) The goal check judges per Done-when
   item: `taskPartsOf` reads a `Done when:` block (numbered or bulleted) as the parts; a reply is accepted when each part has its own line with
-  evidence, whatever words it uses (the "5 of 6 goal words" count is gone: 3 words at most, or a `Goal:` line, or one evidenced line per part).
+  evidence, whatever words it uses (the "5 of 6 goal words" count is gone: two meaningful words in any form, or a `Goal:` line, or one
+  evidenced line per part).
   A whole list written on one line (`Done when: 1. a. 2. b. 3. c`, also `1)` / `(1)`) is stored as one item per number, so a tester passes or
   reopens each part (2026-11-30): only the next number in turn, in the first one's style, after punctuation, so `phase 2. Then` stays whole.
   Goals already stored keep their lines.
@@ -4867,6 +4871,13 @@ status is not `done`, see "Done only with nothing open").
   field when that is missing too, so one push covers both): once per session turn (signature of the done line), at most
   `REVIEW_PUSHES_PER_DAY` (3) per session per day, only for a done turn younger than 6 h (`REVIEW_MAX_AGE_MS`: the rollout does not wake old idle sessions), not while working, with a draft in the input box, paused or a manager session,
   not when the host is busy, and not when a git finding or a leftovers push for the same session comes first. Dry mode journals only.
+- **One closing checklist** (triage 2026-12-05, suggestion 1 of too-ping-pong-duplicated): a session was sent back five times in a row
+  because the goal check, the closing check and the status check each named only its own missing piece; fixing one brought the next.
+  `closing-checklist.js` holds the shared six-item list (STATUS word, `Summary:`, `Verification:` rows, closing review, `bugs:` field,
+  goal restatement) and `withChecklist` appends it to every send-back that reads a closing message (`closingReviewMessage`,
+  `summaryMessage`, `leftoversMessage`, `evidenceGapMessage`, `goalQuestion`, `replyBounceMessage`, `fixFirstMessage`, `doneWithOpenMessage`,
+  `verificationMessage`, `doneButFailedMessage`, `proofWithoutEvidenceMessage`, `doneWithoutGoalMessage`). The block says one rewrite answers
+  them all; the closing-review push leaves out the `bugs:` item when the done line already carries it. Test: `test/closing-checklist.test.js`.
 - Parser detail: `leftovers` that is neither `none` nor filed ids (`bug-...`) is also added by `leftoverItemsOf` (same cap as "Done with
   leftovers"). Filed ids pass this parser only; "Done only with nothing open" still sends the line back unless another live session has
   claimed them.
