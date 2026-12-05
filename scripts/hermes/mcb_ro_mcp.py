@@ -73,8 +73,8 @@ class Fs:
     def tools(self):
         names = ', '.join(self.roots)
         t = [
-            tool('list_dir', f'List a folder. Paths start with a root name ({names}); an empty path lists the roots.', {'path': S('root/sub/folder')}),
-            tool('read_file', 'Read a text file with line numbers.', {'path': S('root/path/to/file'), 'offset': I('first line, 1-based'), 'limit': I('lines, max 800')}, ['path']),
+            tool('list_dir', f'List a folder. Paths start with a root name ({names}); an absolute path inside a root works too. An empty path lists the roots.', {'path': S('root/sub/folder')}),
+            tool('read_file', 'Read a text file with line numbers. A path starts with a root name, or is an absolute path inside a root.', {'path': S('root/path/to/file'), 'offset': I('first line, 1-based'), 'limit': I('lines, max 800')}, ['path']),
             tool('find_files', 'Find files whose name matches a glob (e.g. *.md) under a folder.', {'glob': S('file name glob'), 'path': S('folder, default: every root')}, ['glob']),
             tool('search', 'Search file contents with a regular expression (grep -E). Returns path:line:text.', {'pattern': S('regular expression'), 'path': S('folder or file, default: every root'), 'glob': S('only files matching this glob, e.g. *.js')}, ['pattern']),
         ]
@@ -84,9 +84,19 @@ class Fs:
         return t
 
     def resolve(self, p, must_exist=True):
-        p = str(p or '').strip().strip('/')
-        if not p:
+        raw = str(p or '').strip()
+        if raw in ('', '/'):
             return None, None
+        # An attachment is handed to the bot by its full host path; accept an absolute path when it is inside a root.
+        if raw.startswith('/'):
+            full = os.path.realpath(raw)
+            for root, base in self.roots.items():
+                if full == base or full.startswith(base + os.sep):
+                    if must_exist and not os.path.exists(full):
+                        raise ValueError(f'not found: {raw}')
+                    return root, full
+            raise ValueError('path is outside the roots')
+        p = raw.strip('/')
         root, _, rest = p.partition('/')
         if root not in self.roots:
             if len(self.roots) == 1:

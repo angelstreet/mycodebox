@@ -55,6 +55,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
+  const syncedProfiles = new Set();   // bot ids whose profile this process has written (the uploads root is in it)
 
   function config() {
     let text;
@@ -134,6 +135,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       envSeen.set(b.id, { ...(out.env || {}) });
       const applied = S.appliedOf(shared, b);
       if (JSON.stringify(applied) !== JSON.stringify(b.applied)) saveBot({ ...(config().bots.find((x) => x.id === b.id) || b), applied });
+      syncedProfiles.add(b.id);
       return { id: b.id, ok: true, changed: out.changed || [], ...(pl.pulled.length ? { pulled: pl.pulled } : {}) };
     } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
   }
@@ -316,9 +318,16 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   }
 
   // The files the message attaches (`@<codebox upload>`), copied to the Hermes host: the bot gets their path there.
+  // The fs connector's read-only uploads root is written by a profile sync, so the first attached turn after a server
+  // start writes the profile once before copying (a deploy must not leave the root missing from the profile).
   async function withUploads(b, text) {
+    const list = M.attachedUploads(text, uploadsDir);
+    if (list.length && !syncedProfiles.has(b.id)) {
+      const r = await syncBot(b);
+      if (!r.ok) throw new Error(`could not prepare the bot profile: ${r.error}`);
+    }
     let out = text;
-    for (const u of M.attachedUploads(text, uploadsDir)) {
+    for (const u of list) {
       let buf;
       try { buf = await fs.promises.readFile(u.file); } catch { throw new Error(`the attached file ${u.name} is gone from the codebox`); }
       const r = await run(hostOf(b), M.uploadCommand(b.id, u.name, hermes), { input: buf, timeoutMs: 60000 });

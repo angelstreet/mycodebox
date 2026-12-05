@@ -103,8 +103,11 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   const up = tmp('bots-up-');
   const name = '1765000000000-a1b2c3-shot.png', file = path.join(up, name);
   fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  const { f, svc } = setup({ uploadsDir: up });
+  const { state, f, svc } = setup({ uploadsDir: up });
   await svc.create({ label: 'Ops' });
+  // the sync that comes with create writes the bot's uploaded files as a read-only root of its fs connector
+  const created = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1).input);
+  assert.ok(created.set.mcp_servers.housedocs.args.includes('uploads=~/hermes/work/ops/uploads'));
   f.set((cmd) => (/__MCB_UP=/.test(cmd) ? { stdout: `__MCB_UP=/home/h/hermes/work/ops/uploads/${name}\n`, stderr: '', sshCode: 0 } : null));
   const r = svc.send('ops', { text: `what is this? @${file}` });
   await svc.inflight.get('ops');
@@ -112,13 +115,22 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   assert.ok(Buffer.isBuffer(copy.input)); assert.equal(copy.input.length, 4);
   assert.equal(f.calls.at(-1).input, `what is this? /home/h/hermes/work/ops/uploads/${name}`);
   assert.equal(svc.thread('ops', r.thread)[0].text, `what is this? @${file}`);
+  // a server start (a deploy) has not written the profile yet: the first attached turn syncs it before copying
+  const n2 = f.calls.length;
+  const svc2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host', uploadsDir: up });
+  svc2.send('ops', { text: `after a restart @${file}` });
+  await svc2.inflight.get('ops');
+  const after = f.calls.slice(n2);
+  const applyAt = after.findIndex((c) => /mcb_profile_apply\.py$/.test(c.cmd) && !/"read":true/.test(c.input || ''));
+  assert.ok(applyAt >= 0 && applyAt < after.findIndex((c) => / -z /.test(c.cmd)), 'the profile is written before the turn');
+  assert.ok(JSON.parse(after[applyAt].input).set.mcp_servers.housedocs.args.includes('uploads=~/hermes/work/ops/uploads'));
   // a copy that fails fails the turn with the reason, and the bot never runs
   f.set((cmd) => (/__MCB_UP=/.test(cmd) ? { stdout: '', stderr: 'denied', sshCode: 1 } : null));
   const n = f.calls.length;
-  svc.send('ops', { text: `again @${file}`, thread: r.thread });
-  await svc.inflight.get('ops');
-  assert.equal(svc.list().bots[0].status, 'failed');
-  assert.match(svc.thread('ops', r.thread).at(-1).text, /could not copy 1765000000000-a1b2c3-shot\.png to the Hermes host/);
+  svc2.send('ops', { text: `again @${file}`, thread: r.thread });
+  await svc2.inflight.get('ops');
+  assert.equal(svc2.list().bots[0].status, 'failed');
+  assert.match(svc2.thread('ops', r.thread).at(-1).text, /could not copy 1765000000000-a1b2c3-shot\.png to the Hermes host/);
   assert.ok(!f.calls.slice(n).some((c) => / -z /.test(c.cmd)));
 });
 
