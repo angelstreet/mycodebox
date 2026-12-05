@@ -23,6 +23,7 @@
 //   POST /api/sessions          → {name, agent, cwd, priority?, model?, prompt?} create a tmux session + start the agent
 //   DELETE /api/sessions/:name?confirm=<name> → kill session
 //   POST /api/sessions/:name/park   → record the conversation (Claude id / Codex id / MiniMax cwd), quit the agent (/exit, /quit), kill the tmux session (refuses when not idle / lease held / job running)
+//   POST /api/sessions/:name/rotate → park a long session and start a fresh one in the same folder with its handover note (the parked conversation is background only)
 //   (auto) a Claude session archived in the Claude app (Claude sessions API status archived, polled every 60 s, or Remote Control code 4090 in its transcript) is parked every 30 s when done and lease-free; manager.json autoParkArchived:false turns it off; an archived `mac:` row is removed (archiveSync:false turns the API poll off)
 //   GET  /api/claude-accounts   → Claude account rotation: {auto, autoSwapSessions, active, accounts:[{id,label,configDir,active,exhausted,reset,why,windows,mark}]}
 //   POST /api/claude-accounts   → {id, label, configDir?} add an account (creates its config dir, links ~/.claude's shared parts)
@@ -209,6 +210,7 @@ import { createGitInfo } from './git-info.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
+import { successorName, rotatePrompt, rotateRefusal, rotateModel, seatAgentOf } from './rotate-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
@@ -3393,7 +3395,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent }) {
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
@@ -3419,7 +3421,9 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const real = name.replace(/[.:]/g, '_');
   if (await sessionExists(real)) throw httpError(409, 'session already exists');
   // owner 2026-12-03: a session started in the main checkout of a repository opens in its own worktree, packages installed (session-worktree.js)
-  const wt = await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
+  // keepDir (a rotation): stay in the folder the old session left, uncommitted work and all.
+  const wt = keepDir ? { dir: given, worktree: null, branch: null, created: false, packages: 'none' }
+    : await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
   const dir = wt.dir;
   historyStarting.add(real);
   let chosen;   // read by the return below, after the finally
@@ -3615,6 +3619,56 @@ async function parkSession(name, { limitStop = false, force = false, killGraceMs
   latest = null;
   const { killed = [], ...parked } = rec;
   return { ok: true, parked, ...(force ? { killed, leases: leasesHeld } : {}) };
+}
+
+// Rotate a long session (owner 2026-12-05): park it (conversation saved, RAM freed) and start a fresh session in the same
+// folder with a handover note, so the work continues on a small context. The successor owns the work; the parked
+// conversation is background only. The note is built from harness facts (goal, Done-when lines, last STATUS, branch,
+// task docs, leases), never by asking the old session to spend another turn.
+async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
+  if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
+  const refusal = rotateRefusal({ exists: await sessionExists(name), remote: remote.owns(name) || cloudRemote.owns(name) || String(name).startsWith('mac:'),
+    manager: loadManagerSessions().includes(name) });
+  if (refusal) throw httpError(refusal === 'no such session' ? 404 : 409, refusal);
+  const st = (latest || lastPolled)?.status?.[name] || null;
+  const facts = await parkFacts(name);
+  if (!facts.cwd) throw httpError(409, 'no working folder to start the fresh session in');
+  const inst = history.instances().filter((i) => i.name === name).sort((a, b) => (b.start || 0) - (a.start || 0))[0] || null;
+  // The provider the fresh session starts on. A seat-launched session records `provider: claude`, so its history alone would
+  // move a MiniMax / Codex / OpenCode job onto a Claude account: its live seat marker names the provider word to start again.
+  const us = await unifiedCurrentSession(name).catch(() => null);
+  const seatAgent = seatAgentOf(us?.seat);   // us.seat is the seat id (a string), or null
+  const recorded = inst?.provider && Object.hasOwn(AGENT_CMDS, inst.provider) ? inst.provider : 'claude';
+  const provider = seatAgent || recorded;
+  // A seat start picks its own model (its first one); a plain session keeps the old one when that provider can take it.
+  const model = seatAgent ? undefined : (rotateModel(provider, inst?.model, st?.model) || undefined);
+  const goal = await goalForSession(name).catch(() => '');
+  const g = goals.get(name);
+  const stall = st?.stall || null;
+  const status = stall?.status ? [stall.status.kind, stall.status.text].filter(Boolean).join(': ') : String(st?.lastTurn?.line || '').replace(/^STATUS:\s*/i, '');
+  const taskDocs = await taskDocFiles(name).catch(() => []);
+  const taken = new Set([...(await listPanes()).keys(), ...((await parking.list()).map((p) => p.session))]);
+  const successor = successorName(name, taken);
+  // Park first: the old conversation stops costing tokens, and its id is what the note points the successor at.
+  let parked;
+  try { parked = (await withSessionGate(name, () => parkSession(name, { force: true, ownerAsked }))).parked; }
+  catch (err) { throw httpError(err.status || 500, String(err.message || err).replace(/^not parked:\s*/, '')); }
+  await dropAsksOfStopped(name, 'archived');
+  const text = rotatePrompt({ from: name, goal, doneWhen: g?.lines || [], timeBoxMs: g?.timeBoxMs || null, status, question: stall?.question || '',
+    closing: closingTextOf(stall), cwd: facts.cwd || parked.cwd || '', branch: st?.branch || '', dirty: !!st?.dirty,
+    taskDocs: taskDocs.map((d) => d.path), leases: (facts.leases || []).map((l) => l.id), sessionId: parked.sessionId || null });
+  const hdir = join(HOME, 'handovers');
+  await mkdir(hdir, { recursive: true });
+  const handover = join(hdir, `${successor}.rotate.md`);
+  await writeFile(handover, `${text}\n`, { mode: 0o600 });
+  try {
+    const out = await createSession({ name: successor, agent: provider, cwd: facts.cwd || parked.cwd || undefined,
+      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true });
+    logEvent({ type: 'session-rotate', session: name, successor: out.name || successor, by });
+    return { ...out, ok: true, name: out.name || successor, rotatedFrom: name, parked: { sessionId: parked.sessionId || null, cwd: parked.cwd || null }, handover };
+  } catch (err) {
+    throw httpError(err.status || 500, `${name} was parked, but the fresh session could not start (${err.message}). Resume ${name} from Parked.`);
+  }
 }
 
 // Archived in the Claude app, from the Claude sessions API (archive-sync.js, owner 2026-11-25): every 60 s the accounts' Remote Control
@@ -4877,6 +4931,18 @@ async function handleHttp(req, res) {
       const rec = await parking.forget(name);
       return json(res, rec ? 200 : 404, rec ? { ok: true, removed: name } : { ok: false, error: 'not parked' });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
+  }
+  {
+    const m = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/rotate$/.exec(p);
+    if (m) {
+      try {
+        await diskGuard.assertStart('Rotating a session');
+        const body = await readJsonBody(req).catch(() => ({}));
+        const out = await rotateSession(decodeURIComponent(m[1]), { by: actorOf(body) || 'owner', ownerAsked: senderOf(req.headers, body) === 'owner' });
+        latest = null;
+        return json(res, 200, out);
+      } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, ...(err.reason ? { reason: err.reason } : {}) }); }
+    }
   }
   {
     const m = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/(park|resume)$/.exec(p);

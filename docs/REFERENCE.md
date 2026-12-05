@@ -248,6 +248,7 @@ Cloudroom does, and the owner sees a persistent banner while it applies.
 **What the hold refuses** (the only things):
 
 - `POST /api/sessions` — starting a new dashboard session;
+- `POST /api/sessions/:name/rotate` — starting the fresh session of a rotation (the park half frees space);
 - `POST /api/sessions/:name/resume` — resuming a parked session (it starts an agent and writes more to the disk);
 - `POST /api/v2/tasks` — creating a new V2 task;
 - a new V2 task worktree: the goal loop waits with the reason `disk_low` instead of creating one.
@@ -1984,6 +1985,15 @@ This force path covers Claude sessions only: a Codex or MiniMax park keeps every
 daemon pid-update-loop`, `codex app-server --listen ... --managed-daemon`) runs below an idle Codex TUI and never counts as a running child.
 A dashboard restart waits for a park in progress (`parking.idle()` in the shutdown handler, 45 s at most), because `/exit`, its Enter and the pane close
 are three steps: a restart between them left `/exit` unsent in the box and the session recorded as parked while still running (2026-11-30).
+
+**Rotate a long session (owner 2026-12-05):** the Rotate button on a sidebar row or a card (`POST /api/sessions/:name/rotate`) parks the
+long conversation through the same force path as Park, then starts a fresh session `<name>-r2` (then -r3 …) in the same folder,
+on the same provider, without making a new worktree. A seat-launched session keeps its seat's provider (its live seat marker
+names it, since its history records `claude`) and gets that seat's default model; a plain Claude session keeps its model.
+Its first message is a handover note built from harness facts: the goal,
+the recorded Done-when lines, the last STATUS line and stop question, the closing note, branch / dirty state, task docs, leases and the
+parked conversation id. The fresh session owns the work; the parked conversation is background and returns only if the owner resumes it.
+Refused for a cloud / Mac card and for the manager (it restarts itself). Code: `rotate-session.js`; holds and disk guard as above.
 
 Env: `CODEX_BIN` (default `~/.local/bin/codex`), `MINIMAX_AUTH_FILE` (mcode login file, default the `en`/prod one),
 `CLAUDE_RATE_LIMITS_FILE` override the paths.
