@@ -273,6 +273,10 @@ reason `needs owner approval: touches critical paths ...`) until it is opened fo
 - **an AI reviewer's pass** (owner 2026-12-05, with the manager gone): the AI approver chain (Opus, then Sonnet, then Codex,
   MiniMax, OpenCode DeepSeek) reads the diff of the held commit; the first one that passes it queues the branch again, approved by
   `ai-review:<step>` for that commit only. A pass is bound to the commit it read: a push since voids it.
+- **The reviewer reads the whole diff** (owner 2026-12-05): the approver's budget is 200 000 characters (the advice read's is
+  60 000). A diff that does not fit is cut, and a cut diff fails closed: the reviewer did not read the change, so the verdict is
+  void, not a refusal — the commit is read again once the budget has grown (`r.aiReview.cut`). A diff that still does not fit
+  stays refused and comes to the owner.
 
 Not `--approved-by manager`, not an agent's own merge (the free path for infra paths). The owner is not asked before the reviewers
 read it: when every reviewer refuses (or none can run, after its three tries), the request comes to the owner with their reasons

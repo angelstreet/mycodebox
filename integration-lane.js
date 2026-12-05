@@ -1031,10 +1031,17 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // A hold the chain may read: the latest request of its branch, returned for an infra approval only (CI/deploy/infra, lane-control,
   // guard/auth paths) or for a critical path (owner 2026-12-05), asked by this code, not yet read at this commit. An ask already expired
   // to the owner is read too (the owner item stays; a pass makes it moot).
+  // A verdict on a cut diff is void, not a refusal: the reviewer did not read the change (owner 2026-12-05: a real change must not
+  // be held back for a reason that is not about the change). It is read again once, when the diff budget has grown; with the same
+  // budget it stays a refusal (the diff does not fit and never will). A verdict from before this field existed (no `cut`) counts
+  // as cut: it is read again once, and the new read records what it saw.
+  const cutVoid = (r) => r.aiReview?.cut !== false && (r.aiReview?.cap || 0) < APPROVER_DIFF_MAX;
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
     && ((Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
     && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
-    && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r)) && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
+    && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r) || cutVoid(r))
+    && (r.aiReview?.sha !== r.branchSha || cutVoid(r))
+    && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // The chain reads one commit's diff against the target. -> { files, tried, passed } | null (diff unreadable now, or the lane stopped)
   async function aiRead(r, c, sha, reason) {
@@ -1044,10 +1051,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if ((names.code ?? 0) !== 0) return null;
     const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
     const diff = String(d.out || '');
-    const truncated = (d.code ?? 0) !== 0 || diff.length > ADVICE_DIFF_MAX;
+    const truncated = (d.code ?? 0) !== 0 || diff.length > APPROVER_DIFF_MAX;
     let steps = [];
     try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
-    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated });
+    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
     const tried = [];
     let passed = null;
     for (const s of steps) {
@@ -1060,7 +1067,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
     }
-    return { files, tried, passed };
+    return { files, tried, passed, truncated };
   }
   const infraTitle = (r) => `${r.repo}: ${r.branch} needs you: no AI reviewer could run (an infrastructure failure, not a code refusal)`;
   const infraBody = (r) => ` No reviewer read the diff: none could run${r.aiInfra?.tries ? ` in ${r.aiInfra.tries} tries ${Math.round(aiInfraRetryMs / 60e3)} min apart` : ''} (missing CLI, usage limit or no answer, below). Fix the reviewers, or read the diff yourself.`;
@@ -1095,10 +1102,12 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       const sha = r.branchSha;
       const read = await aiRead(r, c, sha, r.reason);
       if (!read) return null;   // the diff cannot be read now, or the lane stopped: next round
-      const { files, tried, passed } = read;
+      const { files, tried, passed, truncated } = read;
       if (r.branchSha !== sha || r.state !== 'returned') return null;
       if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available?`)) return null;
-      r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, steps: tried, at: iso() };
+      // A verdict on a cut diff is void, not a refusal: the reviewer did not read the change (owner 2026-12-05: a real change must
+      // not be held back for a reason that is not about the change). It is read again once, when the diff budget has grown.
+      r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, steps: tried, at: iso(), cut: !!truncated, cap: APPROVER_DIFF_MAX };
       persist(r);
       jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available? (${String(r.reason || '').slice(0, 200)})`,
         chosen: passed ? 'approve' : 'owner', rationale: passed ? `${passed.name} passed it${tried.length > 1 ? ` after ${tried.slice(0, -1).map((t) => `${t.name}: ${t.why}`).join('; ')}` : ''}` : `every reviewer failed: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
@@ -1568,6 +1577,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // One model read of the held diff, after the ask (never delaying it), once per request and commit. Advice only: the text says so.
   const advised = new Set();
   const ADVICE_DIFF_MAX = 60000;
+  // The approver's diff budget (owner 2026-12-05): the reviewer must read the WHOLE diff, so it gets more than the advice read
+  // (a 60k cut diff fails closed and a real change of 70k was refused for a reason that was not about the change: "the diff was
+  // cut"). A diff that still does not fit stays refused: the verdict is only void when the budget grows (one read more).
+  const APPROVER_DIFF_MAX = 200000;
   async function adviseOn(item) {
     const k = `${item.id}:${item.sha}`;
     if (!advise || advised.has(k)) return;
