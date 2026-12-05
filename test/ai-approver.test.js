@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER, withBinDir, approverRuntimes, buildApproverDiff, exclusionOf } from '../ai-approver.js';
+import { chainNames, approverPrompt, createApproverChain, AI_APPROVER_ORDER, withBinDir, approverRuntimes, buildApproverDiff, exclusionOf, redactSecrets } from '../ai-approver.js';
 import { approvalNextText } from '../integration-notify.js';
 
 test('chain order: default Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek; manager.json may reorder or drop, unknown names ignored', () => {
@@ -45,6 +45,20 @@ test('a generated blob is left out of the diff, named with its size, and source 
   assert.match(p, /cockpit\.html \(900000 bytes, generated or build file\)/);
   assert.match(p, /def live/);
   assert.doesNotMatch(p, /base64,A/);
+});
+
+test('secret values are redacted before a model sees the diff, and the prompt names the floor', () => {
+  const raw = '+TOKEN=super-secret-value\n+ghp_' + 'a'.repeat(36) + '\n+PORT=1\n';
+  const env = redactSecrets(raw, { secretFile: true });
+  assert.doesNotMatch(env, /super-secret-value/);
+  assert.doesNotMatch(env, /ghp_a/);
+  assert.match(env, /TOKEN=\[redacted\]/);
+  assert.match(redactSecrets('+const key = "sk-' + 'a'.repeat(24) + '"\n'), /\[redacted\]/);
+  assert.doesNotMatch(redactSecrets('+const key = "sk-' + 'a'.repeat(24) + '"\n'), /sk-a/);
+  const p = approverPrompt({ repo: 'r', branch: 'b', sha: 'a'.repeat(40), target: 'main', reason: 'owner floor', floor: 'secret, destructive-migration', files: ['.env'], diff: env });
+  assert.match(p, /Floor: secret or credential, destructive migration/);
+  assert.match(p, /Secret values are redacted/);
+  assert.doesNotMatch(p, /super-secret-value/);
 });
 
 test('the returned-request text: an infra hold the AI approver covers says wait, not needs-manager', () => {

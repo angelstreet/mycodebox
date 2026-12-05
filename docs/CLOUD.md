@@ -231,8 +231,8 @@ integrate request claude/fix-foo --repo mycodebox --mac cloud-fix-foo      # or 
 The lane does not hold it for being a cloud branch (owner 2026-12-05). A change that touches no sensitive path, no
 critical path and no owner's floor merges on its own. A sensitive path (CI/deploy/infra, lane-control, guard/auth) or a
 critical path is read by the AI approver chain; the owner is asked only when no step can pass. With the chain off, a
-cloud branch that touches a sensitive path still waits for a manager. Destructive migrations, the fingerprint floor,
-secrets, other migrations, sudoers and units stay as they are. Install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
+cloud branch that touches a sensitive path still waits for a manager. An owner floor (destructive migration, other
+migrations, fingerprint, secrets, sudoers, systemd units) is read by the same chain; secret values are redacted first. Install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
 bubblewrap, home dir and `/tmp` hidden (python's user site-packages stay readable, read-only, on `PYTHONPATH`, so `python3 -m pytest` is the host's pytest, not the system 7.2), no network for the tests, `npm ci --ignore-scripts`; no sandbox on the host = not run (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a

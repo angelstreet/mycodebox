@@ -984,11 +984,11 @@ test('AI approver: a change that is only a generated blob fails closed and no re
   assert.equal(w.main(), before);
 });
 
-test('AI approver: a cloud branch with a secret path does not reach the chain', async () => {
+test('AI approver: a cloud branch with a secret path does not reach the chain when the chain is off', async () => {
   const w = makeWorld({ name: 'mycodebox' });
   w.branch('sec', { '.env': 'TOKEN=abc\n' });
   const calls = [];
-  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: () => {}, aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: () => {}, aiApproverMode: () => 'off', aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
   const before = w.main();
   const r = await go(lane, { branch: 'sec', external: CLOUD });
   assert.equal(r.state, 'returned', JSON.stringify(r));
@@ -996,6 +996,59 @@ test('AI approver: a cloud branch with a secret path does not reach the chain', 
   assert.match(r.reason, /secret/);
   assert.equal(calls.length, 0);
   assert.equal(w.main(), before);
+});
+
+test('AI approver: a secret floor is read by the chain with the value redacted, and a pass tells the owner it was an AI floor approval', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('sec', { '.env': 'TOKEN=super-secret-value\n' });
+  const calls = [], items = [], journal = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i), managerAvailable: () => true, ownerItem: () => {}, journal: (j) => journal.push(j),
+    aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'sec', session: 'agent1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].prompt, /Floor: secret or credential/);
+  assert.doesNotMatch(calls[0].prompt, /super-secret-value/);
+  assert.match(calls[0].prompt, /TOKEN=\[redacted\]/);
+  assert.equal(r.approvedBy, 'ai-review:opus');
+  const j = journal.find((x) => x.kind === 'ai_approval');
+  assert.equal(j.floor, 'secret'); assert.equal(j.chosen, 'approve');
+  const told = items.filter((i) => String(i.key || '').startsWith('lane:ai-approved:'));
+  assert.equal(told.length, 1);
+  assert.match(told[0].title, /owner floor \(secret\)/);
+  assert.match(told[0].body, /approved by AI, not by the owner/);
+  assert.notEqual(w.main(), before);
+});
+
+test('AI approver: a destructive migration is read by the chain, and a refusal stays an owner hold', async () => {
+  const w = makeWorld();
+  w.branch('drop', { 'db/migrations/004.sql': 'ALTER TABLE tasks DROP COLUMN name;\n' });
+  const calls = [], owner = [];
+  const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: destructive\nSUMMARY: drops a column' } };
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => true, ownerItem: (e) => owner.push(e), journal: () => {},
+    aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'drop', session: 'agent1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval');
+  assert.deepEqual(r.destructiveMigrations, ['db/migrations/004.sql']);
+  assert.ok(calls.length >= 1);
+  assert.match(calls[0].prompt, /Floor: destructive migration/);
+  assert.equal(w.main(), before);
+  assert.equal(owner.length, 0, 'the destructive hold is the owner item, not a second one');
+});
+
+test('AI approver: a systemd unit floor is named in the prompt and a pass merges it', async () => {
+  const w = makeWorld();
+  w.branch('unit', { 'systemd/ghosty-sessions.service': '[Unit]\nDescription=box\n' });
+  const calls = [], journal = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: () => {}, journal: (j) => journal.push(j),
+    aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const r = await go(lane, { branch: 'unit', session: 'agent1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.match(calls[0].prompt, /Floor: systemd unit/);
+  assert.equal(journal.find((x) => x.kind === 'ai_approval').floor, 'systemd');
 });
 
 test('AI approver: a push after a critical hold is not approved on the old commit', async () => {

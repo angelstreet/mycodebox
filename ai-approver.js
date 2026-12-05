@@ -115,10 +115,43 @@ export function formatExcluded(excluded = []) {
   return excluded.map((e) => `- ${e.path} (${e.size} bytes, ${e.why})`).join('\n');
 }
 
+// Names the prompt uses for an owner floor. The lane passes these ids; the reviewer sees the words.
+export const FLOOR_LABEL = {
+  secret: 'secret or credential',
+  migration: 'migration',
+  'destructive-migration': 'destructive migration',
+  sudoers: 'sudoers',
+  systemd: 'systemd unit',
+  fingerprint: 'fingerprint algorithm',
+};
+
+// Secret values never go to a model. Known shapes are always replaced. On a secret file, every added line's value is replaced too,
+// so a password that does not match a known shape is still not pasted. The reviewer sees that the file changed and, on an env file, the key name.
+export function redactSecrets(patch, { secretFile = false } = {}) {
+  let s = String(patch || '');
+  s = s.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted private key]');
+  s = s.replace(/AKIA[0-9A-Z]{16}/g, '[redacted]');
+  s = s.replace(/ghp_[A-Za-z0-9]{30,}/g, '[redacted]');
+  s = s.replace(/xox[baprs]-[A-Za-z0-9-]{10,}/g, '[redacted]');
+  s = s.replace(/(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}/g, '[redacted]');
+  if (!secretFile) return s;
+  return s.split('\n').map((line) => {
+    if (!line.startsWith('+') || line.startsWith('+++')) return line;
+    const body = line.slice(1);
+    if (!body.trim() || body.includes('[redacted')) return line;
+    const eq = body.indexOf('=');
+    if (eq > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(body.slice(0, eq).trim())) return `+${body.slice(0, eq + 1)}[redacted]`;
+    return '+[redacted]';
+  }).join('\n');
+}
+
 // -> the prompt text for one held request. `files` is what the DIFF block contains (source first). `excluded` is named, not inlined.
-export function approverPrompt({ repo, branch, sha, target, reason, files = [], excluded = [], diffStat = '', diff = '', truncated = false }) {
+// `floor` is a comma-separated list of owner-floor ids (secret, migration, ...) when this read is a floor.
+export function approverPrompt({ repo, branch, sha, target, reason, files = [], excluded = [], diffStat = '', diff = '', truncated = false, floor = '' }) {
   const ex = excluded.length ? `Excluded from the diff (still part of this change; not inlined):\n${formatExcluded(excluded)}\n` : '';
-  return `${AI_APPROVER_SYSTEM}\n\nRepo ${repo}, branch ${branch} at ${String(sha).slice(0, 12)}, into ${target}.\nHeld because: ${reason}\n`
+  const names = String(floor || '').split(',').map((s) => s.trim()).filter(Boolean).map((id) => FLOOR_LABEL[id] || id);
+  const floorLine = names.length ? `Floor: ${names.join(', ')}. You are judging this owner floor. Secret values are redacted as [redacted]. Pass it only when the change is safe to merge.\n` : '';
+  return `${AI_APPROVER_SYSTEM}\n\nRepo ${repo}, branch ${branch} at ${String(sha).slice(0, 12)}, into ${target}.\nHeld because: ${reason}\n${floorLine}`
     + `Files: ${files.slice(0, 200).join(', ')}\n${ex}Diff stat:\n${diffStat}\n<<<DIFF\n${diff}\nDIFF>>>${truncated ? '\n(the diff was cut)' : ''}`;
 }
 

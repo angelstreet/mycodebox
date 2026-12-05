@@ -30,7 +30,7 @@ import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from './conflict-resolver.js';
 import { isFrontendFile } from './proof-risk.js';
-import { approverPrompt, splitDiff, exclusionOf, buildApproverDiff } from './ai-approver.js';
+import { approverPrompt, splitDiff, exclusionOf, buildApproverDiff, redactSecrets } from './ai-approver.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 
@@ -1009,9 +1009,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // A request returned for a manager approval of CI/deploy/infra, lane-control or guard/auth paths, while no manager is available, is
   // read by the chain. The first pass (cloudVerdict: VERDICT pass, no flag, whole diff, no lock file) queues it again approved by
   // `ai-review:<step>`, bound to the commit read. Every step refused or silent: the owner gets it with each reviewer's reason. The
-  // owner's floor never reaches here: a destructive migration or the fingerprint floor is not this hold, and secrets, other
-  // migrations, sudoers and units return the request as an evaluation failure, never as an approval ask. A cloud branch is not on
-  // that floor (owner 2026-12-05): it is held only when it touches a sensitive or critical path, and then this chain reads it.
+  // Owner floors (destructive migration, other migrations, fingerprint, secrets, sudoers, systemd) are read by this chain too
+  // (owner 2026-12-05): the chain decides, and the owner is asked only when no step can pass. Secret values are redacted before
+  // the prompt is built. A cloud branch is not a floor by itself.
   const aiBusy = new Set();   // request ids the chain is reading now
   const aiJobs = new Set();   // their promises
   // Every reviewer failed to run (no answer: a missing CLI, a usage limit, a timeout) and none refused (owner 2026-12-04, via the session's
@@ -1055,7 +1055,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // named (path + size) so a font blob cannot crowd out the source, and cannot hide that the file changed. A cut, when one is still
   // needed, is in what remains, source first. A change that is only those files is not sent to a model: it fails closed.
   // -> { files, tried, passed, truncated, size, overBudget, onlyExcluded, excluded } | null (diff unreadable now, or the lane stopped)
-  async function aiRead(r, c, sha, reason) {
+  async function aiRead(r, c, sha, reason, { floor = '', secretFiles = [] } = {}) {
     const range = `${c.remote}/${c.target}...${sha}`;
     const names = await G(r, c, ['diff', '--name-only', range]);
     const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
@@ -1063,14 +1063,16 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
     const raw = String(d.out || '');
     const diffFailed = (d.code ?? 0) !== 0;
-    let built = { diff: raw, included: files, excluded: [], onlyExcluded: false };
+    let built = { diff: redactSecrets(raw), included: files, excluded: [], onlyExcluded: false };
     if (!diffFailed) {
       const byPath = new Map(splitDiff(raw).filter((p) => p.path).map((p) => [p.path, p.patch]));
       const entries = [];
       for (const file of files) {
-        const patch = byPath.get(file) || '';
-        let size = Buffer.byteLength(patch);
-        if (exclusionOf(file, patch)) { const b = await blobBytes(r, c, sha, file); if (b != null) size = b; }
+        const rawPatch = byPath.get(file) || '';
+        const secretFile = secretFiles.includes(file) || sensitivePath(file) === 'secret';
+        const patch = redactSecrets(rawPatch, { secretFile });
+        let size = Buffer.byteLength(rawPatch);
+        if (exclusionOf(file, rawPatch)) { const b = await blobBytes(r, c, sha, file); if (b != null) size = b; }
         entries.push({ path: file, patch, size });
       }
       built = buildApproverDiff(entries);
@@ -1084,7 +1086,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (overBudget) { log(`ai approver ${r.id}: ${overBudgetReason(size)}`); return { files, tried: [], passed: null, truncated, size, overBudget, onlyExcluded: false, excluded }; }
     let steps = [];
     try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
-    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files: built.included, excluded, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
+    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, floor, files: built.included, excluded, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
     const tried = [];
     let passed = null;
     for (const s of steps) {
@@ -1204,9 +1206,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     persist(r);
     try {
       managerItem({ key: `lane:ai-approved:${r.id}:${String(r.aiApproved.sha).slice(0, 12)}`,
-        title: r.aiApproved.own ? `${r.repo}: ${r.branch} merged after an AI review (${r.aiApproved.by}${r.aiApproved.model ? `, ${r.aiApproved.model}` : ''})`
+        title: r.aiApproved.floor ? `${r.repo}: ${r.branch} merged after an AI review of an owner floor (${r.aiApproved.floor}) (${r.aiApproved.by}${r.aiApproved.model ? `, ${r.aiApproved.model}` : ''})`
+          : r.aiApproved.own ? `${r.repo}: ${r.branch} merged after an AI review (${r.aiApproved.by}${r.aiApproved.model ? `, ${r.aiApproved.model}` : ''})`
           : `${r.repo}: ${r.branch} merged on an AI approval (${r.aiApproved.by}): no manager was available`,
-        body: `${r.aiApproved.own ? `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, an agent's own change to ${(r.aiApproved.paths || []).join(', ')}. ${r.aiApproved.by} read the diff of this commit before the merge and passed it.`
+        body: `${r.aiApproved.floor ? `A floor item (${r.aiApproved.floor}) was approved by AI, not by the owner. Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}. ${r.aiApproved.by} read the redacted diff of this commit and passed it. Paths: ${(r.aiApproved.paths || []).join(', ') || '(none named)'}.`
+          : r.aiApproved.own ? `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, an agent's own change to ${(r.aiApproved.paths || []).join(', ')}. ${r.aiApproved.by} read the diff of this commit before the merge and passed it.`
           : `Integration ${r.id} merged ${String(r.aiApproved.sha).slice(0, 12)}, held by ${r.aiApproved.of} for a manager approval. ${r.aiApproved.by} read the diff and passed it.`}\n${reviewLines(r.aiApproved.steps || [])}\nNothing waits on this item: it is here so the owner sees it.`,
         priority: 'default', url: '/?integration=1' });
     } catch (e) { log('manager item failed', e?.message); }
@@ -1742,9 +1746,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   };
   // The merge floor, with the approvable kinds (CI/deploy/infra, lane-control, guard/auth) cleared for an agent's own request
   // (owner 2026-12-04: "agent dont require manager to integrate"): the agent merges, or the conflict goes to the cheap resolver, or
-  // the request comes back to the agent that asked for it. The owner's floor is untouched: secrets, migrations, sudoers and systemd
-  // units are not approvable. A cloud branch is cleared the same way when the AI chain is on (owner 2026-12-05): the chain reads it.
-  // With the chain off, a cloud branch that touches those paths still waits for a manager, because there is no chain to decide.
+  // the request comes back to the agent that asked for it. Owner floors (secrets, migrations, destructive migrations, sudoers,
+  // systemd units, and the fingerprint floor) are read by the AI chain when it is on (owner 2026-12-05): a pass merges them, and
+  // the owner is told once, as information, that a floor item was approved by AI. No pass (refusal, cut, over budget, or no
+  // reviewer after the retries) escalates with the same owner item as a chain refusal. With the chain off they stay as they were.
+  // Secret values are redacted before a model sees the diff. A cloud branch is cleared for approvable paths when the chain is on.
+  // With the chain off, a cloud branch that touches those paths still waits for a manager.
   // `resolveConflicts`: the lane resolves a conflict itself (conventions, union, list files, then the cheap model), so a conflict is
   // not a floor reason: the merge is tried and the request comes back to its session only if the resolution fails.
   // A request that already came back for approval keeps its hold (owner 2026-12-04: the hold a request already has is never dropped
@@ -1753,6 +1760,85 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   const heldForApproval = (r) => (r?.outcome === 'needs_approval' && !!r?.branchSha) || !!heldReturn(r);
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || (!heldForApproval(r) && (!isCloudRequest(r) || aiOn())), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
+  // Owner-floor reasons the chain may clear (owner 2026-12-05). Anything else in the reason list (a conflict, red tests, a binary)
+  // keeps the request out of this path. -> category id | null
+  const floorCategoryOf = (reason) => DESTRUCTIVE_MIGRATION_REASON.test(reason) ? 'destructive-migration'
+    : /^touches a migration: /.test(reason) ? 'migration'
+    : /^touches a secret\/credential path: /.test(reason) || /^touches secret-looking content: /.test(reason) ? 'secret'
+    : /^touches sudoers: /.test(reason) ? 'sudoers'
+    : /^touches a systemd unit: /.test(reason) ? 'systemd'
+    : null;
+  // -> [category] when every reason is an owner floor, else null
+  const floorCategories = (reasons) => {
+    const cats = [];
+    for (const reason of reasons || []) {
+      const cat = floorCategoryOf(reason);
+      if (!cat) return null;
+      if (!cats.includes(cat)) cats.push(cat);
+    }
+    return cats.length ? cats : null;
+  };
+  const floorPathOf = (reason) => (/ in (\S+)$/.exec(reason) || /: (\S+)$/.exec(reason) || [])[1] || null;
+  const passedFloorSet = (r) => new Set(String(r.aiApproved?.floor || '').split(',').map((s) => s.trim()).filter(Boolean));
+  // The chain reads one owner floor (or several on the same commit). A pass sets the AI approval and returns. No pass throws
+  // the same escalation the floor used before: a destructive migration stays an owner-only hold; the others return and the
+  // owner gets the chain's refusal item.
+  async function aiFloor(r, c, { categories, reasons, paths, hold = null }) {
+    const sha = r.branchSha;
+    const floor = categories.join(', ');
+    const reason = `owner floor (${floor}): ${reasons.join('; ')}`;
+    const secretFiles = categories.includes('secret') ? paths : [];
+    const already = r.aiReview?.sha === sha && r.aiReview.floor === floor;
+    if (already && r.aiReview.pass && r.approvedSha === sha) return;
+    const read = already && r.aiReview.pass === false && r.aiReview.cut === false ? null : await aiRead(r, c, sha, reason, { floor, secretFiles });
+    const fail = async (why, extra = {}) => {
+      const destructive = categories.includes('destructive-migration');
+      if (!destructive && !hold) {
+        try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: no AI reviewer passed an owner floor (${floor})`,
+          body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged. ${why}\nApprove it on the integration dashboard, or tell the session why not.`,
+          priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      }
+      r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: 0, sha };
+      r.askedAt = r.askedAt || iso();
+      persist(r);
+      if (destructive) throw askReturn(await destructiveAsk(r, c, reasons));
+      if (hold) { hold.reason = `${hold.reason}. ${why}`; throw askReturn(hold); }
+      throw new Ret(`${reasons.join('; ')}. ${why}`, '', { reasons, ...extra });
+    };
+    if (!read) return fail(reasons.join('; '), categories.includes('destructive-migration') ? {} : {});
+    if (read.onlyExcluded) {
+      r.aiReview = { sha, pass: false, by: null, steps: [], at: iso(), floor, cut: false, cap: APPROVER_DIFF_MAX, onlyExcluded: true };
+      r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+      return fail(onlyExcludedReason(read.excluded || []));
+    }
+    if (read.overBudget) {
+      r.aiReview = { sha, pass: false, by: null, steps: [], at: iso(), floor, cut: true, cap: APPROVER_DIFF_MAX, size: read.size };
+      r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+      return fail(overBudgetReason(read.size));
+    }
+    const { tried, passed } = read;
+    if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Merge ${r.repo} ${r.branch}@${sha.slice(0, 12)} (${floor}) into ${c.target}?`)) {
+      r.askedAt = iso(); persist(r);
+      throw new Ret(`AI review: no reviewer could run (${tried.map((t) => `${t.name}: ${t.why}`).join('; ')}); the lane reads it again in ${Math.round(aiInfraRetryMs / 60e3)} min`, reviewLines(tried),
+        { outcome: 'needs_approval', reasons: [reason], floor, aiRetry: { tries: r.aiInfra.tries, of: AI_INFRA_TRIES, mins: Math.round(aiInfraRetryMs / 60e3) } });
+    }
+    r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, model: passed?.model || null, steps: tried, at: iso(), floor, cut: !!read.truncated, cap: APPROVER_DIFF_MAX };
+    jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Merge ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}? Owner floor: ${floor}. (${reason.slice(0, 240)})`,
+      chosen: passed ? 'approve' : 'owner', floor, rationale: passed ? `${passed.name} passed the ${floor} floor` : `every reviewer failed the ${floor} floor: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
+      evidence: [`sha: ${sha}`, `floor: ${floor}`, `files: ${read.files.length}`, ...tried.map((t) => `${t.name}: ${t.pass ? 'pass' : t.why}`)],
+      actor: { role: 'ai-approver', runtime: passed?.name || null, model: passed?.model || null }, confidence: null, rollback: 'integrate revert of the merge',
+      approvedBy: passed ? `ai-review:${passed.name}` : undefined, sha, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+    if (passed) {
+      const prev = passedFloorSet(r);
+      categories.forEach((cat) => prev.add(cat));
+      r.approvedBy = `ai-review:${passed.name}`; r.approvedAt = iso(); r.approvedSha = sha;
+      r.aiApproved = { by: r.approvedBy, model: passed.model || null, sha, of: r.id, own: true, floor: [...prev].join(', '), paths, steps: tried, told: false };
+      persist(r);
+      return;
+    }
+    r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+    return fail(`no AI reviewer passed it: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`);
+  }
 
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
   async function evaluate(r, c) {
@@ -1767,7 +1853,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const destructive = reasons.filter((x) => DESTRUCTIVE_MIGRATION_REASON.test(x));
       const onlyDestructive = destructive.length > 0 && destructive.length === reasons.length;
       const ownerOk = onlyDestructive && !!r.ownerApproval && r.ownerApproval.sha === r.branchSha;
-      const ok = e?.verdict === 'merge' || ownerOk;
+      const categories = floorCategories(reasons);
+      const passed = passedFloorSet(r);
+      const floorCleared = !!categories && ((r.ownerApproval && r.ownerApproval.sha === r.branchSha) || (aiPassAt(r) && categories.every((cat) => passed.has(cat))));
+      const ok = e?.verdict === 'merge' || ownerOk || floorCleared;
       // The evaluation is the lane's review: recorded as evidence (source: floor, or jev/reasoning when mergeEval reports its decision).
       recordReview(r, ownerOk ? { ...e, verdict: 'merge' } : e);
       // owner 2026-12-04: an agent's request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges without a
@@ -1782,18 +1871,25 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (ownerOk) journalDestructive(r, c, e, destructive);
       // suggestion 3: the migration files this merge brings, which the lane never applies (reported after the push)
       if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
-      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
+      return { ok, tail: reasons.join('\n'), info: { reasons, categories, paths: (categories || []).length ? [...new Set(reasons.map(floorPathOf).filter(Boolean))] : [], infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
-    const crit = ev.ok ? await criticalAsk(r, c) : null;   // before the AI read: no model is paid for a commit only the owner opens
+    let open = ev.ok;
+    if (!open && aiOn() && ev.info.categories) {
+      await aiFloor(r, c, { categories: ev.info.categories, reasons: ev.info.reasons, paths: ev.info.paths || [] });
+      open = true;   // a refusal throws; a pass cleared the floor for this commit
+    }
+    const crit = open ? await criticalAsk(r, c) : null;   // before the AI read of an infra path: no model is paid for a commit only the owner opens
     if (crit) throw askReturn(crit);
-    if (ev.ok) await aiGate(r, c);
+    if (open) await aiGate(r, c);
     const fp = await fingerprintAsk(r, c);
-    if (fp) throw askReturn(fp);
+    const fpPassed = aiPassAt(r) && passedFloorSet(r).has('fingerprint');
+    if (fp && !fpPassed && aiOn()) await aiFloor(r, c, { categories: ['fingerprint'], reasons: fp.extra?.reasons || [fp.reason], paths: fp.extra?.fingerprintPaths || [], hold: fp });
+    else if (fp && !fpPassed) throw askReturn(fp);
     const dupNum = await duplicateTaskNumberReason(r, c);
     if (dupNum) throw new Ret(dupNum.reason, '', { reasons: [dupNum.reason], duplicateTaskNumbers: dupNum.dups.map((d) => d.number) });
-    if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
-    if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
-    if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
+    if (!open && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
+    if (!open && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
+    if (!open) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
   }
 
   // AI review before an agent's own merge (owner 2026-12-04: "every agent change to an approvable path is read by the AI approver
