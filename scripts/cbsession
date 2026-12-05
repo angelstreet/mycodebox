@@ -119,6 +119,11 @@ export CLAUDE_CONFIG_DIR=$(q "$ACC_DIR")
 export GHOSTY_CLAUDE_ACCOUNT=$(q "$ACC_ID")"
   fi
 fi
+# Closing guard (owner 2026-12-05): every Claude account on this machine runs the Stop hook that checks STATUS + Summary in the same
+# turn (scripts/closing-guard-hook.js), so no done-check message is needed later. Idempotent, quiet, never blocks the launch.
+if [ "$PROV" = claude ] && command -v node >/dev/null 2>&1; then
+  node "$(dirname "$(readlink -f "$0")")/install-guard-hooks.js" --all-accounts --quiet >/dev/null 2>&1 || true
+fi
 # 1-hour prompt cache TTL (token audit #5, DEFAULT OFF): env CBSESSION_CACHE_1H=1 or the name in $GHOSTY_STATE_DIR/cache-1h.json (cache-ttl.js).
 if [ "$PROV" = claude ] && command -v node >/dev/null 2>&1; then
   C1H=$(node "$(dirname "$(readlink -f "$0")")/../cache-ttl.js" "$NAME" 2>/dev/null || true)

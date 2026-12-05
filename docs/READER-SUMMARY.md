@@ -142,6 +142,14 @@ New file `public/reader-summary.js` (pure, no DOM; the server imports it the way
 `summary: string[] | null` and `status: { kind, headline } | null`. The reader asks for them when the reply hash
 changes, as today, so there is no new polling.
 
+### First gate: the Stop hook, in the same turn (owner 2026-12-05)
+
+`scripts/closing-guard-hook.js`, a plain `settings.json` Stop hook (the plugin's Stop guard is skipped on Team accounts), checks the
+closing text with the same parsers as below: no STATUS line, or a closing STATUS without a good `Summary:`, blocks the stop once
+with a two-line reason, and the agent fixes it before its turn ends. No message, no wait, no model. Fails open (outside tmux,
+manager, subagent, second pass, any error). `scripts/install-guard-hooks.js --all-accounts` puts it in every Claude config dir;
+`cbsession` runs that on each Claude launch. The done-check gate below stays as the backup (Codex, MiniMax, a missing hook).
+
 ### The gate: done-check sends back a missing or too long summary
 
 A new check in `done-check.js`, built like the bugs-field check (A): a session whose turn ended with a STATUS of
