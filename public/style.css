@@ -3869,6 +3869,13 @@ body.side-docked .session-list li.bot-row.pinned .pinmark{ visibility:visible; }
 .bots-view.as-card .bt-panel{ position:absolute; top:0; right:0; bottom:0; width:min(360px, 100%); z-index:2; transform:translateX(100%); transition:transform .18s; }
 .bots-view.as-card.panel-open .bt-panel{ transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
 .bots-view.as-card .bt-pclose{ display:inline-block; flex:0 0 40px; font-size:18px; }
+/* The bot card's settings panel: the message bar and the "N need you" pill step left of it, the same way they do for
+   the single-card side panel (.main.sp-open), so the panel never covers them (owner 2026-12-06). 360px is the panel's
+   own width above; a phone gives the panel the whole card, so nothing shifts there. */
+@media (min-width: 721px){
+  body:has(.bots-view.as-card.panel-open) #dock{ margin-right:min(360px, 100vw); }
+  body:has(.bots-view.as-card.panel-open) #askPopupPill{ right:calc(min(360px, 100vw) + var(--pill-gap)); }
+}
 .bt-bi{ color:var(--bot, var(--hermes)); display:inline-flex; }
 .bt-ico{ background:transparent; border:1px solid transparent; color:var(--ink-2); width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:18px; cursor:pointer; flex-shrink:0; }
 .bt-ico:hover{ border-color:var(--line-2); color:var(--ink); }
