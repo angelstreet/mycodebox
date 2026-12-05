@@ -29,6 +29,7 @@ export const KINDS = ['fs', 'gh', 'http'];
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const ROOT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const PATH_RE = /^~\/hermes\/[A-Za-z0-9._/-]{1,200}$/;
+export const AUTH_ENV_RE = /^MCB_RO_[A-Z0-9_]{1,40}$/;   // only these names can be sent: no other secret on the VM leaves it
 const BASE_RE = /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._/-]*)?$/;
 const ALLOW_RE = /^\/[A-Za-z0-9._/-]{0,200}\*?$/;
 const PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -94,7 +95,18 @@ export function validateConnector(c, at = 'connector') {
   if (c.kind === 'gh' && c.repo !== '{repo}' && !REPO_RE.test(c.repo || '')) e.push(`${at}.repo: "{repo}" or owner/name`);
   if (c.kind === 'http') {
     if (!BASE_RE.test(c.base || '')) e.push(`${at}.base: an http(s) URL`);
-    if (!Array.isArray(c.allow) || !c.allow.length || c.allow.length > 30 || c.allow.some((p) => !ALLOW_RE.test(p) || p.includes('..'))) e.push(`${at}.allow: 1 to 30 paths like /api/health or /api/leases*`);
+    const paths = (l, min) => Array.isArray(l) && l.length >= min && l.length <= 30 && l.every((p) => typeof p === 'string' && ALLOW_RE.test(p) && !p.includes('..'));
+    if (!paths(c.allow, c.auth ? 0 : 1)) e.push(`${at}.allow: 1 to 30 paths like /api/health or /api/leases*`);
+    if (c.auth !== undefined) {
+      // a read token: only its env NAME is stored here; the value stays in the profile's .env on the VM
+      const a = c.auth || {};
+      if (!AUTH_ENV_RE.test(a.env || '')) e.push(`${at}.auth.env: an env var name MCB_RO_<NAME> (the token stays on the VM)`);
+      if (a.header !== undefined && (!/^[A-Za-z][A-Za-z0-9-]{0,40}$/.test(a.header) || ['host', 'cookie', 'content-length'].includes(a.header.toLowerCase()))) e.push(`${at}.auth.header: a header name`);
+      if (a.scheme !== undefined && !/^[A-Za-z]{1,20}$/.test(a.scheme)) e.push(`${at}.auth.scheme: a word such as Bearer`);
+      if (!paths(a.allow, 1)) e.push(`${at}.auth.allow: 1 to 30 paths read with the token`);
+      const extra = Object.keys(a).filter((k) => !['env', 'header', 'scheme', 'allow'].includes(k));
+      if (extra.length) e.push(`${at}.auth: unknown ${extra.join(', ')} (never put a token here)`);
+    }
   }
   return e;
 }
@@ -194,7 +206,16 @@ export function mcpEntry(c, bot = {}) {
   let args;
   if (c.kind === 'fs') args = ['fs', ...c.roots.flatMap((r) => ['--root', `${r.name}=${fill(r.path)}`]), ...(c.git ? ['--git'] : [])];
   else if (c.kind === 'gh') args = ['gh', '--repo', fill(c.repo)];
-  else args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];
+  else {
+    args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];
+    if (c.auth) {
+      args.push('--auth-env', c.auth.env, ...c.auth.allow.flatMap((p) => ['--auth-allow', p]));
+      if (c.auth.header) args.push('--auth-header', c.auth.header);
+      if (c.auth.scheme) args.push('--auth-scheme', c.auth.scheme);
+      // Hermes fills ${VAR} from the profile's .env when it starts the server; unset, the literal stays and the script refuses
+      return { command: 'python3', args: [MCP_SCRIPT, ...args], env: { [c.auth.env]: `\${${c.auth.env}}` }, timeout: 60, connect_timeout: 20 };
+    }
+  }
   return { command: 'python3', args: [MCP_SCRIPT, ...args], timeout: 60, connect_timeout: 20 };
 }
 
@@ -222,9 +243,11 @@ export function profileApply(shared, bot) {
   if (!ID_RE.test(bot?.id || '')) throw new Error('invalid bot id');
   const chain = modelChain(shared, bot);
   const servers = {};
-  for (const c of connectorView(shared, bot)) if (c.on) servers[c.id] = mcpEntry(c, bot);
+  const checkEnv = [];
+  for (const c of connectorView(shared, bot)) if (c.on) { servers[c.id] = mcpEntry(c, bot); if (c.auth) checkEnv.push(c.auth.env); }
   return {
     profile: `${PROFILE_PREFIX}${bot.id}`,
+    checkEnv,   // the host answers which of these names are set (never a value)
     set: {
       'skills.external_dirs': [shared.skillsDir || SHARED_SKILLS],
       mcp_servers: servers,

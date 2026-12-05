@@ -7,6 +7,10 @@ into each bot profile. Every tool here only reads: there is no write, no shell, 
   fs   --root NAME=PATH [--root ...] [--git]   read files, list, find and grep under the roots (+ git log/show if --git)
   gh   --repo OWNER/NAME                       issues, pull requests and CI runs through the host's own `gh` login
   http --base URL --allow PATH[*] [...]        GET only, and only the listed paths (a trailing * allows a prefix)
+       [--auth-env MCB_RO_X --auth-allow PATH[*] ... [--auth-header H] [--auth-scheme Bearer]]
+                                                the --auth-allow paths are read with header H = "<scheme> $MCB_RO_X"; the
+                                                value comes only from the env (Hermes fills it from the profile's .env);
+                                                unset, those paths answer "needs MCB_RO_X on the VM"; no redirect is followed
 
 Protocol: MCP over stdio, one JSON-RPC message per line.
 """
@@ -242,33 +246,72 @@ class Gh:
 # ------------------------------------------------------------------------------------------------------------------
 # http: GET only, allowlisted paths
 # ------------------------------------------------------------------------------------------------------------------
+PATH_RE = r'^/[A-Za-z0-9._/-]*\*?$'
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):   # a redirect would carry the header to another URL
+        return None
+
+
+def env_value(name):
+    v = os.environ.get(name or '') or ''
+    return '' if not v.strip() or v.startswith('${') else v.strip()   # Hermes leaves an unset ${VAR} as the literal
+
+
 class Http:
-    def __init__(self, base, allow):
+    def __init__(self, base, allow, auth_env='', auth_allow=(), auth_header='Authorization', auth_scheme=''):
         if not re.match(r'^https?://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._/-]*)?$', base or ''):
             raise SystemExit('bad --base')
+        if auth_env and not re.match(r'^MCB_RO_[A-Z0-9_]{1,40}$', auth_env):
+            raise SystemExit('bad --auth-env (MCB_RO_*)')
+        if not re.match(r'^[A-Za-z][A-Za-z0-9-]{0,40}$', auth_header) or auth_header.lower() in ('host', 'cookie', 'content-length'):
+            raise SystemExit('bad --auth-header')
+        if auth_scheme and not re.match(r'^[A-Za-z]{1,20}$', auth_scheme):
+            raise SystemExit('bad --auth-scheme')
         self.base = base.rstrip('/')
-        self.allow = [p for p in allow if re.match(r'^/[A-Za-z0-9._/-]*\*?$', p)]
+        self.allow = [p for p in allow if re.match(PATH_RE, p)]
+        self.auth_env, self.auth_header, self.auth_scheme = auth_env, auth_header, auth_scheme
+        self.auth_allow = [p for p in auth_allow if re.match(PATH_RE, p)] if auth_env else []
 
-    def ok(self, path):
+    @staticmethod
+    def match(path, allow):
         if '..' in path or '//' in path:
             return False
-        return any(path.startswith(p[:-1]) if p.endswith('*') else path == p for p in self.allow)
+        return any(path.startswith(p[:-1]) if p.endswith('*') else path == p for p in allow)
+
+    def ok(self, path):
+        return self.match(path, self.allow) or self.match(path, self.auth_allow)
 
     def tools(self):
-        return [tool('get', 'GET one allowed read-only endpoint and return its body (JSON or text, cut when long). Allowed: ' + ', '.join(self.allow),
-                     {'path': S('an allowed path, e.g. ' + (self.allow[0].rstrip('*') if self.allow else '/')), 'query': {'type': 'object', 'description': 'query parameters', 'additionalProperties': {'type': 'string'}}}, ['path'])]
+        allowed = ', '.join(self.allow + self.auth_allow)
+        extra = ''
+        if self.auth_allow:
+            extra = (' Paths ' + ', '.join(self.auth_allow) + (' are read with the VM token.' if env_value(self.auth_env)
+                     else f' need {self.auth_env} on the VM, which is not set: only ' + (', '.join(self.allow) or 'nothing') + ' works now.'))
+        first = (self.allow + self.auth_allow + ['/'])[0]
+        return [tool('get', 'GET one allowed read-only endpoint and return its body (JSON or text, cut when long). Allowed: ' + allowed + '.' + extra,
+                     {'path': S('an allowed path, e.g. ' + first.rstrip('*')), 'query': {'type': 'object', 'description': 'query parameters', 'additionalProperties': {'type': 'string'}}}, ['path'])]
 
     def call(self, name, a):
         if name != 'get':
             raise ValueError(f'unknown tool {name}')
         path = str(a.get('path') or '')
         if not self.ok(path):
-            raise ValueError('path not allowed; allowed: ' + ', '.join(self.allow))
+            raise ValueError('path not allowed; allowed: ' + ', '.join(self.allow + self.auth_allow))
+        headers = {'accept': 'application/json, text/plain', 'user-agent': 'mcb-bot-readonly'}
+        opener = urllib.request.build_opener()
+        if not self.match(path, self.allow):   # an auth-only path
+            token = env_value(self.auth_env)
+            if not token:
+                raise ValueError(f'{path} needs {self.auth_env} on the VM (not set); without it only ' + (', '.join(self.allow) or 'nothing') + ' works')
+            headers[self.auth_header] = f'{self.auth_scheme} {token}' if self.auth_scheme else token
+            opener = urllib.request.build_opener(NoRedirect)
         q = a.get('query') or {}
         url = self.base + urllib.parse.quote(path) + ('?' + urllib.parse.urlencode({str(k): str(v) for k, v in q.items()}) if q else '')
-        req = urllib.request.Request(url, method='GET', headers={'accept': 'application/json, text/plain', 'user-agent': 'mcb-bot-readonly'})
+        req = urllib.request.Request(url, method='GET', headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with opener.open(req, timeout=15) as r:
                 body = r.read(400000).decode('utf-8', 'replace')
         except urllib.error.HTTPError as e:
             raise ValueError(f'HTTP {e.code}')
@@ -302,7 +345,8 @@ def build(argv):
     if mode == 'gh':
         return Gh((opts.get('--repo') or [''])[0])
     if mode == 'http':
-        return Http((opts.get('--base') or [''])[0], opts.get('--allow', []))
+        one = lambda k, d='': (opts.get(k) or [d])[0]
+        return Http(one('--base'), opts.get('--allow', []), one('--auth-env'), opts.get('--auth-allow', []), one('--auth-header', 'Authorization'), one('--auth-scheme'))
     raise SystemExit(f'unknown mode {mode}')
 
 
