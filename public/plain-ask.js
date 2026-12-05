@@ -2,7 +2,7 @@
 // owner's carries, in its Summary block (reader-summary.js): what happened, what to decide, each choice and what it does, the recommended one and
 // what happens if the owner does nothing. The STATUS line stays the harness's. Pure, no DOM: owner-stop-triage.js sends a failing text back,
 // owner-asks.js checks the manager's own questions with the same word list.
-import { summaryOf, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
+import { summaryOf, summaryWhy, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
 
 // Internal ids. A name the owner cannot look up is not a word.
 const IDS = [
@@ -74,7 +74,7 @@ export function plainAskOf(text) {
 // -> { ok, gaps: [plain sentences naming what is wrong], ask }
 export function checkPlainAsk(text) {
   const ask = plainAskOf(text);
-  if (!ask.sum) return { ok: false, gaps: ['there is no `Summary:` block'], ask };
+  if (!ask.sum) return { ok: false, gaps: [summaryWhy(null)], ask };
   const gaps = [];
   const missing = ['happened', 'decide', 'choices', 'recommend', 'nothing'].filter((k) => (k === 'choices' ? ask.choices.length < 2 : !ask[k].trim()));
   if (missing.length) gaps.push(`missing: ${missing.map((k) => WANTED[k]).join(', ')}`);
@@ -82,7 +82,7 @@ export function checkPlainAsk(text) {
   if (bare.length) gaps.push(`choice ${bare.map((c) => c.n).join(', ')} does not say what it does`);
   if (ask.recommend && ask.choices.length >= 2 && !ask.choices.some((c) => new RegExp(`\\b${c.n}\\b`).test(ask.recommend))) gaps.push('`I recommend:` does not name one of the choice numbers');
   // counted on the lines split at their labels: the pane shows a labelled line under a bullet as part of it, the agent wrote it on its own row
-  if (ask.lines.length > SUMMARY_MAX_LINES || ask.lines.some((l) => l.length > SUMMARY_MAX_CHARS)) gaps.push(`the block is over ${SUMMARY_MAX_LINES} lines of ${SUMMARY_MAX_CHARS} characters`);
+  if (ask.lines.length > SUMMARY_MAX_LINES || ask.lines.some((l) => l.length > SUMMARY_MAX_CHARS)) gaps.push(`the block is too long: ${summaryWhy({ lines: ask.lines })}`);   // which line, how long (owner 2026-12-05: agents re-sent the block guessing)
   // the send-back's own template, still on the pane, is not an answer
   if (/<[a-z][^<>]*>/i.test(ask.sum.lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
   const jargon = jargonIn(ask.sum.lines.join('\n'));

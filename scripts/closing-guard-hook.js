@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { lastStatus, isBareStatus } from '../public/status-line.js';
-import { summaryOf, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
+import { summaryOf, summaryWhy } from '../public/reader-summary.js';
 import { isEntry } from './is-entry.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
@@ -36,12 +36,8 @@ export function closingGap(text) {
 // The block is there but too long: say which lines, so the agent shortens them and keeps the block (int-wordy 2026-12-05 rebuilt it after
 // "add `Summary:`" and the plain-words check sent it back again).
 export function tooLongReason(sm) {
-  const long = sm.lines.map((l, i) => ({ n: i + 1, len: l.length, head: l.slice(0, 40) })).filter((x) => x.len > SUMMARY_MAX_CHARS);
-  const what = [
-    ...(sm.lines.length > SUMMARY_MAX_LINES ? [`it has ${sm.lines.length} lines, the most is ${SUMMARY_MAX_LINES}`] : []),
-    ...long.map((x) => `line ${x.n} ("${x.head}…") is ${x.len} characters, the most is ${SUMMARY_MAX_CHARS}`),
-  ];
-  return `Closing check: your \`Summary:\` block is there but too long: ${what.join('; ')}. Shorten only those lines, keep every label and `
+  const what = summaryWhy(sm);
+  return `Closing check: your \`Summary:\` block is there but too long: ${what}. Shorten only those lines, keep every label and `
     + 'line on its own row (a line right under a bullet joins that bullet: leave a blank line or drop the bullets). '
     + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 }
