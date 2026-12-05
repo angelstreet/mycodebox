@@ -51,9 +51,16 @@ test('readViewFile: text under home, relative in the session folder, never a dot
     assert.equal(readViewFile('~/.ssh/config.txt', o).status, 403);
     mkdirSync(join(home, '.claude', 'skills', 'deploy'), { recursive: true }); writeFileSync(join(home, '.claude', 'skills', 'deploy', 'SKILL.md'), 's');
     mkdirSync(join(home, '.claude', 'projects', 'p', 'memory'), { recursive: true }); writeFileSync(join(home, '.claude', 'projects', 'p', 'memory', 'a.md'), 'm');
+    writeFileSync(join(home, '.claude', 'projects', 'p', 'notes-feat-int-wordy.md'), '# Work notes\n');
+    writeFileSync(join(home, '.claude', 'projects', 'p', 'other.md'), 'private');
+    writeFileSync(join(home, '.claude', 'projects', 'p', 'notes-api-token.md'), 'secret');
     writeFileSync(join(home, '.claude', 'projects', 'p', 'x.jsonl'), '{}'); writeFileSync(join(home, '.claude', 'settings.json'), '{}');
     assert.equal(readViewFile('~/.claude/skills/deploy/SKILL.md', o).text, 's', 'Claude skills are readable');
     assert.equal(readViewFile('~/.claude/projects/p/memory/a.md', o).text, 'm', 'memory notes too');
+    assert.equal(readViewFile('~/.claude/projects/p/notes-feat-int-wordy.md', o).text, '# Work notes\n', 'project notes open from a tilde path');
+    assert.equal(readViewFile(join(home, '.claude', 'projects', 'p', 'notes-feat-int-wordy.md'), o).text, '# Work notes\n', 'project notes open from an absolute path');
+    assert.equal(readViewFile('~/.claude/projects/p/other.md', o).status, 403, 'other project markdown stays closed');
+    assert.equal(readViewFile('~/.claude/projects/p/notes-api-token.md', o).status, 403, 'secret-looking notes stay closed');
     assert.equal(readViewFile('~/.claude/projects/p/x.jsonl', o).status, 403, 'not a transcript');
     assert.equal(readViewFile('~/.claude/settings.json', o).status, 403, 'not the settings');
     assert.equal(readViewFile('/etc/hostname.txt', o).status, 404);
