@@ -251,6 +251,15 @@ export function soulWriteCommand(id, h = HERMES_DEFAULTS) {
 // ---------------------------------------------------------------------------------------------------------------
 // Parsing what came back
 // ---------------------------------------------------------------------------------------------------------------
+// The per-reply stats the bot chat shows (the VirtualPyTest AI chat row, owner 2026-12-06): the tokens the --usage-file
+// reports. Hermes writes no per-call timing, so the turn's wall clock (ms, kept on the message) is the one time chip;
+// -> null when Hermes wrote no usage file (a dead ssh, a timeout) so the row shows only that time.
+export function turnStats(usage) {
+  if (!usage) return null;
+  const n = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  return { in: n(usage.input_tokens), out: n(usage.output_tokens), cacheRead: n(usage.cache_read_tokens) };
+}
+
 // -> {ok, reply, usage, sessionId, reason?}. `sshCode` is the ssh process exit code; `timedOut` our own kill.
 export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = false }) {
   if (timedOut) return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };

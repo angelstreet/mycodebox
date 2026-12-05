@@ -275,7 +275,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const end = now();
     const at = new Date(end).toISOString();
     if (res.ok) {
-      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL });
+      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, stats: M.turnStats(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
       setState(b.id, { type: 'reply', at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));

@@ -29,8 +29,14 @@ test('done transitions, thread chips, messages, tools', () => {
   const th = V.threadsHtml([{ id: 'a', title: 'Disk' }, { id: 'b', title: 'Report' }], 'b');
   assert.match(th, /bt-th" data-thread="a"/); assert.match(th, /bt-th on" data-thread="b"/); assert.match(th, /data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([], null), /bt-th on" data-thread="">\+ New thread/);
-  const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
-  assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /Hermes · .* · 2 s/); assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
+  const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
+  assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /bt-stats/); assert.match(m, /2\.1s/); assert.match(m, /data-copy-msg="b1"/);
+  assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
+  // the stats row VPT's AI chat has: the turn's time, the tokens in / out, the cached part, the copy button
+  const stm = V.messagesHtml([{ id: 'b2', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z', ms: 9930, stats: { in: 10, out: 740, cacheRead: 14275 } }]);
+  assert.match(stm, /9\.9s/); assert.match(stm, /↓10 ↑740/); assert.match(stm, /14,275 cached/); assert.match(stm, /data-copy-msg="b2" title="Copy the reply"/);
+  assert.doesNotMatch(V.messagesHtml([{ id: 'b3', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z' }]), /bt-s"|cached/);
+  assert.equal(V.fmtSecs(9930), '9.9s'); assert.equal(V.fmtSecs(61000), '1m 01s'); assert.equal(V.fmtSecs(0), ''); assert.equal(V.fmtCount(14275), '14,275');
   assert.match(V.messagesHtml([]), /new Hermes session/);
   const t = V.toolsHtml([{ id: 'todo', label: 'Todo', on: true, source: 'shared' }, { id: 'web', label: 'Web', on: true, source: 'own' }, { id: 'terminal', label: 'Terminal', risky: true, on: false, source: 'blocked' }]);
   assert.match(t, /bt-src s">Shared<.*data-tool="todo" checked/s); assert.match(t, /bt-src a">own<.*data-tool="web" checked/s);

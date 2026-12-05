@@ -70,6 +70,9 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   assert.doesNotMatch(first.cmd, /--resume/);
   assert.equal(first.input, 'disk left?');
   assert.deepEqual(svc.thread('ops', r.thread).map((m) => [m.from, m.text]), [['owner', 'disk left?'], ['bot', 'echo: disk left?']]);
+  // the reply keeps the usage the --usage-file reported, for the stats row under it
+  assert.deepEqual(svc.thread('ops', r.thread)[1].stats, { in: 9, out: null, cacheRead: null });
+  assert.ok(svc.thread('ops', r.thread)[1].ms >= 0);
   assert.equal(notes.length, 1); assert.equal(notes[0].title, 'Ops replied'); assert.equal(notes[0].url, '/?bots=1&bot=ops');
   await new Promise((res) => setImmediate(res));
   assert.equal(traces.length, 1); assert.ok(traces[0][0].body.tags.includes('project:mycodebox'));

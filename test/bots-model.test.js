@@ -125,6 +125,13 @@ test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
   assert.equal(p.ok, false); assert.match(p.reason, /empty reply/);
 });
 
+test('turnStats: the tokens the usage file reports, one reply row; null when Hermes wrote none', () => {
+  assert.deepEqual(M.turnStats({ input_tokens: 10, output_tokens: 740, cache_read_tokens: 14275, api_calls: 3, estimated_cost_usd: 0.01 }), { in: 10, out: 740, cacheRead: 14275 });
+  assert.deepEqual(M.turnStats({ input_tokens: null }), { in: null, out: null, cacheRead: null });
+  assert.deepEqual(M.turnStats({ input_tokens: '9' }), { in: 9, out: null, cacheRead: null });
+  assert.equal(M.turnStats(null), null);
+});
+
 test('parsers: memory files and skills', () => {
   assert.deepEqual(M.parseMemory('__MCB_FILE=MEMORY.md\nOwner is in France.\n\n__MCB_FILE=USER.md\n\n'), { memory: 'Owner is in France.', user: '' });
   assert.deepEqual(M.parseSkills('./creative/p5js\n./apple/apple-notes\n.\n'), [{ name: 'p5js', category: 'creative', source: 'own' }, { name: 'apple-notes', category: 'apple', source: 'own' }]);
