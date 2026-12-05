@@ -105,6 +105,18 @@ Today each new bot is a one-time copy (`--clone`) of the default Hermes profile,
   a shared tool or connector change reaches all bots, a per-bot change only that bot; unit tests for the merge; one live check
   on two `mcbtest*` profiles (deleted after); this doc, the explainer page and REFERENCE updated.
 
+## Bots in the session list (owner 2026-12-05, replaces the Bots tab/button layout)
+
+Mockup: `docs/mockups/bots-in-sidebar.html`. Owner: a Bots button implies switching between sessions and bots, but a bot is a
+dedicated session that starts other sessions we follow like threads.
+
+- No Bots tab or Bots button. The bot icon in the session list header is a **filter**: on, the list shows only bots and their threads.
+- **One bot per project**, listed as the first row of its project group, with a bot icon. It opens as a card like any session.
+- The sessions a bot starts (cbsession) sit **under it, indented, like threads**, with their own status dots; a tap opens that session.
+- **Pinned bots** and **Pinned sessions** are two separate groups at the top. A pinned bot shows with its threads.
+- The bot's settings, memory, skills and tools open from a gear on its card (the panel already built).
+- Not built yet: the owner said stop implementing (2026-12-05) until the owner has seen the page.
+
 ## The first two bots (design, owner 2026-12-05)
 
 Page: `docs/explain/first-two-bots.html`. Both bots are read-only at first: they read, explain and draft; real changes go to a

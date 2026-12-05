@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bots in the session list</title>
+<style>
+:root{--bg:#0d1014;--panel:#141820;--card:#1a1f29;--line:#252b37;--text:#e6e8ee;--muted:#8b94a5;--acc:#6ea8fe;--ok:#3fb950;--work:#58a6ff;--warn:#d29922;--bot:#c297ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.top{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top b{font-size:15px}.top .sp{flex:1}.chip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--muted);font-size:12px}
+.app{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 46px)}
+.side{background:var(--panel);border-right:1px solid var(--line);overflow:auto}
+.head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.head .ttl{font-weight:600}.head .n{color:var(--muted);font-size:12px}.head .sp{flex:1}
+.ib{width:30px;height:30px;border-radius:8px;border:1px solid transparent;display:grid;place-items:center;color:var(--muted);font-size:15px}
+.ib.on{border-color:var(--bot);color:var(--bot);background:#c297ff1a}
+.sec{display:flex;align-items:center;gap:6px;padding:12px 12px 4px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.row{display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:default}.row:hover{background:#ffffff08}
+.row.sel{background:#6ea8fe1a;box-shadow:inset 2px 0 var(--acc)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}.ok{background:var(--ok)}.work{background:var(--work)}.idle{background:#4b5363}.warn{background:var(--warn)}
+.name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta{color:var(--muted);font-size:12px}
+.bi{color:var(--bot);font-size:14px;width:16px;text-align:center}.badge{background:var(--acc);color:#0b0e13;border-radius:999px;font-size:11px;padding:0 6px;font-weight:600}
+.thr{padding-left:34px;position:relative}.thr:before{content:"";position:absolute;left:19px;top:0;bottom:50%;border-left:1px solid var(--line);border-bottom:1px solid var(--line);width:9px}
+.thr .name{color:#cfd4dd}.pin{color:var(--muted);font-size:12px}
+.main{padding:16px;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}.ch .sp{flex:1}
+.msgs{padding:12px;display:flex;flex-direction:column;gap:8px;min-height:250px}
+.m{max-width:85%;padding:8px 10px;border-radius:10px}.u{align-self:flex-end;background:#6ea8fe26}.b{background:#ffffff0d}
+.spawn{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;color:var(--muted);font-size:13px}
+.spawn b{color:var(--text)}.in{border-top:1px solid var(--line);padding:10px 12px;color:var(--muted)}
+.term{font:12px/1.5 ui-monospace,Menlo,monospace;color:#b9c1cf;padding:12px;min-height:250px;white-space:pre}
+.note{grid-column:1/-1;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:10px}
+</style></head><body>
+<div class="top"><b>mycodebox</b><span class="sp"></span><span class="chip">no Bots tab</span></div>
+<div class="app">
+<aside class="side">
+  <div class="head"><span class="ttl">Sessions</span><span class="n">14</span><span class="sp"></span>
+    <span class="ib on" title="Show only bots and their threads">🤖</span><span class="ib">☰</span><span class="ib">▤</span><span class="ib">＋</span></div>
+
+  <div class="sec">📌 Pinned bots</div>
+  <div class="row sel"><span class="bi">🤖</span><span class="name"><b>Codebox bot</b></span><span class="badge">1</span><span class="dot ok"></span></div>
+  <div class="row thr"><span class="dot work"></span><span class="name">fix-lane-retry</span><span class="meta">working</span></div>
+  <div class="row thr"><span class="dot ok"></span><span class="name">docs-harness-audit</span><span class="meta">done</span></div>
+  <div class="row"><span class="bi">🤖</span><span class="name"><b>VPT bot</b></span><span class="dot idle"></span></div>
+  <div class="row thr"><span class="dot warn"></span><span class="name">bug-stb-zap-timeout</span><span class="meta">needs you</span></div>
+
+  <div class="sec">📌 Pinned sessions</div>
+  <div class="row"><span class="dot work"></span><span class="name">manager</span><span class="pin">mycodebox</span></div>
+  <div class="row"><span class="dot ok"></span><span class="name">task-313-player</span><span class="pin">virtualpytest</span></div>
+
+  <div class="sec">mycodebox</div>
+  <div class="row"><span class="bi">🤖</span><span class="name">Codebox bot</span><span class="meta">pinned</span></div>
+  <div class="row"><span class="dot idle"></span><span class="name">bots-no-login</span></div>
+  <div class="row"><span class="dot ok"></span><span class="name">gro-bot-review</span></div>
+
+  <div class="sec">virtualpytest</div>
+  <div class="row"><span class="bi">🤖</span><span class="name">VPT bot</span><span class="meta">pinned</span></div>
+  <div class="row"><span class="dot work"></span><span class="name">vpt-headless-check</span></div>
+</aside>
+
+<section class="main">
+  <div class="card">
+    <div class="ch"><span class="bi">🤖</span><b>Codebox bot</b><span class="chip">mycodebox</span><span class="sp"></span><span class="chip">MiniMax M3</span><span class="ib">⚙</span></div>
+    <div class="msgs">
+      <div class="m u">The lane retried a merge 3 times. Why?</div>
+      <div class="m b">The deploy check timed out after the restart. I drafted a fix and started a session for it.</div>
+      <div class="spawn">Started session <b>fix-lane-retry</b> · working · follow it under this bot</div>
+      <div class="m b">The harness audit you asked for is done: 2 rules never fired.</div>
+      <div class="spawn">Session <b>docs-harness-audit</b> · done</div>
+    </div>
+    <div class="in">Message Codebox bot…</div>
+  </div>
+  <div class="card">
+    <div class="ch"><span class="dot work"></span><b>fix-lane-retry</b><span class="chip">from Codebox bot</span><span class="sp"></span><span class="chip">Sonnet</span></div>
+    <div class="term">● Reading lane.js deploy check…
+● The restart wait is 30 s; the service needs ~45 s.
+● Editing the wait and adding a test.
+  ⎿ test/lane.test.js  12 passed</div>
+  </div>
+  <div class="note">🤖 in the list header is a filter: on, the list shows only bots and their threads. A bot is a session: one per project, opened as a card.
+  The sessions a bot starts sit under it like threads. Pinned bots and pinned sessions are two separate groups. ⚙ opens the bot's settings, memory, skills and tools.</div>
+</section>
+</div>
+</body></html>
