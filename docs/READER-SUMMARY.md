@@ -286,6 +286,11 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
+- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times): the closing hook names each summary line over
+  160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the plain-words check splits
+  a label joined into a bullet on the pane back onto its own line (a label with a colon mid-line) and counts length on those lines; the send-back
+  asks for one short sentence per label, under 160 characters, no bullets above. The same question back within 10 min of a working flicker
+  keeps its verdict, with no new model call (`FLICKER_MS` in `owner-stop-triage.js`).
 - **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
   `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its
   own total instead of "no later question" (rows from before this change have no such outcome). `node scripts/plain-words-count.js

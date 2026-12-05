@@ -171,11 +171,13 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             assert wait_for(c, lambda: pop.count() == 1), 'no suggestions list'
             got = pop.inner_text()
             assert NOTE in got and 'Make the page load faster' in got and 'server.js' not in got, f'list: {got[:300]}'
-            assert 'Rows without an "Approved by" label' in got, f'note not scoped: {got[:300]}'
+            # the "Approved by" tag moved to the row's hover text (2026-12-05, 54a63abe): the visible list does not carry it
+            assert 'Approved by' not in got, f'approved-by tag still visible: {got[:300]}'
             for session, plain, raw, silence, buttons in ROWS:
                 row = pop.locator(f'.qrow1.und[data-s="{session}"]')
                 said = row.inner_text()
-                assert plain in said and raw not in said and silence in said and row.locator('button').count() == buttons, f'{session}: {said}'
+                hover = row.get_attribute('title') or ''   # the "not delivered" note is in the hover text since 54a63abe (2026-12-05)
+                assert plain in said and raw not in said and silence in hover and row.locator('button').count() == buttons, f'{session}: {said} | {hover[:200]}'
             marked = pop.locator('.prk', has_text='Not simplified').all_inner_texts()
             assert len(marked) == 1 and 'convert frames on the GPU' in marked[0], f'not simplified: {marked}'
             shot(c, f'{label}-suggestions')
