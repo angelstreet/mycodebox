@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summaryOf, spokenSummaryOf, closingKind, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
+import { summaryOf, summaryWhy, spokenSummaryOf, closingKind, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
 
 const TURN = `The fix is in.
 
@@ -66,4 +66,12 @@ test('closingKind: the marker lines the reader frames, and only those (owner 202
   assert.equal(closingKind('The summary: it is long'), null);
   assert.equal(closingKind(''), null);
   assert.equal(closingKind(null), null);
+});
+
+test('summaryOf: a bare `Summary` header and an inline `Summary: text` count (owner 2026-12-05: agents looped on a missing colon)', () => {
+  assert.deepEqual(summaryOf('Summary\nfixed it\n\nSTATUS: done — x').lines, ['fixed it']);
+  assert.deepEqual(summaryOf('Summary: fixed it\nand shipped\nSTATUS: done — x').lines, ['fixed it', 'and shipped']);
+  assert.equal(summaryOf('The summary is long\nSTATUS: done — x'), null);
+  assert.equal(summaryWhy(summaryOf('Summary:\nok\n')), '');
+  assert.match(summaryWhy(summaryOf('Summary:\n' + 'a\n'.repeat(11))), /it has 11 lines, the most is 10/);
 });

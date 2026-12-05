@@ -200,3 +200,15 @@ test('the send-back asks for one short line per label under the limit', () => {
   assert.match(m, /What happened: <one short sentence>/);
   assert.match(m, /each under 160 characters, no bullets above them/);
 });
+
+test('owner 2026-12-05: a bare `Summary` header with every label on one row passes; a too-long block names the line', () => {
+  const pane = ['Summary',
+    'What happened: You made a new environment, but this machine cannot see it yet. You decide: Should I wait and then try a small task? Choice 1: Wait and test - I check again soon and run a tiny task. Choice 2: Look into it together - I check the account and you tell me what the site shows. I recommend: choice 1, because a new one takes a few minutes. If you do nothing: it stays unused.',
+    '', 'STATUS: needs-owner: confirm the environment'].join('\n');
+  const r = checkPlainAsk(pane);
+  assert.deepEqual(r.gaps, []);
+  assert.equal(r.ask.lines.length, 6);
+  const long = checkPlainAsk(pane.replace('cannot see it yet.', `cannot see it yet ${'and more '.repeat(20)}.`));
+  assert.match(long.gaps.join(' '), /the block is too long: line 1 \("What happened: [^"]*…"\) is \d+ characters, the most is 160/);
+  assert.match(checkPlainAsk('no block\nSTATUS: needs-owner: x').gaps[0], /no `Summary:` line \(write `Summary:` alone on its own row/);
+});
