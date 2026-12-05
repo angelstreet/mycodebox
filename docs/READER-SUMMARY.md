@@ -20,8 +20,9 @@ the 390 px render is [images/reader-summary-mockup-phone.png](images/reader-summ
 | Waiting prompt | `paintReader` | While the session waits for input, the last 24 pane lines are appended as a code block. |
 | Copy and audio | `paintReader` → `copyPromptButtonHtml`, `audioChipHtml` (`public/audio-chip.js`) | Both get `audioText = text`, the **same text the reader shows**. |
 
-What the reader does not do: it never singles out the STATUS line, it has no summary, and nothing hides the agent's
-working narration, lane notices or verification blocks.
+What the reader does not do: it has no separate summary view, and nothing hides the agent's working narration, lane
+notices or verification blocks. The turn's closing block (`Summary:` through the STATUS line) is only framed by a rule
+and an inset panel (`renderReply` → `closingKind`, owner 2026-12-05), so it reads apart from the prose above it.
 
 **Audio bug found on the way.** For a Claude session `text` is the whole loaded conversation (`c.full`, up to 40 000
 characters on the first load, 200 000 after "older conversation"). `tts.js` refuses anything over `MAX_TEXT = 8000`

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summaryOf, spokenSummaryOf, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
+import { summaryOf, spokenSummaryOf, closingKind, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
 
 const TURN = `The fix is in.
 
@@ -52,4 +52,18 @@ test('spokenSummaryOf: the lines as sentences, nothing without lines', () => {
   assert.equal(spokenSummaryOf(['It works', 'Try it now.']), 'It works. Try it now.');
   assert.equal(spokenSummaryOf(null), '');
   assert.equal(spokenSummaryOf([]), '');
+});
+
+test('closingKind: the marker lines the reader frames, and only those (owner 2026-12-05)', () => {
+  assert.equal(closingKind('Summary:'), 'summary');
+  assert.equal(closingKind('**Summary:**'), 'summary');
+  assert.equal(closingKind('Verification:'), 'verification');
+  assert.equal(closingKind('Verification: 3 of 3 pass'), 'verification');
+  assert.equal(closingKind('STATUS: done — merged'), 'status');
+  assert.equal(closingKind('⏺ Summary:'), 'summary');            // a pane row still carries Claude's glyph
+  assert.equal(closingKind('⏺ STATUS: waiting: integration int-1'), 'status');
+  assert.equal(closingKind('Summary: this turn shipped the fix'), null);   // text after the colon is prose
+  assert.equal(closingKind('The summary: it is long'), null);
+  assert.equal(closingKind(''), null);
+  assert.equal(closingKind(null), null);
 });
