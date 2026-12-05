@@ -17,7 +17,7 @@ token or key ever reaches the browser, a log or this public repo.
 | 1 | Boards (read GitHub issues of a sandbox repo) | Ready: uses the GitHub login already on the box (reads all the boards); the builder creates the sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
-| H | Bots tab with Hermes bots (T30c, T30d), built before Phases 1-3 | **Built** 2026-12-05 (branch `feat/bots-tab-hermes`) |
+| H | Bots tab with Hermes bots (T30c, T30d), built before Phases 1-3 | **Built** 2026-12-05 (branch `feat/bots-tab-hermes`); the tab became bots in the session list (`feat/bots-in-sidebar`) |
 | S | Shared bot setup: one root (skills, tools, connectors, personality) all Hermes bots use, plus each bot's own | **Next** (owner 2026-12-05) |
 | T | Tailscale on the OpenClaw VM so the Mac, phone, codebox and Proxmox reach it directly | **Next** (owner 2026-12-05); needs the owner's Tailscale sign-in |
 | 4A | Local CLI bots and the OpenClaw `remote-cli` backend (shown as disabled rows until then) | After 3 |
@@ -115,7 +115,9 @@ dedicated session that starts other sessions we follow like threads.
 - The sessions a bot starts (cbsession) sit **under it, indented, like threads**, with their own status dots; a tap opens that session.
 - **Pinned bots** and **Pinned sessions** are two separate groups at the top. A pinned bot shows with its threads.
 - The bot's settings, memory, skills and tools open from a gear on its card (the panel already built).
-- Not built yet: the owner said stop implementing (2026-12-05) until the owner has seen the page.
+- **Built** 2026-12-05 (branch `feat/bots-in-sidebar`, owner approved the mockup): the list plan is `public/side-plan.js`
+  (`test/side-plan.test.js`); a session started with `CBSESSION_BY=bot:<id>` is that bot's thread; the bot card is the
+  Bots view in card mode; the top-bar Bots button is gone; `/?bots=1&bot=<id>` still opens the bot.
 
 ## The first two bots (design, owner 2026-12-05)
 

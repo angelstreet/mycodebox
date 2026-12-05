@@ -9,6 +9,7 @@ import { wireImageViewer, closeImageViewer } from '/image-viewer.js';
 import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { mountBots, totalUnread } from '/bots-view.js';
+import { sidePlan } from '/side-plan.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
@@ -178,6 +179,7 @@ function displayName(name) { return customFor(name) || name; }
 const normLayout = (x) => ({
   order: Array.isArray(x?.order) ? x.order.filter((n) => typeof n === 'string') : [],
   pins: Array.isArray(x?.pins) ? x.pins.filter((n) => typeof n === 'string') : [],
+  botPins: Array.isArray(x?.botPins) ? [...new Set(x.botPins.filter((n) => typeof n === 'string'))] : [],   // pinned bots (TASK-280): their own group on top
   groups: x?.groups && typeof x.groups === 'object' && !Array.isArray(x.groups) ? { ...x.groups } : {},
   groupNames: Array.isArray(x?.groupNames) ? [...new Set(x.groupNames)] : [],
   groupOrder: Array.isArray(x?.groupOrder) ? [...new Set(x.groupOrder.filter((n) => typeof n === 'string'))] : [],
@@ -247,13 +249,87 @@ function placeToast() {
   els.toast.style.top = head ? `${Math.round(head.bottom) + 6}px` : '';
   els.toast.style.right = head ? `${Math.round(innerWidth - head.right) + 8}px` : '';
 }
-// Bots tab (TASK-280): a full-screen view over the board; its own Sessions tab closes it. Deep link /?bots=1&bot=<id>.
+// Bots in the session list (TASK-280, owner 2026-12-05): no Bots tab. A bot is a row of the list (side-plan.js); a tap opens
+// it as a card over the board with the existing chat, its gear opens the settings / memory / skills / tools panel.
+// The old deep link /?bots=1&bot=<id> opens that bot's card.
 let botsView = null;
-function setBotsBadge(n) { for (const el of [$('#botsBadge'), $('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
-function openBots(bot = null) {
-  if (botsView) { if (bot) botsView.select(bot); return; }
+state.bots = [];
+state.fBots = false;
+const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
+function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
+function onBots(bots) {
+  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled]));
+  const changed = sig(bots) !== sig(state.bots);
+  state.bots = bots || [];
+  state.botProjects = listBots().map((b) => b.project).filter(Boolean);
+  setBotsBadge(totalUnread(state.bots));
+  if (changed && els.sessionList) layoutSide();
+}
+function openBotCard(bot = null, { panel = false } = {}) {
+  closeSide();
+  if (botsView) { if (bot) botsView.select(bot, { panel }); return; }
   if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
-  botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; }, onUnread: setBotsBadge, initialBot: bot });
+  botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; syncBotRows(); }, onUnread: setBotsBadge, onBots, onSelect: syncBotRows,
+    initialBot: bot, asCard: true, parent: els.main, panel });
+  syncBotRows();
+}
+function closeBotCard() { botsView?.close(); }
+function syncBotRows() { for (const [id, el] of state.botRows || []) el.classList.toggle('on', !!botsView && botsView.selected() === id); }
+function buildBotRow(id) {
+  const li = document.createElement('li');
+  li.className = 'bot-row';
+  li.dataset.botRow = id;
+  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div></div><span class="bt-badge hidden"></span>
+    <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
+    <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills and tools">${icon('settings', 15)}</button>`;
+  li.querySelector('.meta').onclick = () => openBotCard(id);
+  li.querySelector('.bgear').onclick = (e) => { e.stopPropagation(); openBotCard(id, { panel: true }); };
+  li.querySelector('.bpin').onclick = (e) => {
+    e.stopPropagation();
+    const L = state.layout;
+    L.botPins = L.botPins.includes(id) ? L.botPins.filter((x) => x !== id) : [...L.botPins, id];
+    saveLayout(); layoutSide();
+  };
+  li.addEventListener('mouseenter', () => {
+    const r = li.getBoundingClientRect(), a = li.querySelector('.acts');
+    a.style.setProperty('--ax', `${r.right + 8}px`);
+    a.style.setProperty('--ay', `${r.top + r.height / 2}px`);
+  });
+  return li;
+}
+function paintBotRow(li, b) {
+  if (!b) return;
+  const st = b.status || 'idle';
+  li.querySelector('.dot').className = `dot ${st === 'working' ? 'working' : st === 'failed' ? 'waiting' : st === 'done' ? 'done' : 'idle'}`;
+  li.querySelector('.name').textContent = b.label;
+  li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
+  const badge = li.querySelector('.bt-badge');
+  badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
+  badge.classList.toggle('hidden', !b.unread);
+  const pinned = state.layout.botPins.includes(b.id);
+  li.classList.toggle('pinned', pinned);
+  li.querySelector('.bpin').title = pinned ? 'Unpin this bot' : 'Pin this bot on top';
+  li.classList.toggle('on', !!botsView && botsView.selected() === b.id);
+}
+async function newBot() {
+  const label = (prompt('Bot name') || '').trim();
+  if (!label) return;
+  const project = (prompt('Project (empty for none)', listBots()[0]?.project || '') || '').trim();
+  try {
+    const r = await fetch('/api/bots', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ label, ...(project ? { project } : {}) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+    toast(`${j.bot.label} created`, 2000);
+    onBots([...state.bots, j.bot]);
+    openBotCard(j.bot.id);
+  } catch (e) { toast(`bot not created: ${e.message}`, 5000); }
+}
+function setBotsFilter(on) {
+  state.fBots = on;
+  lsSet(LS_FBOTS, on ? '1' : '0');
+  $('#sideBotsBtn')?.classList.toggle('on', on);
+  $('#sideBotsBtn')?.setAttribute('aria-pressed', String(on));
+  layoutSide();
 }
 function toast(msg, ms=1800) {
   els.toast.textContent = msg;
@@ -1508,7 +1584,8 @@ function byUrgency(list) {
 // Tasks is off by default and never applies in the phone view: the funnel and its chips are hidden there, so a list
 // cut down to the TASK sessions could not be undone (owner 2026-11-29: "I only see 1 session").
 const LS_FILTERS = 'ghosty.filters';
-const LS_FTASK = 'ghosty.fTask';   // '1' / '0'; absent = use the viewport default
+const LS_FTASK = 'ghosty.fTask';
+const LS_FBOTS = 'ghosty.fBots';   // the bot icon of the list header (TASK-280): '1' = the list shows only bots and their threads   // '1' / '0'; absent = use the viewport default
 // Owner 2026-11-12: the GitHub name virtualpytest-internal reads as virtualpytest, and a session in no repo (notes folders,
 // removed daily-game worktrees) belongs to virtualpytest too: there is no "no repo" or agent-named group.
 
@@ -2121,6 +2198,7 @@ function loadFilters() {
   // keep the phone-view default set at initialization.
   const stored = lsGet(LS_FTASK, null);
   if (stored !== null) state.fTask = stored === '1';
+  state.fBots = lsGet(LS_FBOTS, '0') === '1';
 }
 
 // Filter bar: one horizontal row of chip groups. Rebuilt only when its
@@ -2397,7 +2475,7 @@ const secOfName = (n) => (state.layout.pins.includes(n) ? 'pin' : (state.layout.
 function groupSections() {
   const L = state.layout;
   const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
-  const all = [...new Set([...manual, ...(L.groupBy === 'project' ? state.sessions.map((s) => s.name).map(autoGroupOf) : [])])];
+  const all = [...new Set([...manual, ...(L.groupBy === 'project' ? [...state.sessions.map((s) => s.name).map(autoGroupOf), ...(state.botProjects || [])] : [])])];   // a bot's project is a project group too (TASK-280)
   const saved = (L.groupOrder || []).filter((g) => all.includes(g));
   const fresh = all.filter((g) => !saved.includes(g)).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
   return [...saved, ...fresh];
@@ -2423,28 +2501,28 @@ function layoutSide() {
   $('#sideFilterEmpty').classList.toggle('hidden', !names.length || visible.size > 0 || !filtered);
   const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
   const groupNames = groupSections();
-  const sections = [];
-  if (L.pins.length) sections.push({ key: 'pin', title: 'Pinned' });
-  for (const g of groupNames) sections.push({ key: `g:${g}`, title: g, group: manual.has(g) ? g : '' });
-  const withHeaders = sections.length > 0;
-  if (withHeaders) sections.push({ key: 'other', title: 'Other' });
-  const plan = [];
-  for (const sec of (withHeaders ? sections : [{ key: 'other' }])) {
-    const members = names.filter((n) => secOfName(n) === sec.key && visible.has(n));
-    const total = names.filter((n) => secOfName(n) === sec.key).length;
-    if (withHeaders && !(sec.key === 'other' && !total) && !(sec.key.startsWith('g:') && !total && L.groupBy === 'project')   /* grouped by project: a project with no sessions here (all pinned, or none) has no header */ && !(filtered && !members.length)) plan.push({ hdr: sec, count: members.length === total ? String(total) : `${members.length}/${total}` });
-    const closed = L.collapsed.includes(sec.key);
-    for (const n of members) plan.push({ name: n, sec: sec.key, closed });
-  }
+  // bots are rows of the list (TASK-280): first in their project group, their sessions under them like threads
+  const plan = sidePlan({ names, visible, layout: L, secOf: secOfName, groupNames, manual, filtered, bots: listBots(), botOf: (n) => state.status[n]?.bot || null, botsOnly: state.fBots });
+  if (state.fBots && !listBots().length) $('#sideFilterEmpty').classList.add('hidden');
+  $('#sideBotsEmpty')?.classList.toggle('hidden', !state.fBots || listBots().length > 0);
   const want = new Set(plan.filter((p) => p.hdr).map((p) => p.hdr.key));
   for (const [k, el] of Object.entries(hdrs)) if (!want.has(k)) { el.remove(); delete hdrs[k]; }
   // QF-13 — cursor no longer starts past a sidefilt row (that row is gone).
   let cursor = list.firstChild;
   const place = (n) => { if (n === cursor) cursor = cursor.nextSibling; else list.insertBefore(n, cursor); };
+  const botRows = state.botRows || (state.botRows = new Map());
+  for (const [id, el] of botRows) if (!plan.some((p) => p.bot === id)) { el.remove(); botRows.delete(id); }
   for (const p of plan) {
-    if (p.hdr) {
+    if (p.bot) {
+      const b = listBots().find((x) => x.id === p.bot);
+      let el = botRows.get(p.bot);
+      if (!el) { el = buildBotRow(p.bot); botRows.set(p.bot, el); }
+      paintBotRow(el, b);
+      el.dataset.sec = p.sec; el.hidden = p.closed;
+      place(el);
+    } else if (p.hdr) {
       // a header whose title is the project of its sessions: its + starts a session in that very project (owner 2026-12-05)
-      const isProj = p.hdr.key.startsWith('g:') && names.some((n) => secOfName(n) === p.hdr.key && projectOf(n) === p.hdr.title);
+      const isProj = p.hdr.key.startsWith('g:') && (names.some((n) => secOfName(n) === p.hdr.key && projectOf(n) === p.hdr.title) || listBots().some((b) => b.project === p.hdr.title));
       let h = hdrs[p.hdr.key];
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
@@ -2468,11 +2546,19 @@ function layoutSide() {
       const row = rows.get(p.name);
       if (!row) continue;
       row.dataset.sec = p.sec; row.hidden = p.closed;
+      row.classList.toggle('thr', !!p.thread);          // a session a bot started: indented under the bot
+      if (p.thread) row.dataset.bot = p.thread; else delete row.dataset.bot;
       place(row);
     }
   }
   const planned = new Set(plan.filter((p) => p.name).map((p) => p.name));
   for (const [n, row] of rows) if (!planned.has(n)) row.hidden = true;     // filtered out
+  // the bot filter ends with "+ New bot" (the Bots tab that held it is gone)
+  let nb = list.querySelector('li.bot-new');
+  if (state.fBots) {
+    if (!nb) { nb = document.createElement('li'); nb.className = 'bot-new'; nb.innerHTML = '<button type="button">+ New bot</button>'; nb.querySelector('button').onclick = newBot; }
+    list.appendChild(nb);
+  } else nb?.remove();
 }
 // drag a row onto a row (before / after it) or onto a header (end of that section); the section's pin / group follows
 function moveInSidebar(name, target, before) {
@@ -2609,7 +2695,7 @@ function buildSideRow(s) {
   });
   li.querySelector('.meta').onclick = (e) => {
     e.stopPropagation();
-    closeSide();
+    closeSide(); closeBotCard();
     if (docked() && state.mode === 'grid') {     // list stays on the left: just select / bring the card on screen
       focusSession(s.name);
       els.gridPane.querySelector(`[data-session="${cssEscape(s.name)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -4063,6 +4149,7 @@ function setReading(on) {
 }
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && state.reading) setReading(false); });
 function openCard(name) {
+  closeBotCard();   // a session card replaces the bot card (TASK-280)
   focusSession(name);
   setMode('card');
 }
@@ -7334,12 +7421,14 @@ if ('serviceWorker' in navigator) {
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
-  $('#botsBtn')?.addEventListener('click', () => openBots());
-  $('#sideBotsBtn')?.addEventListener('click', () => { closeSide(); openBots(); });   // the phone drawer covers the top-bar button
-  // the Bots badge on the board: unread replies, read every minute while the page shows (a 401 = not signed in yet: no badge)
-  const botsBadgeTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) setBotsBadge(totalUnread(j.bots)); }).catch(() => {}); };
-  botsBadgeTick(); setInterval(botsBadgeTick, 60000);
-  if (new URLSearchParams(location.search).get('bots')) openBots(new URLSearchParams(location.search).get('bot'));
+  // the bot icon of the list header is a filter (TASK-280): on, the list shows only the bots and their threads; kept in this browser
+  $('#sideBotsBtn')?.addEventListener('click', () => setBotsFilter(!state.fBots));
+  $('#sideBotsBtn')?.classList.toggle('on', state.fBots);
+  // the bot rows of the list: status, unread, project; read every 20 s while the page shows (an open bot card polls faster itself)
+  const botsTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {}); };
+  botsTick(); setInterval(botsTick, 20000);
+  document.addEventListener('visibilitychange', botsTick);
+  if (new URLSearchParams(location.search).get('bots')) openBotCard(new URLSearchParams(location.search).get('bot'));
   const openPlat = ['platforms', 'deploys'].some((k) => new URLSearchParams(location.search).get(k));
   const view = new URLSearchParams(location.search).get('view');
   if (['card', 'grid', 'list'].includes(view)) state.mode = view;

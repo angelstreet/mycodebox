@@ -2647,6 +2647,12 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   usage page's ledger.
 - Tests: `test/bots-model.test.js`, `test/bots-service.test.js` (fake ssh runner), `test/bots-view.test.js`. A profile a
   test creates on the host is named `mcb-mcbtest*` and deleted after.
+- **Bots in the session list** (owner 2026-12-05; replaces the Bots button): `public/side-plan.js` plans the list. A bot
+  is the first row of its project group (else a `Bots` section), with a gear for settings/memory/skills/tools; a tap
+  opens the Bots view as a card over the grid. A session whose starter is `bot:<id>` (cbsession with
+  `CBSESSION_BY=bot:<id>`; the server sends it as `status[name].bot`) sits under that bot as a thread, unless pinned.
+  Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
+  header is a filter (localStorage `ghosty.fBots`): only bots and their threads, plus a `+ New bot` row.
 
 ## Security
 

@@ -216,6 +216,7 @@ import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { successorName, rotatePrompt, rotateRefusal, rotateModel, seatAgentOf } from './rotate-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
+import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
@@ -3246,7 +3247,7 @@ async function pollOnce() {
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
-  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
+  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k)); }   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
   return { sessions, status, changedSessions };
 }
 

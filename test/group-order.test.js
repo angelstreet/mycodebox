@@ -114,7 +114,7 @@ test('projectDirFor: the group checkout first, then the folder named like the pr
 
 test('the + sits on the right of the header, after the title and count, and only on a project group', () => {
   const body = fn('layoutSide');
-  assert.match(body, /const isProj = p\.hdr\.key\.startsWith\('g:'\) && names\.some\(\(n\) => secOfName\(n\) === p\.hdr\.key && projectOf\(n\) === p\.hdr\.title\)/);
+  assert.match(body, /const isProj = p\.hdr\.key\.startsWith\('g:'\) && \(names\.some\(\(n\) => secOfName\(n\) === p\.hdr\.key && projectOf\(n\) === p\.hdr\.title\) \|\| listBots\(\)\.some\(\(b\) => b\.project === p\.hdr\.title\)\)/);   // a bot's project group too (TASK-280)
   assert.match(body, /const add = p\.hdr\.key\.startsWith\('g:'\) \? `<button class="gnew"/);
   assert.match(body, /<span class="grow"><\/span>\$\{add\}\$\{move\}/, 'the + comes after the grow spacer, on the right side');
   assert.ok(!body.includes('`${add}<i class="uch">'), 'the + is not on the left, before the fold arrow');
