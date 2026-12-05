@@ -518,10 +518,9 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     }
     return { added };
   }
-  // The harness sent (or relayed) the reflection question after an accepted done; sig: the text of that done turn.
-  // Only a proven item becomes built (provenItems). One approved before that done and not proven by it is `missed`: it stays open and
-  // goes to the backlog, where the manager hears of it once.
-  function asked(name, text, { parts = [], doneAt = null } = {}) {
+  // The approved items the done proves: a proven one is built, one it does not prove is `missed` (it stays open and goes to the backlog,
+  // where the manager hears of it once). The record of the session.
+  const proveItems = (name, text, parts, doneAt) => {
     const r = ensure(name);
     const waiting = r.items.filter(unbuiltYes), proven = provenItems(text, parts, waiting), missed = [];
     for (const i of waiting) {
@@ -529,6 +528,13 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       else if (!(doneAt && i.answeredAt > doneAt)) { i.missed ||= now(); missed.push(i.n); }
     }
     if (missed.length) note({ session: name, missed, why: 'the accepted done has no passing Verification row for them' });
+    return r;
+  };
+  // The harness sent (or relayed) the reflection question after an accepted done; sig: the text of that done turn.
+  // Only a proven item becomes built (provenItems). One approved before that done and not proven by it is `missed`: it stays open and
+  // goes to the backlog, where the manager hears of it once.
+  function asked(name, text, { parts = [], doneAt = null } = {}) {
+    const r = proveItems(name, text, parts, doneAt);
     r.asked = { at: now(), sig: textSig(text) };
     delete r.replied;
     delete r.clear;
@@ -536,17 +542,10 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     note({ session: name, asked: true }); save();
   }
   // The session answered the reflection in its own closing turn (owner 2026-12-05): the harness asks no question and the round is settled.
-  // The bookkeeping of asked() (an approved item the done proves is built, one it does not prove is missed), but the answer stays: asked()
-  // wipes it, and the answer is the whole point here.
+  // The same bookkeeping as asked(), but the answer stays: asked() wipes it, and the answer is the whole point here.
   // kind: 'none' (no suggestions) or 'listed' (suggestions it recommends: they are items of their own).
   function declared(name, text, { parts = [], doneAt = null, kind = 'none' } = {}) {
-    const r = ensure(name);
-    const waiting = r.items.filter(unbuiltYes), proven = provenItems(text, parts, waiting), missed = [];
-    for (const i of waiting) {
-      if (proven.has(i.n)) { Object.assign(i, { built: true, proof: { at: now(), line: proven.get(i.n), done: textSig(text) } }); delete i.missed; }
-      else if (!(doneAt && i.answeredAt > doneAt)) { i.missed ||= now(); missed.push(i.n); }
-    }
-    if (missed.length) note({ session: name, missed, why: 'the accepted done has no passing Verification row for them' });
+    const r = proveItems(name, text, parts, doneAt);
     r.asked = { at: now(), sig: textSig(text) };
     if (kind === 'none') r.clear = { at: now(), how: 'declared' };
     else r.replied = { at: now(), how: 'declared' };
