@@ -2560,7 +2560,8 @@ another, a test says which module it covers, a doc says which file it documents.
 | Piece | Rule |
 |---|---|
 | Builder | `brain.js` → `buildBrain({root})`: walks the checkout and returns `{nodes, links, areas, stats}`. No server needed, so a test asserts on it directly |
-| Route | `GET /api/map` → the map, cached 60 s (about 120 KB gzipped) |
+| Route | `GET /api/map?project=<name>` → the map of that project (a workspace is a repo), cached per project for 60 s. Without the parameter: this server's own project. A project whose map is not drawn yet answers `{building: true}` and the page asks again |
+| Route | `GET /api/map/projects` → the projects that can be mapped |
 | Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
 | UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
 | Caching | the page keeps the map between openings: the sheet shows the copy it already has **at once** (the drawn picture is not drawn again) and fetches a fresh one in the background once that copy is older than 60 s (`mapIsStale`, `public/map-view.js`). The Harness sheet does the same |

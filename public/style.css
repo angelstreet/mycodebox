@@ -3643,6 +3643,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
   border:1px solid var(--line-2); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px;
 }
 .map-kinds{ display:flex; flex-wrap:wrap; gap:5px; }
+.map-projects{ margin-bottom:8px; }
 .map-kind{
   background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line); border-radius:999px;
   padding:4px 9px; font:inherit; font-size:11px; cursor:pointer;

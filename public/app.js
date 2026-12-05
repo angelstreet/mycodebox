@@ -6590,31 +6590,93 @@ $('#harnessBtn').onclick = openHarness;
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
 //
+// A workspace is a repo, so the map is per project: the sheet starts on the workspace the dashboard is
+// filtered to, and the chips above the matrix switch to another project's tree.
+//
 // The map is a picture of a tree that rarely moves, so it is kept between openings: the sheet shows the
 // picture it already has, at once, and a fresh one is fetched in the background when the picture is older
 // than the server's own cache (60 s). The drawn map lives in one node, so reopening does not draw it again.
-let mapPane = null, mapData = null, mapDataAt = 0;
+// A project whose map is not drawn yet says so and asks again: the server draws it in a worker thread.
+const mapData = {}, mapDataAt = {}, mapPanes = {};
+let mapProject = '';
+const mapProjects = () => [...new Set(state.sessions.map((s) => projectOf(s.name)).filter(Boolean))];
+
 function openMap() {
   openSheet('Map', ({ body }) => {
     body.closest('.sheet').classList.add('uv-sheet');
-    const open = (path) => getJson(`/api/map/file?path=${encodeURIComponent(path)}`, 15000)
-      .then((f) => { body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`); body.scrollTop = body.scrollHeight; })
-      .catch(() => { body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>'); });
-    const paint = (data) => {
-      mapData = data;
-      mapDataAt = Date.now();
-      if (!mapPane) mapPane = document.createElement('div');
-      mountMap(mapPane, data, { onOpen: open });
-      body.innerHTML = '';
-      body.appendChild(mapPane);
-    };
-    if (mapPane) { body.innerHTML = ''; body.appendChild(mapPane); }   // the picture is already drawn
-    else body.innerHTML = '<div class="sheet-empty">reading the tree…</div>';
-    if (!mapData || mapIsStale(mapDataAt)) {
-      getJson('/api/map', 30000).then(paint)
-        .catch(() => { if (!mapData) body.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+    const projects = mapProjects();
+    const wanted = state.fProject.length === 1 ? state.fProject[0] : '';
+    if (!mapProject || !projects.includes(mapProject)) {
+      mapProject = (wanted && wanted !== '-' && projects.includes(wanted)) ? wanted
+        : (projects.includes('mycodebox') ? 'mycodebox' : (projects[0] || 'mycodebox'));
     }
+    const row = document.createElement('div');
+    row.className = 'map-kinds map-projects';
+    for (const p of projects) {
+      const b = document.createElement('button');
+      b.className = `map-kind${p === mapProject ? ' on' : ''}`;
+      b.textContent = p;
+      b.onclick = () => { mapProject = p; openMap(); };
+      row.appendChild(b);
+    }
+    const holder = document.createElement('div');
+    body.innerHTML = '';
+    body.appendChild(row);
+    body.appendChild(holder);
+    loadMapFor(holder, mapProject);
   });
+}
+
+// The picture of a project: the one that is ready, or the note that it is being drawn.
+function showMap(holder, project) {
+  const data = mapData[project];
+  if (!data) { holder.innerHTML = '<div class="sheet-empty">drawing the tree…</div>'; return; }
+  let pane = mapPanes[project];
+  if (!pane) {
+    pane = document.createElement('div');
+    mapPanes[project] = pane;
+    mountMap(pane, data, { onOpen: (path) => openMapFile(project, path) });
+  }
+  holder.innerHTML = '';
+  holder.appendChild(pane);
+}
+
+function loadMapFor(holder, project) {
+  const fresh = mapData[project] && !mapIsStale(mapDataAt[project]);
+  if (fresh) { showMap(holder, project); return; }
+  getJson(`/api/map?project=${encodeURIComponent(project)}`, 60000)
+    .then((d) => {
+      if (!d || d.ok === false) {
+        holder.innerHTML = `<div class="sheet-empty">no map for ${escapeHtml(project)}</div>`;
+        return;
+      }
+      if (d.building) {   // the server is drawing it in a worker thread: ask again in a moment
+        holder.innerHTML = '<div class="sheet-empty">drawing the tree…</div>';
+        setTimeout(() => loadMapFor(holder, project), 1500);
+        return;
+      }
+      mapData[project] = d;
+      mapDataAt[project] = Date.now();
+      showMap(holder, project);
+      // the server is drawing a fresher picture in the background: take it when it is there
+      if (d.refreshing) setTimeout(() => loadMapFor(holder, project), 5000);
+    })
+    .catch(() => { holder.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+}
+
+// The file a cell opens: read in the project the map was drawn for.
+function openMapFile(project, path) {
+  getJson(`/api/map/file?path=${encodeURIComponent(path)}&project=${encodeURIComponent(project)}`, 15000)
+    .then((f) => {
+      const body = document.querySelector('.sheet-body');
+      if (!body) return;
+      body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`);
+      body.scrollTop = body.scrollHeight;
+    })
+    .catch(() => {
+      const body = document.querySelector('.sheet-body');
+      if (body) body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>');
+    });
 }
 $('#mapBtn').onclick = openMap;
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account

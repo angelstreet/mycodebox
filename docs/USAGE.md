@@ -62,7 +62,7 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 
 ## The More menu
 
-- **Map**: the repository as a picture: the routines that run, the skills the agent owns, the files, the tests and the docs,
+- **Map**: the project you are working in as a picture: the routines that run, the skills the agent owns, the files, the tests and the docs,
   with the edges between them (a timer runs a script, a file imports another, a test covers a module, a doc documents a file).
   The matrix rows are the areas of [MAP.md](MAP.md); pick a cell to see what links to what (`GET /api/map`).
 - **Harness**: AGENTS.md, the STATUS table and the contract, read-only (`GET /api/harness`; the route `/api/rules` is the old name and answers the same). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.

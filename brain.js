@@ -299,7 +299,7 @@ export function mergeSessions(map, sessions) {
 
 // The whole map. Nodes are files (and the routines and skills that are not files), links are the relations
 // between them, and every link says how it was found.
-export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks = 60, home = homedir() } = {}) {
+export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks = 60, home = homedir(), skills = true } = {}) {
   const files = walk(root);
   const kinds = new Map();
   for (const f of files) {
@@ -403,7 +403,7 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
   // 4b. the skills the agents actually have: the capability packages in the agent home, outside this
   // checkout. The map walks the tree, so it never saw them: the Skills column was one repo plugin. They
   // are read from the home folder, and the edges are the repo files each SKILL.md names.
-  const agentSkills = readAgentSkills({ home, files });
+  const agentSkills = skills ? readAgentSkills({ home, files }) : [];
   if (agentSkills.length) {
     let skillArea = areas.find((a) => a.name === SKILL_AREA);
     if (!skillArea) { skillArea = { name: SKILL_AREA, label: shortLabel(SKILL_AREA), files: [] }; areas.push(skillArea); }

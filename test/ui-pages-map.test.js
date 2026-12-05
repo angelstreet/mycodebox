@@ -37,8 +37,10 @@ test('the map page keeps its picture between openings: a copy younger than the w
   assert.equal(mapIsStale(now - 1000, now), false, 'a fresh copy is kept');
   assert.equal(mapIsStale(now - MAP_FRESH_MS - 1, now), true, 'an old copy is refreshed');
   const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(app, /let mapPane = null, mapData = null, mapDataAt = 0;/, 'the map keeps its payload and its drawn pane');
-  assert.match(app, /if \(mapPane\) \{ body\.innerHTML = ''; body\.appendChild\(mapPane\); \}/, 'a reopened sheet shows the picture it has');
-  assert.match(app, /if \(!mapData \|\| mapIsStale\(mapDataAt\)\)/, 'the fetch only happens when the copy is stale');
+  assert.match(app, /const mapData = \{\}, mapDataAt = \{\}, mapPanes = \{\};/, 'the map keeps a payload, a time and a drawn pane per project');
+  assert.match(app, /loadMapFor\(holder, mapProject\)/, 'the sheet loads the map of the project it is on');
+  assert.match(app, /mapIsStale\(mapDataAt\[project\]\)/, 'the fetch only happens when the copy is stale');
   assert.match(app, /if \(!harnessData \|\| mapIsStale\(harnessAt\)\)/, 'the harness page keeps its copy too');
+  assert.match(app, /map-projects/, 'the sheet offers the projects to switch to');
+  assert.match(app, /\/api\/map\?project=/, 'the map is asked for by project');
 });

@@ -1,7 +1,11 @@
 # The Map view: how it is built, what it shows, what is left
 
-The **Map** entry of the More menu draws this repository: the routines that run, the skills the agent owns, the
+The **Map** entry of the More menu draws a project: the routines that run, the skills the agent owns, the
 files, the tests, the docs and the sessions running right now — with the edges between them.
+
+A **workspace is a repo**, so there is one map per project. The sheet starts on the workspace the dashboard
+is filtered to, and the chips above the matrix switch to another project's tree. A global map of one repo
+would say nothing about the repo the owner is actually working in.
 
 This page explains what it is for, how it is put together, what it shows today, what is still missing and
 what is worth doing next. The code side of it lives in `brain.js`, `public/map-view.js` and two routes in
@@ -95,8 +99,8 @@ Pure over the checkout, so a test asserts on it without a server running (`build
 
 | Route | What it answers |
 |---|---|
-| `GET /api/map` | the whole map: `{nodes, links, areas, stats}`. Cached 60 s, rebuilt after that |
-| `GET /api/map/file?path=<repo-relative>` | one file's text, for the card's **open** button. Read-only: `.env`, `certs/` and any path outside the checkout are refused |
+| `GET /api/map?project=<name>` | the map of that project: `{nodes, links, areas, stats}`. Cached per project for 60 s. Without the parameter it is this server's own project. While a project is being drawn the answer is `{building: true}` and the page asks again |
+| `GET /api/map/file?path=<repo-relative>&project=<name>` | one file's text, read in that project's checkout, for the card's **open** button. Read-only: `.env`, `certs/` and any path outside the checkout are refused |
 
 The map **stores nothing**: it reads the tree and answers. The dashboard rule "show, don't store" holds —
 if the map died, nothing would be lost, because every fact still sits in a file the owner owns.
