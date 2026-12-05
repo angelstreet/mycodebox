@@ -543,11 +543,13 @@ events stay queued. Resume: `manager-pause.sh off`, then `manager-fresh.sh --now
 not stop the watchdog or the nightly restart.
 
 **Rules executor (owner 2026-12-04, `manager-rules-exec.js`).** While `manager.json` `rulesAct` is `true`, every new line of
-`manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat) and
-acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). `drop`: logged only. `rule`: a send goes through the
-dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the event in the owner
-digest (the alert itself already reached the owner); accept-close, approve and start-session are never done by code and go to the
-digest. `ai`: one `claude -p` call (Haiku `ask-route`, Sonnet otherwise; no tools, no saved session, no settings, run from
+`manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat,
+the bug drain's mode) and acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). `drop`: logged only. `rule`: a
+send goes through the dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the
+event in the owner digest (the alert itself already reached the owner) and an `owner-notify` rule pushes one owner notice at once (per
+reason and subject per 6 h); accept-close, approve and start-session are never done by code and go to the digest, except one: a builder
+for an approved suggestion nobody builds (`suggestion-orphan`), and only when its repo is known from a live pane. `ai`: one
+`claude -p` call (Haiku `ask-route`, Sonnet otherwise; no tools, no saved session, no settings, run from
 `<state>/rules-judge/`, on the usable Claude accounts in turn like the triage calls: a limit reply moves to the next one and
 marks it, `manager-asks.jsonl` point `claude-account-switch` source `manager-rules-judge`); an answer is typed to the session (one per session per 10 min), `needs-owner`, a `diff-review` and a
 `done-return` accept go to the digest. `manager` (no rule matched): digest, the line stays in the feed. The digest is one owner alert

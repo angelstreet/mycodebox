@@ -6,7 +6,7 @@ import { createManagerEvents } from '../manager-events.js';
 const usage = { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 5 };
 const reply = (obj) => JSON.stringify({ result: JSON.stringify(obj), total_cost_usd: 0.002, usage });
 
-function mk({ cfg = { rulesAct: true }, verdicts = [], facts = {}, sendFails = false, t0 = Date.parse('2026-12-04T12:00:00Z') } = {}) {
+function mk({ cfg = { rulesAct: true }, verdicts = [], facts = {}, sendFails = false, t0 = Date.parse('2026-12-04T12:00:00Z'), startBuilder = null } = {}) {
   const actions = [], sends = [], notices = [], calls = [];
   let t = t0;
   const ex = createRulesExecutor({
@@ -18,6 +18,7 @@ function mk({ cfg = { rulesAct: true }, verdicts = [], facts = {}, sendFails = f
     facts: async () => facts,
     now: () => t,
     log: { error: () => {} },
+    startBuilder,
   });
   return { ex, actions, sends, notices, calls, tick: (ms) => { t += ms; } };
 }
@@ -40,7 +41,7 @@ test('a drop is logged with by rules, the rule id, the event and the reason', as
 
 test('no rule matched: never dropped, goes to the digest, one owner notice per window', async () => {
   const m = mk({ cfg: { rulesAct: true, rulesDigestHours: 3 } });
-  await m.ex.handle({ key: 's1:bug', kind: 'bug', session: 's1', title: 'bug filed' });
+  await m.ex.handle({ key: 's1:odd-event', kind: 'odd-event', session: 's1', title: 'odd event filed' });
   await m.ex.handle({ key: 's2:orphaned-task', kind: 'orphaned-task', session: 's2', title: 'task open' });
   assert.equal(m.actions[0].route, 'manager'); assert.match(m.actions[0].action, /digest/);
   assert.equal(m.ex.pending().length, 2);
@@ -49,7 +50,7 @@ test('no rule matched: never dropped, goes to the digest, one owner notice per w
   assert.match(n.title, /2 event/); assert.match(n.body, /s1: 1/);
   assert.equal(m.notices.length, 1); assert.equal(m.ex.pending().length, 0);
   assert.equal(m.actions.at(-1).route, 'digest');
-  await m.ex.handle({ key: 's3:bug', kind: 'bug', session: 's3', title: 'again' });
+  await m.ex.handle({ key: 's3:odd-event', kind: 'odd-event', session: 's3', title: 'again' });
   assert.equal(await m.ex.digestTick(), null, 'not before the window passes');
 });
 
@@ -111,6 +112,36 @@ test('one judge message per session per 10 minutes; a failed send goes to the di
   const f = mk({ verdicts: [{ verdict: 'answer', message: 'a' }], sendFails: true });
   await f.ex.handle({ key: 's1:needs-manager', kind: 'needs-manager', session: 's1', title: 't', body: 'x' });
   assert.match(f.actions[0].action, /not sent/); assert.equal(f.ex.pending().length, 1);
+});
+
+test('owner-notify: one notice per subject per 6 h, listed in the digest', async () => {
+  const m = mk();
+  await m.ex.handle({ key: 's1:bug', kind: 'bug', session: 's1', title: 's1: bug found: a crash', body: 'error text', url: '/?s=s1' });
+  assert.equal(m.notices.length, 1);
+  assert.equal(m.notices[0].key, 'manager-rules:bug-drain-dry:s1');
+  assert.match(m.notices[0].body, /dry mode/);
+  assert.equal(m.actions[0].route, 'rule'); assert.match(m.actions[0].action, /one notice/);
+  await m.ex.handle({ key: 's1:bug2', kind: 'bug', session: 's1', title: 's1: bug found: another', body: 'error text' });
+  assert.equal(m.notices.length, 1, 'no second notice inside 6 h'); assert.match(m.actions.at(-1).action, /already sent/);
+  m.tick(6 * 3600e3 + 1000);
+  await m.ex.handle({ key: 's1:bug3', kind: 'bug', session: 's1', title: 's1: bug found: third', body: 'error text' });
+  assert.equal(m.notices.length, 2, 'a second notice after the cooldown');
+});
+
+test('build-suggestion: the dep starts a builder; a refusal is an owner notice; a running one is only logged', async () => {
+  const started = [];
+  const ok = mk({ startBuilder: async (s, n) => { started.push([s, n]); return { started: true, name: 'sug-s1-2-1234', builder: 'opencode-deepseek' }; } });
+  await ok.ex.handle({ key: 'suggestion-orphan:s1:2', kind: 'suggestion-orphan', session: 's1', n: 2, title: 's1: approved suggestion 2 has no builder' });
+  assert.deepEqual(started, [['s1', 2]]);
+  assert.match(ok.actions[0].action, /builder \(sug-s1-2-1234\) started for s1 suggestion 2 on opencode-deepseek/);
+
+  const no = mk({ startBuilder: async () => ({ started: false, why: 's1 has no pane: its repo is unknown' }) });
+  await no.ex.handle({ key: 'suggestion-orphan:s1:3', kind: 'suggestion-orphan', session: 's1', n: 3, title: 's1: approved suggestion 3 has no builder' });
+  assert.equal(no.notices.length, 1); assert.match(no.notices[0].body, /has no pane/);
+
+  const skip = mk({ startBuilder: async () => ({ started: false, skip: true, why: 'builder b already works on its approved items' }) });
+  await skip.ex.handle({ key: 'suggestion-orphan:s1:4', kind: 'suggestion-orphan', session: 's1', n: 4, title: 's1: approved suggestion 4 has no builder' });
+  assert.equal(skip.notices.length, 0); assert.match(skip.actions[0].action, /^none/);
 });
 
 test('tokensOf sums every token field', () => {

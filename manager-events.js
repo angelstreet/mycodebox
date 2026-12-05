@@ -48,6 +48,7 @@ export const FILE_NAME_OLD = 'manager-events.jsonl.1';
 //   { kind: 'quota', quotaKey }                                      for quota:<...>
 //   { kind: 'disk', diskPath }                                       for disk:<...>
 //   { kind: 'credits', creditsKey }                                  for openrouter:<...>
+//   { kind: 'suggestion-*', session, n? }                            for suggestion-orphan:<session>:<n> and its siblings
 //   { kind, session }                                                for <session>:<kind>
 //   { kind: 'other' }                                                 otherwise
 // A stop whose whole text is the acknowledgement of a rules-watch re-read notice (rules-watch.js TAG): not worth a wake.
@@ -57,6 +58,11 @@ export function isRulesAck(text) {
   if (!t || t.length > 400 || /\?/.test(t) || /\bSTATUS:\s*(?:needs-owner|needs-manager|needs-starter|failed|blocked)\b/i.test(t)) return false;
   return /rules-watch|\b(?:re-?read|re-?reading|read|reread)\b[^.]{0,60}\bAGENTS\.md|\bAGENTS\.md\b[^.]{0,80}\b(?:re-?read|acknowledg|noted|up to date)/i.test(t);
 }
+
+// Every suggestion marker key a feed line carries: suggestions.js recorders in server.js and suggestion-triage.js.
+// suggestion-orphan / suggestion-recalled / suggestions-owner-review carry "<session>:<n>"; the others carry the session.
+const SUGGESTION_MARKERS = new Set(['suggestion-orphan', 'suggestion-recalled', 'suggestion-undelivered', 'suggestions-answered',
+  'suggestions-dup', 'suggestions-manager', 'suggestions-owner', 'suggestions-owner-review', 'suggestions-triaged']);
 
 export function classifyKey(key) {
   if (typeof key !== 'string' || !key) return { kind: 'other' };
@@ -82,6 +88,14 @@ export function classifyKey(key) {
   if (head === 'unowned') {
     const rest = key.slice(colon + 1), i = rest.lastIndexOf(':');
     return { kind: 'unowned', session: i > 0 ? rest.slice(0, i) : rest, tag: i > 0 ? rest.slice(i + 1) : null };
+  }
+  // suggestion-orphan:<session>:<n> and its siblings (2026-12-05): the head is the marker and the session follows. The generic
+  // reading gave kind "<session>:<n>", session "suggestion-orphan", so the orphan rule could not find the session or the item.
+  // A real session whose name merely starts with "suggestion" (suggestion-backlog) is not in this list and keeps the generic reading.
+  if (SUGGESTION_MARKERS.has(head)) {
+    const rest = key.slice(colon + 1), i = rest.lastIndexOf(':');
+    if (i > 0 && /^\d+$/.test(rest.slice(i + 1))) return { kind: head, session: rest.slice(0, i), n: Number(rest.slice(i + 1)) };
+    return { kind: head, ...(rest ? { session: rest } : {}) };
   }
   // <session>:<kind> — the suffix may itself contain colons (we don't strip beyond the first).
   return { kind: key.slice(colon + 1), session: head };
@@ -152,6 +166,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     if (cls.kind === 'overlap' && event.overlap && typeof event.overlap === 'object') rec.overlap = event.overlap;
     if (cls.kind === 'shared-checkout-dirty' && event.sharedCheckout && typeof event.sharedCheckout === 'object') rec.sharedCheckout = event.sharedCheckout;
     if (cls.kind === 'bug' && event.bug && typeof event.bug === 'object') rec.bug = event.bug;
+    if (cls.n !== undefined) rec.n = cls.n;   // the approved item number of a suggestion marker (suggestion-orphan:...)
     if (isAdvisoryKind(cls.kind) && event.advisory && typeof event.advisory === 'object') rec.advisory = event.advisory;
     if (cls.kind === 'no-progress' && event.progress && typeof event.progress === 'object') rec.progress = event.progress;
     if (typeof event.handled === 'string' && event.handled) rec.handled = event.handled.slice(0, 40);   // 'session': already delivered to the session (integration-notify.js); the wake filter skips it
