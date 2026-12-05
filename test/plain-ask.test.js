@@ -175,3 +175,28 @@ test('technology names and short forms are technical words; everyday short forms
   assert.deepEqual(jargonIn('Add a badge to the address book, adapt the HD picture on floor H of building 264, and keep the feedback short.'), []);
   assert.deepEqual(jargonIn('Save the film as an MP4 for your TV, your PS5 and your Mac. See https://example.com/PNG'), []);
 });
+
+test('labels joined into a bullet on the pane are still found (int-wordy 2026-12-05)', () => {
+  // the pane shows a labelled line written right under a bullet as the wrapped tail of that bullet
+  const pane = ['● Summary:',
+    '  - Small changes to pages, notes or tests now go live on their own. It worked 3 times today.',
+    '  - Long agent closing text still shows in full in the reader. What happened: the long',
+    '    closing text is still shown in full. You decide: should the reader show only the summary and status, and fold the rest?',
+    '    Choice 1: yes, fold it - you see the short part and tap to open the rest. Choice 2: no, keep it all - I make',
+    '    agents write shorter closings instead. I recommend: choice 1, because you read on your phone. If you do nothing: the',
+    '    closing text stays long, and nothing else changes.',
+    '', '  Verification:', '  STATUS: needs-owner: fold the rest?'].join('\n');
+  const r = checkPlainAsk(pane);
+  assert.deepEqual(r.gaps, []);
+  assert.equal(r.ask.choices.length, 2);
+  assert.match(r.ask.decide, /^should the reader show only the summary/);
+  // a sentence that only uses the words, with no colon, is not split
+  const prose = checkPlainAsk('Summary:\nWhat happened: it broke and whatever you decide we keep it.\nYou decide: keep?\nChoice 1: yes keep it now\nChoice 2: no drop it now\nI recommend: choice 1, because x\nIf you do nothing: it stays\n\nSTATUS: needs-owner: keep?');
+  assert.match(prose.ask.happened, /whatever you decide we keep it\.$/);
+});
+
+test('the send-back asks for one short line per label under the limit', () => {
+  const m = rewriteMessage(['x']);
+  assert.match(m, /What happened: <one short sentence>/);
+  assert.match(m, /each under 160 characters, no bullets above them/);
+});

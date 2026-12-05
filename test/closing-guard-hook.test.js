@@ -17,11 +17,18 @@ test('closingGap: a missing STATUS, a closing STATUS without a good Summary, and
   assert.equal(closingGap('just text'), STATUS_REASON);
   assert.equal(closingGap('Work.\nSTATUS: done — x'), SUMMARY_REASON);
   assert.equal(closingGap(GOOD), null);
-  assert.equal(closingGap('Summary:\n' + 'a\n'.repeat(11) + 'STATUS: done — x'), SUMMARY_REASON, 'more than 10 lines');
-  assert.equal(closingGap('Summary:\n' + 'x'.repeat(161) + '\nSTATUS: blocked: y'), SUMMARY_REASON, 'a line over 160 characters');
+  assert.match(closingGap('Summary:\n' + 'a\n'.repeat(11) + 'STATUS: done — x'), /there but too long: it has 11 lines, the most is 10/, 'more than 10 lines');
+  assert.match(closingGap('Summary:\n' + 'x'.repeat(161) + '\nSTATUS: blocked: y'), /line 1 \("x{40}…"\) is 161 characters, the most is 160/, 'a line over 160 characters');
   assert.equal(closingGap('Started the job.\nSTATUS: waiting: run r-12'), null, 'waiting needs no Summary');
   assert.equal(closingGap(''), null);
   assert.equal(closingGap(undefined), null);
+});
+
+test('a summary with one long line is named, not reported as missing (int-wordy 2026-12-05)', () => {
+  const what = 'What happened: small changes to page files, notes or tests now go live on their own, and it already worked 3 times today. The long closing text agents write is still shown in full in the reader.';
+  const r = closingGap(`Summary:\n${what}\nYou decide: fold it?\n\nSTATUS: needs-owner: fold it?`);
+  assert.match(r, /line 1 \("What happened: small changes to page fil…"\) is 194 characters/);
+  assert.doesNotMatch(r, /add `Summary:`/);
 });
 
 test('closingGap agrees with the done check on every closing kind', () => {
