@@ -26,7 +26,10 @@ session decides only the four judgement kinds, with the event and the session's 
   Fable it records the session's accepted final result as `by: "opus-approver"` (only while no manager can answer; the session is
   told, and the result reads as passed). The end of the chain, or an owner floor, is one owner notice per session (6 h), not only
   a digest line. The judge now sees the session's last turn for a needs-manager stop. Merges stay with the lane's own AI approver
-  chain (`integration-lane.js`).
+  chain (`integration-lane.js`). A sensitive path, a critical path, or an owner floor (destructive migration, other
+  migrations, fingerprint, secrets, sudoers, systemd units) is read by that chain (owner 2026-12-05). The owner is asked
+  only when no step can pass. Secret values are redacted before they are sent. A pass of a floor tells the owner once
+  that a floor item was approved by AI. A cloud branch that touches none of these merges with no hold.
 - Every decision is logged for the owner's later evaluation: drop, rule action, judgement and digest each write one line to
   `manager-actions.jsonl` with `by: "rules"` or `by: "judge"`, the rule id or kind, the event, the action taken, the reason
   and the tokens used: fields `by`, `route` (drop | rule | ai | manager | digest), `rule` or `judge` (the kind), `event`

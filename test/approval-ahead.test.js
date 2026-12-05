@@ -40,15 +40,12 @@ test('POST /requests: the approval line only for a request the lane will still h
   const server = http.createServer((req, res) => { routes.handle(req, res).then((ok) => { if (!ok) { res.writeHead(404); res.end(); } }); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
   const post = async (body) => (await fetch(`http://127.0.0.1:${server.address().port}/api/integration/requests?format=kv`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': 'rep' }, body: JSON.stringify(body) })).text();
-  // an agent's own request merges without a manager: the line would send the session to wait for an approval nobody asks for
+  // an agent's own request, and a cloud branch, are not held at queue time for an approvable path: the line would send the
+  // session to wait for a manager the lane does not ask (the AI chain reads a sensitive path; with the chain off the run itself returns it)
   assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat', session: 's1', worktree: w.dev }), /approvalAhead/);
-  // a cloud branch keeps the manager's read: the line still fires there
-  const kv = await post({ repo: 'env-a', branch: 'feat-cloud', session: 's1', worktree: w.dev, mac: 'cloud-foo' });
-  assert.match(kv, /^approvalAhead=Needs manager approval: it touches deploy-live\.js\. .*integrate request feat-cloud --repo env-a --approved-by manager/m);
-  assert.deepEqual([asked[0].worktree, asked[0].branch, asked[0].target], [w.dev, 'feat-cloud', 'main']);
+  assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat-cloud', session: 's1', worktree: w.dev, mac: 'cloud-foo' }), /approvalAhead/);
+  assert.equal(asked.length, 0, 'the queue-time hint is not computed');
   w.branch('other', { 'c.js': 'x\n' });
   assert.doesNotMatch(await post({ repo: 'env-a', branch: 'other', session: 's2', worktree: w.dev, mac: 'cloud-bar' }), /approvalAhead/);
-  const n = asked.length;
   assert.doesNotMatch(await post({ repo: 'env-a', branch: 'feat-cloud', session: 's1', worktree: w.dev, mac: 'cloud-foo', approvedBy: 'manager' }), /approvalAhead/);
-  assert.equal(asked.length, n, 'an approved request is not checked');
 });

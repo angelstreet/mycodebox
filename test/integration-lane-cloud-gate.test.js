@@ -1,5 +1,6 @@
-// Cloud branches (owner 2026-11-28, security review): a request queued with `--mac cloud-<label>` carries code written on an
-// Anthropic cloud VM; the lane must not install or test it on codebox before a manager approved that exact commit.
+// Cloud branches (owner 2026-11-28, security review; approval gate removed 2026-12-05): a request queued with `--mac cloud-<label>`
+// carries code written on an Anthropic cloud VM. It is not held for being cloud. Its install and tests still run sandboxed, and
+// they do not run at all when the sandbox does not start.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +29,7 @@ test('isCloudRequest: only an external request with a cloud-* label', () => {
 
 const BOX = sandboxWorks();   // GitHub runners may forbid user namespaces: the sandbox's own checks skip there
 
-test('a cloud branch is returned for approval and none of its code runs; once approved it runs in the sandbox', { skip: !BOX && 'no sandbox on this host' }, async () => {
+test('a plain cloud branch merges with no approval hold, and its tests run in the sandbox', { skip: !BOX && 'no sandbox on this host' }, async () => {
   const w = makeWorld();
   const outside = tmp('lane-cloud-marker-');
   const marker = path.join(outside, 'ran');
@@ -40,16 +41,11 @@ test('a cloud branch is returned for approval and none of its code runs; once ap
   const { lane, items } = mk(w, { test: probe });
   const before = w.main();
   const r = await go(lane, { branch: 'claude/fix-foo', session: 'starter', external: 'cloud-fix-foo' });
-  assert.equal(r.state, 'returned', JSON.stringify(r));
-  assert.equal(r.outcome, 'needs_approval');
-  assert.match(r.reason || r.error || JSON.stringify(r), /cloud branch \(cloud-fix-foo\)/);
-  assert.equal(fs.existsSync(marker), false, 'the test command of the branch did not run');
-  assert.equal(w.main(), before, 'nothing merged');
-  const it = items.find((i) => i.id === r.id);
-  assert.ok(it, 'the manager got an item'); assert.match(it.text, /--approved-by manager/); assert.match(it.text, /git diff/);
-  const ok = await go(lane, { branch: 'claude/fix-foo', session: 'manager', external: 'cloud-fix-foo', approvedBy: 'manager' });
-  assert.equal(ok.state, 'merged', JSON.stringify(ok));
-  const t = ok.steps.find((s) => s.name === 'test');
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.outcome, undefined, 'a cloud branch that touches no sensitive path is not held');
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 0, 'no manager approval item');
+  assert.notEqual(w.main(), before, 'the branch landed');
+  const t = r.steps.find((s) => s.name === 'test');
   assert.ok(t, 'the test step ran');
   assert.match(t.tail, /SECRET-HIDDEN/); assert.match(t.tail, /NET-OFF/); assert.doesNotMatch(t.tail, /HOME=\/home\//);
   assert.equal(fs.existsSync(marker), false, 'the sandbox kept its write outside the worktree');
@@ -62,7 +58,7 @@ test('a cloud branch is never run when the sandbox does not start (fail closed)'
   w.branch('claude/fix-bar', { 'new.js': 'x\n' });
   const { lane } = mk(w, { test: `touch ${marker}` }, { sandboxBin: '/nonexistent/bwrap' });
   const before = w.main();
-  const r = await go(lane, { branch: 'claude/fix-bar', session: 'manager', external: 'cloud-fix-bar', approvedBy: 'manager' });
+  const r = await go(lane, { branch: 'claude/fix-bar', session: 'starter', external: 'cloud-fix-bar' });
   assert.equal(r.state, 'returned', JSON.stringify(r));
   assert.match(r.reason || r.error || JSON.stringify(r), /sandbox .* does not start/);
   assert.equal(fs.existsSync(marker), false); assert.equal(w.main(), before);

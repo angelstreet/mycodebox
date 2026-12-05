@@ -19,10 +19,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, readBody } from './lease-routes.js';
-import { FINAL, isCloudRequest } from './integration-lane.js';
+import { FINAL } from './integration-lane.js';
 import { integrationText, timeline } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
-import { approvalAheadOf, approvalAheadText } from './approval-ahead.js';
 import { integrationStats } from './public/integration-stats.js';
 import { requestIdentity } from './lease-source.js';
 import * as clientScripts from './client-scripts.js';
@@ -69,7 +68,7 @@ export const describeAfterResult = (r) => {
 };
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
-export function createIntegrationRoutes({ deployLive = null, dashboardLoad = async () => null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses, approvalAhead = approvalAheadOf } = {}) {
+export function createIntegrationRoutes({ deployLive = null, dashboardLoad = async () => null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(stateDir, 'leases', 'clients.json');
   let cache = { key: '', clients: [] };
@@ -234,16 +233,9 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
         // An approval claim on the loopback token is made by the session the request really comes from (peerSession), not by the name in the body.
         const claimant = peerSession && who.by === 'loopback' && (body.approvedBy != null || body.migrationApplied != null) ? { claimant: await Promise.resolve(peerSession(req)).catch(() => null) } : {};
         const out = lane.enqueue({ ...claimant, repo, branch: body.branch, session, forSession, external, worktree: who.loopback && typeof body.worktree === 'string' ? body.worktree : null, deploy: body.deploy || null, note: body.note, sha: body.sha, approveSha: body.approvedBy != null ? body.approveSha : undefined, task: typeof body.task === 'string' ? body.task : undefined, followUp: body.followUp === true, by: who.by, approvedBy: body.approvedBy != null ? (who.by === 'loopback' ? String(body.approvedBy) : `${String(body.approvedBy)} (${who.by})`) : undefined, migrationApplied: body.migrationApplied === true ? true : undefined });
-        // suggestion 4: a branch the lane will return for a manager approval says so now, not 2 s after the session stopped (approval-ahead.js)
-        let ahead = '';
-        if (body.approvedBy == null) {
-          const q = lane.get?.(out.id);
-          const wt = q?.worktree || (who.loopback && typeof body.worktree === 'string' ? body.worktree : null);
-          // owner 2026-12-04: an agent's own request merges without a manager, so this hint would send the session to wait for an
-          // approval nobody asks for. A cloud branch keeps the manager's read: the hint still fires there.
-          if (q && wt && isCloudRequest(q)) ahead = approvalAheadText(await Promise.resolve(approvalAhead({ worktree: wt, branch: q.branch, target: q.target, names: [out.repo, q.repo].filter(Boolean) })).catch(() => []), { branch: q.branch, repo: out.repo });
-        }
-        send(res, 200, { ok: true, ...out, ...(ahead ? { approvalAhead: ahead } : {}), flat: { id: out.id, position: out.position, repo: out.repo, ...(ahead ? { approvalAhead: ahead } : {}), clientScripts: clientScriptsVersion(), ...(out.task ? { task: out.task } : {}), ...(out.ignoredTask ? { ignoredTask: out.ignoredTask } : {}), ...externalKv(lane.get?.(out.id)), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
+        // No queue-time "needs manager approval" hint (owner 2026-12-05): an approvable path is read by the AI chain, and a cloud
+        // branch is not held for being one. With the chain off, a cloud branch that touches an approvable path is returned by the run.
+        send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, clientScripts: clientScriptsVersion(), ...(out.task ? { task: out.task } : {}), ...(out.ignoredTask ? { ignoredTask: out.ignoredTask } : {}), ...externalKv(lane.get?.(out.id)), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
       } else if (req.method === 'GET' && sub === '/requests') {
         const q = url.searchParams;
         const requests = lane.list({ repo: q.get('repo') || undefined, state: q.get('state') || undefined, limit: q.get('limit') || 50 });

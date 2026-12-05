@@ -120,17 +120,35 @@ test('critical path: with the chain off the owner\'s tap is still the only way i
   assert.ok(items.find((i) => i.kind === 'merge' && i.id === h.id)?.ownerOnly);
 });
 
-test('critical path: a manager that can answer keeps the ask and the owner keeps the item (the chain does not read it)', async (t) => {
+test('critical path: the chain reads the hold even when a manager is up, and a cloud branch is read the same way', async (t) => {
   const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
   const calls = [], owner = [];
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerAvailable: () => true, ownerItem: (e) => owner.push(e),
     aiApproverSteps: () => chain({ opus: { ok: true, text: PASS } }, calls), journal: () => {}, log: () => {} } });
   t.after(() => lane.stop());
+  const before = w.main();
   const h = await go(lane, { branch: 'ff', session: 'worker' });
   assert.equal(h.outcome, 'needs_approval');
-  await lane.realertApprovals(); await lane.aiIdle();
-  assert.equal(calls.length, 0, 'a manager that can answer keeps the ask');
-  assert.equal(owner.length, 1, 'the owner still has it'); assert.match(owner[0].title, /critical files/);
+  assert.equal(owner.length, 0, 'the owner is not asked before the chain');
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.deepEqual(calls.map((c) => c.name), ['opus']);
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:opus');
+  assert.notEqual(w.main(), before);
+  const w2 = makeWorld(); w2.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w2.branch('ff', { [FF]: 'ffmpeg -cloud\n' });
+  const calls2 = [];
+  const cloud = withChain(w2, { opus: { ok: true, text: PASS } }, calls2, []); t.after(() => cloud.lane.stop());
+  const h2 = await go(cloud.lane, { branch: 'ff', session: 'worker', external: 'cloud-ff' });
+  assert.equal(h2.outcome, 'needs_approval'); assert.deepEqual(h2.criticalPaths, [FF]);
+  await cloud.lane.realertApprovals();
+  const [out2] = await cloud.lane.aiIdle();
+  assert.equal(calls2.length, 1, 'a cloud critical path reaches the chain');
+  assert.match(calls2[0].prompt, /run_ffmpeg\.sh/);
+  const m = await cloud.lane.wait(out2.id, 30000);
+  assert.equal(m.state, 'merged', JSON.stringify(m));
+  assert.equal(m.approvedBy, 'ai-review:opus');
 });
 
 // owner 2026-12-05: the reviewer must read the WHOLE diff. A cut diff fails closed, so a real change of 70k characters was

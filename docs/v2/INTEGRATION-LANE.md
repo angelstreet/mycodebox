@@ -283,7 +283,7 @@ the host and server script routes). A request that changes one of them is held a
 reason `needs owner approval: touches critical paths ...`) until it is opened for that exact commit, in one of two ways:
 
 - **the owner's tap** on the dashboard (Integration, owner approval above);
-- **an AI reviewer's pass** (owner 2026-12-05, with the manager gone): the AI approver chain (Opus, then Sonnet, then Codex,
+- **an AI reviewer's pass** (owner 2026-12-05, whether or not a manager is up, a cloud branch included): the AI approver chain (Opus, then Sonnet, then Codex,
   MiniMax, OpenCode DeepSeek) reads the diff of the held commit; the first one that passes it queues the branch again, approved by
   `ai-review:<step>` for that commit only. A pass is bound to the commit it read: a push since voids it.
 - **The reviewer reads the whole diff** (owner 2026-12-05): the approver's budget is 200 000 characters (the advice read's is
@@ -300,7 +300,7 @@ read it: when every reviewer refuses (or none can run, after its three tries), t
   A change to the list applies to the merges after it lands. No list on the target: no gate.
 - **Format:** the fingerprint list's (`merge-policy.js` `parseCriticalPaths`): one path per line, `dir/` for a folder, `*` for one
   path segment and `**` for any depth, `#` comments. Docs (`isDocFile`) never count.
-- **Told once:** with the chain off (or a cloud branch), the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`,
+- **Told once:** with the chain off, the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`,
   dashboard + push, high priority); the manager gets the ask for information and no reminders (it cannot approve it). With the chain
   on, the owner gets that item only when every reviewer refuses.
 - **The session** reads `The lane gets this approval itself ...` (chain on) or `Only the owner approves a change to critical files ...`
