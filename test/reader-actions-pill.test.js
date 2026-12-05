@@ -12,6 +12,10 @@ test('the copy + audio row clears the pill in both side-panel states', () => {
   assert.match(css, /body\.has-ask-pill:has\(\.main\.sp-open\) \.reader \.rd-actions,\s*body\.has-ask-pill:has\(\.main\.sp-closed\) \.reader \.rd-actions\{ margin-right:calc\(var\(--ask-pill-w, 0px\) \+ 16px\); \}/);
 });
 
+test('on a phone the copy + audio row goes to the left edge while the pill is on screen', () => {
+  assert.match(css, /@media \(max-width: 720px\)\{\s*body\.has-ask-pill \.reader \.rd-actions\{ justify-content:flex-start; margin-right:0; \}/);
+});
+
 test('the pill width is measured, not guessed: it shrinks to 0 while the pill is hidden', () => {
   assert.match(popup, /const syncPillWidth = \(\) => \{/);
   assert.match(popup, /pill\.classList\.contains\('hidden'\) \? 0 : Math\.round\(pill\.getBoundingClientRect\(\)\.width\)/);
