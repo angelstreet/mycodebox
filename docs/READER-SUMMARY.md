@@ -240,6 +240,11 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
 account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked).
 
+Since 2026-12-05 the closing turn also carries the session's **own reflection**, above the done line: the suggestions it recommends under
+`Suggestions:` (`Worth doing:` / `Smaller:`, numbered, one `Recommendation:` line) with `STATUS: needs-owner: improvement suggestions above,
+nothing built — should I do <numbers>?`, or the single line `no suggestions` when there are none. The harness asks the reflection question only
+when that answer is missing, so a session that writes it is never sent back with 'no reflection reply was recorded'.
+
 **`scripts/cbsession` brief**, new line after "End every turn with one STATUS line …":
 
 > Before `Verification:` and the STATUS line, write `Summary:` and 1 to 10 short plain-language lines for the owner

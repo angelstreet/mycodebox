@@ -28,7 +28,7 @@ export function reflectionQuestion({ manager = false } = {}) {
     + '`Worth doing:` with numbered items, `Smaller:` numbered on from there, one line each (what and why). Write only what you recommend: an idea you would not do yourself is not written down at all, and only the numbers you name in the recommendation are proposed. '
     + 'Then one `Recommendation: <which numbers and why>. Should I do them?` '
     + `With ANY item, worth doing or smaller, end ${askLine(manager)}: ${decider(manager)}. `
-    + 'Only with none at all: write the single line `no suggestions`, then repeat your done line with its Verification block, closing review and bugs field. If you listed suggestions, the ledger retains that reply; after triage says no work remains for you, repeat your done line without claiming `no suggestions`.';
+    + 'Only with none at all: write the single line `no suggestions` above your done line (with its Verification block, closing review and bugs field). If you listed suggestions, the ledger retains that reply; after triage says no work remains for you, repeat your done line without claiming `no suggestions`.';
 }
 // A tester only tests (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester
 // just test"). Its suggestions are judged by Opus as anyone's; the approved ones go to the manager, who starts a builder (OpenCode DeepSeek, else MiniMax, Sonnet last). It builds none.
