@@ -22,15 +22,28 @@ export function seatOfEnviron(environ) {
   const id = v ? v.slice(SEAT_ENV.length + 1) : '';
   return SEAT_RE.test(id) ? id : null;
 }
-// The model to launch a seat with: the asked one when the seat lists it (a `minimax/` CLI prefix dropped), else the
-// seat's first model; a CLI's own model name (the dialog's Codex or OpenCode list) is not a seat model.
+// A seat's documented default when the launch names none (a move to the seat, `cbsession -S seat` without -m): MiniMax
+// lists M4 first, but M3 is the documented default and the owner asked that choosing M3 always starts M3 (2026-12-05).
+export const SEAT_DEFAULT_MODEL = Object.freeze({ 'minimax:main': 'MiniMax-M3' });
+const bareModel = (m) => String(m).replace(/\[1m\]$/, '');   // a 1M-context seat model ("MiniMax-M3[1m]") answers to its bare name
+// The listed model an asked name resolves to (a `minimax/` CLI prefix dropped), or null when the seat does not list it.
+export function seatModelExact(seat, model) {
+  const models = Array.isArray(seat?.models) ? seat.models : [];
+  const asked = model ? String(model).replace(/^minimax\//, '') : '';
+  if (!asked || !models.length) return null;
+  if (models.includes(asked)) return asked;
+  return models.find((m) => bareModel(m) === bareModel(asked)) || null;
+}
+// The model to launch a seat with: the asked one when the seat lists it, else the seat's documented default when none is
+// asked, else its first model; a CLI's own model name (the dialog's Codex or OpenCode list) is not a seat model.
 export function seatModel(seat, model) {
   const models = Array.isArray(seat?.models) ? seat.models : [];
   const asked = model ? String(model).replace(/^minimax\//, '') : '';
   if (!models.length) return asked || null;
-  if (models.includes(asked)) return asked;
-  const bare = (m) => String(m).replace(/\[1m\]$/, '');   // a 1M-context seat model ("MiniMax-M3[1m]") answers to its bare name
-  return models.find((m) => bare(m) === bare(asked)) || models[0];
+  const exact = seatModelExact(seat, asked);
+  if (exact) return exact;
+  if (!asked) { const def = seatModelExact(seat, SEAT_DEFAULT_MODEL[seat?.id]); if (def) return def; }
+  return models[0];
 }
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
@@ -279,11 +292,12 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
     return { ok: false, code: 'metered-not-authorized', reason: `seat ${to} is metered: a person or an authorized budget must allow it`, source: src, target: dst };
   }
   if (src.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: `source seat ${from} is a legacy CLI; use its own park path`, source: src, target: dst };
-  if (model && !dst.models.includes(model)) return { ok: false, code: 'unsupported-model', reason: `${model} is not listed for ${to}`, source: src, target: dst };
+  const selectedModel = model ? seatModelExact(dst, model) : null;
+  if (model && !selectedModel) return { ok: false, code: 'unsupported-model', reason: `${model} is not listed for ${to}`, source: src, target: dst };
   if (effort && !dst.features.effort.includes(effort)) return { ok: false, code: 'unsupported-effort', reason: `effort ${effort} is not supported by ${to}`, source: src, target: dst };
   const transition = transitionFor(src, dst, { gatewayRouteVerified: registry.gatewayRouteVerified });
   return {
-    ok: true, transition, source: src, target: dst, selected: { model: model || null, effort: effort || null },
+    ok: true, transition, source: src, target: dst, selected: { model: selectedModel, effort: effort || null },
     warnings: transition === 'stop-and-resume-handover'
       ? ['The target may not be able to resume this transcript: a deterministic handover is written and clearly labeled as a new conversation segment.']
       : [],
@@ -312,6 +326,9 @@ export function moveOptions(registry, { currentSeat = null, allowMetered = false
       id: s.id, label: s.label, ...usageNaming(s), current: false, eligible: !!v.ok,
       ...(v.ok ? { transition: v.transition } : { reason: v.reason, code: v.code }),
       billing: s.billing, provider: s.provider, mode: s.mode, available: s.available, warnings: v.warnings || [],
+      // A gateway target with several models (MiniMax: M3[1m], M4, M3.1-Flash) lets the owner pick one; the seat's
+      // documented default is preselected, so a move stays on M3 unless M4 is explicitly chosen (2026-12-05).
+      ...(s.mode === 'gateway' && s.models.length > 1 ? { models: s.models, defaultModel: seatModel(s, null) } : {}),
     };
   });
 }

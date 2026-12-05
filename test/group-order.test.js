@@ -112,11 +112,12 @@ test('projectDirFor: the group checkout first, then the folder named like the pr
   assert.equal(JSON.parse(run({ project: 'nothing-here' })), null, 'an unknown project invents no path');
 });
 
-test('the + sits before the fold arrow and only on a project group', () => {
+test('the + sits on the right of the header, after the title and count, and only on a project group', () => {
   const body = fn('layoutSide');
   assert.match(body, /const isProj = p\.hdr\.key\.startsWith\('g:'\) && names\.some\(\(n\) => secOfName\(n\) === p\.hdr\.key && projectOf\(n\) === p\.hdr\.title\)/);
   assert.match(body, /const add = p\.hdr\.key\.startsWith\('g:'\) \? `<button class="gnew"/);
-  assert.match(body, /h\.innerHTML = `\$\{add\}<i class="uch"><\/i>/);
+  assert.match(body, /<span class="grow"><\/span>\$\{add\}\$\{move\}/, 'the + comes after the grow spacer, on the right side');
+  assert.ok(!body.includes('`${add}<i class="uch">'), 'the + is not on the left, before the fold arrow');
   assert.match(body, /add\.hidden = !isProj/);
   const click = app.slice(app.indexOf('list.addEventListener(\'click\''), app.indexOf('function moveGroup('));
   assert.match(click, /closest\('\.gnew'\)/, 'the + is caught before the fold');

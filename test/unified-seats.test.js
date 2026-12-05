@@ -92,6 +92,23 @@ test('move validation: disabled, same-target no-op, metered authorization, model
   assert.deepEqual(ok.selected, { model: 'sonnet', effort: 'high' });
 });
 
+test('a move to the MiniMax seat carries the chosen model: M3 by default, M4 when asked (owner 2026-12-05)', () => {
+  const on = registry(allEnabled({ enabled: true }), { cred: true });
+  const target = on.seats.find((s) => s.id === 'minimax:main');
+  assert.equal(target.available, true, target.reason);
+  const dflt = validateMove(on, { from: 'claude:seat-a', to: 'minimax:main' });
+  assert.equal(dflt.ok, true, dflt.reason);
+  assert.equal(dflt.selected.model, null, 'no model asked: the start resolves the documented default');
+  const m3 = validateMove(on, { from: 'claude:seat-a', to: 'minimax:main', model: 'MiniMax-M3' });
+  assert.equal(m3.ok, true, m3.reason);
+  assert.equal(m3.selected.model, 'MiniMax-M3[1m]', 'the bare M3 resolves to the listed [1m] entry');
+  assert.equal(validateMove(on, { from: 'claude:seat-a', to: 'minimax:main', model: 'MiniMax-M4' }).selected.model, 'MiniMax-M4');
+  assert.equal(validateMove(on, { from: 'claude:seat-a', to: 'minimax:main', model: 'MiniMax-9' }).code, 'unsupported-model');
+  const opt = moveOptions(on, { currentSeat: 'claude:seat-a' }).find((o) => o.id === 'minimax:main');
+  assert.deepEqual(opt.models, ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash']);
+  assert.equal(opt.defaultModel, 'MiniMax-M3[1m]', 'the sheet preselects M3, so a move never silently switches to M4');
+});
+
 test('metered native seats still require explicit authorization and the handover label', () => {
   // A synthetic native metered seat exercises the billing gate without pretending a gateway executor exists.
   const on = registry(allEnabled({ enabled: true }));
@@ -371,4 +388,10 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   assert.equal(seatModel({ models: ['MiniMax-M4', 'MiniMax-M3[1m]'] }, 'minimax/MiniMax-M3'), 'MiniMax-M3[1m]');
   assert.equal(seatModel({ models: ['MiniMax-M4'] }, null), 'MiniMax-M4');
   assert.equal(seatModel({ models: ['gpt-6-sol'] }, 'gpt-6.1-sol'), 'gpt-6-sol', 'a model the seat does not list falls back to its first');
+  // owner 2026-12-05: the MiniMax seat lists M4 first, but a launch that names no model (a move to it, cbsession -S) must
+  // start the documented M3, never silently M4; an explicit M3 or M4 is still honoured.
+  const mm = { id: 'minimax:main', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash'] };
+  assert.equal(seatModel(mm, null), 'MiniMax-M3[1m]', 'no model asked: M3, not the first listed M4');
+  assert.equal(seatModel(mm, 'MiniMax-M3'), 'MiniMax-M3[1m]');
+  assert.equal(seatModel(mm, 'MiniMax-M4'), 'MiniMax-M4');
 });

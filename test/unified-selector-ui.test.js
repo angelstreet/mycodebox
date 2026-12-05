@@ -38,6 +38,13 @@ test('the seat sheet shows the usage naming when the server supplies it', () => 
   assert.match(fn, /o\.displayDetail/);
 });
 
+test('a seat with model choices (MiniMax M3/M4) moves on the picked model, M3 preselected', () => {
+  const fn = app.slice(app.indexOf('async function openMoveSheet'));
+  assert.match(fn, /data-model/);
+  assert.match(fn, /o\.defaultModel/);
+  assert.match(fn, /model: pick\.value/);
+});
+
 test('a waiting-idle move (HTTP 202) is reported, never claimed as done', () => {
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /r\.status === 202/);
