@@ -1,6 +1,6 @@
 # TASK-261208 — Hermes attachments read
 
-Status: built 2026-12-06, integration `int-1a248a17b415dfe77`. Follow-up to TASK-261206 (an image an attached file reads through `vision`).
+Status: done 2026-12-06, deployed at `15c675adbfed` (integration `int-1a248a17b415dfe77`, doc follow-up `int-1a248a1e119d93801`). Follow-up to TASK-261206 (an image an attached file reads through `vision`).
 
 ## Goal
 
@@ -24,3 +24,10 @@ write-capable `file` toolset.
 `scripts/hermes/mcb_ro_mcp.py` (absolute path inside a root), `public/bots-view.js` (the connector panel says it
 also reads the bot's uploaded files). Tests: `test/bots-shared.test.js`, `test/bots-service.test.js`,
 `test/hermes-ro-mcp.test.js`, `test/bots-view.test.js`.
+
+## Proof (2026-12-06)
+
+The four touched test files pass on a temp state dir. Live check on the deployed dashboard: a throwaway bot
+(`mcb-attach-check`, deleted with its work folder after) was sent a `.md` that named a secret word; it read the copied
+file through its `uploads` root and answered the word, citing `~/hermes/work/attach-check/uploads/<name>`. No new
+toolset, `file` still off.
