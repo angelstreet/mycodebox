@@ -196,3 +196,9 @@ Decision (owner addition 2026-12-06, "configure bots in Hermes"): the Hermes pag
 personality (`SOUL.md`), model, tools/MCP and `skills.external_dirs` are rewritten by our sync, so those editors stay here; memory has
 no Hermes page (read-only + clear stays). Replacing them would need Hermes to be the source of truth and the sync to stop writing
 those keys: a new ask.
+
+## Two-way sync with Hermes (2026-12-06)
+Owner decision: edit in both places, small effort, keep them in sync. Done: read-back before panel and before every push, merge rule
+per field (model, personality), `applied`/`ownAt` baselines in `bots.json`; details in REFERENCE. Live check with a `mcb-mcbtestsync`
+profile: Hermes edit seen here, a later sync kept it, a mycodebox edit seen in Hermes; profile deleted. Not covered: toolsets (not in
+the profile, `-t` per turn), connectors and the shared base (still pushed from here).

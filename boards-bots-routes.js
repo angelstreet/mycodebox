@@ -88,7 +88,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       return send(res, 200, await bots.remove(id));
     }
     if (sub === 'settings' && m === 'POST') return send(res, 200, { ok: true, bot: await bots.updateSettings(id, await body()) });
-    if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...bots.effective(id) });
+    if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.effective(id)) });
     if (sub === 'sync' && m === 'POST') return send(res, 200, { ok: true, sync: await bots.syncBot(id) });
     if (sub === 'threads' && m === 'GET') return send(res, 200, { ok: true, threads: bots.threads(id) });
     if (sub === 'thread' && m === 'GET') return send(res, 200, { ok: true, messages: bots.thread(id, q.get('thread') || '') });
