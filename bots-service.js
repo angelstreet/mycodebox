@@ -212,6 +212,12 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
     return messagesOf(id, threadId);
   }
+  // The dock's usage line for a bot thread: the same shape a session's GET /api/session-usage returns.
+  function threadUsage(id, threadId) {
+    const b = hermesBot(id);
+    if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
+    return M.usageDetail(messagesOf(id, threadId), { model: b.model || M.DEFAULT_MODEL });
+  }
   // Rename only: the thread keeps its id, Hermes session and place in the list (lastAt is untouched).
   function renameThread(id, threadId, title) {
     hermesBot(id);
@@ -360,7 +366,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return soul(id);
   }
 
-  return { list, threads, thread, renameThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+  return { list, threads, thread, threadUsage, renameThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

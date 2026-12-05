@@ -270,6 +270,8 @@ function onBots(bots) {
 // The message bar's bot (TASK-280, owner 2026-12-06: one bar for bots and sessions): the bot of the open card, else none
 // and the bar targets the session as before.
 const barBot = () => (botsView ? dockBot({ cardBot: botsView.selected(), bots: state.bots, multi: dock.multi }) : null);
+// The bot target's line under the input: the usage of the thread on screen (GET .../thread) and the bot's model.
+const botDockInfo = () => { const b = barBot(); return b ? { model: b.model || '', usage: botsView?.usage() || null } : null; };
 const botReplyChip = (text) => { const s = botSpeech(text); return audioChipHtml(s ? { text: s, label: 'Read the reply aloud' } : { label: 'Nothing to read aloud', off: 'This reply is too long to read aloud' }); };
 function openBotCard(bot = null, { panel = false } = {}) {
   closeSide();
@@ -278,6 +280,7 @@ function openBotCard(bot = null, { panel = false } = {}) {
   if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
   botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; syncBotRows(); syncDock(); }, onUnread: setBotsBadge, onBots,
     onSelect: () => { syncBotRows(); syncDock(); }, initialBot: bot, asCard: true, parent: els.main, panel,
+    onUsage: () => syncDockModel('', botDockInfo()),
     focusInput: () => els.sendInput.focus(), chip: botReplyChip, wireChips: wireAudioChips });
   syncBotRows();
   syncDock();
@@ -5933,7 +5936,7 @@ function syncDock() {
     dk.tname.textContent = bf.name;
     els.sendInput.placeholder = isPhone() ? 'type text' : `→ ${bf.name}`;
     els.dock.classList.remove('target-waiting', 'target-cloud');
-    syncDockModel('');
+    syncDockModel('', botDockInfo());
     renderPrompts();
     return;
   }
@@ -5965,7 +5968,15 @@ function syncDock() {
 
 // provider · model of the send target, bottom right under the input like the Claude Code app (owner 2026-11-06)
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
-function syncDockModel(n) {
+function syncDockModel(n, bot = null) {
+  // a bot target: its thread's usage line, then the Hermes agent and the bot's model (the line a session shows)
+  if (bot) {
+    const model = bot.model || '';
+    const html = `${dockUsageHtml(bot.usage)}<span class="dr"><span class="dp hermes">Hermes</span>${model ? `<span class="dm">${escapeHtml(model)}</span>` : ''}</span>`;
+    if (dk.dmodel.dataset.h !== html) { dk.dmodel.dataset.h = html; dk.dmodel.innerHTML = html; }
+    dk.dmodel.classList.toggle('hidden', !html);
+    return;
+  }
   const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {}, m = [st.model, st.effort, cloudLoginText(st)].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 · medium"
   // the reader's mode switch, left of the model label where it is always in reach (owner 2026-11-28)
   const rc = n && !dock.multi && readerOn(n) ? state.replies.get(n) : null;
