@@ -132,6 +132,8 @@ dedicated session that starts other sessions we follow like threads.
 - Voice, prompt chips and paste/drop work as for a session. A picture or text file (`@<path>` of a dashboard upload) is
   copied to the bot's work folder on the Hermes host before the turn (`<work>/<id>/uploads/`) and the turn reads that
   path; the thread keeps the codebox path. Attach is greyed unless the bot has the Vision or Files toolset.
+  A picture is read through `vision`; a text file (`.md`, `.txt`, ...) through the read-only `uploads` root of the bot's
+  `fs` connector, so no write-capable `file` toolset is needed (TASK-261208).
 - Greyed for a bot, with no text: terminal keys, multi-target, Send while the bot is still answering. Each bot reply has
   the play button (its `Summary:` lines when it has some, else the reply).
 - Code: `public/dock-target.js` (pure, `test/dock-target.test.js`), `public/app.js` (bar), `bots-model.js` /

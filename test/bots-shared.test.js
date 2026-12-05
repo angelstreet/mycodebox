@@ -58,6 +58,24 @@ test('connectors: shared + own, own id wins, off per bot, {repo}/{clone} need th
   assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'vision', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
 });
 
+test('attachments: the first fs connector on also reads the bot\'s uploaded files, as a read-only root', () => {
+  const s = shared();
+  const host = S.connectorView(s, repoBot()).find((c) => c.id === 'housedocs');
+  assert.equal(host.uploads, true);
+  assert.deepEqual(S.mcpEntry(host, repoBot()).args,
+    ['${HOME}/hermes/shared/bin/mcb_ro_mcp.py', 'fs', '--root', 'house=~/hermes/shared/docs', '--root', 'uploads=~/hermes/work/codebox/uploads']);
+  assert.ok(S.profileApply(s, repoBot()).set.mcp_servers.housedocs.args.includes('uploads=~/hermes/work/codebox/uploads'));
+  // no fs connector on: no root; another fs connector on carries it instead of nothing
+  assert.ok(!S.connectorView(s, repoBot({ connectorsOff: ['housedocs'] })).some((c) => c.uploads));
+  const docs = { id: 'docs', label: 'Docs', kind: 'fs', roots: [{ name: 'docs', path: '~/hermes/work/docs' }] };
+  assert.equal(S.connectorView(s, repoBot({ connectorsOff: ['housedocs'], connectors: [docs] })).find((c) => c.id === 'docs').uploads, true);
+  // a root the owner already named uploads is left alone (one folder per root name)
+  const clash = { ...docs, roots: [{ name: 'uploads', path: '~/hermes/work/mine' }] };
+  assert.ok(!S.connectorView(s, repoBot({ connectorsOff: ['housedocs'], connectors: [clash] })).some((c) => c.uploads));
+  // a bot without an id (the Shared row) gets no per-bot root
+  assert.ok(!S.connectorView(s, {}).some((c) => c.uploads));
+});
+
 test('mcp entries: the read-only script, placeholders filled, no shell anywhere', () => {
   const b = repoBot();
   const fsE = S.mcpEntry({ id: 'repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true }, b);

@@ -11,7 +11,7 @@
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
 import { createHash } from 'node:crypto';
-import { TOOLSETS, PROFILE_PREFIX, ID_RE } from './bots-model.js';
+import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS } from './bots-model.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
 export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
@@ -27,6 +27,13 @@ const KNOWN = new Set(TOOLSETS.map((t) => t.id));
 
 export const CONNECTOR_ID_RE = /^[a-z][a-z0-9]{0,19}$/;
 export const KINDS = ['fs', 'gh', 'http'];
+
+// Attachments (2026-12-06): a file attached in the one message bar is copied to <work>/<id>/uploads on the Hermes host
+// before the turn (bots-model.js uploadCommand). The one fs connector a bot has on carries that folder as a read-only
+// root, so an attached .md/.txt is readable through read_file without the write-capable `file` toolset. The root name is
+// what the bot passes to read_file; the absolute path in the message resolves too (mcb_ro_mcp.py).
+export const UPLOADS_ROOT_NAME = 'uploads';
+export const uploadsRootOf = (id) => `${HERMES_DEFAULTS.work}/${id}/${UPLOADS_ROOT_NAME}`;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const ROOT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const PATH_RE = /^~\/hermes\/[A-Za-z0-9._/-]{1,200}$/;
@@ -189,6 +196,8 @@ export function overridesFrom(shared, list) {
 }
 
 // -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo'}]. An own connector with a shared id replaces it.
+// The first fs connector on for a bot also carries its uploaded files (`uploads: true`), a read-only root outside the
+// shared/own lists: the setup cannot switch it off.
 export function connectorView(shared, bot = {}) {
   const own = bot.connectors || [];
   const ownIds = new Set(own.map((c) => c.id));
@@ -198,14 +207,21 @@ export function connectorView(shared, bot = {}) {
     const why = c.enabled === false ? 'disabled' : offIds.has(c.id) ? 'bot' : needsRepo(c) && !bot.repo ? 'repo' : null;
     return { ...c, source, on: !why, ...(why ? { off: why } : {}) };
   };
-  return [...(shared.connectors || []).filter((c) => !ownIds.has(c.id)).map((c) => row(c, 'shared')), ...own.map((c) => row(c, 'own'))];
+  const rows = [...(shared.connectors || []).filter((c) => !ownIds.has(c.id)).map((c) => row(c, 'shared')), ...own.map((c) => row(c, 'own'))];
+  if (!ID_RE.test(bot?.id || '')) return rows;
+  const host = rows.find((c) => c.on && c.kind === 'fs' && !(c.roots || []).some((r) => r?.name === UPLOADS_ROOT_NAME));
+  return host ? rows.map((c) => (c === host ? { ...c, uploads: true } : c)) : rows;
 }
 
 // One connector -> its Hermes mcp_servers entry, placeholders resolved with the bot's repo.
 export function mcpEntry(c, bot = {}) {
   const fill = (s) => String(s).replace('{clone}', bot.repo?.clone || '').replace('{repo}', bot.repo?.github || '');
   let args;
-  if (c.kind === 'fs') args = ['fs', ...c.roots.flatMap((r) => ['--root', `${r.name}=${fill(r.path)}`]), ...(c.git ? ['--git'] : [])];
+  if (c.kind === 'fs') {
+    const roots = c.roots.flatMap((r) => ['--root', `${r.name}=${fill(r.path)}`]);
+    if (c.uploads && ID_RE.test(bot?.id || '')) roots.push('--root', `${UPLOADS_ROOT_NAME}=${uploadsRootOf(bot.id)}`);
+    args = ['fs', ...roots, ...(c.git ? ['--git'] : [])];
+  }
   else if (c.kind === 'gh') args = ['gh', '--repo', fill(c.repo)];
   else {
     args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];

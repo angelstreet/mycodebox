@@ -2681,7 +2681,7 @@ missing; invalid = 503), edited from the Shared row.
 | Layer | Shared (`bots-shared.json`) | Own (the bot record in `bots.json`) |
 |---|---|---|
 | Skills | `~/hermes/shared/skills` on the host, in every profile's `skills.external_dirs` (live, no restart) | the profile's `skills/`; an own skill of the same name wins |
-| Tools | `toolsets` on by default (`todo`, `memory`, `session_search`, `skills`, `vision`: an attached image is readable out of the box); `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
+| Tools | `toolsets` on by default (`todo`, `memory`, `session_search`, `skills`, `vision`: an attached image is readable out of the box, a text file through the `fs` connector below); `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
 | Connectors | `connectors` (kinds `fs`, `gh`, `http`; `enabled: false` = a slot, not written) | `connectors` (same id replaces the shared one), `connectorsOff`; `{repo}`/`{clone}` need the bot's `repo` |
 | Personality | `soul` (base) | `soulOwn`, appended under `## This bot` |
 | Models | `models.main` + `models.fallbacks` (an `enabled: false` slot is not written) and `retriesBeforeFallback` | `model` replaces main |
@@ -2695,13 +2695,19 @@ missing; invalid = 503), edited from the Shared row.
   sent) is stored; the value lives in the profile's `.env` on the host and Hermes passes it to the connector. Unset, those
   paths answer "needs MCB_RO_<NAME> on the VM" and the panel says only the open paths work; a token request follows no
   redirect. Each sync reports whether the name is set (never the value).
+- **Attached files (2026-12-06):** a file attached in the one message bar is copied to `~/hermes/work/<id>/uploads` on the
+  host before the turn (`bots-service.js` `withUploads`). The first `fs` connector a bot has on carries that folder as a
+  read-only root named `uploads` (`bots-shared.js` `uploadsRootOf`), so an attached `.md`/`.txt` is readable with
+  `read_file` without the write-capable `file` toolset; an image stays readable through `vision` from the same path.
+  `mcb_ro_mcp.py` also accepts the absolute path the bot is handed, inside any root. A server start (a deploy) writes the
+  profile once before the first attached turn, because the root is part of `mcp_servers`.
 - **Sync:** on every save (shared or own) `mcb_profile_apply.py` (Hermes's Python, ruamel) rewrites only
   `skills.external_dirs`, `mcp_servers`, `model`, `fallback_providers`, `agent.api_max_retries` in the profile's
   `config.yaml`, and `SOUL.md`, atomically; the answer lists each bot `ok` or its error.
 - **Model chain (2026-12-06):** main MiniMax M3, fallback MiniMax M3.1 Flash; Claude Sonnet 5.5 is a disabled slot until
   the owner approves an Anthropic key on the host. A forced main failure was proven to answer from Flash.
 - **First two bots:** `codebox` (mycodebox) and `vpt` (virtualpytest), read-only clones under `~/hermes/work/repos/`.
-  Tests: `test/bots-shared.test.js`.
+  Tests: `test/bots-shared.test.js`, `test/hermes-ro-mcp.test.js`.
 
 ## Security
 
