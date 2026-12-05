@@ -3478,9 +3478,10 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 #sidePanel.closed{ width:46px; }
 .main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:320px; }
 .main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:46px; }
-/* the "need you" pill stays left of the panel, never over its rows */
-body:has(.main.sp-open) #askPopupPill{ right:336px; }
-body:has(.main.sp-closed) #askPopupPill{ right:62px; }
+/* the "need you" pill stays left of the panel, never over its rows or the card's scroll bar
+   (.cbar sits 8 px in from the pane edge + 14 px wide; 30 px clears it — owner 2026-12-05) */
+body:has(.main.sp-open) #askPopupPill{ right:350px; }
+body:has(.main.sp-closed) #askPopupPill{ right:76px; }
 /* …and the reader's copy + play-audio row steps left of the pill, which otherwise sits over both
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
