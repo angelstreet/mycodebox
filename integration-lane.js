@@ -897,8 +897,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const o = structuredClone(r);
     const l = live.get(r.id); if (l && r.state === 'running') o.live = { ...l };
     if (r.state === 'queued') o.position = ahead(r) + 1;
-    if (awaitsApproval(r)) o.ownerApprovable = true;
-    if (r.ownerEscalated && awaitsApproval(r)) o.needsOwner = true;
+    const open = awaitsApproval(r);
+    // false, not absent: a newer request of the branch superseded this hold, and the page must not keep it
+    if (open || (r.state === 'returned' && r.outcome === 'needs_approval' && r.branchSha)) o.ownerApprovable = open;
+    if (open && r.ownerEscalated) o.needsOwner = true;
+    else if (r.ownerEscalated) o.needsOwner = false;
     // a critical-path hold the AI chain is reading (owner 2026-12-05): the board says so instead of "waits for your approval"
     if (awaitsApproval(r) && r.aiApprover && (r.criticalPaths || []).length) o.aiReading = true;
     return o;
@@ -4273,10 +4276,17 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     retryRestart,
     afterRuns,
     // Newest first. state: one state or a comma list or an array.
+    // An open approval hold stays in the list past `limit`. It is the latest request of its branch, returned as
+    // needs_approval (the owner, after the hold expired, or a manager hold nobody has answered). A newer request of
+    // that branch supersedes it (awaitsApproval). A state filter that does not include `returned` leaves it out, so
+    // the running and queued reads stay those states only.
     list({ repo, state, limit = 50 } = {}) {
       const states = state ? (Array.isArray(state) ? state : String(state).split(',')) : null;
-      return [...reqs.values()].filter((x) => (!repo || x.repo === repo) && (!states || states.includes(x.state))).sort((a, b) => b.seq - a.seq)
-        .slice(0, Math.max(1, Math.min(500, Number(limit) || 50))).map(view);
+      const all = [...reqs.values()].filter((x) => (!repo || x.repo === repo) && (!states || states.includes(x.state))).sort((a, b) => b.seq - a.seq);
+      const head = all.slice(0, Math.max(1, Math.min(500, Number(limit) || 50)));
+      const seen = new Set(head.map((x) => x.id));
+      const open = all.filter((x) => !seen.has(x.id) && awaitsApproval(x));
+      return [...head, ...open].map(view);
     },
     // Long-poll: resolves with the request when it is settled (final and no lane work left) or after timeoutMs.
     wait(id, timeoutMs = 30_000) {

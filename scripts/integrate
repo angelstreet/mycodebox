@@ -8,7 +8,7 @@
 #                                                                                        --task T-ID: the Harness v2 task this request belongs to (a Mac / cloud session passes its id; on codebox the lane takes the session's own and refuses an earlier one of the session with nothing waiting, unless the branch is already filed under it or --follow-up says it fixes that task's work)
 #                                                                                        before queueing: a local <branch> with commits origin does not have is refused (push first);
 #                                                                                        --no-push-check (or INTEGRATE_NO_PUSH_CHECK=1) skips it
-#   integrate status [<id>]                                                              one request, or the latest ten
+#   integrate status [<id>]                                                              one request, or the latest ten plus every request still waiting on the owner or a manager
 #   integrate wait <id> [--timeout MIN]                                                  block until the request is final (default 60);
 #                                                                                        an unreachable service is retried until the timeout.
 #                                                                                        The server holds each call until the state changes (long-poll), so ONE
@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=27  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=28  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
