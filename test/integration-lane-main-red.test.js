@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createIntegrationLane, failingFiles, pytestFailures, testFailure, baseTestCmd, baseWholeCmd, steppedCmd, failedStep, testCmd, MAIN_RED_MAX_MS } from '../integration-lane.js';
+import { createIntegrationLane, failingFiles, pytestFailures, testFailure, baseTestCmd, baseWholeCmd, steppedCmd, failedStep, testCmd, MAIN_RED_MAX_MS, sandboxWorks } from '../integration-lane.js';
 import { integrationText } from '../integration-notify.js';
 import { git } from './helpers-git.js';
 import { join } from 'node:path';
@@ -74,10 +74,10 @@ test('main red: returned as main_red, not the branch\'s fault; queued again by i
 
 // a Mac / cloud request has no live session: when its id is lost, taskOf answers another one or none
 for (const external of ['mac-test', 'cloud-test']) {
-  test(`main red: the retry of an outside request (${external}) keeps its task and origin`, async () => {
+  test(`main red: the retry of an outside request (${external}) keeps its task and origin`, { skip: external.startsWith('cloud-') && !sandboxWorks() && 'no sandbox on this host' }, async () => {
     const w = makeWorld({ base: { 'broken': 'main is red\n' } });
     w.branch('feat', { 'new.js': 'x\n' });
-    // a cloud branch runs only after a manager's approval
+    // a cloud branch's tests run sandboxed; it is not held for being cloud
     const lane = mk(w, SHELL, { mainRedPollMs: 3600e3, taskOf: () => 'T-261130-0ther0', managerSessions: () => ['manager'] });
     const r = await go(lane, { branch: 'feat', session: 'manager', external, task: 'T-261130-abc123', ...(external.startsWith('cloud-') ? { approvedBy: 'manager' } : {}) });
     assert.equal(r.outcome, 'main_red', r.reason);

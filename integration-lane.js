@@ -30,7 +30,7 @@ import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from './conflict-resolver.js';
 import { isFrontendFile } from './proof-risk.js';
-import { approverPrompt } from './ai-approver.js';
+import { approverPrompt, splitDiff, exclusionOf, buildApproverDiff } from './ai-approver.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 
@@ -98,16 +98,12 @@ export function defaultDocReads() {
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
 // suggestion 2 (2026-12-03): a request whose only floor reasons are destructive migrations is held for the owner, not returned
 export const DESTRUCTIVE_MIGRATION_REASON = /^migration is destructive: /;
-// A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
-// A cloud branch is one queued with a cloud-* label, or one the cloud session log names (Fable review 2026-11-30, change 4: a cloud
-// branch queued by a local session, or with another label, is still gated; r.cloudLog is the label scripts/cloud-start logged).
+// A request queued for a cloud session (`--mac cloud-<label>`). Its install and tests run sandboxed. It is not an approval by
+// itself (owner 2026-12-05): a cloud branch is one queued with a cloud-* label, or one the cloud session log names (r.cloudLog).
 export const isCloudRequest = (r) => !!r?.cloudLog || (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')));
 const cloudLabel = (r) => (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')) ? r.externalLabel : `cloud-${r?.cloudLog}`);
-// The agent review of a cloud branch (Fable review 2026-11-30, changes 2, 3, 5). A reviewer on another model than the author reads the
-// diff and answers in a fixed form; its verdict is its own field (r.agentReview, bound to the commit) and opens the cloud gate only, never
-// the manager approval, so the infra, lane-control, fingerprint and UI-review floors still return the branch to the manager. It fails
-// closed: a cut diff, a dependency or lock file, any flag, an unreadable answer or no answer sends the branch to the manager.
-// Mode (manager.json cloudReview): off | shadow (default: the review runs and is journalled, the manager still approves) | on.
+// Fail-closed reading of a reviewer's answer (the AI approver, and formerly the cloud-branch reviewer). A cut diff, a dependency
+// or lock file, any flag, an unreadable answer or no answer is not a pass.
 export const CLOUD_REVIEW_DEPS_RE = /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|\.npmrc|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile(?:\.lock)?|setup\.(?:py|cfg)|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|Gemfile(?:\.lock)?)$/;
 export function cloudVerdict(answer, { truncated = false, files = [] } = {}) {
   const text = String(answer?.ok ? answer.text || '' : '');
@@ -660,7 +656,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
   advise = null,
-  // cloudReview(input) -> { ok, text, model? } (server.js: another model than the author); cloudReviewMode() -> 'off' | 'shadow' | 'on'
+  // Accepted and ignored (owner 2026-12-05): a cloud branch is no longer held for a separate reviewer. Callers may still pass them.
   cloudReview = null, cloudReviewMode = () => 'shadow',
   // cloudBranch(repo, branch) -> the label scripts/cloud-start logged for that branch, or null (server.js: cloud-sessions.jsonl)
   cloudBranch = () => null,
@@ -1013,8 +1009,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // A request returned for a manager approval of CI/deploy/infra, lane-control or guard/auth paths, while no manager is available, is
   // read by the chain. The first pass (cloudVerdict: VERDICT pass, no flag, whole diff, no lock file) queues it again approved by
   // `ai-review:<step>`, bound to the commit read. Every step refused or silent: the owner gets it with each reviewer's reason. The
-  // owner's floor never reaches here: a cloud branch, a destructive migration or the fingerprint floor is not an infra hold, and
-  // secrets, other migrations, sudoers and units return the request as an evaluation failure, never as an approval ask.
+  // owner's floor never reaches here: a destructive migration or the fingerprint floor is not this hold, and secrets, other
+  // migrations, sudoers and units return the request as an evaluation failure, never as an approval ask. A cloud branch is not on
+  // that floor (owner 2026-12-05): it is held only when it touches a sensitive or critical path, and then this chain reads it.
   const aiBusy = new Set();   // request ids the chain is reading now
   const aiJobs = new Set();   // their promises
   // Every reviewer failed to run (no answer: a missing CLI, a usage limit, a timeout) and none refused (owner 2026-12-04, via the session's
@@ -1038,7 +1035,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const cutVoid = (r) => r.aiReview?.cut !== false && (r.aiReview?.cap || 0) < APPROVER_DIFF_MAX;
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
     && ((Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
-    && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
+    && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
     && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r) || cutVoid(r))
     && (r.aiReview?.sha !== r.branchSha || cutVoid(r))
     && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
@@ -1046,21 +1043,48 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // A diff over the reviewer budget: no reviewer can pass it (a cut diff fails closed), so the chain is not asked at all and the
   // request is returned with the one action that restores a full read: split the branch into smaller ones.
   const overBudgetReason = (size) => `the diff is ${size} characters, over the ${APPROVER_DIFF_MAX}-character reviewer budget: split the branch into smaller ones, so a reviewer can read the whole diff`;
-  // The chain reads one commit's diff against the target. -> { files, tried, passed, truncated, size, overBudget } | null (diff unreadable now, or the lane stopped)
+  const onlyExcludedReason = (excluded) => `the change is only generated, minified or binary files the reviewer does not read (${excluded.map((e) => e.path).slice(0, 8).join(', ')}): it is not approved from an unread diff`;
+  // The file's size at this commit, for the excluded-file list. null when the path is gone (a deletion): the patch length is used instead.
+  async function blobBytes(r, c, sha, file) {
+    const s = await G(r, c, ['cat-file', '-s', `${sha}:${file}`]);
+    if ((s.code ?? 1) !== 0) return null;
+    const n = Number(String(s.out || '').trim());
+    return Number.isFinite(n) ? n : null;
+  }
+  // The chain reads one commit's diff against the target. Generated, minified, binary and blob files are left out of the text and
+  // named (path + size) so a font blob cannot crowd out the source, and cannot hide that the file changed. A cut, when one is still
+  // needed, is in what remains, source first. A change that is only those files is not sent to a model: it fails closed.
+  // -> { files, tried, passed, truncated, size, overBudget, onlyExcluded, excluded } | null (diff unreadable now, or the lane stopped)
   async function aiRead(r, c, sha, reason) {
     const range = `${c.remote}/${c.target}...${sha}`;
     const names = await G(r, c, ['diff', '--name-only', range]);
     const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
     if ((names.code ?? 0) !== 0) return null;
     const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
-    const diff = String(d.out || '');
+    const raw = String(d.out || '');
+    const diffFailed = (d.code ?? 0) !== 0;
+    let built = { diff: raw, included: files, excluded: [], onlyExcluded: false };
+    if (!diffFailed) {
+      const byPath = new Map(splitDiff(raw).filter((p) => p.path).map((p) => [p.path, p.patch]));
+      const entries = [];
+      for (const file of files) {
+        const patch = byPath.get(file) || '';
+        let size = Buffer.byteLength(patch);
+        if (exclusionOf(file, patch)) { const b = await blobBytes(r, c, sha, file); if (b != null) size = b; }
+        entries.push({ path: file, patch, size });
+      }
+      built = buildApproverDiff(entries);
+    }
+    const { excluded, onlyExcluded } = built;
+    const diff = built.diff;
     const size = diff.length;
-    const overBudget = (d.code ?? 0) === 0 && size > APPROVER_DIFF_MAX;
-    const truncated = (d.code ?? 0) !== 0 || overBudget;
-    if (overBudget) { log(`ai approver ${r.id}: ${overBudgetReason(size)}`); return { files, tried: [], passed: null, truncated, size, overBudget }; }
+    if (onlyExcluded) { log(`ai approver ${r.id}: ${onlyExcludedReason(excluded)}`); return { files, tried: [], passed: null, truncated: false, size, overBudget: false, onlyExcluded: true, excluded }; }
+    const overBudget = !diffFailed && size > APPROVER_DIFF_MAX;
+    const truncated = diffFailed || overBudget;
+    if (overBudget) { log(`ai approver ${r.id}: ${overBudgetReason(size)}`); return { files, tried: [], passed: null, truncated, size, overBudget, onlyExcluded: false, excluded }; }
     let steps = [];
     try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
-    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
+    const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files: built.included, excluded, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
     const tried = [];
     let passed = null;
     for (const s of steps) {
@@ -1068,12 +1092,12 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       let a;
       try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
       if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
-      const v = cloudVerdict(a, { truncated, files });
+      const v = cloudVerdict(a, { truncated, files });   // the full name list: a lock file still fails closed, excluded or not
       tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ran: !!a?.ok, ...(v.summary ? { summary: v.summary } : {}) });
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
     }
-    return { files, tried, passed, truncated, size, overBudget: false };
+    return { files, tried, passed, truncated, size, overBudget: false, onlyExcluded: false, excluded };
   }
   const infraTitle = (r) => `${r.repo}: ${r.branch} needs you: no AI reviewer could run (an infrastructure failure, not a code refusal)`;
   const infraBody = (r) => ` No reviewer read the diff: none could run${r.aiInfra?.tries ? ` in ${r.aiInfra.tries} tries ${Math.round(aiInfraRetryMs / 60e3)} min apart` : ''} (missing CLI, usage limit or no answer, below). Fix the reviewers, or read the diff yourself.`;
@@ -1099,7 +1123,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     aiBusy.add(r.id);
     try {
       const retry = r.aiInfra?.sha === r.branchSha;   // a retry after no reviewer could run: the realert is stopped, no manager is asked
-      if (!retry && !(await managerDown())) return null;   // a manager can answer: its approval, as before
+      // A held infra request still waits for a manager who can answer (that path was written for the manager). A critical path does
+      // not: the manager cannot approve it, so the chain decides whether or not a manager is up (owner 2026-12-05).
+      const criticalHold = (r.criticalPaths || []).length > 0;
+      if (!retry && !criticalHold && !(await managerDown())) return null;
       const stop = await realertStop(r).catch(() => undefined);
       if (stop === undefined || r.state !== 'returned') return null;   // cannot tell now: next round
       if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); return null; }
@@ -1108,8 +1135,22 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       const sha = r.branchSha;
       const read = await aiRead(r, c, sha, r.reason);
       if (!read) return null;   // the diff cannot be read now, or the lane stopped: next round
-      const { files, tried, passed, truncated, size, overBudget } = read;
+      const { files, tried, passed, truncated, size, overBudget, onlyExcluded, excluded } = read;
       if (r.branchSha !== sha || r.state !== 'returned') return null;
+      // Nothing a reviewer can read: generated, minified or binary files only. Fail closed. Not a cut (re-reading will not help).
+      if (onlyExcluded) {
+        const why = onlyExcludedReason(excluded || []);
+        r.aiReview = { sha, pass: false, by: null, steps: [], at: iso(), cut: false, cap: APPROVER_DIFF_MAX, onlyExcluded: true };
+        r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+        const first = !r.ownerEscalated;
+        r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: Math.round((now() - (Date.parse(r.askedAt) || now())) / 60e3), sha };
+        persist(r);
+        try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: the change is only generated or binary files`,
+          body: `${String(r.reason || '').slice(0, 300)}. Commit ${sha.slice(0, 12)}; nothing was read or merged. ${why}. Approve it on the integration dashboard after reading those files, or change the source.`,
+          priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+        if (first) emit(r, { kind: 'owner_needed', final: false, reason: why });
+        return null;
+      }
       // The diff does not fit any reviewer's budget: asking the chain would fail closed four times on a cut diff. Tell the owner
       // once, with the one action that restores a full read (split the branch); the verdict is a refusal at this budget, not void.
       if (overBudget) {
@@ -1620,36 +1661,6 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       body: `Advice on commit ${item.sha.slice(0, 12)} (${String(item.text || '').split('\n')[0].slice(0, 160)}). The approval is still yours to give or refuse.\n${text}`, priority: 'default', url: '/?integration=1' }); } catch (e) { log('manager item failed', e?.message); }
   }
   const diffStat = async (r, c) => { const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]); return tailOf(st.out || st.err || ''); };
-  const reviewMode = () => { let m; try { m = cloudReviewMode(); } catch { m = 'shadow'; } return ['off', 'shadow', 'on'].includes(m) ? m : 'shadow'; };
-  // One review per commit (r.agentReview.sha): a new push is reviewed again. Journalled whatever the mode, so shadow mode measures it.
-  async function agentReview(r, c) {
-    const mode = reviewMode();
-    if (mode === 'off' || !cloudReview || !r.branchSha) return null;
-    if (r.agentReview?.sha === r.branchSha) return { ...r.agentReview, mode };
-    const range = `${c.remote}/${c.target}...${r.branchSha}`;
-    const names = await G(r, c, ['diff', '--name-only', range]);
-    const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
-    const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
-    const diff = String(d.out || '');
-    const truncated = d.code !== 0 || names.code !== 0 || diff.length > ADVICE_DIFF_MAX;
-    let a;
-    try { a = await cloudReview({ repo: r.repo, branch: r.branch, sha: r.branchSha, target: c.target, label: cloudLabel(r), files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated }); } catch (e) { a = { ok: false, error: e?.message }; }
-    const v = cloudVerdict(a, { truncated, files });
-    r.agentReview = { sha: r.branchSha, pass: v.pass, why: v.why, flags: v.flags, summary: v.summary, model: a?.model || null, at: iso() };
-    persist(r);
-    jr({ decision_id: `lane-cloud-review-${r.id}-${String(r.branchSha).slice(0, 12)}`, kind: 'cloud_review', ts: iso(), question: `Cloud branch ${r.branch}: may the lane run and merge it without a manager read?`,
-      chosen: v.pass ? 'pass' : 'return', rationale: v.why, evidence: [`branch ${r.branch}@${String(r.branchSha).slice(0, 12)} -> ${c.target}`, `mode: ${mode}`, `files: ${files.length}`, ...(v.flags.length ? [`flags: ${v.flags.join(', ')}`] : []), ...(v.summary ? [`summary: ${v.summary}`] : [])],
-      actor: { role: 'cloud-reviewer', runtime: null, model: a?.model || null }, confidence: null, rollback: 'none: a verdict changes nothing by itself',
-      session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id, label: cloudLabel(r), shadow: mode !== 'on' });
-    return { ...r.agentReview, mode };
-  }
-  async function cloudAsk(r, c, v = null) {
-    const stat = await diffStat(r, c);
-    const said = v ? `; agent review${v.mode === 'on' ? '' : ` (${v.mode})`}: ${v.pass ? 'pass' : `return: ${v.why}`}` : '';
-    const reason = `needs manager approval: cloud branch (${cloudLabel(r)}); read the diff before the lane runs its code on codebox${said}`;
-    return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true, ...(v ? { agentReview: { pass: v.pass, why: v.why, mode: v.mode } } : {}) },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo}${r.origin === 'external' && r.externalLabel ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
-  }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
     if (!(c.fingerprintGate === true || (c.fingerprintGate !== false && /^virtualpytest$/i.test(String(r.repo || ''))))) return null;
@@ -1683,7 +1694,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const sha12 = String(r.branchSha).slice(0, 12);
     const reason = `needs owner approval: touches critical paths (stream, thumbnails, archive or script runs; ${CRITICAL_PATHS_FILE}): ${touched.join(', ')}`;
     const key = `lane:critical-paths:${r.id}:${sha12}`;
-    const byAi = aiOn() && !isCloudRequest(r) && (await managerDown());   // the chain reads it now (no manager to answer); the owner is told only when every reviewer refuses
+    const byAi = aiOn();   // the chain decides a critical path, cloud branch included, whether or not a manager is up (the manager cannot approve it). The owner is told only when every reviewer refuses or the chain is off.
     if (!byAi && r.criticalTold !== r.branchSha) {
       r.criticalTold = r.branchSha;
       try { ownerItem?.({ key, title: `${r.repo}: ${r.branch} changes critical files: your approval is needed`, priority: 'high', url: '/?integration=1', session: r.session || undefined,
@@ -1707,7 +1718,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
     const reason = `needs manager approval: touches ${what}: ${paths.join(', ')}`;
-    return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons, ...(aiOn() && !isCloudRequest(r) ? { aiApprover: true } : {}) },
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons, ...(aiOn() ? { aiApprover: true } : {}) },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   // suggestion 2: held for the owner's approval on the dashboard (Integration), bound to this commit. Not a manager approval:
@@ -1732,26 +1743,22 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // The merge floor, with the approvable kinds (CI/deploy/infra, lane-control, guard/auth) cleared for an agent's own request
   // (owner 2026-12-04: "agent dont require manager to integrate"): the agent merges, or the conflict goes to the cheap resolver, or
   // the request comes back to the agent that asked for it. The owner's floor is untouched: secrets, migrations, sudoers and systemd
-  // units are not approvable, and a cloud branch (untrusted code the lane runs on this box) keeps the manager's read.
+  // units are not approvable. A cloud branch is cleared the same way when the AI chain is on (owner 2026-12-05): the chain reads it.
+  // With the chain off, a cloud branch that touches those paths still waits for a manager, because there is no chain to decide.
   // `resolveConflicts`: the lane resolves a conflict itself (conventions, union, list files, then the cheap model), so a conflict is
   // not a floor reason: the merge is tried and the request comes back to its session only if the resolution fails.
   // A request that already came back for approval keeps its hold (owner 2026-12-04: the hold a request already has is never dropped
   // by the manager-free path). It is the request's own outcome (it was returned for approval) or a sibling of the same branch that is
   // still waiting: the session asked again with a new commit, and an approval is bound to the commit that was returned.
   const heldForApproval = (r) => (r?.outcome === 'needs_approval' && !!r?.branchSha) || !!heldReturn(r);
-  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || (!isCloudRequest(r) && !heldForApproval(r)), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
+  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy || (!heldForApproval(r) && (!isCloudRequest(r) || aiOn())), migrationApplied: !!r.migrationApplied, optOut: optOutList(), resolveConflicts: resolverOn(r) });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
 
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
   async function evaluate(r, c) {
-    // Cloud branches (owner 2026-11-28, security review): code written on an Anthropic cloud VM or a cloud agent host is
-    // untrusted, and the lane runs its install and tests on codebox with the dev user's files and the tailnet in reach. No run
-    // before a manager has read the diff of this exact commit (an approval is SHA-bound: a new push needs a new one).
-    // An agent pass (mode on, this exact commit) opens this gate only: r.approvedBy stays unset, so every other floor still applies.
-    if (isCloudRequest(r) && !r.approvedBy) {
-      const v = await agentReview(r, c);
-      if (!(v?.pass && v.mode === 'on')) throw askReturn(await cloudAsk(r, c, v));
-    }
+    // A cloud branch is not an approval by itself (owner 2026-12-05). Its install and tests still run sandboxed. It is held
+    // only for a sensitive path, a critical path, or an owner's floor (destructive migration, fingerprint, secrets, other
+    // migrations, sudoers, systemd units), the same as any other request.
     const ev = await step(r, 'evaluate', async () => {
       const e = await floorOf(r, c);
       const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
@@ -1766,7 +1773,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // owner 2026-12-04: an agent's request that touches an approvable path (CI/deploy/infra, lane-control, guard/auth) merges without a
       // manager. It is written down here (the journal, the request record) and the owner is told once, as information: nothing waits on it.
       const touched = (e?.facts?.sensitive || []).filter((s) => APPROVABLE.has(s.why));
-      if (!r.approvedBy && !isCloudRequest(r) && !heldForApproval(r) && touched.length) {
+      if (!r.approvedBy && !heldForApproval(r) && touched.length && (!isCloudRequest(r) || aiOn())) {
         r.selfApproved = { at: iso(), paths: touched.map((s) => s.file), kinds: [...new Set(touched.map((s) => s.why))] };
         persist(r);
       } else if (!r.approvedBy && r.selfApproved) { delete r.selfApproved; persist(r); }   // an earlier read of another tip: no gate, no note
@@ -1795,9 +1802,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // `ai-review:<step>` and bound to the commit read (journal kind ai_approval; the owner is told once when it lands). Every step
   // refusing or silent: the request comes back held for an approval (nothing merged) and the owner gets an item with each reviewer's
   // reason. One read per commit: a re-evaluation after the target moved keeps the pass. Mode off or no chain (a test that injects
-  // none): the agent merges it itself, as before. The owner's floor and cloud branches never get here (they are not selfApproved).
+  // none): the agent merges it itself, as before. A cloud branch that touches these paths is read here too when the chain is on
+  // (owner 2026-12-05). The owner's floor never gets here (it is not selfApproved).
   async function aiGate(r, c) {
-    if (!r.selfApproved || !aiOn() || isCloudRequest(r)) return;
+    if (!r.selfApproved || !aiOn()) return;
     const sha = r.branchSha;
     if (r.aiApproved?.sha === sha && r.approvedSha === sha) return;   // read and passed at this commit
     const paths = r.selfApproved.paths || [];
@@ -1805,11 +1813,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const read = await step(r, 'ai-review', async () => {
       const x = await aiRead(r, c, sha, reason);
       if (!x) return { ok: false, tail: 'the diff could not be read' };
-      return { ok: !!x.passed, tail: x.overBudget ? overBudgetReason(x.size) : reviewLines(x.tried), info: { by: x.passed?.name || null, model: x.passed?.model || null, sha }, x };
+      return { ok: !!x.passed, tail: x.onlyExcluded ? onlyExcludedReason(x.excluded || []) : x.overBudget ? overBudgetReason(x.size) : reviewLines(x.tried), info: { by: x.passed?.name || null, model: x.passed?.model || null, sha }, x };
     });
     if (stopped) throw new Ret('lane stopped');
     if (!read.x) throw new Ret('AI review: the diff could not be read; request it again', read.tail);
     const { files, tried, passed } = read.x;
+    // Nothing a reviewer can read. Fail closed, and do not call it a cut: a larger budget would still have nothing to read.
+    if (read.x.onlyExcluded) {
+      const why = onlyExcludedReason(read.x.excluded || []);
+      r.aiReview = { sha, pass: false, by: null, model: null, steps: [], at: iso(), gate: true, cut: false, cap: APPROVER_DIFF_MAX, onlyExcluded: true };
+      r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+      r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: 0, sha };
+      r.askedAt = iso();
+      persist(r);
+      try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: the change is only generated or binary files`,
+        body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged. ${why}. Approve it on the integration dashboard after reading those files, or change the source.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      throw new Ret(why, '', { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiOnlyExcluded: (read.x.excluded || []).map((e) => e.path) });
+    }
     // The diff does not fit any reviewer's budget: asking the chain would fail closed four times on a cut diff. Come back with
     // the one action that restores a full read (split the branch); the owner may still approve it on the dashboard.
     if (read.x.overBudget) {
@@ -3812,12 +3833,6 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       transition(r, 'returned', { reason, tail, branchSha: tips.branch, ...extra });
       kick(r.repo);   // the head of the queue may have changed
     };
-    if (isCloudRequest(r) && !r.approvedBy) {   // no code of the branch runs: the ask is a diff stat
-      if (reviewMode() === 'on' && cloudReview) return;   // the real run reviews it: an agent pass needs no manager ask
-      const a = await cloudAsk(asked, c);
-      if (await settledStill()) { if (a.item) askItem(a.item); returnNow(a.reason, a.tail, a.extra); }
-      return;
-    }
     const files = await conflictFiles(r, c, tips);
     if (files) {
       const unowned = classify(c, files.filter((f) => !isConvention(f, c.conventions))).other;

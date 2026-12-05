@@ -228,26 +228,19 @@ The cloud cannot reach the lane. The session that started the cloud session (or 
 integrate request claude/fix-foo --repo mycodebox --mac cloud-fix-foo      # or --repo virtualpytest
 ```
 
-The lane first returns it with `needs manager approval: cloud branch (cloud-<label>)` and a manager item: nothing of the
-branch runs on codebox until the manager has read the diff and approved that commit with
-`integrate request claude/fix-foo --repo ... --mac cloud-fix-foo --approved-by manager` from the manager's own session (the same
-flag from any other session is ignored, and the return says so: ask the manager). The ask comes with an Opus summary and
-risk flags of the diff, which only advise (2026-11-28). Then it merges, tests and deploys
-as for any branch, except that its install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
+The lane does not hold it for being a cloud branch (owner 2026-12-05). A change that touches no sensitive path, no
+critical path and no owner's floor merges on its own. A sensitive path (CI/deploy/infra, lane-control, guard/auth) or a
+critical path is read by the AI approver chain; the owner is asked only when no step can pass. With the chain off, a
+cloud branch that touches a sensitive path still waits for a manager. Destructive migrations, the fingerprint floor,
+secrets, other migrations, sudoers and units stay as they are. Install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
 bubblewrap, home dir and `/tmp` hidden (python's user site-packages stay readable, read-only, on `PYTHONPATH`, so `python3 -m pytest` is the host's pytest, not the system 7.2), no network for the tests, `npm ci --ignore-scripts`; no sandbox on the host = not run (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a
 follow-up message to the same cloud session, which pushes the same branch again; then request it again.
 
-**Agent review (2026-11-30, Fable review changes 2 to 5).** Before the manager ask, a reviewer on another model than the author
-(Opus by default, `cloudReviewModel: "fable"` in `manager.json`; cloud tasks run on Sonnet) reads the whole diff and answers
-`VERDICT: pass|return`, `FLAGS:`, `SUMMARY:`. Its verdict is its own field (`agentReview`, bound to the commit; a new push is reviewed
-again), journalled in `merge-decisions.jsonl` (`kind: cloud_review`). It fails closed: a diff over 60 000 characters, a dependency or
-lock file (`package.json`, lock files, `requirements*.txt`, `pyproject.toml` ...), any flag, an unreadable answer or no answer sends the
-branch to the manager. A pass opens the cloud gate only, never `--approved-by`: the infra, lane-control, fingerprint and UI-review floors
-still ask the manager. `manager.json` `cloudReview`: `shadow` (default: reviewed and journalled, the manager still approves every
-branch), `on` (a pass runs and merges without the manager), `off`. A branch that `cloud-start` logged (`cloud-sessions.jsonl`
-`branch`) is a cloud branch whoever queues it and with any label.
+**No separate cloud reviewer (owner 2026-12-05).** The old cloud-branch reviewer (`cloudReview` in `manager.json`) is not a
+gate: a plain cloud branch is not held, and a sensitive or critical change is read by the AI approver chain instead. A branch
+that `cloud-start` logged (`cloud-sessions.jsonl` `branch`) is still a cloud branch whoever queues it, so its tests stay sandboxed.
 
 ## Proof (2026-11-28)
 
