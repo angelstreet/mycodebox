@@ -2661,6 +2661,13 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
   .session-list li .edit.pin{ opacity:1; }
   .session-list .edit{ width:24px; height:32px; }
 }
+/* phones (touch): the row actions take their own line, so the session name keeps the full row width
+   instead of being cut beside six buttons (owner 2026-12-05) */
+@media (hover: none) and (max-width: 720px){
+  .session-list li{ flex-wrap:wrap; }
+  .session-list .acts{ flex:1 0 100%; justify-content:flex-end; margin-top:2px; }
+  .session-list li.editing .acts{ display:none; }
+}
 
 /* phones: priority and name on the left, everything else (state, time, pause) pushed to the right edge */
 @media (max-width: 720px){
