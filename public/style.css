@@ -3241,6 +3241,16 @@ body.reading #diskBanner{ display:none !important; }
 .cell.rd-on .reader .rq.me{ background:#1c3054; }
 .cell.rd-on .reader .rq-flash{ animation:rq-flash 1.6s ease-out; }
 @keyframes rq-flash{ 0%,30%{ box-shadow:0 0 0 2px var(--accent); } 100%{ box-shadow:0 0 0 2px transparent; } }
+/* pinned prompt (reader-pin.js): the first sentence of my prompt, held at the top of the reader while its reply scrolls by; top set from JS */
+.cell .rd-pin{ display:none; }
+.cell.rd-on .rd-pin:not([hidden]){
+  display:block; position:absolute; left:0; right:0; z-index:3; margin:0; border:0; border-bottom:1px solid #2c4a7c; border-radius:0;
+  padding:3px max(14px, calc((100% - var(--reader-measure)) / 2)); background:#1c3054; color:#fff; text-align:left; cursor:pointer;
+  font-family:'JetBrains Mono', monospace; font-size:max(11px, calc(var(--tfa, var(--tf, 12)) * 1px)); line-height:1.34;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 2px 6px rgb(0 0 0 / .35);
+}
+.cell.rd-on .rd-pin::before{ content:'❯ '; color:#949494; }
+.cell.rd-on .reader{ scroll-padding-top:2.2em; }
 /* my-last-request jump: reader only */
 .cell:not(.rd-on) .jump .jme{ display:none; }
 .cell.rd-on .jump .jme{ color:#8fb4ff; }

@@ -30,6 +30,7 @@ import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
+import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
@@ -2733,6 +2734,7 @@ function buildCell(s) {
     <div class="mwhy hidden"></div>
     <div class="apill hidden"></div>
     <div class="reader"></div>
+    <button class="rd-pin" hidden aria-label="Back to the prompt this reply answers"></button>
     <div class="b"></div>
     <div class="docview"></div>
     <div class="jump">
@@ -2859,6 +2861,38 @@ function jumpTo(cell, name, where) {
 }
 // Reader only (owner 2026-11-22): one click puts the owner's latest request at the top of the reader to read on from there; each
 // further click steps to the request before it. A reader showing the last reply only loads the whole conversation first.
+// Reader pinned prompt (reader-pin.js): the first sentence of the owner's prompt the reply on screen answers, pinned at the top of the
+// reader once that prompt has scrolled out of view, as the terminal keeps the `❯ prompt` line in sight. A tap goes back to the prompt.
+function schedulePin(cell) {
+  if (cell._pinRaf) return;
+  cell._pinRaf = requestAnimationFrame(() => { cell._pinRaf = 0; updateReaderPin(cell); });
+}
+function updateReaderPin(cell) {
+  const el = cell.querySelector('.reader'), pin = cell.querySelector('.rd-pin');
+  if (!el || !pin) return;
+  const mine = cell.classList.contains('rd-on') ? [...el.querySelectorAll('.rq.me')] : [];
+  const base = el.getBoundingClientRect().top - el.scrollTop;
+  const boxes = mine.map((q) => { const r = q.getBoundingClientRect(); return { top: r.top - base, bottom: r.bottom - base }; });
+  const i = pinnedIndexOf(boxes, el.scrollTop);
+  const text = i < 0 ? '' : firstSentenceOf(mine[i].textContent);
+  if (!text) { pin.hidden = true; pin._target = null; return; }
+  pin._target = mine[i];
+  if (pin.textContent !== text) pin.textContent = text;
+  pin.style.top = `${el.offsetTop}px`;
+  pin.hidden = false;
+  if (!pin._wired) {
+    pin._wired = true;
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const q = pin._target; if (!q || !q.isConnected) return;
+      const rd = cell.querySelector('.reader');
+      const top = q.getBoundingClientRect().top - rd.getBoundingClientRect().top + rd.scrollTop - 8;
+      rd._busyUntil = Date.now() + 1500;   // no repaint under the jump
+      rd.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      q.classList.remove('rq-flash'); void q.offsetWidth; q.classList.add('rq-flash');
+    });
+  }
+}
 async function jumpToMine(cell, name) {
   const el = cell.querySelector('.reader');
   if (!el || !cell.classList.contains('rd-on')) return;
@@ -3327,6 +3361,7 @@ function paintReader(cell, n, opts = {}) {
     wireAudioChips(el);
     if (copyFocus) el.querySelector('.rd-copy-trigger')?.focus({ preventScroll: true });
     el.scrollTop = top;
+    schedulePin(cell);
     return;
   }
   if (!el._wired) {
@@ -3364,7 +3399,7 @@ function paintReader(cell, n, opts = {}) {
       // A scroll that ends at the bottom (the reader's own jump after a repaint) is no reading position to protect: marking it busy held the
       // next live repaint back 1.2 s (owner 2026-11-29: reader behind the terminal).
       if (e.type !== 'scroll' || el.scrollHeight - el.scrollTop - el.clientHeight >= 24) busy();
-      if (e.type === 'scroll') { flushPending(); if (el.scrollTop < 300 && state.replies.get(n)?.fullPartial) loadOlderConversation(n); }
+      if (e.type === 'scroll') { flushPending(); schedulePin(cell); if (el.scrollTop < 300 && state.replies.get(n)?.fullPartial) loadOlderConversation(n); }
     }, { passive: true });
   }
   const decision = decideReaderPaint({
@@ -3397,6 +3432,7 @@ function paintReader(cell, n, opts = {}) {
   // newest content is at the bottom: jump there after each rebuild (the user
   // is at the bottom when we got here, see decideReaderPaint)
   el.scrollTop = el.scrollHeight;
+  schedulePin(cell);
 }
 function inlineMd(t) {
   return escapeHtml(t)
