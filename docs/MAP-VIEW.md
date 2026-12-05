@@ -9,8 +9,9 @@ would say nothing about the repo the owner is actually working in.
 
 This page explains what it is for, how it is put together, what it shows today, what is still missing and
 what is worth doing next. The code side of it lives in `brain.js`, `public/map-view.js` and two routes in
-`server.js`; the code map of the repository itself is [MAP.md](MAP.md), and the route reference is
-[REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link).
+`server.js`; the code map of the repository itself is [MAP.md](MAP.md), the route reference is
+[REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link), and **the worklog of the
+whole map effort — every step we took and why — is [MAP-HISTORY.md](MAP-HISTORY.md)**.
 
 ## Why it exists
 
