@@ -62,7 +62,16 @@ test('the Shared row editor: tabs, personality + model chain, tools with read-on
     toolsets: [{ id: 'todo', label: 'Todo' }, { id: 'terminal', label: 'Terminal', risky: true }], models: [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], blocked: ['terminal'] };
   assert.match(V.sharedHtml(null), /loading/);
   const p = V.sharedHtml(d);
-  assert.match(p, /data-stab="settings"/); assert.match(p, /data-shared-soul.*>Base<\/textarea>/s); assert.match(p, /data-fb="0" checked/); assert.match(p, /data-fb="1" >/);
+  assert.match(p, /data-stab="settings"/); assert.match(p, /data-shared-soul.*>Base<\/textarea>/s);
+  // the fallback chain: two editable rows, one per model, a model outside the catalog still selectable, the on switches,
+  // the note of the Sonnet slot, and the add button
+  assert.match(p, /data-fb-rows/); assert.match(p, /data-fb-model[^>]*>.*MiniMax-M3.1-Flash.*selected/s);
+  assert.match(p, /data-fb-orig="MiniMax-M3.1-Flash"[^>]*>.*data-fb-on checked/s);
+  assert.match(p, /data-fb-orig="claude-sonnet-5-5"[^>]*data-fb-note="owner".*data-fb-on >/s);
+  assert.match(p, /<option value="claude-sonnet-5-5" selected>claude-sonnet-5-5<\/option>/);
+  assert.match(p, /data-fb-add/);
+  assert.match(V.fallbackRowHtml({ model: 'X-1', enabled: false }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], { num: 2 }), /<span class="bt-fbnum">2<\/span>.*aria-label="Fallback 2 model".*MiniMax M3.*data-fb-on >.*Remove fallback 2/s);
+  assert.match(V.sharedHtml({ ...d, shared: { ...d.shared, models: { ...d.shared.models, fallbacks: [1, 2, 3, 4, 5].map((i) => ({ provider: 'minimax', model: `M-${i}`, enabled: true })) } } }), /data-fb-add disabled/);
   const t = V.sharedHtml(d, { tab: 'tools' });
   assert.match(t, /data-readonly checked/); assert.match(t, /data-stool="todo" checked/); assert.match(t, /blocked<.*data-stool="terminal"  disabled/s);
   const c = V.sharedHtml(d, { tab: 'connectors', sync: [{ id: 'codebox', ok: true }, { id: 'vpt', ok: false, error: 'missing' }] });

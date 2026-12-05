@@ -131,6 +131,21 @@ export function settingsHtml(b, models, soul, chain = null) {
     <button class="bt-danger" data-delete>Delete bot</button>`;
 }
 
+// One fallback row of the shared chain: the model picker, the on switch and a remove button. A model already in the
+// chain but not in the catalog (Sonnet, say) stays selectable, so turning its slot off and on never loses it.
+export function fallbackRowHtml(fb, models, { num = 1 } = {}) {
+  const list = models || [];
+  const opts = [...list, ...(fb?.model && !list.some((m) => m.id === fb.model) ? [{ id: fb.model, label: fb.model }] : [])]
+    .map((m) => `<option value="${esc(m.id)}" ${m.id === fb?.model ? 'selected' : ''}>${esc(m.label || m.id)}</option>`).join('');
+  return `<div class="bt-sw bt-fbrow" data-fb-row data-fb-orig="${esc(fb?.model || '')}"${fb?.note ? ` data-fb-note="${esc(fb.note)}"` : ''}>
+    <span class="bt-fbnum">${num}</span>
+    <select data-fb-model aria-label="Fallback ${num} model">${opts}</select>
+    <span class="bt-sw-r"><label class="bt-fb-on"><input type="checkbox" data-fb-on ${fb?.enabled !== false ? 'checked' : ''}> on</label>
+    <button type="button" class="bt-ico" data-fb-del aria-label="Remove fallback ${num}" title="Remove">×</button></span>
+    ${fb?.note ? `<span class="bt-dim bt-cnote bt-fbnote">${esc(fb.note)}</span>` : ''}</div>`;
+}
+export const fallbackRowsHtml = (fallbacks, models) => (fallbacks || []).map((f, i) => fallbackRowHtml(f, models, { num: i + 1 })).join('');
+
 // ---- the Shared row: one setup every bot uses (GET /api/bots/shared) ----
 export const SHARED_TABS = [['settings', 'Personality'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
 export function syncNote(sync) {
@@ -150,7 +165,8 @@ export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } =
       <button class="bt-btn">Save personality</button></form>
       <form class="bt-settings" data-shared-models>
       <div class="bt-f"><label>Main model</label><select name="main">${opt(sh.models.main.model)}</select></div>
-      <div class="bt-f"><label>Fallbacks, in order</label>${sh.models.fallbacks.map((f, i) => `<label class="bt-sw"><span>${esc(modelLabel(d.models, f.model))} <span class="bt-dim">${esc(f.provider)}</span>${f.note ? `<span class="bt-dim bt-cnote">${esc(f.note)}</span>` : ''}</span><input type="checkbox" data-fb="${i}" ${f.enabled !== false ? 'checked' : ''}></label>`).join('')}</div>
+      <div class="bt-f"><label>Fallbacks, in order (at most 5)</label><div data-fb-rows>${fallbackRowsHtml(sh.models.fallbacks, d.models)}</div>
+      <button type="button" class="bt-ghost" data-fb-add ${sh.models.fallbacks.length >= 5 ? 'disabled' : ''}>+ Add a fallback</button></div>
       <button class="bt-btn">Save models</button></form>
       <p class="bt-note">A bot's own model replaces the main one; the fallbacks are the same for every bot.</p>`;
   } else if (tab === 'tools') {
@@ -342,6 +358,24 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
+    // the shared fallback chain: add a row, remove one, keep the numbers and the 5-row cap right (values are read on Save)
+    if (isShared() && ('fbAdd' in t.dataset || 'fbDel' in t.dataset)) {
+      const box = t.closest('[data-shared-models]'); if (!box) return;
+      const rows = () => [...box.querySelectorAll('[data-fb-row]')];
+      if ('fbAdd' in t.dataset) {
+        if (rows().length >= 5) return toast('at most 5 fallbacks', 2500);
+        const first = (v.models || [])[0] || { id: 'MiniMax-M3' };
+        box.querySelector('[data-fb-rows]').insertAdjacentHTML('beforeend', fallbackRowHtml({ model: first.id, enabled: true }, v.models, { num: rows().length + 1 }));
+      } else t.closest('[data-fb-row]')?.remove();
+      const left = rows();
+      left.forEach((r, i) => {
+        r.querySelector('.bt-fbnum').textContent = i + 1;
+        r.querySelector('[data-fb-model]')?.setAttribute('aria-label', `Fallback ${i + 1} model`);
+        r.querySelector('[data-fb-del]')?.setAttribute('aria-label', `Remove fallback ${i + 1}`);
+      });
+      const add = box.querySelector('[data-fb-add]'); if (add) add.disabled = left.length >= 5;
+      return;
+    }
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
     if ('back' in t.dataset && asCard) return handle.close();
@@ -408,8 +442,16 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       if ('sharedSoul' in f.dataset) return putShared({ soul: f.soul.value });
       if ('sharedModels' in f.dataset) {
         const m = (v.models || []).find((x) => x.id === f.main.value);
-        return putShared({ models: { main: { provider: m?.provider || sh.models.main.provider, model: f.main.value },
-          fallbacks: sh.models.fallbacks.map((fb, i) => ({ ...fb, enabled: !!f.querySelector(`[data-fb="${i}"]`)?.checked })) } });
+        const fallbacks = [...f.querySelectorAll('[data-fb-row]')].map((r) => {
+          const model = r.querySelector('[data-fb-model]')?.value || '';
+          const same = model === r.dataset.fbOrig;
+          const orig = (sh.models.fallbacks || []).find((x) => x.model === r.dataset.fbOrig) || {};
+          const cat = (v.models || []).find((x) => x.id === model);
+          const fb = { provider: cat?.provider || (same ? orig.provider : null) || sh.models.main.provider || 'minimax', model, enabled: !!r.querySelector('[data-fb-on]')?.checked };
+          if (r.dataset.fbNote && same) fb.note = r.dataset.fbNote;   // the note belongs to that model's slot
+          return fb;
+        });
+        return putShared({ models: { main: { provider: m?.provider || sh.models.main.provider, model: f.main.value }, fallbacks } });
       }
       if ('sharedConn' in f.dataset) {
         let list; try { list = JSON.parse(f.json.value); } catch (er) { return toast(`not valid JSON: ${er.message}`, 5000); }
