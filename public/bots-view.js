@@ -214,7 +214,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false };
+    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -248,7 +248,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
     $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
     const thBox = $('[data-threads]');
-    if (!(thBox.contains(document.activeElement) && document.activeElement.matches('input'))) thBox.innerHTML = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
@@ -328,7 +329,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -342,6 +343,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     wrap.innerHTML = `<input class="bt-th-in" maxlength="80" value="${esc(th.title)}" aria-label="Thread name">`;
     const inp = wrap.querySelector('input');
     let done = false;
+    v.renaming = true;
     const finish = async (save) => {
       if (done) return; done = true;
       const title = inp.value.trim();
@@ -352,6 +354,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
           toast('thread renamed', 1500);
         } catch (er) { toast(er.message, 4000); }
       }
+      v.renaming = false;
       paint();
     };
     inp.addEventListener('keydown', (e) => {
