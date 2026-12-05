@@ -135,6 +135,8 @@ test('over-cap: the judge names the class and the code acts on it (owner 2026-12
   const handover = mk({ verdicts: [{ verdict: 'handover', reason: 'too scattered' }] });
   await handover.ex.handle({ key: 'intwait:over-cap', ...cap });
   assert.match(handover.sends[0].text, /handover note/);
+  assert.match(handover.sends[0].text, /~\/handovers\//);
+  assert.match(handover.sends[0].text, /docs\/tasks\/TASK-/);
   assert.match(handover.sends[0].text, /fresh session/);
 });
 

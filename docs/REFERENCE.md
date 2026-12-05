@@ -2248,15 +2248,19 @@ judge calls. The watcher never acts on a session itself. The decision is the rul
 `over-cap` line to the `over-cap` judgement kind (`manager-judgement.js`, Opus by default, one short `claude -p` with the event and
 the session's prompt and last turn as its only context), and `manager-rules-exec.js` acts on the class the judge names: `waste`
 (the session is told to save its state and work in short steps), `guidance` (the judge's own instruction is sent to the session),
-`handover` (the session is told to write its handover note and stop; a fresh session continues), `owner` (nothing is sent to the
+`handover` (the session is told to write its handover note to `~/handovers/<session>-handover.md` and record it in its task doc,
+then stop; a fresh session continues), `owner` (nothing is sent to the
 session; the owner gets one notice with the question the judge wrote, at most one per session per 6 h, plus the digest). The
 owner is asked only for that one class. Settings: manager.json `overCap`: `{ context: 50000, step: 25000, cooldownMin: 90,
 windowH: 24, activeMin: 10, agents: [], mode: "live" }`; the judge is bounded by the rules executor's `rulesJudgePerHour` (12) and
 can be switched off alone with `rulesActRules`. **The agent's last STATUS gates the rule (owner 2026-12-05):** a session that wrote
-`STATUS: done` is finished and a session that wrote `STATUS: waiting: integration <id>` has handed its next step to the lane — the
-lane wakes it with its own message — so neither is judged: no event, no judge call, no wake (`over-cap.js` `skipsByStatus`, the
+`STATUS: done` is finished, one that wrote `STATUS: handoff` has already handed its turn to another session, and one that wrote
+`STATUS: waiting: integration <id>` has handed its next step to the lane — the lane wakes it with its own message — so none is
+judged: no event, no judge call, no wake (`over-cap.js` `skipsByStatus`, the
 status read from the board row: the STATUS word, the text of that line and the lane request it names). A session that waits on
-something else (a lease, the owner's go-ahead) is still judged. Tests: `test/over-cap.test.js`, `test/manager-rules.test.js`,
+something else (a lease, the owner's go-ahead) is still judged. Every skip leaves one line in `<state>/over-cap.jsonl`
+(`{ at, session, status, reason, ctx }`), written once per session per `cooldownMin` and again when the reason changes: a gate
+that quietly stopped skipping would otherwise look exactly like a working one. Tests: `test/over-cap.test.js`, `test/manager-rules.test.js`,
 `test/manager-rules-exec.test.js`.
 
 **The cached share next to the counted volume (`usage/waste.js`, `public/usage-view.js`).** The dashboard counts every token the
