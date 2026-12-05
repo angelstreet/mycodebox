@@ -17,3 +17,11 @@ export function lastStatus(text) {
 export function headlineOf(statusText) {
   return unmark(statusText).split(/\s[·|;]\s*(?=closing[ -]review|bugs?\s*[:=]|unverified|leftovers?\b)|\bclosing[ -]review\s*[:=]|\bbugs?\s*[:=]/i)[0].trim();
 }
+// Short closing (owner 2026-12-05, "make agents write shorter closings"): a reply that is nothing but a done STATUS line answers a follow-up
+// (a harness notice, a check after the done) and owes no new Summary / closing block: the one above it in the reader still stands.
+// The closing guard hook and the done-check summary push both accept it (one rule, one parser).
+export function isBareStatus(text) {
+  const rows = String(text || '').split('\n').filter((l) => l.trim());
+  const st = lastStatus(text);
+  return !!st && st.kind === 'done' && rows.length > 0 && rows.every((l, i) => i === 0 ? /^\W*STATUS:/i.test(l.trim()) : /^\s{2,}\S/.test(l));
+}

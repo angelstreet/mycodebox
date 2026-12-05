@@ -4881,7 +4881,10 @@ needs") and every `cbsession` prompt, all providers (`-H`, `-f`, `-t`).
 ### Owner summary before the STATUS (owner, 2026-11-28)
 
 A closing turn (`done`, `failed`, `blocked`, `needs-manager`, `needs-owner`) carries `Summary:` and 1 to 10 plain lines of at most 160
-characters, before `Verification:` and the STATUS line (AGENTS.md "Summary before the STATUS", the `cbsession` brief). Design and the
+characters, before `Verification:` and the STATUS line (AGENTS.md "Short closing", the `cbsession` brief). Short closing (owner 2026-12-05, "make agents write shorter closings"): nothing
+above the summary but the answer itself, no account of steps, commands, files or test output; a reply that is only a done STATUS line
+(a follow-up after a done: a harness notice, a check) owes no new summary, and neither the closing guard hook nor the done-check asks one
+(`isBareStatus` in public/status-line.js). Design and the
 later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 
 - `public/reader-summary.js` (pure, server and browser): `summaryOf(text)` -> `{ lines, lineCount, tooLong }` for the last `Summary:`

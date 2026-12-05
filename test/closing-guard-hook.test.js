@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closingGap, applies, lastAssistantText, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
@@ -105,4 +105,26 @@ test('install-guard-hooks --all-accounts: a symlinked account settings file is w
   assert.equal(r.status, 0, r.stderr);
   assert.ok(lstatSync(join(home, '.claude-accounts', 'a', 'settings.json')).isSymbolicLink());
   assert.match(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), new RegExp(STOP_MARK));
+});
+
+// Short closing (owner 2026-12-05): a follow-up after a done is the done STATUS line alone; neither check asks it for a new Summary.
+test('a bare done STATUS line owes no Summary; any other text above it still does', async () => {
+  const { isBareStatus } = await import('../public/status-line.js');
+  const bare = 'STATUS: done — reader pin live · bugs: none';
+  assert.equal(isBareStatus(bare), true);
+  assert.equal(isBareStatus(`\n${bare}\n`), true);
+  assert.equal(isBareStatus('STATUS: done — a long line\n  wrapped by the pane'), true);
+  assert.equal(isBareStatus(`Restart seen, all fine.\n${bare}`), false);
+  assert.equal(isBareStatus('STATUS: needs-owner: pick 1 or 2'), false, 'only done: a question to the owner keeps its summary');
+  assert.equal(closingGap(bare), null);
+  assert.equal(summaryGapOf(bare), null);
+  assert.equal(closingGap(`Restart seen.\n${bare}`), SUMMARY_REASON);
+  assert.ok(summaryGapOf(`Restart seen.\n${bare}`));
+});
+
+test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05\).*A follow-up after a done gets the done STATUS line alone/);
+  assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05\)/);
+  assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05\)/);
 });
