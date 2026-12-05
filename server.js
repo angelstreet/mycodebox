@@ -57,7 +57,7 @@
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
 //   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
 //   GET  /api/harness            → the harness documents, read-only: AGENTS.md, the STATUS table and the contract (the Harness entry of the More menu; /api/rules is the old name)
-//   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s)
+//   GET  /api/map                → the repository map: the routines that run, the skills the agent owns and the files between them (brain.js; cached 60 s; drawn in the background when the server starts)
 //   GET  /api/map/file?path=     → one file of the map, read-only (the card's "open" action; repo files only, never .env or certs)
 //   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
@@ -4189,6 +4189,38 @@ async function brainForProject(project) {
   return { ...mergeSessions(entry.data, sessions), ok: true, project: name, refreshing: entry.refreshing, builtAt: entry.at };
 }
 
+// Which projects to draw at boot: the server's own, and the projects the running sessions work in.
+// The whole home folder is NOT drawn: 30+ checkouts would be minutes of CPU on every restart, for maps
+// nobody opens. A project that is opened later is drawn then, as before.
+async function warmMapTargets() {
+  const out = new Map();
+  out.set(OWN_PROJECT, dirname(fileURLToPath(import.meta.url)));
+  for (const st of Object.values((latest || lastPolled)?.status || {})) {
+    const project = projectName(st?.project || st?.repo);
+    if (!project || out.has(project)) continue;
+    const root = await mainCheckoutOf(st.cwd);
+    if (root) out.set(project, root);
+  }
+  return out;
+}
+
+// Draw the maps in the background when the server starts, so the first opening of the Map sheet finds a
+// picture instead of a wait. The build reads every file of a repo (0.7 s for this one, 6 s for a big
+// tree), so it runs in a worker thread and the server answers while it happens.
+//
+// Nothing is written down: the map is still read out of the tree, it is only read earlier.
+async function warmMaps() {
+  if (String(process.env.GHOSTY_MAP_WARM || 'on').toLowerCase() === 'off') return;   // GHOSTY_MAP_WARM=off
+  const targets = await warmMapTargets();
+  for (const [name, root] of targets) {
+    try {
+      const t0 = Date.now();
+      await projectMaps.warm(name, root, { skills: name === OWN_PROJECT });
+      console.log(`[map] ${name} is warm (${Date.now() - t0} ms)`);
+    } catch (e) { console.warn(`[map] ${name} warm failed: ${e.message}`); }
+  }
+}
+
 function json(res, code, obj) {
   const text = JSON.stringify(obj);
   if (text.length < 1024 || !res.req) { res.writeHead(code, { 'content-type': 'application/json' }); res.end(text); return; }
@@ -6039,6 +6071,11 @@ server.listen(PORT, HOST, async () => {
   console.log(`[ghosty] public dir: ${PUBLIC_DIR}`);
   // First poll, then on tick.
   await tick();
+  // The maps are drawn in the background now, so the first opening of the Map sheet finds a picture
+  // instead of a wait. It is not awaited: the server is already serving, and the build runs in a
+  // worker thread. The session list is known (the first poll is done), so the projects the owner is
+  // working in are the ones that get drawn.
+  warmMaps().catch((e) => console.warn('[map] warm failed:', e.message));
   // Resolve any unified move left intermediate by a restart without launching a second agent (move-transaction.js).
   try { const r = await unifiedMoves.recover(); if (r.committed.length || r.rolledBack.length || r.failed.length) console.log('[unified-move] recovered', JSON.stringify(r)); }
   catch (e) { console.error('[unified-move] recover', e.message); }

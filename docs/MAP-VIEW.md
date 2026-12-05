@@ -111,6 +111,16 @@ sheet shows the copy it already has at once — the drawn picture is not drawn a
 fetched in the background once that copy is older than 60 s, the window the server keeps its own copy for.
 The Harness sheet does the same.
 
+**And it is drawn when the server starts.** A restart empties the server's cache, so without this the first
+opening of the Map sheet would wait for the tree to be read (0.7 s for this repository, 6 s for a big one)
+and the page would show *drawing the tree…* until the answer was ready. The server now draws the maps in
+the background at boot (`warmMaps`, `server.js`): the build runs in a worker thread, the server answers
+while it happens, and the first opening finds a picture. The projects it draws are the server's own and
+the ones the running sessions work in — the whole home folder is not drawn, because 30+ checkouts would be
+minutes of CPU on every restart for maps nobody opens. `GHOSTY_MAP_WARM=off` turns the warm-up off.
+
+Nothing is written down: the map is still read out of the tree. It is only read earlier.
+
 ### `public/map-view.js` — the picture
 
 - **The matrix.** One row per area, one column per kind (Harness · Routines · Skills · Scripts · Core · Views ·

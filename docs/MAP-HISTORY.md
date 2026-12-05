@@ -28,6 +28,7 @@ cannot lie about the code.
 | 2026-12-05 | **One map per project** (chips + per-project cache + a worker thread) | a workspace is a repo, so a global map mixes repos that have nothing to do with each other |
 | 2026-12-05 | The dashboard and the server **name a project the same way** | the alias lived in two places and the map 404'd on the second project |
 | 2026-12-05 | The kind chips **hide** the other columns, in the map list and in the graph mockup | a dimmed column is still a column of faint text; "show me only the skills" has to mean only the skills |
+| 2026-12-05 | The server **draws the maps in the background when it starts** | a restart emptied the cache, so the first opening of the Map sheet waited for the tree to be read (0.7 s here, 6 s for a big one) and said *drawing the tree…* |
 
 Every step went through the integration lane (branch → push → `integrate request` → the lane merges),
 was deployed, and was verified on the live box. Nothing was merged by hand.
@@ -225,6 +226,38 @@ shows only its neighbourhood — the unrelated nodes are hidden, not faded out.
 
 Two tests in `test/brain.test.js` hold the rule: one that the other columns are gone (no header, no
 cell, no `dim` class) and one that the rows without that kind are gone with them.
+
+## Step 10 — the server draws the maps when it starts (2026-12-05)
+
+**Branch** `feat/map-warm-on-boot`
+
+*Why don't we prepare server side the map when server restart, instead of having the frontend recompute
+it? Can be done in background.*
+
+The server already cached a map per project, and the page already kept the picture between openings. The
+gap was the **restart**: the cache lives in memory, so a restart emptied it, and the first opening of the
+Map sheet waited for the tree to be read — 0.7 s for this repository, **6.1 s** for the big one — while the
+page said *drawing the tree…* and asked again every 1.5 s.
+
+So the server now draws the maps itself, in the background, when it starts (`warmMaps`, `server.js`):
+
+- It runs **after the first poll**, so the session list is known and the projects the owner is working in
+  are the ones that get drawn.
+- It runs **in the background**: the call is not awaited, and the build itself is in a worker thread, so
+  the server is serving the whole time.
+- It draws the server's own project and the projects the running sessions work in — **not the whole home
+  folder**. There are 30+ checkouts there; drawing them all would be minutes of CPU on every restart, for
+  maps nobody opens. A project opened later is drawn then, as before.
+- `GHOSTY_MAP_WARM=off` turns it off.
+
+Nothing is written down. The map is still read out of the tree; it is only read earlier. The rule of the
+product holds: the dashboard shows, the tree owns the truth.
+
+`project-maps.js` gained `warm(project, root)`: it starts the build if there is no picture and returns
+the promise of it, and it does not build a map that is already fresh. Three tests in
+`test/project-maps.test.js` hold the rule: the warm-up draws the map before any request, a fresh map is
+not drawn twice, and a failed warm-up is told and drawn again once the retry window is over.
+
 
 ## What the map measures today
 
