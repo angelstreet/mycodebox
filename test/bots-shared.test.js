@@ -36,13 +36,13 @@ test('tools: shared list + own switches; write toolsets blocked while read-only;
   const s = shared();
   const v = (b) => Object.fromEntries(S.toolsetView(s, b).map((t) => [t.id, `${t.on ? 'on' : 'off'}/${t.source}`]));
   const base = v(repoBot());
-  assert.equal(base.todo, 'on/shared'); assert.equal(base.web, 'off/shared'); assert.equal(base.terminal, 'off/blocked'); assert.equal(base.file, 'off/blocked');
+  assert.equal(base.todo, 'on/shared'); assert.equal(base.vision, 'on/shared'); assert.equal(base.web, 'off/shared'); assert.equal(base.terminal, 'off/blocked'); assert.equal(base.file, 'off/blocked');
   const own = v(repoBot({ toolsetsOn: ['web', 'terminal'], toolsetsOff: ['memory'] }));
   assert.deepEqual([own.web, own.memory, own.terminal], ['on/own', 'off/own', 'off/blocked']);
   // the owner lifts read-only on the Shared row: the bot's own switch then decides
   assert.equal(S.toolsetView({ ...s, readOnly: false }, repoBot({ toolsetsOn: ['terminal'] })).find((t) => t.id === 'terminal').source, 'own');
   // a record from before Phase S (a full toolsets list) reads as the same switches
-  assert.deepEqual(S.overridesFrom(s, ['todo', 'web']), { on: ['web'], off: ['memory', 'session_search', 'skills'] });
+  assert.deepEqual(S.overridesFrom(s, ['todo', 'web']), { on: ['web'], off: ['memory', 'session_search', 'skills', 'vision'] });
   assert.equal(v(repoBot({ toolsets: ['todo', 'web'] })).memory, 'off/own');
   assert.equal(v(repoBot({ toolsets: ['todo', 'memory', 'session_search', 'skills'] })).memory, 'on/shared');
 });
@@ -55,7 +55,7 @@ test('connectors: shared + own, own id wins, off per bot, {repo}/{clone} need th
   const repo = { id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true };
   const ownDocs = { id: 'housedocs', label: 'Own house docs', kind: 'fs', roots: [{ name: 'house', path: '~/hermes/work/docs' }] };
   assert.deepEqual(rows(repoBot({ connectors: [repo, ownDocs], connectorsOff: ['github'] })), ['github:shared:bot', 'langfuse:shared:disabled', 'repo:own:on', 'housedocs:own:on']);
-  assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
+  assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'vision', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
 });
 
 test('mcp entries: the read-only script, placeholders filled, no shell anywhere', () => {
