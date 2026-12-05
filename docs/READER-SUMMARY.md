@@ -22,7 +22,9 @@ the 390 px render is [images/reader-summary-mockup-phone.png](images/reader-summ
 
 What the reader does not do: it has no separate summary view, and nothing hides the agent's working narration, lane
 notices or verification blocks. The turn's closing block (`Summary:` through the STATUS line) is only framed by a rule
-and an inset panel (`renderReply` → `closingKind`, owner 2026-12-05), so it reads apart from the prose above it.
+and an inset panel (`renderReply` → `closingKind`, owner 2026-12-05), so it reads apart from the prose above it. A turn
+shows one closing block: when a goal / done / status check makes the agent rewrite it, `conversation.js` keeps the last
+draft and cuts the earlier ones (`dropOlderClosing`), because a check prompt is not a new turn.
 
 **Audio bug found on the way.** For a Claude session `text` is the whole loaded conversation (`c.full`, up to 40 000
 characters on the first load, 200 000 after "older conversation"). `tts.js` refuses anything over `MAX_TEXT = 8000`
