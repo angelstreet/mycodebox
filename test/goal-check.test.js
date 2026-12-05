@@ -222,6 +222,18 @@ test('goal reply: a "Goal:" line whose first word is short still restates the go
   assert.equal(goalReplyOf('STATUS: done · goal: achieved · evidence: public/app.js:1', '').restated, false, '"goal: achieved" is not a restatement');
 });
 
+test('a restatement is judged on meaning, not exact words (suggestion 2, 2026-12-05)', () => {
+  // too-ping-pong-duplicated's goal, replayed: the accepted reply at 08:20 named 2 of the words an exact count wanted 3 of.
+  const goal = '@/home/u/up/a.png too many ping pong duplicated summary in int-wordy session explain why';
+  const replied = 'The int-wordy session repeated its summaries because two checks disagreed. Evidence: plain-ask.js:47, int-1a2453c506130e3f5';
+  const r = goalReplyOf(replied, goal);
+  assert.equal(r.restated, true, r.missing.join('; '));
+  assert.equal(r.ok, true);
+  assert.equal(goalReplyOf('The summary alone. Evidence: plain-ask.js:47', goal).restated, false, 'one meaningful word is not a restatement');
+  assert.equal(goalReplyOf('too many things. Evidence: plain-ask.js:47', goal).restated, false, 'generic words every reply can carry do not count');
+  assert.equal(goalReplyOf('The weather is fine. Evidence: plain-ask.js:47', goal).restated, false);
+});
+
 test('a goal that is only an uploaded screenshot is restated by any reply with evidence (2026-11-25)', () => {
   const goal = '@/home/jndoye/.ghosty/uploads/1795591337138-34375f-Screenshot_2026-11-25_at_08.22.10.png';
   const r = goalReplyOf('Key 1 and mute now match key 2 height. Evidence: /tmp/shots/ble-panel-after.png, int-1a2147ed25cab35f7', goal);
