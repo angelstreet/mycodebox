@@ -6,7 +6,7 @@
 //   node scripts/install-guard-hooks.js [--settings ~/.claude/settings.json] [--checkout ~/ghosty-sessions] [--all-accounts] [--dry-run] [--quiet]
 // The hook command runs the LIVE checkout's copy (updated by every deploy) and is a no-op while that copy does not exist yet, so the
 // install is safe before the change is merged. The Mac is not touched (docs/MAC-HOOK.md "Guard hook").
-import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isEntry } from './is-entry.js';
@@ -50,7 +50,9 @@ export function allSettingsFiles(home = homedir()) {
   const dirs = [join(home, '.claude')];
   const acc = join(home, '.claude-accounts');
   try { for (const d of readdirSync(acc)) dirs.push(join(acc, d)); } catch { /* no extra accounts */ }
-  return dirs.map((d) => join(d, 'settings.json')).filter((f, i) => i === 0 || existsSync(f));
+  // an account's settings.json is often a symlink to ~/.claude/settings.json: write the real file, once (a rename onto the link would replace it)
+  const real = (f) => { try { return realpathSync(f); } catch { return f; } };
+  return [...new Set(dirs.map((d) => join(d, 'settings.json')).filter((f, i) => i === 0 || existsSync(f)).map(real))];
 }
 
 if (isEntry(import.meta.url, process.argv[1])) {
@@ -58,7 +60,8 @@ if (isEntry(import.meta.url, process.argv[1])) {
   const files = process.argv.includes('--all-accounts') ? allSettingsFiles() : [arg('--settings', join(homedir(), '.claude', 'settings.json'))];
   const checkout = arg('--checkout', join(homedir(), 'ghosty-sessions'));
   const dry = process.argv.includes('--dry-run'), quiet = process.argv.includes('--quiet');
-  for (const file of files) {
+  for (const given of files) {
+    let file = given; try { file = realpathSync(given); } catch { /* new file */ }
     const cur = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
     const { changed, settings } = withGuards(cur, checkout);
     if (!changed) { if (!quiet) console.log(`install-guard-hooks: ${file} already runs ${MARK} and ${STOP_MARK}`); continue; }

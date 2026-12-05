@@ -90,3 +90,19 @@ test('install-guard-hooks: adds the Stop hook once, keeps other Stop hooks, no-o
   const r = spawnSync('sh', ['-c', stopCommand('/nonexistent-checkout')], { input: '{"last_assistant_message":"x"}', encoding: 'utf8' });
   assert.equal(r.status, 0); assert.equal(r.stdout, '');
 });
+
+test('install-guard-hooks --all-accounts: a symlinked account settings file is written through, the link stays', async (t) => {
+  const { symlinkSync, mkdirSync, lstatSync, readFileSync } = await import('node:fs');
+  const home = makeTmp('closing-guard-home-'); t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, '.claude')); mkdirSync(join(home, '.claude-accounts', 'a'), { recursive: true });
+  writeFileSync(join(home, '.claude', 'settings.json'), '{"model":"x"}');
+  symlinkSync(join(home, '.claude', 'settings.json'), join(home, '.claude-accounts', 'a', 'settings.json'));
+  const { allSettingsFiles } = await import('../scripts/install-guard-hooks.js');
+  assert.deepEqual(allSettingsFiles(home), [join(home, '.claude', 'settings.json')]);
+  const script = join(dirname(HOOK), 'install-guard-hooks.js');
+  // the link given directly is resolved too
+  const r = spawnSync('node', [script, '--settings', join(home, '.claude-accounts', 'a', 'settings.json'), '--checkout', '/c'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(lstatSync(join(home, '.claude-accounts', 'a', 'settings.json')).isSymbolicLink());
+  assert.match(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), new RegExp(STOP_MARK));
+});
