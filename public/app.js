@@ -37,7 +37,7 @@ import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
-import { spokenSummaryOf } from '/reader-summary.js';
+import { spokenSummaryOf, closingKind } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
@@ -3479,6 +3479,12 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   const flushPara = () => { if (para.length) { out.push(para.prompt ? promptHtml() : `<p>${para.join('<br>')}</p>`); if (para.media) out.push(mediaRowHtml(para.media, seen, rel ? session : '')); para = []; } };
   const noteMedia = (l) => { const m = mediaPathsIn(l, { relative: rel }); if (m.length) (para.media ||= []).push(...m); };
   const flushCode = () => { if (code) { out.push(`<pre>${escapeHtml(code.join('\n'))}</pre>`); code = null; } };
+  // The turn's closing block (Summary / Verification / STATUS, docs/READER-SUMMARY.md) is framed and set apart from the prose above
+  // (owner 2026-12-05: the summary / verification / STATUS section needed a readable separator). One frame per turn, from the
+  // `Summary:` line to the STATUS line; a turn cut before its STATUS line closes at the end of the reply.
+  let closing = false;
+  const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
+  const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); out.push(`<hr class="rd-sep"><div class="rd-close">${head}`); closing = true; };
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li];
     const line = raw.replace(/\s+$/, '');
@@ -3516,10 +3522,26 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     if (code) { if (!line.trim()) { code.push(''); continue; } flushCode(); }
     if (!line.trim()) { flushPara(); continue; }
     // "> " lines are the owner's prompts (the conversation view): one highlighted block, like the prompt in the terminal
-    if (/^> ?/.test(line)) { if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } para.raw.push(line.replace(/^> ?/, '')); para.push(inlineMd(line.replace(/^> ?/, ''))); noteMedia(line); continue; }
+    if (/^> ?/.test(line)) { if (closing) closeBlock(); if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } para.raw.push(line.replace(/^> ?/, '')); para.push(inlineMd(line.replace(/^> ?/, ''))); noteMedia(line); continue; }
     if (para.prompt) flushPara();
+    // the closing block's own markers (Summary / Verification / STATUS) get their frame and labels
+    const kind = closingKind(line);
+    if (kind === 'summary') { openBlock('<div class="rd-close-h">Summary</div>'); continue; }
+    if (kind === 'verification') {
+      const rest = line.replace(/^\s*[⏺●•]\s+/, '').replace(/^[*_#\s]*verification[*_]*\s*:?[*_]*\s*/i, '');
+      if (closing) flushPara(); else openBlock();
+      out.push(`<div class="rd-close-h">Verification${rest ? ' — ' + inlineMd(rest) : ''}</div>`);
+      continue;
+    }
+    if (kind === 'status' && closing) {
+      // the STATUS line and its wrapped tail (a narrow pane) close the frame
+      let t = line.replace(/^\s*[⏺●•]\s+/, '').trim(), k = li + 1;
+      while (k < lines.length && /^\s{2,}\S/.test(lines[k]) && !closingKind(lines[k].trim())) { t += ' ' + lines[k].trim(); k++; }
+      flushPara(); flushCode();
+      out.push(`<p class="rd-status">${inlineMd(t)}</p></div>`); closing = false; li = k - 1; continue;
+    }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) { flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
+    if (h) { if (closing) closeBlock(); flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
     // tmux hard-wraps at the pane width (can be ~20 cols): glue wrapped lines back together,
     // but keep list items and table/box rows on their own line
     noteMedia(line);
@@ -3529,6 +3551,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     else { para.push(inlineMd(line.replace(/^(\s*)[-*] /, '$1\u2022 '))); para.boxy = boxy; }
   }
   flushPara(); flushCode();
+  if (closing) out.push('</div>');
   return out.join('');
 }
 
