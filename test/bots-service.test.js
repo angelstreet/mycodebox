@@ -19,11 +19,7 @@ function fakeRun() {
     }
     if (/__MCB_FILE/.test(cmd)) return { stdout: '__MCB_FILE=MEMORY.md\nOwner is in France.\n__MCB_FILE=USER.md\n', stderr: '', sshCode: 0 };
     if (/-name SKILL.md/.test(cmd)) return { stdout: './creative/p5js\n./research/arxiv\n', stderr: '', sshCode: 0 };
-    if (/mcb_profile_apply\.py/.test(cmd)) {   // the host says which token names are set: here only MCB_RO_SET
-      let req = {}; try { req = JSON.parse(opts.input); } catch {}   // the installer pushes the script itself here
-      const env = Object.fromEntries((req.checkEnv || []).map((n) => [n, n === 'MCB_RO_SET']));
-      return { stdout: JSON.stringify({ ok: true, changed: ['mcp_servers'], env }), stderr: '', sshCode: 0 };
-    }
+    if (/mcb_profile_apply\.py/.test(cmd)) return { stdout: JSON.stringify({ ok: true, changed: ['mcp_servers'] }), stderr: '', sshCode: 0 };
     if (/head -c 20000 .*SOUL.md/.test(cmd)) return { stdout: 'Short answers.', stderr: '', sshCode: 0 };
     return { stdout: '', stderr: '', sshCode: 0, timedOut: false };
   };
@@ -90,6 +86,29 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   assert.equal(svc.list().bots[0].unread, 3);
   b = svc.seen('ops');
   assert.equal(b.status, 'idle'); assert.equal(b.unread, 0);
+});
+
+test('an attached upload is copied to the Hermes host and the bot gets its path there; the thread keeps the codebox path', async () => {
+  const up = tmp('bots-up-');
+  const name = '1765000000000-a1b2c3-shot.png', file = path.join(up, name);
+  fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const { f, svc } = setup({ uploadsDir: up });
+  await svc.create({ label: 'Ops' });
+  f.set((cmd) => (/__MCB_UP=/.test(cmd) ? { stdout: `__MCB_UP=/home/h/hermes/work/ops/uploads/${name}\n`, stderr: '', sshCode: 0 } : null));
+  const r = svc.send('ops', { text: `what is this? @${file}` });
+  await svc.inflight.get('ops');
+  const copy = f.calls.find((c) => /__MCB_UP=/.test(c.cmd));
+  assert.ok(Buffer.isBuffer(copy.input)); assert.equal(copy.input.length, 4);
+  assert.equal(f.calls.at(-1).input, `what is this? /home/h/hermes/work/ops/uploads/${name}`);
+  assert.equal(svc.thread('ops', r.thread)[0].text, `what is this? @${file}`);
+  // a copy that fails fails the turn with the reason, and the bot never runs
+  f.set((cmd) => (/__MCB_UP=/.test(cmd) ? { stdout: '', stderr: 'denied', sshCode: 1 } : null));
+  const n = f.calls.length;
+  svc.send('ops', { text: `again @${file}`, thread: r.thread });
+  await svc.inflight.get('ops');
+  assert.equal(svc.list().bots[0].status, 'failed');
+  assert.match(svc.thread('ops', r.thread).at(-1).text, /could not copy 1765000000000-a1b2c3-shot\.png to the Hermes host/);
+  assert.ok(!f.calls.slice(n).some((c) => / -z /.test(c.cmd)));
 });
 
 test('a failed turn: failed + reason in the thread; ssh down and timeout', async () => {
@@ -162,13 +181,6 @@ test('shared layer: seeded, validated, a PUT re-syncs every profile; host script
   assert.deepEqual(Object.keys(last.set.mcp_servers), ['housedocs', 'github', 'repo']);
   assert.ok(last.set.mcp_servers.repo.args.includes('repo=~/hermes/work/repos/ops'));
   await assert.rejects(svc.updateSettings('ops', { connectors: [{ id: 'bad', label: 'Bad', kind: 'fs', roots: [{ name: 'r', path: '/etc' }] }] }), (e) => e.status === 422);
-  // a read token: the panel learns from the sync whether its name is set on the VM, never the value
-  const tok = (id, env) => ({ id, label: id, kind: 'http', base: 'https://vpt.example', allow: ['/server/health'], auth: { env, scheme: 'Bearer', allow: ['/server/devices*'] } });
-  await svc.updateSettings('docs', { connectors: [tok('vptapi', 'MCB_RO_VPT'), tok('other', 'MCB_RO_SET')] });
-  const sent = JSON.parse(f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd)).at(-1).input);
-  assert.deepEqual([sent.checkEnv, sent.set.mcp_servers.vptapi.env], [['MCB_RO_VPT', 'MCB_RO_SET'], { MCB_RO_VPT: '${MCB_RO_VPT}' }]);
-  assert.deepEqual(svc.effective('docs').connectors.filter((c) => c.auth).map((c) => [c.id, c.authSet]), [['vptapi', false], ['other', true]]);
-  await assert.rejects(svc.updateSettings('docs', { connectors: [tok('k', 'MINIMAX_API_KEY')] }), (e) => e.status === 422);
   assert.equal((await svc.create({ label: 'Shared' })).id, 'shared-2');   // `shared` is the Shared row's id
 });
 

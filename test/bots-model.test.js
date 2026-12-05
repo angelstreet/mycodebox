@@ -159,3 +159,17 @@ test('Phase S commands: connectors join -t as mcp-<id>, ids validated; reserved 
   assert.throws(() => M.installCommand('../evil.py'), /script/);
   assert.ok(M.MODELS.some((m) => m.id === 'MiniMax-M3.1-Flash'));
 });
+
+test('attachments: only `@<uploads dir>/<upload name>` tokens are copied; the upload command is quoted and validated', () => {
+  const dir = '/home/u/.ghosty/uploads';
+  const a = `${dir}/1765000000000-a1b2c3-shot.png`, b = `${dir}/1765000000001-0f0f0f.md`;
+  const got = M.attachedUploads(`look @${a} and @${b} @${a} @/etc/passwd @${dir}/../x.png @${dir}/sub/1765000000000-a1b2c3.png mail@${a}`, dir);
+  assert.deepEqual(got.map((u) => [u.token, u.name]), [[`@${a}`, '1765000000000-a1b2c3-shot.png'], [`@${b}`, '1765000000001-0f0f0f.md']]);
+  assert.deepEqual(M.attachedUploads(`@${a}`, ''), []);
+  const cmd = M.uploadCommand('ops', '1765000000000-a1b2c3-shot.png');
+  assert.equal(cmd, `D="$HOME"/'hermes/work'/'ops'/uploads && mkdir -p "$D" && cat > "$D"/'1765000000000-a1b2c3-shot.png' && cd "$D" && echo "__MCB_UP=$PWD/"'1765000000000-a1b2c3-shot.png'`);
+  assert.throws(() => M.uploadCommand('ops', "x';rm -rf ~'.png"), /upload name/);
+  assert.throws(() => M.uploadCommand('../x', '1765000000000-a1b2c3.png'), /bot id/);
+  assert.equal(M.uploadedPath('noise\n__MCB_UP=/home/h/hermes/work/ops/uploads/x.png\n'), '/home/h/hermes/work/ops/uploads/x.png');
+  assert.equal(M.uploadedPath(''), null);
+});

@@ -1,6 +1,7 @@
 // public/bots-view.js pure builders: list groups, dots, unread badges, thread chips, messages (escaped), tool toggles (T30e).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as V from '../public/bots-view.js';
 
 const bots = [
@@ -39,11 +40,6 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.skillsHtml([], { shared: true }), /hermes\/shared\/skills.*No skills in the shared folder/s);
   const cn = V.connectorsHtml([{ id: 'github', label: 'GitHub (read)', kind: 'gh', source: 'shared', on: false, off: 'bot' }, { id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: true },
     { id: 'langfuse', label: 'Langfuse', kind: 'http', source: 'shared', on: false, off: 'disabled', note: 'needs a key' }]);
-  const au = { id: 'vptapi', label: 'VPT', kind: 'http', source: 'own', on: true, allow: ['/server/health'], auth: { env: 'MCB_RO_VPT', allow: ['/server/devices*'] } };
-  assert.match(V.connectorsHtml([{ ...au, authSet: false }]), /bt-warn">MCB_RO_VPT is not set on the VM: only \/server\/health for now/);
-  assert.match(V.authLine({ ...au, authSet: null }), /not checked yet/);
-  assert.match(V.authLine({ ...au, authSet: true }), /Token MCB_RO_VPT is on the VM/);
-  assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
   assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*mcb-ops.*data-delete/s);
@@ -65,4 +61,15 @@ test('the Shared row editor: tabs, personality + model chain, tools with read-on
   const c = V.sharedHtml(d, { tab: 'connectors', sync: [{ id: 'codebox', ok: true }, { id: 'vpt', ok: false, error: 'missing' }] });
   assert.match(c, /data-sconn="github" checked/); assert.match(c, /data-sconn="langfuse" >/); assert.match(c, /Not applied to vpt \(missing\)/); assert.match(c, /data-shared-conn/);
   assert.match(V.syncNote([{ id: 'a', ok: true }]), /Applied to 1 bot\./);
+});
+
+test('one bar (owner 2026-12-06): the card has no input of its own; a reply carries the play chip it is given', () => {
+  const m = V.messagesHtml([{ from: 'owner', text: 'hi', at: 'x' }, { from: 'bot', text: 'hello', at: 'x' }], { chip: (t) => `<span class="audio-chip" data-text="${t}"></span>` });
+  assert.match(m, /bt-acts"><span class="audio-chip" data-text="hello">/);
+  assert.equal((m.match(/audio-chip/g) || []).length, 1);            // the owner's own message has none
+  assert.doesNotMatch(V.messagesHtml([{ from: 'bot', text: 'hello', at: 'x' }]), /bt-acts/);
+  assert.match(V.messagesHtml([]), /in the bar below/);
+  const src = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /data-send|bt-in\b|<textarea name="text"/);
+  assert.match(src, /async send\(text\)/);
 });

@@ -9,6 +9,7 @@ import { wireImageViewer, closeImageViewer } from '/image-viewer.js';
 import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { mountBots, totalUnread } from '/bots-view.js';
+import { dockBot, botBar, botReadsFiles, botSpeech } from '/dock-target.js';
 import { sidePlan } from '/side-plan.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
@@ -264,14 +265,22 @@ function onBots(bots) {
   state.botProjects = listBots().map((b) => b.project).filter(Boolean);
   setBotsBadge(totalUnread(state.bots));
   if (changed && els.sessionList) layoutSide();
+  if (changed && botsView) syncDock();   // the bar's bot target: its name, and Send greyed while it answers
 }
+// The message bar's bot (TASK-280, owner 2026-12-06: one bar for bots and sessions): the bot of the open card, else none
+// and the bar targets the session as before.
+const barBot = () => (botsView ? dockBot({ cardBot: botsView.selected(), bots: state.bots, multi: dock.multi }) : null);
+const botReplyChip = (text) => { const s = botSpeech(text); return audioChipHtml(s ? { text: s, label: 'Read the reply aloud' } : { label: 'Nothing to read aloud', off: 'This reply is too long to read aloud' }); };
 function openBotCard(bot = null, { panel = false } = {}) {
   closeSide();
-  if (botsView) { if (bot) botsView.select(bot, { panel }); return; }
+  if (bot && bot !== 'shared' && dock.multi) { dock.multi = false; dock.mtKey = ''; }   // picking a bot makes the bar target it: multi-send is sessions only
+  if (botsView) { if (bot) botsView.select(bot, { panel }); syncDock(); return; }
   if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
-  botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; syncBotRows(); }, onUnread: setBotsBadge, onBots, onSelect: syncBotRows,
-    initialBot: bot, asCard: true, parent: els.main, panel });
+  botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; syncBotRows(); syncDock(); }, onUnread: setBotsBadge, onBots,
+    onSelect: () => { syncBotRows(); syncDock(); }, initialBot: bot, asCard: true, parent: els.main, panel,
+    focusInput: () => els.sendInput.focus(), chip: botReplyChip, wireChips: wireAudioChips });
   syncBotRows();
+  syncDock();
 }
 function closeBotCard() { botsView?.close(); }
 function syncBotRows() {
@@ -2442,6 +2451,7 @@ function renderTabStrip() {
     // grid: select + bring the card on screen; elsewhere: open the card
     tab.onclick = () => {
       if (state.mode !== 'grid') return openCard(s.name);
+      closeBotCard();
       focusSession(s.name);
       els.gridPane.querySelector(`[data-session="${cssEscape(s.name)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
@@ -5650,6 +5660,7 @@ function agentDotHtml(n) { return `<i class="adot ${agentOf(n)}"></i>`; }
 
 // ----- targets -----
 function dockTargets() {
+  if (barBot()) return [];   // a bot is not a tmux session: no keys, no session send (send() takes the bot route)
   if (dock.multi) return state.sessions.map((s) => s.name).filter((n) => dock.sel.has(n));
   return state.active ? [state.active] : [];
 }
@@ -5776,6 +5787,14 @@ function restoreSendInput(text) {
 
 async function send() {
   const keys = els.sendInput.value;
+  if (barBot()) {
+    if (!keys.trim()) return;
+    clearSendInput(keys);
+    dock.recalled = null;
+    const ok = await sendToBot(keys);
+    if (!ok && !els.sendInput.value) restoreSendInput(keys);
+    return;
+  }
   const targets = dockTargets();
   // Empty input on the focused card: treat the send button as 'press Enter' in the
   // terminal — same as the owner pressing the on-screen ⏎ key. Lets the owner submit
@@ -5792,6 +5811,30 @@ async function send() {
   if (!ok && !els.sendInput.value) restoreSendInput(keys);
 }
 
+// The bar's text to the bot of the open card: its thread on screen, through POST /api/bots/<id>/send (bots-view.js send()).
+async function sendToBot(text, isRetry) {
+  text = sanitizeForAgent(text);
+  if (!text.trim() || !botsView) return false;
+  clearTimeout(dock.hideTimer);
+  const p = dock.pending = { text, targets: [], bot: true, at: Date.now(), snap: {}, phase: 'sending', done: new Set(), failed: [] };
+  renderDockStatus();
+  try {
+    await botsView.send(text);
+    if (dock.pending !== p) return true;
+    p.phase = 'delivered';                               // the bot's thread holds it: the reply comes in the card
+    if (!isRetry) pushHist(text);
+    renderDockStatus();
+    dock.hideTimer = setTimeout(() => { if (dock.pending === p) { dock.pending = null; renderDockStatus(); } }, 2800);
+    return true;
+  } catch (err) {
+    if (dock.pending !== p) return false;
+    p.phase = 'error'; p.err = err.message;
+    renderDockStatus();
+    topToast(`not sent: ${err.message}`, 8000, 'error');
+    return false;
+  }
+}
+
 async function sendKey(name, key) {
   if (!name) return;
   try {
@@ -5805,7 +5848,7 @@ async function sendKey(name, key) {
 // ----- delivered tick -----
 function checkDelivery() {
   const p = dock.pending;
-  if (!p || p.phase === 'sending' || p.phase === 'error') return;
+  if (!p || p.bot || p.phase === 'sending' || p.phase === 'error') return;
   for (const n of p.targets) {
     if (p.failed.includes(n) || p.done.has(n)) continue;
     const st = state.status[n] || {};
@@ -5854,7 +5897,8 @@ function placeDockStatus(el) {
 }
 dk.stat.onclick = () => {
   const p = dock.pending;
-  if (p && p.phase === 'error') dispatch(p.text, p.failed.length ? p.failed : p.targets, true);
+  if (p && p.phase === 'error' && p.bot) sendToBot(p.text, true);
+  else if (p && p.phase === 'error') dispatch(p.text, p.failed.length ? p.failed : p.targets, true);
 };
 setInterval(checkDelivery, 400);
 
@@ -5863,6 +5907,29 @@ function syncDock() {
   const n = state.active;
   for (const s of Array.from(dock.sel)) if (!state.status[s]) dock.sel.delete(s);
   const tg = dockTargets();
+  const bb = barBot(), bf = bb ? botBar(bb) : null;
+  // a bot target greys what it cannot take (owner 2026-12-06: greyed, no extra text): the terminal keys, multi-send, a file without its tools, Send while it answers
+  els.attachBtn.disabled = !!bf && !bf.attach;
+  els.micBtn.disabled = !!bf && !bf.voice;
+  dk.multiBtn.disabled = !!bf;
+  for (const k of els.keys.querySelectorAll('button')) k.disabled = !!bf;
+  dk.tdot.innerHTML = bf ? icon('bot', 14) : '';
+  dk.tchip.classList.toggle('bot', !!bf);
+  if (bf) {
+    els.micBtn.classList.remove('hidden');
+    els.attachBtn.classList.remove('hidden');
+    els.sendInput.disabled = false;
+    els.sendBtn.disabled = !bf.send;
+    dk.multiBtn.classList.remove('on');
+    dk.mt.classList.add('hidden');
+    dk.tdot.className = 'adot tbot';
+    dk.tname.textContent = bf.name;
+    els.sendInput.placeholder = isPhone() ? 'type text' : `→ ${bf.name}`;
+    els.dock.classList.remove('target-waiting', 'target-cloud');
+    syncDockModel('');
+    renderPrompts();
+    return;
+  }
   const noMedia = allTextOnly(tg.map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model (OpenCode glm-5.3, nemotron-3.5-lightning) reads no picture: hide voice and attach
   els.micBtn.classList.toggle('hidden', noMedia);
   els.attachBtn.classList.toggle('hidden', noMedia);
@@ -5973,6 +6040,7 @@ function renderPrompts() {
     if (b.dataset.add) { addPromptFromInput(); return; }
     if (longFired) { longFired = false; return; }
     const text = dock.prompts[Number(b.dataset.i)];
+    if (barBot()) { if (navigator.vibrate) navigator.vibrate(8); sendToBot(text); return; }
     const targets = dockTargets();
     if (!targets.length) { toast(dock.multi ? 'pick at least one target' : 'no session'); return; }
     if (navigator.vibrate) navigator.vibrate(8);
@@ -6051,12 +6119,13 @@ function onDockKey(e) {
   // Empty input: Enter / Escape go straight to the session as keys (confirm a
   // prompt, interrupt the agent). Escape is always passed through.
   const empty = els.sendInput.value.trim() === '';
+  if (barBot() && empty && (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return; }   // no keys for a bot
   if (e.key === 'Escape') { e.preventDefault(); for (const t of dockTargets()) sendKey(t, 'Escape'); toast('esc →', 700); return; }
   if (e.key === 'Enter' && !e.shiftKey && empty) { e.preventDefault(); for (const t of dockTargets()) sendKey(t, 'Enter'); toast('⏎ →', 700); return; }
   if (e.key === 'Enter' && !e.shiftKey && !COARSE) { e.preventDefault(); send(); return; }
   // Empty input: the arrow keys also go straight to the session (menus, pickers). Alt + Up / Down browses the sent history instead.
   const arrow = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' }[e.key];
-  if (arrow && empty && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+  if (arrow && empty && !barBot() && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     for (const t of dockTargets()) sendKey(t, arrow);
     toast(`${{ Up: '\u2191', Down: '\u2193', Left: '\u2190', Right: '\u2192' }[arrow]} \u2192`, 500);
@@ -6116,14 +6185,21 @@ function openPicker() {
       const rest = found.filter((s) => !state.layout.pins.includes(s.name));
       const head = (t, list) => (pins.length && list.length ? `<div class="pick-grp">${t}</div>` : '');
       const row = (s) => {
-        const n = s.name, on = dock.multi ? dock.sel.has(n) : n === state.active;
+        const n = s.name, on = dock.multi ? dock.sel.has(n) : n === state.active && !barBot();
         const rb = repoBranch(n);
         return `<button class="prow-s${on ? ' on' : ''}" data-n="${escapeHtml(n)}">${agentDotHtml(n)}
           <span class="pn"><b>${escapeHtml(displayName(n))}</b>${rb ? `<small>${escapeHtml(rb)}</small>` : ''}</span>
           <span class="state ${listStateOf(n)}"><i class="dot ${listStateOf(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
           ${dock.multi ? `<span class="chk">${on ? '✓' : ''}</span>` : ''}</button>`;
       };
-      api.body.innerHTML = head('Pinned', pins) + pins.map(row).join('') + head('Other', rest) + rest.map(row).join('')
+      // the bots (TASK-280, one bar): a bot row makes the bar target that bot (its card opens); not in multi-send
+      const bb = barBot(), needle = q.trim().toLowerCase();
+      const bots = dock.multi ? [] : listBots().filter((b) => !needle || b.label.toLowerCase().includes(needle) || (b.project || '').toLowerCase().includes(needle));
+      const botRow = (b) => `<button class="prow-s prow-b${bb?.id === b.id ? ' on' : ''}" data-bot="${escapeHtml(b.id)}"><span class="tbot">${icon('bot', 14)}</span>
+          <span class="pn"><b>${escapeHtml(b.label)}</b>${b.project ? `<small>${escapeHtml(b.project)}</small>` : ''}</span>
+          <span class="state ${b.status === 'working' ? 'working' : 'idle'}"><i class="dot ${b.status === 'working' ? 'working' : 'idle'}"></i>${escapeHtml(b.status || 'idle')}</span></button>`;
+      api.body.innerHTML = (head('Pinned', pins) + pins.map(row).join('') + head('Other', rest) + rest.map(row).join('')
+        + (bots.length ? `<div class="pick-grp">Bots</div>${bots.map(botRow).join('')}` : ''))
         || `<div class="sheet-empty">${q ? 'no sessions match.' : 'no sessions'}</div>`;
     };
     searchEl.addEventListener('input', () => { q = searchEl.value; draw(); });
@@ -6131,9 +6207,10 @@ function openPicker() {
     api.body.onclick = (e) => {
       const b = e.target.closest('.prow-s');
       if (!b) return;
+      if (b.dataset.bot) { openBotCard(b.dataset.bot); api.close(); return; }
       const n = b.dataset.n;
       if (dock.multi) { dock.sel.has(n) ? dock.sel.delete(n) : dock.sel.add(n); draw(); syncDock(); }
-      else { focusSession(n); api.close(); }
+      else { closeBotCard(); focusSession(n); api.close(); }
     };
     if (dock.multi) {
       api.foot.classList.remove('hidden');
@@ -7131,7 +7208,7 @@ els.sendInput.oninput = (e) => {
 // ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
-const dockRefusesMedia = () => allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model reads no picture
+const dockRefusesMedia = () => { const bb = barBot(); return bb ? !botReadsFiles(bb) : allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model])); };   // a text-only model reads no picture; a bot needs its Vision / Files tools
 async function attachImages(files) {
   if (dockRefusesMedia()) return;
   // Re-entrancy guard: the file input is separate from the attach button, so a second pick
@@ -7151,7 +7228,7 @@ async function attachImages(files) {
     const cur = els.sendInput.value;
     els.sendInput.value = (cur && !/\s$/.test(cur) ? `${cur} ` : cur) + paths.join(' ') + ' ';
     autoGrow(); els.sendInput.focus();
-    const note = cloudPictureNote(dock.multi ? '' : state.active, paths);
+    const note = cloudPictureNote(dock.multi || barBot() ? '' : state.active, paths);
     if (note) topToast(note, 7000, 'info');
   } catch (err) {
     console.error('[attach] upload failed:', err);   // keep the browser console useful for diagnosing "second time fails"
@@ -7191,6 +7268,7 @@ document.addEventListener('keydown', (e) => {
   if (COARSE) return;
   if (state.mode !== 'card' || !state.active) return;
   if (sheetEl) return;
+  if (barBot() && (e.key === 'Enter' || e.key.startsWith('Arrow'))) return;   // the bot card covers the session: no keys reach it
   const ap = document.getElementById('askPopup');
   if (ap && !ap.classList.contains('hidden')) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
