@@ -1,6 +1,6 @@
 # TASK-261208 — Hermes attachments read
 
-Status: done 2026-12-06. Follow-up to TASK-261206 (an image an attached file reads through `vision`).
+Status: built 2026-12-06, integration `int-1a248a17b415dfe77`. Follow-up to TASK-261206 (an image an attached file reads through `vision`).
 
 ## Goal
 
