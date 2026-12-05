@@ -75,14 +75,18 @@ test('the dashboard tile and its rows show what is not delivered', () => {
   assert.equal(alone.meta, '1 not delivered');
   assert.equal(suggestionsModel([{ session: 's', n: 1, text: 't' }], { undelivered }).meta, '1 not delivered');
   assert.notEqual(suggestionsModel([], { undelivered }).key, suggestionsModel([], {}).key);
-  assert.match(undeliveredRowsHtml(undelivered), /add &lt;a&gt; test.*Not delivered/);
+  const html = undeliveredRowsHtml(undelivered);
+  assert.match(html, /<b>1\.<\/b> add &lt;a&gt; test/);   // the suggestion on its own line, number first
+  assert.match(html, /title="Approved by unknown · not delivered yet[^"]*If you do nothing: it stays approved/);
+  assert.doesNotMatch(html, /class="undtag"|class="undnote">Not delivered/);   // both facts stay in the hover text only
   assert.equal(suggestionsModel([], {}).idle, true);
 });
 
-test('a row says who approved it; and takes the owner\'s yes / no', () => {
+test('a row says who approved it in its hover text; and takes the owner\'s yes / no', () => {
   const row = (by) => undeliveredRowsHtml([{ session: MAC, n: 2, text: 't', by }]);
-  assert.match(row('opus'), /Approved by Opus.*data-a="yes".*data-a="no"/);
-  assert.match(row('manager'), /Approved by the manager.*data-a="no"/);
+  assert.match(row('opus'), /title="Approved by Opus[^"]*".*data-a="yes".*data-a="no"/);
+  assert.match(row('manager'), /title="Approved by the manager[^"]*".*data-a="no"/);
+  assert.doesNotMatch(row('opus'), /class="undtag"/);
 });
 
 test('the owner review: yes makes the approval theirs, no drops it; an owner or delivered one cannot be reviewed', () => {

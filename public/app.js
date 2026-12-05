@@ -1853,7 +1853,7 @@ function showParked(anchor) {
   const project = tileProject('sg');
   const m = suggestionsModel(namedItems(state.parked), { undelivered: namedItems(state.undelivered), project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
-    ? (m.shown.length ? parkedNoteHtml(m.shown, { approvedBelow: m.lost.length > 0 }) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;

@@ -2826,7 +2826,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qrec{ color:var(--working); padding-left:14px; }
 .qpop .qreplied{ color:var(--ink); border-left:2px solid var(--working); margin:4px 0 2px 14px; padding-left:8px; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
-.qpop .undtag{ color:var(--ink-2); border:1px solid var(--line-2); border-radius:6px; padding:0 5px; font-size:11px; font-weight:600; white-space:nowrap; }
+.qpop .undname{ margin-bottom:1px; }
+.qpop .undsugg{ margin-bottom:2px; }
 .qpop .prknote{ color:var(--ink-2); padding:6px 14px; font-size:11px; }
 .qpop .undnote{ color:var(--ink-2); padding-left:14px; font-size:11px; }
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
