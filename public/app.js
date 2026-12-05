@@ -291,7 +291,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
+  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="mdl"></span><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
@@ -324,6 +324,9 @@ function paintBotRow(li, b) {
   li.querySelector('.dot').className = `dot ${st === 'working' ? 'working' : st === 'failed' ? 'waiting' : st === 'done' ? 'done' : 'idle'}`;
   li.querySelector('.name').textContent = b.label;
   li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
+  // the primary model rides the row: the token chip counts its turns, so the model it counts is visible, not only in the tooltip
+  const mdl = li.querySelector('.mdl');
+  if (mdl.textContent !== (b.model || '')) { mdl.textContent = b.model || ''; mdl.title = b.model || ''; }
   paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');

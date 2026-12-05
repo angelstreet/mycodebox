@@ -3831,6 +3831,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
    indented under it like threads, the bot icon of the header is a filter, the bot opens as a card over the board */
 .side-bots.on{ border:1px solid var(--hermes, #c08cf0); background:rgba(192,140,240,.12); border-radius:8px; }
 .session-list li.bot-row{ gap:8px; }
+.session-list li.bot-row .sub .mdl{ min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-3); }
 .session-list li.bot-row .bi{ color:var(--hermes, #c08cf0); display:inline-flex; flex-shrink:0; }
 .session-list li.bot-row .name{ font-weight:600; }
 .session-list li.bot-row.on{ background:var(--bg-3); box-shadow:inset 3px 0 0 var(--hermes, #c08cf0); }
