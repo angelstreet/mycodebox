@@ -2,7 +2,7 @@
 // owner's carries, in its Summary block (reader-summary.js): what happened, what to decide, each choice and what it does, the recommended one and
 // what happens if the owner does nothing. The STATUS line stays the harness's. Pure, no DOM: owner-stop-triage.js sends a failing text back,
 // owner-asks.js checks the manager's own questions with the same word list.
-import { summaryOf, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
+import { summaryOf, summaryWhy, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
 
 // Internal ids. A name the owner cannot look up is not a word.
 const IDS = [
@@ -44,6 +44,7 @@ const LABELS = [
   ['recommend', /^(?:i recommend|recommended)\s*:\s*/i],
   ['nothing', /^if you do nothing\s*:\s*/i],
 ];
+const MID_LABEL = /\s+(?=(?:what happened|(?:what )?you (?:must |have to |need to )?decide|choice\s+\d|i recommend|recommended|if you do nothing)\s*:)/i;
 const WANTED = {
   happened: '`What happened:`', decide: '`You decide:`', choices: 'at least two `Choice 1:` / `Choice 2:` lines',
   recommend: '`I recommend:`', nothing: '`If you do nothing:`',
@@ -54,7 +55,10 @@ export function plainAskOf(text) {
   const out = { happened: '', decide: '', choices: [], recommend: '', nothing: '' };
   const sum = summaryOf(text);
   let last = null;
-  for (const raw of sum?.lines || []) {
+  // A label in the middle of a line starts its own line: a labelled line written right under a bullet joins that bullet in markdown and in
+  // summaryOf (int-wordy 2026-12-05: every label was "missing" and the block "too long" while all of them were there).
+  const lines = (sum?.lines || []).flatMap((l) => l.replace(/\*\*/g, '').split(MID_LABEL));
+  for (const raw of lines) {
     const line = raw.replace(/\*\*/g, '').trim();
     const hit = LABELS.find(([, re]) => re.test(line));
     if (!hit) { if (last) last.add(line); continue; }
@@ -64,20 +68,21 @@ export function plainAskOf(text) {
       out.choices.push(c); last = { add: (x) => { c.text += ` ${x}`; } };
     } else { out[key] = rest; last = { add: (x) => { out[key] += ` ${x}`; } }; }
   }
-  return { ...out, sum };
+  return { ...out, sum, lines };
 }
 
 // -> { ok, gaps: [plain sentences naming what is wrong], ask }
 export function checkPlainAsk(text) {
   const ask = plainAskOf(text);
-  if (!ask.sum) return { ok: false, gaps: ['there is no `Summary:` block'], ask };
+  if (!ask.sum) return { ok: false, gaps: [summaryWhy(null)], ask };
   const gaps = [];
   const missing = ['happened', 'decide', 'choices', 'recommend', 'nothing'].filter((k) => (k === 'choices' ? ask.choices.length < 2 : !ask[k].trim()));
   if (missing.length) gaps.push(`missing: ${missing.map((k) => WANTED[k]).join(', ')}`);
   const bare = ask.choices.filter((c) => c.text.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length < 3);
   if (bare.length) gaps.push(`choice ${bare.map((c) => c.n).join(', ')} does not say what it does`);
   if (ask.recommend && ask.choices.length >= 2 && !ask.choices.some((c) => new RegExp(`\\b${c.n}\\b`).test(ask.recommend))) gaps.push('`I recommend:` does not name one of the choice numbers');
-  if (ask.sum.tooLong) gaps.push(`the block is over ${SUMMARY_MAX_LINES} lines of ${SUMMARY_MAX_CHARS} characters`);
+  // counted on the lines split at their labels: the pane shows a labelled line under a bullet as part of it, the agent wrote it on its own row
+  if (ask.lines.length > SUMMARY_MAX_LINES || ask.lines.some((l) => l.length > SUMMARY_MAX_CHARS)) gaps.push(`the block is too long: ${summaryWhy({ lines: ask.lines })}`);   // which line, how long (owner 2026-12-05: agents re-sent the block guessing)
   // the send-back's own template, still on the pane, is not an answer
   if (/<[a-z][^<>]*>/i.test(ask.sum.lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
   const jargon = jargonIn(ask.sum.lines.join('\n'));
@@ -90,7 +95,8 @@ export const plainAskText = (a) => [`What happened: ${a.happened}`, `You decide:
   ...a.choices.map((c) => `Choice ${c.n}: ${c.text}`), `I recommend: ${a.recommend}`, `If you do nothing: ${a.nothing}`].join('\n');
 
 export const rewriteMessage = (gaps) => `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
-  + 'Send your final message again with this block before the STATUS line, in everyday words, with no ids, codes, commands, file names or harness words:\n'
-  + 'Summary:\nWhat happened: <one or two short sentences>\nYou decide: <the one question>\nChoice 1: <the answer> - <what then happens>\nChoice 2: <the answer> - <what then happens>\n'
+  + 'Send your final message again with this block before the STATUS line, in everyday words, with no ids, codes, commands, file names or harness words. '
+  + `Only these labelled lines go under Summary:, one per row, each under ${SUMMARY_MAX_CHARS} characters, no bullets above them:\n`
+  + 'Summary:\nWhat happened: <one short sentence>\nYou decide: <the one question>\nChoice 1: <the answer> - <what then happens>\nChoice 2: <the answer> - <what then happens>\n'
   + 'I recommend: choice <n>, because <reason>\nIf you do nothing: <what happens>\n'
   + 'Then end with the same STATUS word. Change nothing else.';

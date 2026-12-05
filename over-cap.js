@@ -13,9 +13,16 @@
 // One judgement per session per `cooldownMin`, and only again once the context grew by `step` more tokens: a session that
 // keeps growing is not judged on every tick. The state (the last judgement per session) lives in <stateDir>/over-cap.json, so
 // a restart does not fire a wave of judge calls.
+//
+// A gate that skips a session stays visible: one line per skipped session in <stateDir>/over-cap.jsonl, with its reason (owner
+// 2026-12-05, suggestion 2: a silent gate that quietly stopped skipping would look exactly like a working one). The line is
+// written once per session per `cooldownMin`, and again when the reason changes, so a session skipped for ten minutes does not
+// fill the file.
 
 import { join } from 'node:path';
 import { promises as fsp } from 'node:fs';
+
+import { WAIT_INT_ID } from './public/lane-note.js';
 
 export const CAP_DEFAULTS = {
   context: 50e3,      // tokens of context on the last call: the cap line
@@ -28,6 +35,7 @@ export const CAP_DEFAULTS = {
 };
 
 export const FILE_NAME = 'over-cap.json';
+export const JOURNAL_NAME = 'over-cap.jsonl';
 const H = 3600000;
 const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : d);
 
@@ -74,6 +82,30 @@ export function overCap(totals, cfg) {
 
 export const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}k`);
 
+// The agent's last STATUS decides whether the rule may fire at all (owner 2026-12-05).
+// A session that said `done` is finished: a judge call, a wake and a "save your state" message on top of a finished turn are pure
+// waste (the judge kept saying so itself: "the task finished and was verified"). A session that waits on an integration has handed
+// its next step to the lane, and the lane wakes it with its own message; the rule would only add a second, bigger wake.
+// st = { status, info, waitLane }: the STATUS word the agent wrote, the text of that line, and the lane request it names.
+// -> { skip, why }
+// The lane's own wording for a held merge names the branch, not the id ("waiting: approval of feat/x", integration-notify.js).
+const LANE_BRANCH_RE = /\bapproval of\s+\S+\/\S+/i;
+export function skipsByStatus(st = {}) {
+  const s = st || {};
+  const status = String(s.status || '').toLowerCase();
+  if (status === 'done') return { skip: true, why: 'the agent said done' };
+  // `handoff` is the STATUS word for a turn handed to someone else (stall.js reads it as a done case): the session already told
+  // the manager it is finished, so a judge call and a wake cost the same as on a done line (owner 2026-12-05, suggestion 3).
+  if (status === 'handoff') return { skip: true, why: 'the agent handed its work over (handoff)' };
+  if (status === 'waiting') {
+    if (s.waitLane?.id) return { skip: true, why: `the agent waits on the integration ${s.waitLane.id}` };
+    const info = String(s.info || '');
+    if (WAIT_INT_ID.test(info)) return { skip: true, why: 'the agent waits on an integration' };
+    if (LANE_BRANCH_RE.test(info)) return { skip: true, why: 'the agent waits on the approval of its branch' };
+  }
+  return { skip: false, why: '' };
+}
+
 // The manager event: the line the judge reads.
 export function capEvent(e, cfg, at = new Date().toISOString()) {
   return {
@@ -85,11 +117,14 @@ export function capEvent(e, cfg, at = new Date().toISOString()) {
 }
 
 // The watcher. IO is injected: readRows() gives the ledger rows, record(event) writes a manager event, isLive(name) says the
-// board still knows the session.
+// board still knows the session, statusOf(name) gives the agent's last STATUS ({ status, info, waitLane }) so a finished or
+// lane-waiting session is never judged (skipsByStatus), and every skip is journalled to <stateDir>/over-cap.jsonl.
 // -> { tick, state }
-export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = () => [], record, isLive = () => true, now = Date.now, log = () => {}, fs = fsp } = {}) {
+export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = () => [], record, isLive = () => true, statusOf = () => null, now = Date.now, log = () => {}, fs = fsp } = {}) {
   const file = stateDir ? join(stateDir, FILE_NAME) : null;
-  let seen = null;      // session -> { at, ctx }
+  const journalFile = stateDir ? join(stateDir, JOURNAL_NAME) : null;
+  let seen = null;          // session -> { at, ctx }
+  const skipTold = new Map();   // session -> { at, why }: the last journal line written for a skip
   let busy = false;
 
   async function load() {
@@ -107,6 +142,20 @@ export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = ()
     } catch (e) { log?.(`[over-cap] state not saved: ${e.message}`); }
   }
 
+  // A skip is silent by design, so it leaves one line: { at, session, status, reason, ctx }. Best effort: a journal that cannot be
+  // written never breaks the watcher. One line per session per cooldown, and a new line at once when the reason changes.
+  async function journalSkip(e, st, why, t, cooldownMin) {
+    if (!journalFile) return;
+    const prev = skipTold.get(e.session);
+    if (prev && prev.why === why && t - prev.at < cooldownMin * 60000) return;
+    skipTold.set(e.session, { at: t, why });
+    const rec = { at: new Date(t).toISOString(), session: e.session, status: st?.status || null, reason: why, ctx: e.ctx };
+    try {
+      await fs.mkdir(stateDir, { recursive: true });
+      await fs.appendFile(journalFile, JSON.stringify(rec) + '\n');
+    } catch (err) { log?.(`[over-cap] skip not journalled: ${err.message}`); }
+  }
+
   async function tick() {
     if (busy) return 0;
     busy = true;
@@ -115,11 +164,17 @@ export function createOverCap({ stateDir, cfg = () => capConfig(), readRows = ()
       if (!c || c.mode === 'off') return 0;
       if (!seen) await load();
       const t = now();
+      for (const [k, v] of skipTold) if (t - v.at > 7 * 24 * H) skipTold.delete(k);   // a week is enough here too
       const totals = sessionContexts(readRows(), t - c.windowH * H, t, { agents: c.agents });
       let n = 0, dirty = false;
       for (const e of overCap(totals, c)) {
         if (t - e.last > c.activeMin * 60000) continue;   // it stopped spending: it is not running any more
         if (!isLive(e.session)) continue;                 // the board does not know it any more
+        // the agent's own last STATUS: a finished turn or a wait on the lane is not judged (owner 2026-12-05)
+        let st = null;
+        try { st = statusOf(e.session); } catch { /* unknown: the rule fires as before */ }
+        const sk = skipsByStatus(st || {});
+        if (sk.skip) { await journalSkip(e, st, sk.why, t, c.cooldownMin); continue; }
         const prev = seen[e.session] || null;
         if (prev && t - (prev.at || 0) < c.cooldownMin * 60000) continue;             // judged recently
         if (prev && e.ctx >= prev.ctx && e.ctx < prev.ctx + c.step) continue;          // it did not grow enough since

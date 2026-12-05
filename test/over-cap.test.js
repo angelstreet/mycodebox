@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CAP_DEFAULTS, capConfig, sessionContexts, overCap, capEvent, createOverCap, ctxOf, fmtK } from '../over-cap.js';
+import { CAP_DEFAULTS, capConfig, sessionContexts, overCap, capEvent, createOverCap, ctxOf, fmtK, skipsByStatus, JOURNAL_NAME } from '../over-cap.js';
 import { createRulesExecutor } from '../manager-rules-exec.js';
 import { createManagerEvents } from '../manager-events.js';
 import { tmp } from './helpers-tmp.js';
@@ -93,6 +93,72 @@ test('the watcher skips a session that stopped and one the board does not know',
   });
   assert.equal(await w.tick(), 0, 'one stopped spending, the other is unknown');
   assert.equal(events.length, 0);
+});
+
+test('pure: the rule does not fire on a session that said done, handed off, or that waits on an integration', () => {
+  assert.equal(skipsByStatus({ status: 'done' }).skip, true, 'a finished turn is not judged');
+  assert.equal(skipsByStatus({ status: 'handoff', info: 'seat -> repl-session by 14:00' }).skip, true, 'a handoff already handed the turn over');
+  assert.equal(skipsByStatus({ status: 'waiting', waitLane: { id: 'int-1a23c70000aa0001' } }).skip, true, 'the lane owns the next step');
+  assert.equal(skipsByStatus({ status: 'waiting', info: 'integration int-1a23c70000aa0001' }).skip, true, 'the STATUS line names an integration');
+  assert.equal(skipsByStatus({ status: 'waiting', info: 'approval of feat/vpt-mf1-stream' }).skip, true, 'the lane names the branch, not the id');
+  assert.equal(skipsByStatus({ status: 'waiting', info: 'a lease from the owner' }).skip, false, 'a wait on something else is still judged');
+  assert.equal(skipsByStatus({ status: 'waiting', info: 'approval of the owner' }).skip, false, 'the owner approval is not a lane wait');
+  assert.equal(skipsByStatus({ status: 'needs-manager' }).skip, false);
+  assert.equal(skipsByStatus({ status: 'running' }).skip, false);
+  assert.equal(skipsByStatus({}).skip, false, 'an unknown status is judged as before');
+  assert.equal(skipsByStatus(null).skip, false);
+});
+
+test('the watcher leaves a finished session and a lane-waiting one alone', async () => {
+  const events = [];
+  const rows = [
+    row('finished', NOW - 60e3, 'minimax', { cache_read: 62e3 }),
+    row('onlane', NOW - 60e3, 'minimax', { cache_read: 62e3 }),
+    row('working', NOW - 60e3, 'minimax', { cache_read: 62e3 }),
+  ];
+  const statusOf = (n) => ({
+    finished: { status: 'done', info: 'shipped' },
+    onlane: { status: 'waiting', info: 'integration int-1a23c70000aa0001' },
+    working: { status: 'running', info: '' },
+  }[n] || null);
+  const w = createOverCap({
+    stateDir: null, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    isLive: () => true, statusOf, now: () => NOW,
+  });
+  assert.equal(await w.tick(), 1, 'only the session still at work');
+  assert.deepEqual(events.map((e) => e.key), ['working:over-cap']);
+});
+
+test('every skipped session leaves one journal line with its reason', async () => {
+  const dir = tmp('over-cap-journal-');
+  let t = NOW;
+  const rows = [
+    row('finished', NOW - 60e3, 'minimax', { cache_read: 62e3 }),
+    row('working', NOW - 60e3, 'minimax', { cache_read: 62e3 }),
+  ];
+  let status = { finished: { status: 'done', info: 'shipped' }, working: { status: 'running', info: '' } };
+  const events = [];
+  const w = createOverCap({
+    stateDir: dir, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    isLive: () => true, statusOf: (n) => status[n], now: () => t,
+  });
+  const read = () => readFileSync(join(dir, JOURNAL_NAME), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(await w.tick(), 1, 'only the session still at work is judged');
+  let lines = read();
+  assert.equal(lines.length, 1, 'the skipped session leaves one line');
+  assert.equal(lines[0].session, 'finished');
+  assert.equal(lines[0].status, 'done');
+  assert.match(lines[0].reason, /done/);
+  assert.equal(lines[0].ctx, 62e3);
+  t += 30e3;
+  assert.equal(await w.tick(), 0, 'the judgement still waits on its cooldown');
+  assert.equal(read().length, 1, 'the same skip is not journalled on every tick');
+  status = { ...status, finished: { status: 'handoff', info: 'seat -> repl-session by 14:00' } };
+  t += 30e3;
+  await w.tick();
+  lines = read();
+  assert.equal(lines.length, 2, 'a new reason is journalled at once');
+  assert.match(lines[1].reason, /handoff/);
 });
 
 test('the state survives a restart: no wave of judge calls', async () => {

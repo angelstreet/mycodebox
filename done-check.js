@@ -9,10 +9,13 @@ import { claimsLive, claimMessage } from './deploy-live.js';
 import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
+import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
+import { isBareStatus } from './public/status-line.js';
+import { withChecklist } from './closing-checklist.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -129,21 +132,21 @@ export function closingReviewOf(text) {
   return out;
 }
 export function closingReviewMessage({ bugsMissing = false } = {}) {
-  return 'Done check: your STATUS: done line has no closing review. Before we close this session: any leftover, suggestion of improvement, or doc / skill to update? Do it now, then rewrite the done line. '
+  return withChecklist('Done check: your STATUS: done line has no closing review. Before we close this session: any leftover, suggestion of improvement, or doc / skill to update? Do it now, then rewrite the done line. '
     + '(1) Docs: list every doc your change makes stale (task doc, REFERENCE / MAP / INDEX, user guide, skill, API inventory, release note) and update it now, in the repo, not as a draft in a scratchpad. '
     + '(2) Leftovers: finish each one now; a filed bug of your task is still a leftover until fixed. One that another live session has claimed is theirs: name it in `bugs: reported <id>`. A bug unrelated to your task is filed with `found-bug --title ... --blocking no`. ' + DECIDED_RULE + ' '
     + '(3) Suggestions for improvement (beyond the goal) are not leftovers: build and file none now; you are asked for them once your done is accepted. '
     + '(4) List what you did NOT verify. '
     + '(5) One rewrite answers every later check (owner 2026-12-04: one combined checklist, not five round trips): the same reply also carries the `Summary:` block and, above the STATUS line, a `Verification:` block with one `pass | fail | not checked` row per `Done when` line, same numbers, each with its evidence; with all rows `pass` the goal question is not asked again. '
     + 'With anything still open or unverified the status is not done. Else end with `STATUS: done — <what> · closing review: docs <updated list|none needed> · leftovers none · unverified none'
-    + (bugsMissing ? ' · bugs: none | fixed <what> | reported <id>`.' : '` (keep the bugs: field).');
+    + (bugsMissing ? ' · bugs: none | fixed <what> | reported <id>`.' : '` (keep the bugs: field).'), { skip: bugsMissing ? [] : ['bugs'] });
 }
 
 // (O) Release note and bug record after a code fix (owner, 2026-11-13): a session shipped token-cap / cache / device-name fixes through 3 integrations and
 // ended `closing review: docs updated (...) · bugs: none` with no release-note entry and no bug record; the owner had to ask. `integrations` are the session's
 // merged lane requests ({ id, repo, branch, files, subjects }, from integration-lane.js `mergedFor`). Pure.
 // Owner 2026-12-03 ("i dont want no release note at all on mycodebox this is only for virtualpytest"): the note is asked for VirtualPyTest merges only;
-// the bug record stays for both repositories. docs/RELEASE-NOTES.md is kept as history and is no longer written.
+// the bug record stays for both repositories. docs/RELEASE-NOTES.md was removed on 2026-12-05 (owner: mycodebox needs no release note).
 export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/ };
 const NOT_CODE = /(^|\/)docs\/|\.md$|^VERSION\.txt$|(^|\/)package-lock\.json$/;
 const isCode = (f) => isRuntimeDoc(f) || !NOT_CODE.test(f);   // a runtime skill .md is shipped behaviour: it owes a release note
@@ -173,7 +176,8 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
     if (reasoned || mine.some((i) => i.files.some((f) => RELEASE_NOTE_FILES[repo].test(f)))) continue;   // the merged diff carries an entry, or a stated reason
     releaseNote.push(repo);
   }
-  const round = ofThisRound(ints, since);
+  // a low-risk change (auto-ship.js: public/, docs, tests only) owes no bug record (owner 2026-12-05: a CSS nudge was woken for one)
+  const round = ofThisRound(ints, since).filter((i) => !lowRiskOf(i.files).low);
   const fixes = round.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
   if (fixes.length || (round.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
@@ -190,7 +194,7 @@ export function evidenceGapMessage(g) {
   const parts = [];
   if (g.releaseNote.length) parts.push(`(1) Release note: you merged code (${g.releaseNote.join(', ')}) and no integration of yours touches the release note (docs/release_note/README.md), and your closing review names none. Add the entry now on your branch and \`integrate request\` it, or write \`docs ... release note none needed: <reason>\`.`);
   if (g.bug) parts.push(`(2) Bug record: your work fixed something (integration ${g.bug.ids.join(', ')}) but the bugs field does not say what. A bug inside your own task is never filed: write \`bugs: fixed — <what was broken>\`. A filed bug you fixed: resolve it with \`found-bug --resolve <id> --commit <integration id>\` and write \`bugs: fixed <id>\`. \`bugs: none\` is only accepted with a reason after it (for example \`bugs: none — a feature, nothing was broken\`).`);
-  return `Done check: your STATUS: done line is missing evidence for a change you shipped. ${parts.join(' ')} Then rewrite the done line (keep the closing review and bugs fields) and end with a STATUS line.`;
+  return withChecklist(`Done check: your STATUS: done line is missing evidence for a change you shipped. ${parts.join(' ')} Then rewrite the done line (keep the closing review and bugs fields) and end with a STATUS line.`);
 }
 
 // Owner rule 2026-11-03: a session ends only when everything is finished. `STATUS: done` with leftovers, `STATUS: not fully confirmed`
@@ -200,7 +204,7 @@ export const REVIEW_PUSHES_PER_DAY = 3;
 export const REVIEW_MAX_AGE_MS = 6 * 3600 * 1000;   // only recent done turns: old idle sessions are not woken by the rollout
 const lastStatusLine = (text) => { const l = String(text || '').split('\n').filter((x) => /^\W*STATUS:/i.test(x.trim())); return l[l.length - 1] || ''; };
 export function leftoversMessage(items) {
-  return `Done check: your STATUS is not an end state, work is still left: ${items.slice(0, 3).join(' | ').slice(0, 280)}. Finish it now. ${DECIDED_RULE} Otherwise the only acceptable stops are \`STATUS: waiting: <system wait id>\`, \`STATUS: needs-manager: <ask>\`, \`STATUS: blocked: <hard-floor/physical/lease reason + what you tried>\` or \`STATUS: needs-owner:\` for a hard-floor item. Never ask the owner for anything you can do yourself. "Not fully confirmed" is not an end state.`;
+  return withChecklist(`Done check: your STATUS is not an end state, work is still left: ${items.slice(0, 3).join(' | ').slice(0, 280)}. Finish it now. ${DECIDED_RULE} Otherwise the only acceptable stops are \`STATUS: waiting: <system wait id>\`, \`STATUS: needs-manager: <ask>\`, \`STATUS: blocked: <hard-floor/physical/lease reason + what you tried>\` or \`STATUS: needs-owner:\` for a hard-floor item. Never ask the owner for anything you can do yourself. "Not fully confirmed" is not an end state.`);
 }
 // Pure. The last STATUS line of the text, if it is a literal not-fully-confirmed / partial -> the remaining list ('' when none named), else null.
 export function unconfirmedStatusOf(text) {
@@ -268,7 +272,7 @@ export function shipOfferOf(text) {
   return null;
 }
 export function shipOfferMessage(f) {
-  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify visually yourself with headless Playwright (skill vpt-headless-verify) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
+  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify yourself if you judge it useful (headless Playwright, skill vpt-headless-verify, is optional) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
 }
 
 export function message(f) {
@@ -288,7 +292,7 @@ export const MESSAGE_HOLD_MS = 2 * 60000;   // no done-check message right after
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
 export function summaryGapOf(text) {
   const st = lastStatusOf(text || '');
-  if (!st || !SUMMARY_KINDS.has(st.kind)) return null;
+  if (!st || !SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const sm = summaryOf(text);
   if (sm?.lines.length && !sm.tooLong) return null;
   return { kind: st.kind, missing: !sm?.lines.length, tooLong: !!sm?.tooLong, lineCount: sm?.lineCount || 0 };
@@ -297,10 +301,10 @@ export const summarySig = (text) => createHash('sha1').update(lastStatusOf(text 
 // manager.json summaryCheck -> the server's mode. Live since the owner turned the reminders on (2026-11-29, suggestion 16); 'dry' / 'off' switch back.
 export const summaryModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 export function summaryMessage() {
-  return 'Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160 characters). '
+  return withChecklist('Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160 characters). '
     + 'The owner reads only the summary and the STATUS on the phone, and the play button reads only the summary. '
     + 'Add `Summary:` with 1 to 10 short plain-language lines (what happened, what it means, what the owner must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged. '
-    + 'If the owner must decide something, use the lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:`.';
+    + 'If the owner must decide something, use the lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:`.');
 }
 
 export function createDoneCheck({
@@ -314,7 +318,7 @@ export function createDoneCheck({
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
-  proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
+  proofMode = () => 'off', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.

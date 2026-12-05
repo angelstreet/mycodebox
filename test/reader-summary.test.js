@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summaryOf, spokenSummaryOf, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
+import { summaryOf, summaryWhy, spokenSummaryOf, closingKind, SUMMARY_MAX_LINES } from '../public/reader-summary.js';
 
 const TURN = `The fix is in.
 
@@ -52,4 +52,26 @@ test('spokenSummaryOf: the lines as sentences, nothing without lines', () => {
   assert.equal(spokenSummaryOf(['It works', 'Try it now.']), 'It works. Try it now.');
   assert.equal(spokenSummaryOf(null), '');
   assert.equal(spokenSummaryOf([]), '');
+});
+
+test('closingKind: the marker lines the reader frames, and only those (owner 2026-12-05)', () => {
+  assert.equal(closingKind('Summary:'), 'summary');
+  assert.equal(closingKind('**Summary:**'), 'summary');
+  assert.equal(closingKind('Summary: this turn shipped the fix'), 'summary');   // an inline summary still opens the frame (owner 2026-12-05)
+  assert.equal(closingKind('Verification:'), 'verification');
+  assert.equal(closingKind('Verification: 3 of 3 pass'), 'verification');
+  assert.equal(closingKind('STATUS: done — merged'), 'status');
+  assert.equal(closingKind('⏺ Summary:'), 'summary');            // a pane row still carries Claude's glyph
+  assert.equal(closingKind('⏺ STATUS: waiting: integration int-1'), 'status');
+  assert.equal(closingKind('The summary: it is long'), null);
+  assert.equal(closingKind(''), null);
+  assert.equal(closingKind(null), null);
+});
+
+test('summaryOf: a bare `Summary` header and an inline `Summary: text` count (owner 2026-12-05: agents looped on a missing colon)', () => {
+  assert.deepEqual(summaryOf('Summary\nfixed it\n\nSTATUS: done — x').lines, ['fixed it']);
+  assert.deepEqual(summaryOf('Summary: fixed it\nand shipped\nSTATUS: done — x').lines, ['fixed it', 'and shipped']);
+  assert.equal(summaryOf('The summary is long\nSTATUS: done — x'), null);
+  assert.equal(summaryWhy(summaryOf('Summary:\nok\n')), '');
+  assert.match(summaryWhy(summaryOf('Summary:\n' + 'a\n'.repeat(11))), /it has 11 lines, the most is 10/);
 });

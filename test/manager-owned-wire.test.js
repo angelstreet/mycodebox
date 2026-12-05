@@ -145,9 +145,9 @@ done
   await until(async () => (await row()).acceptedFinal?.by === 'manager-agent', 'the row carries the acceptance');
   card = await row();
   assert.equal(displayState(card), 'done');
-  assert.match(card.lastTurn.line, /^accepted as final by the manager \(the result is not marked passed\)$/);
+  assert.match(card.lastTurn.line, /^accepted as final by the manager — passed$/);
   await until(() => ready().length === before + 1, 'ready-to-close for the accepted result');
-  assert.match(ready().at(-1).body, /accepted as final \(not marked passed\).*DELETE \/api\/sessions\/worker-session\?confirm=worker-session/i);
+  assert.match(ready().at(-1).body, /accepted as final \(passed\).*DELETE \/api\/sessions\/worker-session\?confirm=worker-session/i);
   assert.equal((await post('/api/manager/accept-final/worker-session', { by: 'manager-agent' })).status, 200);
   await sleep(3000);
   assert.equal(ready().length, before + 1, 'once');

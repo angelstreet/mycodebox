@@ -31,6 +31,39 @@ function accountRoots(home) { try { return readdirSync(join(home, '.claude-accou
 const strip = (s) => String(s).replace(/<(system-reminder|task-notification|cross-session-message)[^>]*>[\s\S]*?<\/\1>/g, '').replace(/<(command-[a-z-]+|local-command-[a-z-]+)>[\s\S]*?<\/\1>/g, '').trim();
 function blocks(content) { return typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []; }
 
+// A progress update is the agent thinking aloud, not its reply: a closing line it drafts there (Summary / Verification / STATUS) would
+// show the owner a second closing section before the real one (owner 2026-12-05: "verification is shown twice").
+const CLOSING_DRAFT = /^[*_#\s]*(?:summary|verification|status)[*_]*\s*:/i;
+
+// A turn can hold more than one closing section: a check prompt (goal / done / status check) makes the agent rewrite the same block, and
+// the reader framed every draft (owner 2026-12-05: "in reader summary is shown twice"). One closing section per turn: the last one wins.
+// A section opens on Summary or Verification (a lone STATUS line opens no frame in the reader).
+const CLOSING_START = /^[*_#\s]*(?:summary|verification)[*_]*\s*:/i;
+const CHECK_PROMPT = /^(?:goal check|done check|status check|stop hook feedback)\s*:/i;
+const isPromptPiece = (p) => /^> /.test(p);
+const isThinkingPiece = (p) => / · summary$/.test(p);
+const isToolPiece = (p) => /^`/.test(p);
+function isCheckPrompt(piece) {
+  const text = piece.split('\n').map((l) => l.replace(/^> ?/, '')).join('\n').replace(/^\s*<pasted_content\b[^>]*>\s*/i, '').trimStart();
+  return CHECK_PROMPT.test(text);
+}
+function isClosingPiece(piece) {
+  return !isPromptPiece(piece) && !isThinkingPiece(piece) && !isToolPiece(piece) && piece.split('\n').some((l) => CLOSING_START.test(l.trim()));
+}
+// the same reply without its closing section (the prose above it stays)
+function cutClosing(piece) {
+  const lines = piece.split('\n');
+  const at = lines.findIndex((l) => CLOSING_START.test(l.trim()));
+  return at < 0 ? piece : lines.slice(0, at).join('\n').replace(/\s+$/, '');
+}
+// Newest first: once a closing section has been seen, an older reply's section is a draft it supersedes. A check prompt does not reset
+// that; any other prompt opens a new turn, where an earlier turn's closing section is kept.
+function dropOlderClosing(piece, state) {
+  if (isPromptPiece(piece)) { if (!isCheckPrompt(piece)) state.seen = false; return piece; }
+  if (isClosingPiece(piece)) { if (state.seen) return cutClosing(piece); state.seen = true; }
+  return piece;
+}
+
 // One session-file record -> the reader's text pieces: "> prompt" (also a prompt sent while the agent worked: a queued_command attachment),
 // the reply text, the progress updates the terminal shows ("updates" thinking, marked "· summary"), one `tool` line per tool call.
 // Other thinking is never shown (the terminal does not show it either).
@@ -47,7 +80,8 @@ export function renderRecord(o) {
       const t = strip(b.text); if (!t) continue;
       out.push(o.type === 'user' ? t.split('\n').map((l) => `> ${l}`).join('\n') : t);
     } else if (b.type === 'thinking' && o.type === 'assistant' && o.thinkingDisplay === 'updates') {
-      const t = strip(b.thinking || ''); if (t) out.push(`${t} · summary`);
+      const t = strip(b.thinking || '').split('\n').filter((l) => !CLOSING_DRAFT.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (t) out.push(`${t} · summary`);
     } else if (b.type === 'tool_use' && o.type === 'assistant') {
       const arg = b.input && (b.input.command || b.input.file_path || b.input.pattern || b.input.description || b.input.prompt || b.input.url || '');
       out.push(`\`${b.name}${arg ? ' ' + String(arg).replace(/\s+/g, ' ').slice(0, 100) : ''}\``);
@@ -66,12 +100,21 @@ const worth = (line) => line.includes('"queued_command"') || line.includes('"typ
 
 export function renderConversation(jsonl) {
   const out = [];
+  let closingAt = -1;   // index in out of this turn's closing section kept so far
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim() || !worth(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
-    out.push(...renderRecord(o));
+    for (const piece of renderRecord(o)) {
+      // a check prompt does not open a new turn: the agent's next closing section replaces the one before it
+      if (isPromptPiece(piece)) { if (!isCheckPrompt(piece)) closingAt = -1; out.push(piece); continue; }
+      if (isClosingPiece(piece)) {
+        if (closingAt >= 0) out[closingAt] = cutClosing(out[closingAt]);
+        closingAt = out.length;
+      }
+      out.push(piece);
+    }
   }
-  return out.join('\n\n');
+  return out.filter((p) => p.trim()).join('\n\n');
 }
 
 export const MAX_CHARS = 200_000;          // enough conversation for a long scroll back
@@ -86,6 +129,7 @@ export async function readConversation(file, { maxChars = MAX_CHARS, maxScan = M
   try {
     const { size } = await fh.stat();
     let pos = size, carry = Buffer.alloc(0), chars = 0;
+    const state = { seen: false };
     const pieces = [];   // newest first
     while (pos > 0 && size - pos < maxScan && chars < maxChars) {
       const start = Math.max(0, pos - CHUNK);
@@ -99,7 +143,12 @@ export async function readConversation(file, { maxChars = MAX_CHARS, maxScan = M
         if (!line || !keep(line)) continue;
         let o; try { o = JSON.parse(line); } catch { continue; }
         const r = record(o);
-        for (let k = r.length - 1; k >= 0; k--) { pieces.push(r[k]); chars += r[k].length + 2; }
+        for (let k = r.length - 1; k >= 0; k--) {
+          // newest first: the turn's last closing section is already kept, so an older draft of it is cut (owner 2026-12-05)
+          const piece = dropOlderClosing(r[k], state);
+          if (!piece.trim()) continue;
+          pieces.push(piece); chars += piece.length + 2;
+        }
       }
       pos = start;
     }
@@ -284,15 +333,17 @@ export function createConversationReader({ maxEntries = 40, record = renderRecor
       if (keep > 0) st.recs.splice(0, keep);
       let frag = null;   // the text after the last newline, as readConversation renders it
       if (size > st.offset) { const fb = Buffer.alloc(size - st.offset); const { bytesRead } = await fh.read(fb, 0, fb.length, st.offset); frag = render(fb.toString('utf8', 0, bytesRead)); }
-      // the same choice as readConversation: newest first until maxChars, inside the scanned window
+      // the same choice as readConversation: newest first until maxChars, inside the scanned window; the same one closing section per turn
       const floor = size - Math.ceil(maxScan / CHUNK) * CHUNK;
-      const out = []; let chars = 0;
-      if (frag) { out.push(frag.pieces); chars += frag.chars; }
+      const flat = []; let chars = 0;
+      const state = { seen: false };
+      const addPieces = (ps) => { for (let k = ps.length - 1; k >= 0; k--) { const p = dropOlderClosing(ps[k], state); if (p.trim()) flat.push(p); } };
+      if (frag) { addPieces(frag.pieces); chars += frag.chars; }
       for (let i = st.recs.length - 1; i >= 0 && chars < maxChars; i--) {
         if (floor > 0 && st.recs[i].start <= floor) break;
-        out.push(st.recs[i].pieces); chars += st.recs[i].chars;
+        addPieces(st.recs[i].pieces); chars += st.recs[i].chars;
       }
-      return out.reverse().flat().join('\n\n');
+      return flat.reverse().join('\n\n');
     } finally { await fh.close(); }
   }
   return {

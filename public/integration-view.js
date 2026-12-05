@@ -117,7 +117,7 @@ export function heldRowHtml(r, { armed = null } = {}) {
   const n = normRequest(r);
   const on = armed === `approve:${n.id}`;
   const tail = String(n.tail || '').split('\n').slice(-TAIL_LINES).join('\n').slice(-1500);
-  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">needs approval</span></span>`
+  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">${n.aiReading ? 'AI review' : 'needs approval'}</span></span>`
     + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
@@ -183,6 +183,7 @@ export function storyOf(raw, now = Date.now()) {
   const took = span(r.createdAt, end), waited = span(r.createdAt, r.startedAt), worked = span(r.startedAt, end);
   const timing = took ? ` It took ${took}${waited && worked ? ` (${waited} waiting in line, ${worked} of checks)` : ''}.` : '';
   if (r.ownerApprovable && r.destructiveMigrations?.length) return `A change ${who} removes or rewrites database data (${r.destructiveMigrations.join(', ')}) and waits for your approval before it can merge. The lane does not run it on any database.`;
+  if (r.ownerApprovable && r.aiReading) return `A change ${who} touches a critical path: an AI reviewer (Opus, then Sonnet) is reading it now. It merges if a reviewer passes it; if every reviewer refuses, it comes to you.`;
   if (r.ownerApprovable) return `A change ${who} waits for your approval before it can merge.`;
   switch (r.state) {
     case 'queued': return `A change ${who}, waiting in line (number ${r.position ?? '?'}). When its turn comes it is tested and merged into ${r.target || 'main'}${where ? `, then deployed to ${where}` : ''}.`;
@@ -221,7 +222,7 @@ export function focusHtml(raw, now = Date.now(), collapsed = null) {
   const tail = r.state === 'running' || BAD.includes(r.state) ? tailOf(r) : '';
   const fk = `focus:${r.id}`;
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
-    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(r.ownerApprovable ? 'needs approval' : LABEL[r.state] || r.state)}</span></div>`
+    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(r.ownerApprovable ? (r.aiReading ? 'AI review' : 'needs approval') : LABEL[r.state] || r.state)}</span></div>`
     + `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(r.branch)} <span class="dim">${esc(r.repo)}</span></h3>`
     + `<p class="iv-story">${esc(storyOf(r, now))}</p>`
     + (r.reason ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')

@@ -122,6 +122,48 @@ test('cbsession: the handover Goal / Done when / Time box lines reach the prompt
   for (const n of ['bug-cbg-fix', 'cbg-feat']) { const p = promptOf(n); assert.match(p, /\n2\. deployed, live sha\n/); assert.match(p, /\*\*Goal first, verification last/); }
   const r = run('-x', '-n', 'cbg-h3', '-d', work, '-H', h, '-T', '3 h'); assert.match(promptOf('cbg-h3'), /\nTime box: 3 h\n/);
 });
+test('cbsession: the brief asks for the reflection answer in the closing block, so the harness opens no reflection round (owner 2026-12-05)', () => {
+  const h = path.join(home, 'h4.md'); fs.writeFileSync(h, 'Goal: ship it.\nDone when:\n1. merged, integration id\n');
+  const rules2 = path.join(home, 'rules2'); fs.mkdirSync(rules2);
+  fs.writeFileSync(path.join(rules2, 'AGENTS.md'), '**The seven STATUS words**\n**Goal first, verification last**\nfound-bug --why-not-fixed\n## Closing Review\n');
+  // the handover brief names the closing block, with or without a rules sheet in the repo
+  for (const [name, dir] of [['cbp-ref-h', work], ['cbp-ref-hr', rules2]]) {
+    const r = run('-x', '-N', '-n', name, '-d', dir, '-H', h);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(promptOf(name), /Above the STATUS line: the `Suggestions:` block or the single line `no suggestions`/, `${name} carries the closing block`);
+  }
+  // a repo without a rules sheet gets the whole reflection rule in the prompt itself
+  for (const [name, args] of [['cbp-ref-f', ['-f', h]], ['cbp-ref-t', ['-t', 'Fix the lease thing']]]) {
+    const r = run('-x', '-n', name, '-d', work, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(promptOf(name), /\*\*The answer is in the closing turn\*\*/, `${name} carries the reflection rule`);
+  }
+});
+test('cbsession: -f and -t briefs retain one Goal, including wrapped text and an explicit -g override', () => {
+  const goal = 'Build the approved improvements for the session.';
+  const brief = `Goal: ${goal}\nDone when:\n1. merged, integration id\nTime box: 2 h\n`;
+  const file = path.join(home, 'single-goal.md'); fs.writeFileSync(file, brief);
+  for (const [name, args] of [['cbg-file', ['-f', file]], ['cbg-text', ['-t', brief]]]) {
+    const r = run('-x', '-n', name, '-d', work, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    const p = promptOf(name);
+    assert.equal((p.match(/^Goal: /gm) || []).length, 1, name);
+    assert.equal(goalOf(p), goal);
+    assert.match(p, /\nDone when:\n1\. merged, integration id\n/);
+  }
+  fs.writeFileSync(file, `Goal: ${goal}\n\nGoal: ${goal}\nDone when:\n1. merged, integration id\n`);
+  const duplicated = run('-x', '-n', 'cbg-double', '-d', work, '-f', file);
+  assert.equal(duplicated.status, 0, duplicated.stderr);
+  assert.equal((promptOf('cbg-double').match(/^Goal: /gm) || []).length, 1);
+  fs.writeFileSync(file, `Goal: the old goal\nwrapped onto another line\nDone when:\n1. merged, integration id\n`);
+  const r = run('-x', '-n', 'cbg-override', '-d', work, '-f', file, '-g', goal);
+  assert.equal(r.status, 0, r.stderr);
+  const p = promptOf('cbg-override');
+  assert.equal((p.match(/^Goal: /gm) || []).length, 1);
+  assert.equal(goalOf(p), goal);
+  assert.doesNotMatch(p, /the old goal|wrapped onto another line/);
+});
+
 test('cbsession: a hand-wrapped Goal and Done-when lines reach the prompt, the stored goal and the tester brief whole', () => {
   const goal = `a widget goes from request to shelf in one minute, however many are ${'queued '.repeat(40)}because only one step is serial, and a failed check reopens it.`;
   const h = path.join(home, 'hwrap.md');
@@ -166,7 +208,7 @@ test('cbsession: a repo whose AGENTS.md carries the harness rules gets a pointer
     assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
     assert.doesNotMatch(p, /\| 8 \| `failed` \|/); assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/);
     assert.match(p, /\nDone when:\n1\. /); assert.match(p, /\*\*No workers\*\*/); assert.match(p, /found-bug --claim <id>/);
-    assert.ok(words(p) <= 700, `${n}: ${words(p)} words`);
+    assert.ok(words(p) <= 720, `${n}: ${words(p)} words`);   // 700 until 2026-12-05: the closing block gained the reflection answer (the `Suggestions:` block or `no suggestions`); the sheet is 15.6 KB, the brief stays a summary
     assert.equal((p.match(/`integrate request <branch> \[--deploy/g) || []).length, 1, 'the ship rule is stated once');
   }
   assert.match(promptOf('cbr-h'), /`vpt-lease claim <env> --any <group> --wait`/);
@@ -187,7 +229,7 @@ test('cbsession: the mycodebox AGENTS.md itself is recognised whatever the word 
   assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
   assert.doesNotMatch(p, /\| 8 \| `failed` \|/, 'the STATUS table is not repeated in the brief');
   assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/, 'the goal rule is not repeated in the brief');
-  assert.ok(p.split(/\s+/).filter(Boolean).length <= 700, 'the brief stays short');
+  assert.ok(p.split(/\s+/).filter(Boolean).length <= 720, 'the brief stays short');
 });
 
 test('a brief for a session the manager started says needs-manager; an owner-started one does not (manager-owned.js)', () => {

@@ -24,6 +24,7 @@ export function goalOf(prompt) {
   return clip((/^(.{20,}?[.!?])(?=\s+[A-Z"'(\[]|$)/.exec(t) || [, t])[1]);
 }
 import { lastStatus, headlineOf, unmark } from './public/status-line.js';
+import { withChecklist } from './closing-checklist.js';
 // A limit on wording that can reach a tester's brief says that it cut: ends on a whole word with CUT_MARK, never longer than max.
 // (2026-11-30: a suggestion stopped at "which you already have, but it'" and read as the whole line)
 export const CUT_MARK = ' … [cut]';
@@ -100,10 +101,10 @@ export function doneButFailedOf(text, goal = '') {
 }
 export function doneButFailedMessage(f, goal = '') {
   const said = f.hits.slice(0, 2).map((h) => `"${h.clause}"`).join(' and ');
-  return `Status check: your STATUS says done, but your own text says the goal was not achieved: ${said}.${goal ? ` The goal of this session: "${goal.slice(0, 160)}".` : ''} `
+  return withChecklist(`Status check: your STATUS says done, but your own text says the goal was not achieved: ${said}.${goal ? ` The goal of this session: "${goal.slice(0, 160)}".` : ''} `
     + 'Done is only for an achieved goal. Restate the line: `STATUS: failed — goal not achieved: <why> · tried: <what you tried> · cause: <what your investigation found> · plan: <next approach, who does it>` (the manager looks at it and helps), '
     + 'or `STATUS: blocked: <what stops you> · tried: <list> · need: <what the manager must do>`, or `STATUS: waiting: <what is running>`. If the goal WAS achieved, rewrite the done line with '
-    + '`goal: achieved · evidence: <report links / run ids / frames>` and the closing review. Do not ask; pick the true one.';
+    + '`goal: achieved · evidence: <report links / run ids / frames>` and the closing review. Do not ask; pick the true one.');
 }
 
 // ---- (2) proof claims without evidence ----
@@ -131,9 +132,9 @@ export function proofWithoutEvidenceOf(text) {
   return { claim: head.slice(i, m.index + 60).trim() };
 }
 export function proofWithoutEvidenceMessage(f) {
-  return `Status check: your done line claims a proof ("${f.claim}") but names no evidence. Add the report links, run / result ids, or frame / audio files the claim rests on `
+  return withChecklist(`Status check: your done line claims a proof ("${f.claim}") but names no evidence. Add the report links, run / result ids, or frame / audio files the claim rests on `
     + '(`goal: achieved · evidence: <links>`), the way the owner can open them. A success flag is not proof of playback: if you only read flags, say so and run the check that shows it, '
-    + 'or restate the line as `STATUS: failed — goal not achieved: ...` / `blocked: ...`. One push only.';
+    + 'or restate the line as `STATUS: failed — goal not achieved: ...` / `blocked: ...`. One push only.');
 }
 
 // ---- the closed vocabulary ----
@@ -201,9 +202,9 @@ export function doneWithoutGoalOf(text) {
   return missing.length ? { missing } : null;
 }
 export function doneWithoutGoalMessage(f) {
-  return `Status check: your done line lacks ${f.missing.join(' and ')}. Done is only for an achieved goal: rewrite it as `
+  return withChecklist(`Status check: your done line lacks ${f.missing.join(' and ')}. Done is only for an achieved goal: rewrite it as `
     + '`STATUS: done — <what> · goal: achieved · evidence: <report links / run ids / commits / frames> · closing review: ...`, '
-    + 'or, if the goal was not reached, `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>` / `blocked: <reason + what you tried>` / `waiting: <system id>`. Do not ask; pick the true one.';
+    + 'or, if the goal was not reached, `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>` / `blocked: <reason + what you tried>` / `waiting: <system id>`. Do not ask; pick the true one.');
 }
 
 // ---- (3b) done only with nothing open (owner, 2026-11-12: "done is only if all is done; if bugs or anything, we cannot say done") ----
@@ -249,11 +250,11 @@ export function doneWithOpenOf(text, { elsewhere = null } = {}) {
 }
 export function doneWithOpenMessage(f, { tester = false } = {}) {
   const theirs = f.theirs?.length ? `${f.theirs.join(', ')} ${f.theirs.length > 1 ? 'are' : 'is'} claimed by another live session: that work is theirs now, do not claim or fix it; name it in \`bugs: reported <id>\`, not in leftovers. ` : '';
-  return `Status check: done is only for a task with nothing open, and your done line lists ${f.open.join(' · ')}. A filed bug is not a finished task and an unverified item is a check not made. ${theirs}`
+  return withChecklist(`Status check: done is only for a task with nothing open, and your done line lists ${f.open.join(' · ')}. A filed bug is not a finished task and an unverified item is a check not made. ${theirs}`
     + `Finish or verify each other item now (${tester ? 'you are a tester: do not claim or fix a bug you filed, it goes to another session; name it in `bugs: reported <id>`, not in leftovers'
       : 'a bug of yours: `found-bug --claim <id>`, exit 3 means someone else is fixing it: leave it; else fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`'}), ` + 'then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
     + `${DECIDED_RULE} `
-    + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `needs-manager`, `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.';
+    + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `needs-manager`, `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.');
 }
 
 // ---- (4) blocked is not a wait (owner, 2026-11-11 evening) ----
@@ -357,6 +358,8 @@ export function verificationRowsOf(text) {
     const l = lines[i].trim();
     if (!l) { if (rows.length) break; continue; }
     if (/^\W*STATUS:/i.test(l)) break;
+    // the session's own reflection answer sits above the done line (owner 2026-12-05): it ends the checks, it is not a wrapped row
+    if (/^(?:no suggestions|suggestions\s*:)/i.test(l)) break;
     const m = verificationRow(l);
     if (m) rows.push({ n: m.n, verdict: /^pass/i.test(m.word) ? 'pass' : /^fail/i.test(m.word) ? 'fail' : /^not/i.test(m.word) ? 'not checked' : 'dropped', text: m.text.slice(0, 200) });
     else if (rows.length && /^\s/.test(lines[i]) && !/^\d+\s*[.)]/.test(l)) { const r = rows[rows.length - 1]; r.text = `${r.text} ${l}`.slice(0, 400); }   // a row wrapped in the pane (bugs-fix-first 2026-11-12: 1 of 5 rows read)
@@ -384,8 +387,8 @@ export function verificationOf(text, parts = []) {
   return { ok: !problems.length, total, passed, problems };
 }
 export function verificationMessage(v, parts = []) {
-  return `Status check: your done line needs a \`Verification:\` block with one row per Done-when line, same count and numbering, every row \`pass\`: ${v.problems.slice(0, 4).join('; ')} (${v.passed} of ${v.total} rows pass). `
+  return withChecklist(`Status check: your done line needs a \`Verification:\` block with one row per Done-when line, same count and numbering, every row \`pass\`: ${v.problems.slice(0, 4).join('; ')} (${v.passed} of ${v.total} rows pass). `
     + `The Done-when list of this task: ${parts.slice(0, 6).map((p, i) => `${i + 1}. ${String(p).slice(0, 70)}`).join(' ')}. `
-    + 'Write `Verification:` then `<n>. pass | fail | not checked — <evidence that resolves, or why>` for each line, then the STATUS line. All pass = done; any fail or not checked = `running`, `waiting` or `failed`. Never change the Done-when list to fit what you did. A side request you finished on the way is not the task: while a Done-when line is open the status is running or waiting. One push only.';
+    + 'Write `Verification:` then `<n>. pass | fail | not checked — <evidence that resolves, or why>` for each line, then the STATUS line. All pass = done; any fail or not checked = `running`, `waiting` or `failed`. Never change the Done-when list to fit what you did. A side request you finished on the way is not the task: while a Done-when line is open the status is running or waiting. One push only.');
 }
 export const timeBoxWakeMessage = (box) => `Time box reached (${Math.round(box / 6e4)} min): write \`Verification:\` as it stands (one row per Done-when line) and end \`failed\` (with \`cause:\` and \`plan:\`) or \`needs-manager\` with what would unblock it. You do not extend your own time box: the manager or the owner does.`;

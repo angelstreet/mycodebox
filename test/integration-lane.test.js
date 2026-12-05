@@ -1000,6 +1000,42 @@ test('AI review gate: an agent request touching merge-policy.js is read by the c
   assert.match(told[0].body, /merge-policy\.js/);
 });
 
+// the gate on the gate (owner 2026-12-05, suggestion 1): a change to the approver's own code (the lane and the reviewer that reads
+// the diffs) is lane-control too, so the AI chain reads it before it merges. Without it, such a change merged with no review of it.
+test('AI review gate: the approver\'s own code (integration-lane.js, ai-approver.js) is read by the chain before it merges', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('gate', { 'integration-lane.js': '// the lane\n', 'ai-approver.js': '// the reviewer\n' });
+  const calls = [], journal = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => true, ownerItem: () => assert.fail('no owner item on a pass'), journal: (j) => journal.push(j),
+    aiApproverSteps: () => aiChain({ codex: { ok: true, text: PASS } }, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'gate', session: 'agent1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex'], 'the chain reads it and stops at the first pass');
+  assert.match(calls[0].prompt, /integration-lane\.js/); assert.match(calls[0].prompt, /ai-approver\.js/);
+  assert.equal(r.approvedBy, 'ai-review:codex');
+  assert.equal(r.approvedSha, r.branchSha, 'bound to the commit the reviewer read');
+  assert.notEqual(w.main(), before, 'the branch landed');
+  assert.ok(journal.some((x) => x.kind === 'ai_approval' && x.chosen === 'approve'), JSON.stringify(journal));
+});
+
+test('AI review gate: a refusal on the approver\'s own code comes to the owner and nothing is merged', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('gate', { 'ai-approver.js': '// weaken\n' });
+  const calls = [], owner = [];
+  const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops a check' } };
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: () => {},
+    aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const before = w.main();
+  const r = await go(lane, { branch: 'gate', session: 'agent1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval');
+  assert.equal(w.main(), before, 'nothing merged');
+  assert.equal(owner.length, 1, JSON.stringify(owner));
+  assert.match(owner[0].title, /no AI reviewer passed/);
+  assert.match(owner[0].body, /weakens-gate/);
+});
+
 test('AI review gate: every reviewer refuses -> owner item with their reasons, nothing merged, the session waits', async () => {
   const w = makeWorld({ name: 'mycodebox' });
   w.branch('mp', { 'merge-policy.js': '// weaken\n' });

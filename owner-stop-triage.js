@@ -120,9 +120,13 @@ export async function routeAsk({ session = '', text = '', ask, askSecond = null 
 // ask(prompt) -> { ok, text, account? } (Opus) ; askSecond(prompt) -> the same (Fable, asked only on an Opus DOUBT; null = none) ; mode() 'live'|'off' ; toManager(rec) raises the manager's item ; decided(rec) files the "Decided for you" line.
 // proceedMode() 'live'|'off' ; proceed({ session, question, go }) tells the session to go on with `go` (a CONTINUE verdict).
 const REWRITES = 2;
+export const FLICKER_MS = 10 * 60000;
 export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
   const sentBack = new Map();   // session -> { day, n }: send-backs for plain words
   const stops = new Map();   // session -> { key, question, verdict: 'pending'|'manager'|'owner', why, waiters: [fn], answered }
+  // session -> { st, at }: a settled stop cleared by a new turn. The same question back within FLICKER_MS (a short "working" flicker of
+  // the pane, int-wordy 2026-12-05: Opus was asked 3 more times) gets its verdict back, with no new model call and no new alert.
+  const recent = new Map();
   const record = (e, file = FILE_NAME) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, file), JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); }
     catch (err) { log.error?.('[owner-stop-triage] record', err.message); }
@@ -195,6 +199,9 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
       return cur;
     }
     clearTimeout(cur?.rewriteTimer);
+    const back = !cur && recent.get(name);
+    recent.delete(name);
+    if (back && back.st.key === key && now() - back.at < FLICKER_MS) { stops.set(name, back.st); return back.st; }
     const st = { key, question: String(question || ''), context, verdict: 'pending', waiters: [], answered: false };
     stops.set(name, st);
     if (direct) { settle(name, st, 'owner', { source: 'owner-step' }); return st; }
@@ -242,6 +249,10 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
   }
   // the plain text of the owner's current stop, '' when it has none
   const plainOf = (name) => { const st = stops.get(name); return st?.verdict === 'owner' ? st.plain || '' : ''; };
-  const clear = (name) => { clearTimeout(stops.get(name)?.rewriteTimer); stops.delete(name); };   // the stop is gone (a new turn): a held alert for it is dropped with it
+  const clear = (name) => {
+    const st = stops.get(name);
+    clearTimeout(st?.rewriteTimer); stops.delete(name);
+    if (st && (st.verdict === 'owner' || st.verdict === 'manager')) recent.set(name, { st, at: now() });   // 'proceed' sent a go: asked again = a new stop
+  };   // the stop is gone (a new turn): a held alert for it is dropped with it
   return { check, takeAlert, stateOf, plainOf, managerAnswered, clear };
 }

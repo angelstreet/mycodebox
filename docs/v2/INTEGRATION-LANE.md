@@ -250,7 +250,8 @@ otherwise). It queues a new request with the same branch, session and deploy sco
 lane processes it, the approval is dropped (`approvalStale`) like any other. A plain repeat of the request keeps it; a repeat with
 a claim of its own or another deploy scope does not.
 It stands where `--approved-by manager` stands for the approval floors (infra paths, cloud branch, fingerprint floor, which still
-needs its retest report), and **waives less**: the UI review still runs.
+needs its retest report), and **waives less**: the UI review still runs. It is the only approval for a destructive migration and
+for a critical path (below).
 
 *Who the route lets through:* a same-origin browser request with no token of any kind. Refused (403): every bearer client
 (managers included), the reporter token, a request with no browser signal, another origin, a headless browser, a process in a
@@ -260,6 +261,51 @@ run.
 Typing `--approved-by owner` records `<session> citing owner`, never `owner`. **Limit:** the server has no login, so, as for every
 owner-only control, a program on another tailnet machine that forges browser headers cannot be told from the owner's browser.
 The rule in [CONTRACT](../CONTRACT.md#who-may-do-what-one-rule-text) forbids it; the journal and the manager notice show each use.
+
+## The gate on the gate: the approver's own code (owner 2026-12-05)
+
+The files that decide what needs an approval and who gives it are the *lane-control* kind (`merge-policy.js`
+`LANE_CONTROL_FILES['lane-control']`): `merge-policy.js`, `scripts/merge-eval.js`, `scripts/integrate`,
+`manager-owned.js`, and — since 2026-12-05 — `integration-lane.js` and `ai-approver.js`, the code of the lane and of
+the reviewer that reads the diffs. A change to the approver is therefore read by the AI approver chain before it
+merges (`aiGate`): the first pass merges it, approved by `ai-review:<step>` for that commit only, and every
+reviewer refusing brings the request to the owner (`lane:ai-review-failed:<id>:<sha>`). Before this, a change to
+the approver's own code merged with no review of it at all (`approvedBy: null`).
+
+## Critical paths: the owner's approval or an AI reviewer (owner 2026-12-04, owner 2026-12-05)
+
+A repo can name the files whose fault stops its product for everyone in `scripts/review/critical_paths.txt` (VirtualPyTest: the
+FFmpeg capture `run_ffmpeg.sh`, the host update `update_core.sh`, and the script-run path: executors, detached runs, timeouts,
+the host and server script routes). A request that changes one of them is held as `needs_approval` (`criticalPaths: [files]`,
+reason `needs owner approval: touches critical paths ...`) until it is opened for that exact commit, in one of two ways:
+
+- **the owner's tap** on the dashboard (Integration, owner approval above);
+- **an AI reviewer's pass** (owner 2026-12-05, with the manager gone): the AI approver chain (Opus, then Sonnet, then Codex,
+  MiniMax, OpenCode DeepSeek) reads the diff of the held commit; the first one that passes it queues the branch again, approved by
+  `ai-review:<step>` for that commit only. A pass is bound to the commit it read: a push since voids it.
+- **The reviewer reads the whole diff** (owner 2026-12-05): the approver's budget is 200 000 characters (the advice read's is
+  60 000). A diff that does not fit is cut, and a cut diff fails closed: the reviewer did not read the change, so the verdict is
+  void, not a refusal — the commit is read again once the budget has grown (`r.aiReview.cut`). A diff that still does not fit
+  stays refused and comes to the owner.
+
+Not `--approved-by manager`, not an agent's own merge (the free path for infra paths). The owner is not asked before the reviewers
+read it: when every reviewer refuses (or none can run, after its three tries), the request comes to the owner with their reasons
+(`lane:ai-review-failed:<id>:<sha>`). The owner may still tap approve at any time.
+
+- **The list is read from the target ref**, never from the branch: a branch that empties the list in its own diff is still held.
+  A change to the list applies to the merges after it lands. No list on the target: no gate.
+- **Format:** the fingerprint list's (`merge-policy.js` `parseCriticalPaths`): one path per line, `dir/` for a folder, `*` for one
+  path segment and `**` for any depth, `#` comments. Docs (`isDocFile`) never count.
+- **Told once:** with the chain off (or a cloud branch), the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`,
+  dashboard + push, high priority); the manager gets the ask for information and no reminders (it cannot approve it). With the chain
+  on, the owner gets that item only when every reviewer refuses.
+- **The session** reads `The lane gets this approval itself ...` (chain on) or `Only the owner approves a change to critical files ...`
+  (chain off) and does not request again. A new commit needs a new read or a new tap.
+- **Not held:** a revert (`integrate revert`): undoing a bad critical change never waits.
+- **Off for a repo:** `criticalGate: false` in its lane config.
+
+To widen or narrow the gate, change the list in the repo; the lane needs no change. Code: `criticalAsk` in
+`integration-lane.js`, `criticalTouched` in `merge-policy.js`. Test: `test/lane-critical-paths.test.js`.
 
 ## Migrations merge by effect (Q199, owner 2026-10-20; additive migrations are free, owner 2026-10-21)
 

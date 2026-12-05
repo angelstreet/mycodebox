@@ -22,8 +22,9 @@ import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
-import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
+import { createSuggestions, answersOf, roundLineOf, declaredAnswer } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
+import { withChecklist } from './closing-checklist.js';
 
 export const BOUNCES_PER_DAY = 2;
 const DONE_KINDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
@@ -62,6 +63,30 @@ export function touchedLeftovers(ids, { bugs = [], touched = [], name = '', else
 
 const STOP = new Set('the a an and or of to on in for with from by at is are was were be this that these those it its as into via per one two first then than not no our your their task owner request agent session fix make run use new old all any each only also both more most did done goal reach reached evidence quote part'.split(' '));
 const words = (s) => new Set((String(s || '').toLowerCase().match(/[a-z0-9][a-z0-9_+.-]{2,}/g) || []).filter((w) => !STOP.has(w)));
+// Meaning, not spelling (suggestion 2, 2026-12-05): a reply restates the goal when it shares two of the goal's meaningful words in any form
+// ("summaries" for "summary", "repeated" for "duplicated"), instead of repeating three exact words. A goal of "too many duplicated summaries
+// ... explain why" was rejected for naming 2 of 3 words even though it said the same thing, and the session looped (too-ping-pong-duplicated).
+const GENERIC = new Set('too many much very really why explain explanation reason how what which show display check look thing things stuff issue issues problem problems need needs should could would please also again still'.split(' '));
+const SYNONYM = new Map([
+  ['duplicat', 'repeat'], ['duplicate', 'repeat'], ['duplicated', 'repeat'], ['duplicating', 'repeat'], ['repetition', 'repeat'],
+  ['explanation', 'explain'], ['reason', 'explain'], ['reasons', 'explain'], ['why', 'explain'],
+  ['shown', 'show'], ['shows', 'show'], ['display', 'show'], ['displays', 'show'], ['displayed', 'show'],
+]);
+// One word -> its stem. Just enough inflection folding for this harness: plurals, -ing, -ed, -es.
+const stem1 = (w) => {
+  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
+  if (w.length > 5 && w.endsWith('ing')) { const b = w.slice(0, -3); return /([b-df-hj-np-tv-z])\1$/.test(b) ? b.slice(0, -1) : b; }
+  if (w.length > 4 && w.endsWith('ed')) { const b = w.slice(0, -2); return /([b-df-hj-np-tv-z])\1$/.test(b) ? b.slice(0, -1) : b; }
+  if (w.length > 4 && w.endsWith('es')) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0, -1);
+  return w;
+};
+const canon1 = (w) => { const s = stem1(w); return SYNONYM.get(w) || SYNONYM.get(s) || s; };
+// A text -> the set of its meaning words, hyphenated compounds split so "ping-pong" matches "ping-ponging".
+const meaningOf = (s) => new Set((String(s || '').toLowerCase().match(/[a-z0-9][a-z0-9_+.-]{2,}/g) || [])
+  .flatMap((w) => w.split(/[-_.]/)).filter((w) => w.length > 2 && !STOP.has(w)).map(canon1));
+// A goal's distinctive words: generic ones that every reply may carry do not count, unless the goal has nothing else.
+const salientOf = (set) => { const d = new Set([...set].filter((w) => !GENERIC.has(w))); return d.size ? d : set; };
 // Evidence the owner can open or check: a URL, a file path (with a line), a run / report / integration / bug id, a commit sha, a screenshot / frame,
 // a KPI number with its unit, a test count.
 const EVIDENCE = [
@@ -212,7 +237,8 @@ export function partsWithoutEvidence(text, parts = []) {
 
 const NOT_REACHED = /\b(?:not (?:yet )?(?:achieved|reached|met|done|built|fixed|verified)|partially|only partly|still (?:open|missing|failing)|did(?: not|n'?t) (?:reach|achieve)|goal not\b)/i;
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
-// Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or uses at least half of the goal's words (2..6 of them).
+// Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or shares two of the goal's meaningful words, in any form or common
+// synonym (meaning, not a count of exact words).
 // parts: the task's numbered parts (taskPartsOf); each needs its own line with evidence.
 export function goalReplyOf(text, goal = '', parts = []) {
   const t = unmark(text);
@@ -220,16 +246,16 @@ export function goalReplyOf(text, goal = '', parts = []) {
   // ("names 0 of the goal's words, 3 needed", 4 sessions looped 3-4 times, 2026-11-24/25). A goal that is only attachments
   // and links is restated by any reply that gives evidence.
   const goalText = stripAttachments(goal), onlyAttachments = !words(goalText).size && words(goal).size > 0;
-  const gw = words(goalText), tw = words(t);
+  const gw = salientOf(meaningOf(goalText)), tw = meaningOf(t);
   let hit = 0; for (const w of gw) if (tw.has(w)) hit++;
-  const need = Math.min(3, Math.max(2, Math.ceil(gw.size / 2)));   // was up to 6: "names 5 of the goal words, 6 needed" rejected a good reply (2026-11-11)
+  const need = Math.min(2, gw.size);   // two meaningful words, whatever their form: a count of exact words rejected correct restatements
   const evidence = evidenceOf(t);
   const noPart = evidence.length ? partsWithoutEvidence(text, parts) : [];
   // with parts, the reply is judged on evidence per part: a reply that gives one per part restates the goal by doing so
-  const restated = (onlyAttachments && evidence.length > 0) || (parts.length && evidence.length && !noPart.length) || /\bgoal(?: as given)?\s*[:=]\s*(?!achieved\b)\S+(?:\s+\S+){2,}/i.test(t) || (gw.size ? hit >= need : false);
+  const restated = (onlyAttachments && evidence.length > 0) || (parts.length && evidence.length && !noPart.length) || /\bgoal(?: as given)?\s*[:=]\s*(?!achieved\b)\S+(?:\s+\S+){1,}/i.test(t) || (gw.size ? hit >= need : false);
   const notReached = NOT_REACHED.exec(t.replace(/\bgoal not achieved\b(?=[^.]*\bif not\b)/i, ''));
   const missing = [];
-  if (!restated) missing.push(gw.size ? `a restatement of the goal (it names ${hit} of the goal's words, ${need} needed)` : 'a restatement of the goal ("Goal: ...")');
+  if (!restated) missing.push(gw.size ? 'a restatement of the goal in your own words (say what it asked, not a copy of its exact words)' : 'a restatement of the goal ("Goal: ...")');
   if (!evidence.length) missing.push('evidence for each part (a file path, run / integration id, commit, screenshot or KPI number)');
   if (noPart.length) missing.push(`evidence for part ${noPart.map((p) => `${p.n} (${p.part.slice(0, 60)})`).join(', ')}: one line per part, with its file / run id / screenshot / KPI number`);
   if (notReached) missing.push(`the goal reached: your reply says "${notReached[0]}"`);
@@ -249,20 +275,20 @@ export function reflectionEligible(text, { goal = '', parts = [], elsewhere = nu
 
 // ---- messages ----
 export function goalQuestion(goal, parts = []) {
-  return `Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
+  return withChecklist(`Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
     + 'Quote the evidence for each part (file:line, test run, integration id, commit, report link, screenshot, KPI number). If not, continue the work now. '
-    + 'Reply by restating the goal, one line per part with its evidence, then your STATUS line (done only when every part is reached; else failed / blocked / waiting).';
+    + 'Reply by restating the goal, one line per part with its evidence, then your STATUS line (done only when every part is reached; else failed / blocked / waiting).');
 }
 export function replyBounceMessage(goal, r) {
-  return `Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
-    + 'Continue the work until each part is reached, then restate the goal with the evidence for each part. If it cannot be reached, end with `STATUS: failed — goal not achieved: <why> · tried: <list>`.';
+  return withChecklist(`Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
+    + 'Continue the work until each part is reached, then restate the goal with the evidence for each part. If it cannot be reached, end with `STATUS: failed — goal not achieved: <why> · tried: <list>`.');
 }
 export function fixFirstMessage(items) {
   const list = items.slice(0, 6).map((b) => `${b.id} (why-not-fixed: ${b.why}${b.reason ? ` — "${b.reason}"` : ''}${b.title ? `; ${b.title}` : ''})`).join('; ');
-  return `Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
+  return withChecklist(`Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
     + 'is fixed now when it is small and you have the repro; run `found-bug --claim <id>`, fix it in your worktree, ship it with `integrate request`, then `found-bug --resolve <id> --commit <sha|integration id>`. '
     + 'Keep a bug filed only when its --why-not-fixed reason really holds (large, another host / device / credentials, owner floor, a live session\'s task): say why per bug. Then rewrite the done line. '
-    + DECIDED_RULE;
+    + DECIDED_RULE);
 }
 
 // Suggestions were approved (by the owner, or the manager for its own session): they are a new task with its own goal and Done-when lines, so its done gets a goal check and a reflection of its own.
@@ -397,6 +423,17 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
+    // The session answered in its own closing turn (owner 2026-12-05): the harness asks nothing and never sends it back with
+    // "no reflection reply was recorded". The answer is recorded, the round is settled.
+    const declared = declaredAnswer(s.text);
+    if (declared) {
+      e.reflect = { at: now(), goal: goal || '', text: textSigOf(s.text), ...(s.doneAt ? { doneAt: s.doneAt } : {}) };
+      delete e.reflectDue;
+      ledger.declared(s.name, s.text, { parts, doneAt: s.doneAt, kind: declared });
+      await note({ session: s.name, kind: 'reflect-declared', declared });
+      await save();
+      return null;
+    }
     return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: testsOnly(s.name) ? testerReflectionQuestion() : reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
   }
   const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn, { parts: d.parts, doneAt: d.doneAt }); };

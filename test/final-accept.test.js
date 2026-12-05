@@ -32,7 +32,7 @@ const BLOCKED = 'STATUS: blocked — row 2 has no passing review because the rev
 
 test('the record is explicit: only the owner or the manager writes it; only their task text reopens', () => {
   const s = createFinalAccept({ stateDir: tmp('ghosty-final-store-') });
-  assert.throws(() => s.accept('a', { by: 'integration' }), /only the owner, the manager or the session that started a/);
+  assert.throws(() => s.accept('a', { by: 'integration' }), /only the owner, the manager, the session that started a or, while no manager can answer, a itself/);
   assert.equal(s.has('a'), false);
   assert.equal(s.has('constructor'), false);
   s.accept('a', { by: 'manager-agent', note: 'row 2 stays failed' });
@@ -234,4 +234,22 @@ test('mayAcceptFinal: owner, manager or the session\'s starter; another session 
   assert.match(acceptedLine(fa.get('kid')), /session that started it \(lead\)/);
   assert.equal(shouldTellAccepted({ by: 'lead', starter: 'lead' }), true);
   assert.equal(shouldTellAccepted({ by: 'lead' }), false);
+});
+
+test('self acceptance (owner 2026-12-05): only the session itself, only when the server says no manager can answer', () => {
+  assert.equal(mayAcceptFinal('solo', { self: true }), true);
+  assert.equal(mayAcceptFinal('', { self: true }), false);
+  const fa = createFinalAccept({ stateDir: tmp('ghosty-final-self-') });
+  assert.throws(() => fa.accept('solo', { by: 'solo' }), /while no manager can answer, solo itself/, 'manager available: refused as before');
+  assert.throws(() => fa.accept('solo', { by: 'peer', self: true }), /403|only the owner/, 'another session never self-accepts');
+  const rec = fa.accept('solo', { by: 'solo', self: true, note: 'rules judge said record it' });
+  assert.equal(rec.self, true);
+  assert.match(acceptedLine(rec), /by the session itself, the manager being away — passed/);
+  assert.equal(fa.accept('m', { by: 'manager-agent', self: true }).self, undefined, 'the manager keeps its own record kind');
+});
+
+test('server.js: the accept-final route grants self only to the verified session name while no manager is available', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(src, /const self = acceptBy === session && !\(await managerAvailableNow\(\)\.catch\(\(\) => true\)\);/);
+  assert.match(src, /managerAvailable: managerAvailableNow,/);
 });
