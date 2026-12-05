@@ -14,7 +14,7 @@ token or key ever reaches the browser, a log or this public repo.
 |---|---|---|
 | 0 | Owner login, CSRF gate, secrets store, config validation | **Done** 2026-12-03 (live, landed) |
 | E | Evaluate each bot backend for real before the bot design is frozen | **Done**: OpenClaw and Hermes adopted; Grok dropped 2026-12-05 |
-| 1 | Boards (read GitHub issues of a sandbox repo) | Waits for the owner: a fine-grained GitHub token for a sandbox repo |
+| 1 | Boards (read GitHub issues of a sandbox repo) | Ready: uses the GitHub login already on the box (reads all the boards); the builder creates the sandbox repo |
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
 | 4A | Local CLI bots, then Hermes bots (T30c, T30d) and the OpenClaw `remote-cli` backend | After 3 |
@@ -65,12 +65,12 @@ in `docs/RELEASE-NOTES.md`.
 
 ## Open for the owner
 
-- Fine-grained GitHub token for a sandbox repo, and the sandbox repo itself (Phase 1).
+- Nothing (2026-12-05): GitHub access already exists; the bots mockup redraw is recorded as an owner item.
 
 ## Handover
 
-- 2026-12-05: session handover note at `~/handovers/gro-bot-review-handover.md` on codebox (open items: owner's GitHub
-  token + sandbox repo for Phase 1; bots mockup redraw recorded as an owner item).
+- 2026-12-05: session handover note at `~/handovers/gro-bot-review-handover.md` on codebox (Phase 1 ready with the existing GitHub
+  login; bots mockup redraw recorded as an owner item).
 
 ## Notes
 
