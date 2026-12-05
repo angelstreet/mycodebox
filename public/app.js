@@ -249,7 +249,7 @@ function placeToast() {
 }
 // Bots tab (TASK-280): a full-screen view over the board; its own Sessions tab closes it. Deep link /?bots=1&bot=<id>.
 let botsView = null;
-function setBotsBadge(n) { const el = $('#botsBadge'); if (!el) return; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); }
+function setBotsBadge(n) { for (const el of [$('#botsBadge'), $('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function openBots(bot = null) {
   if (botsView) { if (bot) botsView.select(bot); return; }
   if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
@@ -7335,6 +7335,7 @@ if ('serviceWorker' in navigator) {
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
   $('#botsBtn')?.addEventListener('click', () => openBots());
+  $('#sideBotsBtn')?.addEventListener('click', () => { closeSide(); openBots(); });   // the phone drawer covers the top-bar button
   // the Bots badge on the board: unread replies, read every minute while the page shows (a 401 = not signed in yet: no badge)
   const botsBadgeTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) setBotsBadge(totalUnread(j.bots)); }).catch(() => {}); };
   botsBadgeTick(); setInterval(botsBadgeTick, 60000);
