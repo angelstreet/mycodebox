@@ -11,7 +11,9 @@ on an integration: both are finished or handed to the lane, so a judge call and 
 4. `npm test -- test/over-cap.test.js` passes; REFERENCE and MANAGER-RULES name the gate.
 
 **Reported by:** owner, 2026-12-05 ("the ontext rule should not trigger when the agent says done or waiting integration").
-**Branch:** `feat/ontext-rule-trigger-agent`.
+**Branch:** `feat/ontext-rule-trigger-agent` — merged into main at `94d16605bb8a`, deployed live by the lane (integration
+`int-1a2454f4a99f1c869`; the lane scheduled the service restart). Handover note:
+`~/handovers/ontext-rule-trigger-agent-handover.md`.
 
 ## Why
 
