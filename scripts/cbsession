@@ -386,8 +386,20 @@ if [ -n "$REOPENS" ]; then
   # right under the first line: the server reads only the first 20000 characters of the prompt
   { head -n 1 "$P"; printf '\nThis session fixes a reopened task and keeps its id: your integration requests and their tester verdict are recorded on it.\nReopens task: %s\n' "$REOPENS"; tail -n +2 "$P"; } > "$P.tmp" && mv "$P.tmp" "$P"
 fi
-# -g GOAL: the explicit goal right under the first line (the done-check reads it: status-honesty.js goalOf)
-if [ -n "$GOAL" ]; then { head -n 1 "$P"; printf '\nGoal: %s\n' "$(printf '%s' "$GOAL" | tr '\n' ' ')"; tail -n +2 "$P"; } > "$P.tmp" && mv "$P.tmp" "$P"; fi
+# Keep one canonical Goal under the preamble. -f/-t briefs may already contain it; -g overrides that text.
+# Remove the original paragraph too (including wrapped lines), or the agent sees the goal twice.
+if [ -n "$GOAL" ]; then
+  awk '{ sub(/\r$/, "") }
+    tolower($0) ~ /^[*_#> ]*goal ?:/ { skipping=($0 !~ /^[[:space:]]*#/); next }
+    skipping {
+      if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^[[:space:]]*(#|[|]|```|>|([-*]|[(]?[0-9]+[.)])[[:space:]])/ ||
+          tolower($0) ~ /^[*_ -]*(done[ -]when|time[ -]?box|goal)/ ||
+          $0 ~ /^[*_]*[A-Z][A-Za-z -]*[*_]*:([*_[:space:]]|$)/) skipping=0
+      else next
+    }
+    { print }' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+  { head -n 1 "$P"; printf '\nGoal: %s\n' "$(printf '%s' "$GOAL" | tr '\n' ' ')"; tail -n +2 "$P"; } > "$P.tmp" && mv "$P.tmp" "$P"
+fi
 
 # -b NAME: settings file with an apiKeyHelper that reads the key file at launch (the key never lands in a file here).
 CS=
