@@ -1043,7 +1043,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     && (r.aiReview?.sha !== r.branchSha || cutVoid(r))
     && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
-  // The chain reads one commit's diff against the target. -> { files, tried, passed } | null (diff unreadable now, or the lane stopped)
+  // A diff over the reviewer budget: no reviewer can pass it (a cut diff fails closed), so the chain is not asked at all and the
+  // request is returned with the one action that restores a full read: split the branch into smaller ones.
+  const overBudgetReason = (size) => `the diff is ${size} characters, over the ${APPROVER_DIFF_MAX}-character reviewer budget: split the branch into smaller ones, so a reviewer can read the whole diff`;
+  // The chain reads one commit's diff against the target. -> { files, tried, passed, truncated, size, overBudget } | null (diff unreadable now, or the lane stopped)
   async function aiRead(r, c, sha, reason) {
     const range = `${c.remote}/${c.target}...${sha}`;
     const names = await G(r, c, ['diff', '--name-only', range]);
@@ -1051,7 +1054,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if ((names.code ?? 0) !== 0) return null;
     const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
     const diff = String(d.out || '');
-    const truncated = (d.code ?? 0) !== 0 || diff.length > APPROVER_DIFF_MAX;
+    const size = diff.length;
+    const overBudget = (d.code ?? 0) === 0 && size > APPROVER_DIFF_MAX;
+    const truncated = (d.code ?? 0) !== 0 || overBudget;
+    if (overBudget) { log(`ai approver ${r.id}: ${overBudgetReason(size)}`); return { files, tried: [], passed: null, truncated, size, overBudget }; }
     let steps = [];
     try { steps = aiApproverSteps() || []; } catch (e) { log('ai approver steps', e?.message); }
     const prompt = approverPrompt({ repo: r.repo, branch: r.branch, sha, target: c.target, reason, files, diffStat: await diffStat(r, c), diff: diff.slice(0, APPROVER_DIFF_MAX), truncated });
@@ -1067,7 +1073,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
     }
-    return { files, tried, passed, truncated };
+    return { files, tried, passed, truncated, size, overBudget: false };
   }
   const infraTitle = (r) => `${r.repo}: ${r.branch} needs you: no AI reviewer could run (an infrastructure failure, not a code refusal)`;
   const infraBody = (r) => ` No reviewer read the diff: none could run${r.aiInfra?.tries ? ` in ${r.aiInfra.tries} tries ${Math.round(aiInfraRetryMs / 60e3)} min apart` : ''} (missing CLI, usage limit or no answer, below). Fix the reviewers, or read the diff yourself.`;
@@ -1102,8 +1108,22 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       const sha = r.branchSha;
       const read = await aiRead(r, c, sha, r.reason);
       if (!read) return null;   // the diff cannot be read now, or the lane stopped: next round
-      const { files, tried, passed, truncated } = read;
+      const { files, tried, passed, truncated, size, overBudget } = read;
       if (r.branchSha !== sha || r.state !== 'returned') return null;
+      // The diff does not fit any reviewer's budget: asking the chain would fail closed four times on a cut diff. Tell the owner
+      // once, with the one action that restores a full read (split the branch); the verdict is a refusal at this budget, not void.
+      if (overBudget) {
+        r.aiReview = { sha, pass: false, by: null, steps: [], at: iso(), cut: true, cap: APPROVER_DIFF_MAX, size };
+        r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+        const first = !r.ownerEscalated;
+        r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: Math.round((now() - (Date.parse(r.askedAt) || now())) / 60e3), sha };
+        persist(r);
+        try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: the diff is over the reviewer budget, split the branch`,
+          body: `${String(r.reason || '').slice(0, 300)}. Commit ${sha.slice(0, 12)}; nothing was read or merged. ${overBudgetReason(size)}. Split the branch into smaller requests, or approve it on the integration dashboard.`,
+          priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+        if (first) emit(r, { kind: 'owner_needed', final: false, reason: 'the diff is over the reviewer budget: split the branch' });
+        return null;
+      }
       if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Approve the held ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target} with no manager available?`)) return null;
       // A verdict on a cut diff is void, not a refusal: the reviewer did not read the change (owner 2026-12-05: a real change must
       // not be held back for a reason that is not about the change). It is read again once, when the diff budget has grown.
@@ -1785,11 +1805,25 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const read = await step(r, 'ai-review', async () => {
       const x = await aiRead(r, c, sha, reason);
       if (!x) return { ok: false, tail: 'the diff could not be read' };
-      return { ok: !!x.passed, tail: reviewLines(x.tried), info: { by: x.passed?.name || null, model: x.passed?.model || null, sha }, x };
+      return { ok: !!x.passed, tail: x.overBudget ? overBudgetReason(x.size) : reviewLines(x.tried), info: { by: x.passed?.name || null, model: x.passed?.model || null, sha }, x };
     });
     if (stopped) throw new Ret('lane stopped');
     if (!read.x) throw new Ret('AI review: the diff could not be read; request it again', read.tail);
     const { files, tried, passed } = read.x;
+    // The diff does not fit any reviewer's budget: asking the chain would fail closed four times on a cut diff. Come back with
+    // the one action that restores a full read (split the branch); the owner may still approve it on the dashboard.
+    if (read.x.overBudget) {
+      const why = overBudgetReason(read.x.size);
+      r.aiReview = { sha, pass: false, by: null, model: null, steps: [], at: iso(), gate: true, cut: true, cap: APPROVER_DIFF_MAX, size: read.x.size };
+      r.realert = { ...(r.realert || { n: 0 }), stop: 'ai review failed: owner', at: iso() };
+      r.ownerEscalated = r.ownerEscalated || { at: iso(), mins: 0, sha };
+      r.askedAt = iso();
+      persist(r);
+      try { ownerItem?.({ key: `lane:ai-review-failed:${r.id}:${sha.slice(0, 12)}`, title: `${r.repo}: ${r.branch} needs you: the diff is over the reviewer budget, split the branch`,
+        body: `${reason}. Commit ${sha.slice(0, 12)}; nothing was merged. ${why}. Split the branch into smaller requests, or approve it on the integration dashboard.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+      throw new Ret(why, '', { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiOverBudget: { size: read.x.size, cap: APPROVER_DIFF_MAX } });
+    }
     if (!passed && noneRan(tried) && infraRetry(r, c, sha, tried, `Merge the agent's own ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}?`)) {
       r.askedAt = iso(); persist(r);
       throw new Ret(`AI review: no reviewer could run (${tried.map((t) => `${t.name}: ${t.why}`).join('; ')}); the lane reads it again in ${Math.round(aiInfraRetryMs / 60e3)} min`, reviewLines(tried),
