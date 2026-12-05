@@ -40,7 +40,7 @@ const DIGEST_MAX = 200;
 // there the right one depends on what the session is doing.
 export const OVER_CAP_TEXT = {
   waste: 'Your context is over the cap: every turn re-reads it, and that is where your tokens go. Save what matters now — the goal, the open items, the files you already read — in your task notes, then continue in short steps: one question per tool call, no whole-repo reads, no re-reading what you have.',
-  handover: 'Write your handover note now — open items and who waits on what, the decisions pending, the last event, what you promised — and stop there. A fresh session continues from the note with a small context; do not keep going in this conversation.',
+  handover: 'Write your handover note now to `~/handovers/<your-session>-handover.md` and record it in your task doc (`docs/tasks/TASK-<n>-<slug>.md`) — open items and who waits on what, the decisions pending, the last event, what you promised — and stop there. A fresh session continues from the note with a small context; do not keep going in this conversation.',
 };
 
 export function settingsOf(cfg = {}) {

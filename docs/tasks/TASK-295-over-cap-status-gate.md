@@ -45,3 +45,22 @@ finished turn, so it keeps the rule.
   advises the manager, it does not message the agent.
 - A session that says `done` and is later resumed by the owner is judged again on the next tick (the gate reads the
   current status, it does not remember the skip).
+
+## Follow-up (2026-12-05, the three approved suggestions)
+
+Built on `feat/ontext-rule-trigger-agent-sug3305`:
+
+1. **The handover message names where the note goes.** `manager-rules-exec.js` `OVER_CAP_TEXT.handover` now says
+   `~/handovers/<session>-handover.md` and the session's task doc (`docs/tasks/TASK-<n>-<slug>.md`). A note in an
+   unnamed place is lost, and the fresh session then re-reads the whole context — the cost the rule exists to avoid.
+2. **Every skip leaves a line.** `over-cap.js` writes `{ at, session, status, reason, ctx }` to
+   `<state>/over-cap.jsonl`, once per session per `cooldownMin` and again when the reason changes. The rule is meant to
+   be silent, so a gate that quietly stopped skipping would otherwise look exactly like a working one.
+3. **`handoff` is skipped too.** A session whose last STATUS is `handoff` has already handed its turn to another
+   session: judging it costs a call and a wake like the `done` case (`skipsByStatus`). A wait on something else (a
+   lease, the owner's go-ahead) and a session at work are still judged.
+
+Verification: `npm test -- test/over-cap.test.js test/manager-rules-exec.test.js` (25 tests, temp state dirs) — the
+`handoff` gate, one journal line per skipped session (not one per tick, a new line on a reason change), the handover
+message naming both places. Docs updated: this file, REFERENCE, MANAGER-RULES, MAP, README.
+

@@ -92,10 +92,12 @@ What runs: `over-cap.js` on the usage tick (30 s). Over the cap line (the contex
 writes ONE `<session>:over-cap` event. One judgement per session per 90 min, and only again once the context grew by 25k more;
 the state is in `<state>/over-cap.json`, so a restart does not fire a wave of judge calls. The watcher never acts on a session.
 
-The agent's own last STATUS gates the watcher (owner 2026-12-05): a session that wrote `STATUS: done` is finished, and a session
-that wrote `STATUS: waiting: integration <id>` has handed its next step to the lane (the lane wakes it with its own message).
-Neither is judged — no event, no judge call, no wake. A session that waits on something else (a lease, the owner's go-ahead) is
-still judged (`over-cap.js` `skipsByStatus`).
+The agent's own last STATUS gates the watcher (owner 2026-12-05): a session that wrote `STATUS: done` is finished, one that wrote
+`STATUS: handoff` has already handed its turn to another session, and a session that wrote `STATUS: waiting: integration <id>` has
+handed its next step to the lane (the lane wakes it with its own message). None is judged — no event, no judge call, no wake. A
+session that waits on something else (a lease, the owner's go-ahead) is still judged (`over-cap.js` `skipsByStatus`). Every skip
+leaves one line in `<state>/over-cap.jsonl` (`{ at, session, status, reason, ctx }`), once per session per 90 min and again when
+the reason changes: a silent gate that quietly stopped skipping would otherwise look exactly like a working one.
 
 What decides: the `over-cap` judgement kind (Opus by default, one short `claude -p` whose only context is the event, the session's
 last prompt and its last turn). The judge names one class, and `manager-rules-exec.js` does the action:
@@ -104,7 +106,7 @@ last prompt and its last turn). The judge names one class, and `manager-rules-ex
 |---|---|---|
 | `waste` | the session is told to save its state and work in short steps | nothing |
 | `guidance` | the judge's own instruction (one concrete next step) is sent to the session | nothing |
-| `handover` | the session is told to write its handover note and stop; a fresh session continues from it | nothing |
+| `handover` | the session is told to write its handover note to `~/handovers/<session>-handover.md` and record it in its task doc, then stop; a fresh session continues from it | nothing |
 | `owner` | nothing is sent to the session; the judge writes the question for the owner | one notice (per session per 6 h) + the digest |
 
 So a session over the cap costs one short model call and no owner time, unless only the owner can decide. The owner may raise the
