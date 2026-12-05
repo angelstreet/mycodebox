@@ -40,6 +40,13 @@ test('threads: new thread first, touch stores a valid session id only, sorted by
   assert.deepEqual(M.sortedThreads(st).map((t) => t.id), ['a', 'b']);
   assert.equal(M.findThread(st, 'zz'), null);
   assert.equal(M.titleOf('   '), 'New thread');
+  // a rename changes the title only: same id, session and place in the list
+  const rn = M.renameThread(st, 'a', '  Disk\ncheck  ');
+  assert.equal(M.findThread(rn, 'a').title, 'Disk check');
+  assert.equal(M.findThread(rn, 'a').lastAt, M.findThread(st, 'a').lastAt);
+  assert.deepEqual(M.sortedThreads(rn).map((t) => t.id), ['a', 'b']);
+  assert.equal(M.cleanTitle(''), ''); assert.equal(M.cleanTitle('x'.repeat(100)).length, M.MAX_TITLE);
+  assert.equal(M.findThread(M.renameThread(st, 'zz', 'x'), 'zz'), null);
 });
 
 test('toolset allowlist: canonical order, unknown names dropped, never empty', () => {

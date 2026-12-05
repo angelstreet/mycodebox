@@ -187,6 +187,18 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
     return messagesOf(id, threadId);
   }
+  // Rename only: the thread keeps its id, Hermes session and place in the list (lastAt is untouched).
+  function renameThread(id, threadId, title) {
+    hermesBot(id);
+    const store = threadsOf(id);
+    if (!M.findThread(store, threadId)) throw httpErr(404, 'no such thread');
+    if (String(title ?? '').trim().length > M.MAX_TITLE) throw httpErr(422, `title: at most ${M.MAX_TITLE} characters`);
+    const t = M.cleanTitle(title);
+    if (!t) throw httpErr(422, 'title: required');
+    setThreads(id, M.renameThread(store, threadId, t));
+    const { sessionId, ...pub } = M.findThread(threadsOf(id), threadId);
+    return { ...pub, resumable: !!sessionId };
+  }
 
   async function create({ label, project = null, model = M.DEFAULT_MODEL } = {}) {
     const cfg = config();
@@ -320,7 +332,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return soul(id);
   }
 
-  return { list, threads, thread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+  return { list, threads, thread, renameThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

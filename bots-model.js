@@ -88,9 +88,18 @@ export function nextState(st = {}, ev = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Threads (store: <state>/bots/<id>/threads.json = {threads:[{id,title,sessionId,createdAt,lastAt}]})
+// Threads (store: <state>/bots/<id>/threads.json = {threads:[{id,title,sessionId,createdAt,lastAt}]}; a rename changes
+// only the title)
 // ---------------------------------------------------------------------------------------------------------------
 export const titleOf = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > 40 ? `${t.slice(0, 39).trimEnd()}…` : t || 'New thread'; };
+
+// A thread name the owner typed: one line, whitespace collapsed, at most MAX_TITLE characters.
+export const MAX_TITLE = 80;
+export const cleanTitle = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE);
+// Rename in place: the thread keeps its id, session and lastAt (renaming does not reorder the list).
+export function renameThread(store, threadId, title) {
+  return { threads: (store?.threads || []).map((t) => (t.id === threadId ? { ...t, title: cleanTitle(title) } : t)) };
+}
 
 export function addThread(store, { id, text, at }) {
   const threads = [...(store?.threads || [])];
