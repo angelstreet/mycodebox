@@ -12,7 +12,7 @@
 // Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit, /api/credits, /api/runpod-credit),
 // so it is unit tested in node like usage-view.js. No DOM, no fetch.
 import { isFull, qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
-import { USAGE_NAMES } from './account-names.js';
+import { USAGE_NAMES, PAY_AS_YOU_GO } from './account-names.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -351,7 +351,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const shownSub = active ? rows.filter((r) => r.provider === active) : rows;
   const shownMoney = active ? moneyRows.filter((r) => r.provider === active) : moneyRows;
   const sub = shownSub.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('subscriptions')}">Subscriptions</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div>` : '';
-  const pay = shownMoney.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('pay')}">Pay as you go</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
+  const pay = shownMoney.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('pay')}">${PAY_AS_YOU_GO}</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="${PAY_AS_YOU_GO} usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
   const expandable = (id, html) => html ? `<section class="qsprov qsusage${collapsed.has(id) ? ' collapsed' : ''}" data-p="${id}">${html.replace('<div class="qst-scroll', '<div class="qsb"><div class="qst-scroll')}</div></section>` : '';
   return filterBar(available, active) + expandable('subscriptions', sub) + expandable('pay', pay);
 };

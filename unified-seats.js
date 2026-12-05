@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OPENROUTER_MODELS } from './new-session.js';
-import { USAGE_NAMES, SEAT_USAGE_PLAN } from './public/account-names.js';
+import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
@@ -290,16 +290,17 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   };
 }
 
-// The name and line the switch-account sheet shows for a seat (owner 2026-12-05: same naming as the usage table).
-// A native Claude seat borrows its account's label and mailbox. A subscription gateway seat borrows the usage plan's
-// account and product names. A metered seat keeps its technical line: usage lists it as pay-as-you-go, with no plan.
+// The name and line the switch-account sheet shows for a seat (owner 2026-12-05: same naming as the usage table,
+// every provider). A native Claude seat borrows its account's label and mailbox. A known subscription provider borrows
+// the usage plan's account and product names. A metered seat says what the usage table says: pay as you go.
 function usageNaming(seat) {
   if (seat.mode === 'native' && seat.provider === 'claude' && seat.accountLabel) {
     return { displayLabel: seat.accountLabel, ...(seat.accountEmail ? { displayDetail: seat.accountEmail } : {}) };
   }
   const plan = SEAT_USAGE_PLAN[seat.provider];
   const names = plan && USAGE_NAMES[plan];
-  if (seat.billing === 'subscription' && names) return { displayLabel: names.account, displayDetail: names.plan };
+  if (names) return { displayLabel: names.account, displayDetail: names.plan };
+  if (seat.billing === 'metered') return { displayLabel: seat.label, displayDetail: PAY_AS_YOU_GO };
   return {};
 }
 

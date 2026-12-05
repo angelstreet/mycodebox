@@ -122,7 +122,7 @@ test('move options and capability table keep every target seat visible and hones
   assert.equal(table.find((r) => r.seat === 'anthropic-api:seat-a').executor, 'anthropic-api-key');
 });
 
-test('move options carry the usage naming: account label and mailbox, product and plan', () => {
+test('move options carry the usage naming for every provider: account label and mailbox, product and plan, pay as you go', () => {
   const config = {
     enabled: true,
     seats: {
@@ -130,8 +130,9 @@ test('move options carry the usage naming: account label and mailbox, product an
       'claude:seat-b': { enabled: true },
       'codex:main': { enabled: true, mode: 'gateway', provider: 'codex', billing: 'subscription', executor: 'claude-code-proxy', baseUrl: 'http://127.0.0.1:18765', credentialRef: 'env:PROXY', models: ['gpt-x'] },
       'minimax:main': { enabled: true, billing: 'subscription' },
-      'opencode-go:main': { enabled: true, billing: 'subscription' },
+      'opencode-go:main': { enabled: true },
       'anthropic-api:seat-a': { enabled: true },
+      'openrouter:main': { enabled: true },
     },
   };
   const reg = buildRegistry({ config: normalizeUnified(config), accounts, proxyHealthy: true, credentialPresent: () => true });
@@ -144,7 +145,8 @@ test('move options carry the usage naming: account label and mailbox, product an
   assert.deepEqual([by('codex:main').displayLabel, by('codex:main').displayDetail], ['Codex', 'ChatGPT Plus']);
   assert.deepEqual([by('minimax:main').displayLabel, by('minimax:main').displayDetail], ['MiniMax', 'Token Plan']);
   assert.deepEqual([by('opencode-go:main').displayLabel, by('opencode-go:main').displayDetail], ['OpenCode', 'Go']);
-  assert.equal(by('anthropic-api:seat-a').displayLabel, undefined, 'metered seats keep their technical line');
+  assert.deepEqual([by('anthropic-api:seat-a').displayLabel, by('anthropic-api:seat-a').displayDetail], ['Anthropic API A', 'Pay as you go']);
+  assert.deepEqual([by('openrouter:main').displayLabel, by('openrouter:main').displayDetail], ['OpenRouter', 'Pay as you go']);
 });
 
 test('resolveLaunch: native clears gateway/API vars, gateway refuses without an executor', () => {

@@ -10,3 +10,6 @@ export const USAGE_NAMES = {
 
 // The seat registry names OpenCode's seat provider 'opencode-go'; the usage poll calls that plan 'opencode'.
 export const SEAT_USAGE_PLAN = { codex: 'codex', minimax: 'minimax', 'opencode-go': 'opencode' };
+
+// The usage table's second group: a metered account has no plan or mailbox, so its line names the billing instead.
+export const PAY_AS_YOU_GO = 'Pay as you go';
