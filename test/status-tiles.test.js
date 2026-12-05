@@ -68,6 +68,40 @@ test('Integration: the running request and its step lead, queued ones are counte
   assert.match(rows, /mycodebox · #1<\/span><span class="tiid">i2</); assert.doesNotMatch(rows, /queued/, 'a row says #1, not "queued"');
   assert.equal(integrationModel([]).line, 'Lane empty');
   assert.equal(integrationModel([], { error: 'HTTP 500' }).line, 'Lane unavailable');
+  assert.equal(integrationModel([{ id: 'x', state: 'returned', outcome: 'tests_red', reason: 'tests red' }]).line, 'Lane empty');
+});
+
+test('Integration: an open hold the owner must answer counts as "1 needs you", not an empty lane', () => {
+  const sha = 'a'.repeat(40);
+  const hold = {
+    id: 'int-1a2462147d4a10006', repo: 'virtualpytest', branch: 'cloud-tv-cockpit-live-tv', target: 'main',
+    state: 'returned', outcome: 'needs_approval', needsOwner: true, ownerApprovable: true, branchSha: sha,
+    ownerEscalated: { at: '2026-12-05T12:45:00.000Z', mins: 30, sha },
+    realert: { stop: 'expired to owner', at: '2026-12-05T12:45:00.000Z' },
+    session: 'cloud-session', endedAt: '2026-12-05T12:45:00.000Z',
+  };
+  const m = integrationModel([hold]);
+  assert.equal(m.idle, false);
+  assert.equal(m.count, 1);
+  assert.equal(m.line, '1 needs you');
+  const rows = integrationRowsHtml(m.rows);
+  assert.match(rows, /data-iv="int-1a2462147d4a10006"/);
+  assert.match(rows, /cloud-tv-cockpit-live-tv/);
+  assert.match(rows, /needs you/);
+  const mgr = integrationModel([{ id: 'int-mgr', state: 'returned', outcome: 'needs_approval', ownerApprovable: true, branchSha: sha, branch: 'manager-hold', repo: 'virtualpytest' }]);
+  assert.equal(mgr.idle, false);
+  assert.equal(mgr.count, 1);
+  assert.equal(mgr.line, '1 waiting for approval');
+  const superseded = integrationModel([{ ...hold, ownerApprovable: false, needsOwner: false }]);
+  assert.equal(superseded.line, 'Lane empty');
+  const mixed = integrationModel([
+    { id: 'i1', state: 'running', branch: 'fix/a', repo: 'mycodebox', live: { step: 'tests' }, session: 's' },
+    hold,
+  ]);
+  assert.equal(mixed.count, 2);
+  assert.equal(mixed.line, '<b>s</b> · tests');
+  assert.equal(mixed.meta, '1 needs you');
+  assert.match(readFileSync(join(pub, 'app.js'), 'utf8'), /get\('returned', 1\)/);
 });
 
 test('Leases: count and hosts; a lease in the way of a deploy says so', () => {

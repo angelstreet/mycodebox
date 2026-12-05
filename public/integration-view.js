@@ -67,7 +67,9 @@ export function awaitingAnswer(r) {
   return !!(r.ownerEscalated || r.realert?.stop === 'expired to owner')
     || (r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha);
 }
-const ownerTurn = (r) => !!(r && (r.needsOwner || r.ownerEscalated || r.realert?.stop === 'expired to owner'));
+export function ownerTurn(r) {
+  return !!(r && (r.needsOwner || r.ownerEscalated || r.realert?.stop === 'expired to owner'));
+}
 
 export function groupByRepo(requests) {
   const repos = new Map();
