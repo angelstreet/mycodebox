@@ -3498,16 +3498,17 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 /* the single card's right panel (side-panel.js): open it takes 320px beside the card, closed a thin strip.
    One small type size for every section, so the panel stays readable in its 320px (owner 2026-12-04). */
 /* one source for the panel widths: the pane/strip offsets, dock margin and the pill all derive from these */
-:root{ --sp-w:320px; --sp-strip-w:46px; --pill-gap:30px; }
+:root{ --sp-w:320px; --sp-strip-w:46px; --pill-gap:30px; --pill-gap-strip:24px; }
 #sidePanel{ --sp-fs:12px; position:absolute; top:0; right:0; bottom:0; width:var(--sp-w); display:flex; flex-direction:column; background:var(--bg-2); border-left:1px solid var(--line); z-index:5; font-size:var(--sp-fs); }
 #sidePanel[hidden]{ display:none; }
 #sidePanel.closed{ width:var(--sp-strip-w); }
 .main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:var(--sp-w); }
 .main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:var(--sp-strip-w); }
 /* the "need you" pill stays left of the panel, never over its rows or the card's scroll bar
-   (.cbar sits 8 px in from the pane edge + 14 px wide; 30 px clears it — owner 2026-12-05) */
+   (.cbar sits 8 px in from the pane edge + 14 px wide; open: 30 px clears it, folded: 24 px, as close
+   to the right edge as the bar allows — owner 2026-12-05: the folded position was too far left) */
 body:has(.main.sp-open) #askPopupPill{ right:calc(var(--sp-w) + var(--pill-gap)); }
-body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pill-gap)); }
+body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pill-gap-strip)); }
 /* …and the reader's copy + play-audio row steps left of the pill, which otherwise sits over both
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
