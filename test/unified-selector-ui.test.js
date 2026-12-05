@@ -45,6 +45,13 @@ test('a seat with model choices (MiniMax M3/M4) moves on the picked model, M3 pr
   assert.match(fn, /model: pick\.value/);
 });
 
+test('the seat action is a compact Switch button, with no helper line', () => {
+  const fn = app.slice(app.indexOf('async function openMoveSheet'));
+  assert.match(fn, /sbtn-seat/);
+  assert.match(fn, />Switch</);
+  assert.doesNotMatch(fn, /Moving parks the session and resumes it there/);
+});
+
 test('a waiting-idle move (HTTP 202) is reported, never claimed as done', () => {
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /r\.status === 202/);

@@ -478,10 +478,10 @@ async function openMoveSheet(name) {
       const pick = o.eligible && Array.isArray(o.models) && o.models.length > 1
         ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(label)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : '';
       const right = o.current ? '<span class="dim">current</span>'
-        : (o.eligible ? `${pick}<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
+        : (o.eligible ? `${pick}<button class="sbtn primary sbtn-seat" data-seat="${escapeHtml(o.id)}">Switch</button>` : '<span class="dim">disabled</span>');
       const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
       return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(label)}</b><small>${escapeHtml(detail)}${why}</small></span>${right}</div>`;
-    }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
+    }).join('');
     body.onclick = async (e) => {
       const b = e.target.closest('[data-seat]');
       if (!b) return;
