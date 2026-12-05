@@ -29,7 +29,6 @@ const SMALL = {
   'scripts/bug-drain-tick.js': [1, 'error path: nothing printed yet'],
   'scripts/cgroup-placer.js': [1, '--dry-run: one line per tmux scope'],
   'scripts/docs-check.js': [1, 'bad option, before the findings'],
-  'scripts/install-guard-hooks.js': [2, 'one line, or the PreToolUse block of a settings file'],
   'scripts/jev-ask.js': [3, 'input errors, before the record is printed'],
   'scripts/lease-serve.js': [1, 'signal handler of a service that logs one line'],
   'scripts/manager-ask.js': [1, 'usage text'],

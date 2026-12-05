@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Summary and STATUS are checked at the end of the turn, not by a later message (owner 2026-12-05)** — a Stop hook in every Claude account blocks a closing turn once when its STATUS line or `Summary:` is missing or too long, so the agent fixes it in the same turn; the done-check reminder only remains as a backup. Code: `scripts/closing-guard-hook.js`, `scripts/install-guard-hooks.js` (`--all-accounts`), `scripts/cbsession`; test: `test/closing-guard-hook.test.js`; doc: docs/READER-SUMMARY.md · area: harness
 - **Critical files wait for the owner's tap before they merge (owner 2026-12-04)** — a repo lists in `scripts/review/critical_paths.txt` the files whose fault stops its product (VirtualPyTest: FFmpeg capture, the host update, the script-run path); a change to one is held until the owner approves that commit on the dashboard, and no manager, agent or AI approver can open it · area: integration lane
 - **A script started by a path that reaches it another way now runs (2026-12-04)** — the guard that says "this file is the entry" compared the raw path, so on macOS (/tmp is /private/tmp, /var is /private/var) a script run from a temp folder or through a symlink did nothing at all, silently. It now compares the real path, through one shared helper (`scripts/is-entry.js`) that every script uses; the tests that need tmux or /proc skip where those are missing instead of failing · area: repo
 

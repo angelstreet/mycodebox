@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+// Stop hook (settings.json, owner 2026-12-05): the closing block is checked by code at the end of the turn, in the same turn, instead of
+// by a done-check message minutes later. The reporter plugin's Stop guard does not run on Team accounts (cc-plugin-sec-default skips
+// every classic.* plugin hook, bug-81f093be), so this is a plain settings hook. It blocks the stop ONCE (never when stop_hook_active):
+//   - no STATUS line at all;
+//   - a closing STATUS (done / failed / blocked / needs-*) without a `Summary:` block of 1 to 10 lines of at most 160 characters.
+// Same parsers as the reader and done-check.js (public/status-line.js, public/reader-summary.js), so the two never disagree.
+// Fails open: outside tmux, in a manager session, in a subagent, on any error.
+// Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { lastStatus } from '../public/status-line.js';
+import { summaryOf } from '../public/reader-summary.js';
+import { isEntry } from './is-entry.js';
+
+// Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
+export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
+export const STATUS_REASON = 'Closing check: end the turn with one STATUS line (the STATUS table in AGENTS.md). '
+  + 'Resend only your closing text plus that line; do not redo any work.';
+export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short plain lines '
+  + '(under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
+  + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
+
+// Pure. -> the block reason, or null to let the turn end.
+export function closingGap(text) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const st = lastStatus(text);
+  if (!st) return STATUS_REASON;
+  if (!SUMMARY_KINDS.has(st.kind)) return null;
+  const sm = summaryOf(text);
+  return sm?.lines.length && !sm.tooLong ? null : SUMMARY_REASON;
+}
+
+// Pure. The hook input -> whether to look at all.
+export function applies(e, session) {
+  if (!e || e.stop_hook_active || e.agent_id) return false;
+  if (!session || /^manager(?:$|[-_])/.test(session)) return false;
+  return true;
+}
+
+// The last assistant text: the field newer engines send, else the last assistant entry of the transcript.
+export function lastAssistantText(e) {
+  if (typeof e.last_assistant_message === 'string') return e.last_assistant_message;
+  try {
+    const rows = readFileSync(e.transcript_path, 'utf8').trimEnd().split('\n');
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const r = JSON.parse(rows[i]);
+      if (r.type !== 'assistant') continue;
+      const c = r.message?.content;
+      const t = typeof c === 'string' ? c : (c || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      if (t.trim()) return t;
+    }
+  } catch { /* fail open */ }
+  return '';
+}
+
+function tmuxSession() {
+  if (!process.env.TMUX) return null;
+  const pane = process.env.TMUX_PANE;
+  try {
+    return execFileSync('tmux', pane ? ['display-message', '-p', '-t', pane, '#S'] : ['display-message', '-p', '#S'],
+      { encoding: 'utf8', timeout: 2000 }).trim() || null;
+  } catch { return null; }
+}
+
+if (isEntry(import.meta.url, process.argv[1])) {
+  try {
+    const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
+    if (applies(e, tmuxSession())) {
+      const reason = closingGap(lastAssistantText(e));
+      if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
+    }
+  } catch { /* fail open */ }
+}

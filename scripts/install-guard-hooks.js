@@ -2,10 +2,11 @@
 // Install the codebox PreToolUse(Bash) guard (scripts/session-guard-hook.js) into a Claude settings file, next to kill-guard.py. Idempotent:
 // an entry that already runs session-guard-hook.js is left alone. It removes nothing: kill-guard.py stays wired as a backup for the
 // killall / pkill rules the guard also holds (manager decision 2026-11-30: it still works if the new hook is missing or throws). A backup <file>.bak-<stamp> is written before any change.
-//   node scripts/install-guard-hooks.js [--settings ~/.claude/settings.json] [--checkout ~/ghosty-sessions] [--dry-run]
+// Also installs the Stop hook scripts/closing-guard-hook.js (STATUS + Summary checked in the same turn, owner 2026-12-05).
+//   node scripts/install-guard-hooks.js [--settings ~/.claude/settings.json] [--checkout ~/ghosty-sessions] [--all-accounts] [--dry-run] [--quiet]
 // The hook command runs the LIVE checkout's copy (updated by every deploy) and is a no-op while that copy does not exist yet, so the
 // install is safe before the change is merged. The Mac is not touched (docs/MAC-HOOK.md "Guard hook").
-import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isEntry } from './is-entry.js';
@@ -27,17 +28,44 @@ export function withGuard(settings, checkout) {
   return { changed: true, settings: s };
 }
 
+// The Stop hook that checks the closing block in the same turn (scripts/closing-guard-hook.js, owner 2026-12-05). Pure, idempotent.
+export const STOP_MARK = 'closing-guard-hook.js';
+export const stopCommand = (checkout) => `sh -c 'f="${checkout}/scripts/${STOP_MARK}"; [ -f "$f" ] || exit 0; exec node "$f"'`;
+export function withStopGuard(settings, checkout) {
+  const s = settings && typeof settings === 'object' ? structuredClone(settings) : {};
+  s.hooks ||= {};
+  s.hooks.Stop ||= [];
+  if (s.hooks.Stop.flatMap((e) => e.hooks || []).some((h) => String(h.command || '').includes(STOP_MARK))) return { changed: false, settings: s };
+  s.hooks.Stop.push({ hooks: [{ type: 'command', command: stopCommand(checkout) }] });
+  return { changed: true, settings: s };
+}
+// Both guards. -> { changed, settings }
+export function withGuards(settings, checkout) {
+  const a = withGuard(settings, checkout), b = withStopGuard(a.settings, checkout);
+  return { changed: a.changed || b.changed, settings: b.settings };
+}
+
+// Every Claude config dir on this machine: ~/.claude and each ~/.claude-accounts/<id> that has a settings.json.
+export function allSettingsFiles(home = homedir()) {
+  const dirs = [join(home, '.claude')];
+  const acc = join(home, '.claude-accounts');
+  try { for (const d of readdirSync(acc)) dirs.push(join(acc, d)); } catch { /* no extra accounts */ }
+  return dirs.map((d) => join(d, 'settings.json')).filter((f, i) => i === 0 || existsSync(f));
+}
+
 if (isEntry(import.meta.url, process.argv[1])) {
   const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-  const file = arg('--settings', join(homedir(), '.claude', 'settings.json'));
+  const files = process.argv.includes('--all-accounts') ? allSettingsFiles() : [arg('--settings', join(homedir(), '.claude', 'settings.json'))];
   const checkout = arg('--checkout', join(homedir(), 'ghosty-sessions'));
-  const dry = process.argv.includes('--dry-run');
-  const cur = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const { changed, settings } = withGuard(cur, checkout);
-  if (!changed) { console.log(`install-guard-hooks: ${file} already runs ${MARK}`); process.exit(0); }
-  if (dry) { console.log(JSON.stringify(settings.hooks.PreToolUse, null, 2)); process.exit(0); }
-  if (existsSync(file)) copyFileSync(file, `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)}`);
-  writeFileSync(`${file}.tmp`, JSON.stringify(settings, null, 2) + '\n');
-  renameSync(`${file}.tmp`, file);
-  console.log(`install-guard-hooks: added ${MARK} (checkout ${checkout}) to ${file}`);
+  const dry = process.argv.includes('--dry-run'), quiet = process.argv.includes('--quiet');
+  for (const file of files) {
+    const cur = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    const { changed, settings } = withGuards(cur, checkout);
+    if (!changed) { if (!quiet) console.log(`install-guard-hooks: ${file} already runs ${MARK} and ${STOP_MARK}`); continue; }
+    if (dry) { console.log(file, JSON.stringify({ PreToolUse: settings.hooks.PreToolUse, Stop: settings.hooks.Stop }, null, 2)); continue; }
+    if (existsSync(file)) copyFileSync(file, `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)}`);
+    writeFileSync(`${file}.tmp`, JSON.stringify(settings, null, 2) + '\n');
+    renameSync(`${file}.tmp`, file);
+    console.log(`install-guard-hooks: added ${MARK} + ${STOP_MARK} (checkout ${checkout}) to ${file}`);
+  }
 }
