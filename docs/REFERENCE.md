@@ -2665,6 +2665,15 @@ password gate) ← `tailscale serve --bg --https=9119 http://127.0.0.1:19120` (t
 Personality, model, tools and connectors stay editable here: `mcb_profile_apply.py` rewrites `SOUL.md`, `model`, `mcp_servers`
 and `skills.external_dirs` on every sync, so an edit in Hermes would be lost. Hermes holds the bot's own skills and the profile list.
 
+**Two-way sync with Hermes (TASK-280, owner 2026-12-06).** A bot's model and personality can be edited here or in the Hermes
+dashboard. `bots.json` keeps `applied` (the model, and a hash of the personality, last written to the profile) and `ownAt` (when
+each was last saved here). Before a panel opens (`/effective`, `/soul`) and before every push, `readProfile` reads the profile back
+(`mcb_profile_apply.py` with `"read": true`) and `reconcileBot` (`bots-shared.js`, `mergeField`) decides per field: only Hermes
+changed it -> Hermes wins and `bots.json` takes it (a personality that starts with the shared base keeps the rest as the bot's own;
+any other text is stored whole with `soulFull`); only mycodebox changed it -> pushed; both changed -> the newer file/save time wins;
+no baseline yet -> mycodebox wins. So create, settings save, Shared save and any sync never overwrite a Hermes edit. Toolsets are
+not in the profile (`-t` is passed per turn), so there is nothing to read back. Tests: `bots-shared.test.js`, `bots-service.test.js`.
+
 **Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
 (pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when
 missing; invalid = 503), edited from the Shared row.

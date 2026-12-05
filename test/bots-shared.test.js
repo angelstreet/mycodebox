@@ -125,3 +125,30 @@ test('a read token: only an MCB_RO_* env NAME is stored; the entry asks Hermes t
   assert.deepEqual(a.checkEnv, ['MCB_RO_VPT']);
   assert.deepEqual(S.profileApply(s, repoBot()).checkEnv, []);
 });
+
+import { mergeField, reconcileBot, appliedOf, soulOf } from '../bots-shared.js';
+test('mergeField: Hermes wins when only it changed; both changed = the newer; no baseline = mycodebox', () => {
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: 'b' }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'a' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 5, theirsAt: 9 }), { value: 'b', source: 'hermes' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'c', theirs: 'b', ownAt: 9, theirsAt: 5 }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: undefined, own: 'c', theirs: 'b' }), { value: 'c', source: 'own' });
+  assert.deepEqual(mergeField({ base: 'a', own: 'a', theirs: undefined }), { value: 'a', source: 'own' });
+});
+test('reconcileBot: a Hermes edit of the model and the personality is taken in; the startup push never overwrites it', async () => {
+  const shared = { soul: 'Base rules.', models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, toolsets: [], connectors: [] };
+  const bot = { id: 'ops', soulOwn: 'Short.' };
+  const applied = appliedOf(shared, bot);
+  assert.equal(applied.soul.length, 40);
+  const sh1 = (await import('node:crypto')).createHash('sha1').update('Base rules.\n\n## This bot\n\nShort.\n').digest('hex'); assert.equal(applied.soul, sh1);
+  const TEXT = 'Base rules.\n\n## This bot\n\nShort.\n';
+  const b = { ...bot, applied };
+  assert.deepEqual(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: TEXT }).pulled, []);
+  const r = reconcileBot(shared, b, { model: 'MiniMax-M2', soul: 'Base rules.\n\n## This bot\n\nVery short.\n', modelAt: 1, soulAt: 1 });
+  assert.deepEqual(r.pulled, ['model', 'personality']);
+  assert.equal(r.bot.model, 'MiniMax-M2'); assert.equal(r.bot.soulOwn, 'Very short.'); assert.ok(!r.bot.soulFull);
+  assert.equal(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: 'Whole new text', soulAt: 1 }).bot.soulFull, true);
+  assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), 'Whole\n');
+  // back to the shared main model drops the own model
+  assert.ok(!('model' in reconcileBot(shared, { ...b, model: 'MiniMax-M2', applied: { ...applied, model: 'MiniMax-M2' } }, { model: 'MiniMax-M3', soul: TEXT }).bot));
+});

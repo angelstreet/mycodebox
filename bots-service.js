@@ -103,15 +103,38 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return installed;
   }
   // One profile <- shared + own. -> {id, ok, changed?, error?}; never throws.
+  // What the profile holds now (model, personality) -> {ok, cur} | {ok:false, error}; the applier writes nothing in this mode.
+  async function readProfile(b) {
+    await ensureInstalled(hostOf(b));
+    const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify({ profile: M.profileOf(b.id), read: true }), timeoutMs: 30000 });
+    let out = null; try { out = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop()); } catch {}   // not lastLine(): it cuts at 200 characters
+    if (r.sshCode === 3) return { ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
+    if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
+    return { ok: true, cur: out.current };
+  }
+  const saveBot = (b) => { const cfg = config(); saveConfig({ ...cfg, bots: cfg.bots.map((x) => (x.id === b.id ? b : x)) }); return b; };
+  // Take the Hermes-side edits into bots.json (Hermes wins when newer than the last save here). -> {ok, bot, pulled} | {ok:false, error}
+  async function pullBot(b, shared = sharedCfg()) {
+    const p = await readProfile(b);
+    if (!p.ok) return p;
+    const m = S.reconcileBot(shared, b, p.cur);
+    if (!m.pulled.length) return { ok: true, bot: b, pulled: [] };
+    return { ok: true, bot: saveBot({ ...m.bot, applied: { ...(b.applied || {}), ...S.appliedOf(shared, m.bot) } }), pulled: m.pulled };
+  }
   async function syncBot(b, shared = sharedCfg()) {
     try {
+      const pl = await pullBot(b, shared);   // first read the profile: a field changed in Hermes is never overwritten
+      if (!pl.ok) return { id: b.id, ok: false, error: pl.error };
+      b = pl.bot;
       await ensureInstalled(hostOf(b));
       const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify(S.profileApply(shared, b)), timeoutMs: 30000 });
       let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
       if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
       if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
       envSeen.set(b.id, { ...(out.env || {}) });
-      return { id: b.id, ok: true, changed: out.changed || [] };
+      const applied = S.appliedOf(shared, b);
+      if (JSON.stringify(applied) !== JSON.stringify(b.applied)) saveBot({ ...(config().bots.find((x) => x.id === b.id) || b), applied });
+      return { id: b.id, ok: true, changed: out.changed || [], ...(pl.pulled.length ? { pulled: pl.pulled } : {}) };
     } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
   }
   async function syncAll() {
@@ -133,8 +156,10 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { ...getShared(), sync: await syncAll() };
   }
   // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
-  function effective(id) {
-    const b = hermesBot(id), shared = sharedCfg();
+  async function effective(id) {
+    let b = hermesBot(id);
+    const shared = sharedCfg();
+    try { const p = await pullBot(b, shared); if (p.ok) b = p.bot; } catch { /* host down: show what bots.json holds */ }
     const seen = envSeen.get(b.id);
     const connectors = S.connectorView(shared, b).map((c) => (c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c));
     return { toolsets: S.toolsetView(shared, b), connectors, models: S.modelChain(shared, b),
@@ -262,6 +287,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     saveConfig({ ...cfg, bots: cfg.bots.map((b) => {
       if (b.id !== id) return b;
       const next = { ...b, ...patch };
+      if ('model' in patch) next.ownAt = { ...(b.ownAt || {}), model: Date.now() };   // the merge rule compares this with the profile file's time
       if (toolsets) delete next.toolsets;
       return next;
     }) });
@@ -346,7 +372,8 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
   // The personality: the shared base (Shared row) + this bot's own additions; the profile's SOUL.md is the merge.
   const soul = async (id) => {
-    const b = hermesBot(id);
+    let b = hermesBot(id);
+    try { const p = await pullBot(b); if (p.ok) b = p.bot; } catch { /* host down: show what bots.json holds */ }
     return { soul: redact(await remote(id, M.soulReadCommand)), shared: sharedCfg().soul, own: b.soulOwn || '' };
   };
   async function setSoul(id, text) {
@@ -354,7 +381,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const t = String(text ?? '').trim();
     if (t.length > S.MAX_SOUL) throw httpErr(422, `personality: at most ${S.MAX_SOUL} characters`);
     const cfg = config();
-    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, soulOwn: t } : b)) });
+    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, soulOwn: t, ownAt: { ...(b.ownAt || {}), soul: Date.now() } } : b)) });
     const r = await syncBot(config().bots.find((b) => b.id === id));
     if (!r.ok) throw httpErr(502, `saved, but the Hermes profile was not updated: ${r.error}`);
     return soul(id);
