@@ -4153,6 +4153,11 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
   round is settled (`declared`), and the session is never sent back with 'no reflection reply was recorded'. A reply that says
   `no suggestions` is the answer even when its turn did not end after the ask (the ping-pong of 2026-12-05: the harness asked a question the
   session had already answered).
+- **Asked for from the start** (owner 2026-12-05): the initial prompt of every session (`scripts/cbsession`, every provider, `-H`, `-f`, `-t`)
+  names the closing block — `Summary:`, `Verification:`, the reflection answer, the STATUS line — and asks for the `Suggestions:` block (the
+  improvements the session recommends: a verification it did not do, a bug worth fixing, a follow-up session idea) or the single line
+  `no suggestions`. The shared closing checklist (`closing-checklist.js`) carries the same item, so a rewrite after any push keeps it and the
+  separate reflection round never opens.
 - **Once** per session and task (`reflect` in `<state>/goal-check.json`). After it, no goal question and no second reflection, also when the
   session fixes a leftover and writes the done line again. A new session under the name, or a new stored goal, starts again. A failed send is
   retried on the next tick. A done turn older than the rollout (`reflectSince`) is never woken.
@@ -4893,7 +4898,7 @@ status is not `done`, see "Done only with nothing open").
   not when the host is busy, and not when a git finding or a leftovers push for the same session comes first. Dry mode journals only.
 - **One closing checklist** (triage 2026-12-05, suggestion 1 of too-ping-pong-duplicated): a session was sent back five times in a row
   because the goal check, the closing check and the status check each named only its own missing piece; fixing one brought the next.
-  `closing-checklist.js` holds the shared six-item list (STATUS word, `Summary:`, `Verification:` rows, closing review, `bugs:` field,
+  `closing-checklist.js` holds the shared seven-item list (STATUS word, `Summary:`, `Verification:` rows, the reflection answer, closing review, `bugs:` field,
   goal restatement) and `withChecklist` appends it to every send-back that reads a closing message (`closingReviewMessage`,
   `summaryMessage`, `leftoversMessage`, `evidenceGapMessage`, `goalQuestion`, `replyBounceMessage`, `fixFirstMessage`, `doneWithOpenMessage`,
   `verificationMessage`, `doneButFailedMessage`, `proofWithoutEvidenceMessage`, `doneWithoutGoalMessage`). The block says one rewrite answers
