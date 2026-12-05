@@ -217,7 +217,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    box.innerHTML = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: 'Hermes' });
+    box.innerHTML = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes' });
     if (atEnd) box.scrollTop = box.scrollHeight;
     const f = $('[data-send]');
     f.classList.toggle('hidden', !b || !!b.disabled);
