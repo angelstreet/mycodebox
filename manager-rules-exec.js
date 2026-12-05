@@ -15,6 +15,8 @@
 // Safety: code never accepts, closes or deletes a session and never approves a merge, deploy or permission prompt. Those
 // actions (accept-close, approve, start-session) and a diff-review verdict go to the owner digest instead (merges: the lane's
 // own AI approver chain acts while no manager is up, integration-lane.js).
+// The one start code makes (owner 2026-12-05, the builder rule): a builder session for an Opus-approved suggestion nobody builds
+// (suggestion-orphan), and only where the `startBuilder` dep knows the repo (a tester's pane); every other case is an owner notice.
 // The one acceptance a model may make (owner 2026-12-05, "now that manager is stopped all must be done either automatically or
 // approved by an opus when required and then if he cannot answer directed to me"): the accepted final result of a stopped session
 // (final-accept.js), only on an Opus or Fable verdict, recorded as by "opus-approver". A Sonnet / Haiku verdict that would accept,
@@ -72,11 +74,14 @@ const sessionOf = (rec) => (rec.session && !['health', 'suggestions-owner'].incl
 //   digestStore {load, save}       optional persistence of the pending digest across restarts
 //   acceptFinal(session, note)     -> Promise: records the accepted final result as by "opus-approver" (throws while a manager can answer);
 //                                  null = an accept verdict goes to the owner
+//   startBuilder(session, n)       -> Promise<{ started, name?, builder? } | { started:false, why, skip? }>: starts a builder for an
+//                                  approved suggestion with nobody to build it; null = no builder runner (owner notice)
 export const APPROVER = 'opus-approver';
-export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null, acceptFinal = null } = {}) {
+export function createRulesExecutor({ config = () => ({}), appendAction, send, ownerNotice, exec = null, facts = async () => ({}), now = Date.now, log = console, digestStore = null, acceptFinal = null, startBuilder = null } = {}) {
   const calls = [];   // ms of judgement calls in the last hour
   const lastSend = new Map();
   const lastOwner = new Map();   // session -> ms of the last owner decision notice
+  const lastNotice = new Map();   // notice key -> ms of the last owner-notify (kept apart from the decision notices)
   let digest = { items: [], lastSent: 0 };
   try { const d = digestStore?.load(); if (d && Array.isArray(d.items)) digest = { items: d.items.slice(-DIGEST_MAX), lastSent: Number(d.lastSent) || 0 }; } catch { /* fresh */ }
   const saveDigest = () => { try { digestStore?.save(digest); } catch (e) { log.error?.('[rules-exec] digest save', e.message); } };
@@ -112,6 +117,37 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
         body: `${clip(meta.message || why || 'the AI judges could not decide this one.', 400)}\n\n${clip(rec.title, 120)}. Opus could not answer it (the AI manager is paused). Nothing was sent to the session.` });
     } catch (e) { log.error?.('[rules-exec] owner notice', e.message); }
     return write(rec, base, { ...meta, action: 'owner: one notice, listed in the digest', reason: why });
+  }
+
+  // An owner notice now, not hours later in the digest (2026-12-05: a bug nobody fixes while the drain is dry). One per reason
+  // and subject per 6 h; the event is also listed in the digest so a cooled-down notice still leaves its line.
+  async function ownerNotify(rec, base, a, why) {
+    const subject = sessionOf(rec) || rec.session || rec.kind || 'event';
+    const key = `${a.reason || 'notice'}:${subject}`;
+    toDigest(rec, `owner notice (${a.reason || 'rule'}): ${clip(why, 80)}`);
+    if (now() - (lastNotice.get(key) || 0) < OWNER_COOLDOWN_MS) return write(rec, base, { action: 'owner: notice already sent, listed in the digest', reason: why });
+    lastNotice.set(key, now());
+    const title = String(rec.title || '').includes(subject) ? clip(rec.title, 160) : `${subject}: ${clip(rec.title, 140)}`;
+    let sent = true;
+    try {
+      await ownerNotice({ key: `manager-rules:${a.reason || 'notice'}:${subject}`, title, body: [clip(rec.body, 300), a.note].filter(Boolean).join('\n\n'), url: rec.url || '/' });
+    } catch (e) { sent = false; log.error?.('[rules-exec] owner notice', e.message); }
+    return write(rec, base, { action: sent ? `owner: one notice (${a.reason || 'rule'}), listed in the digest` : 'owner: notice failed, listed in the digest', reason: why });
+  }
+
+  // The one session code may start (owner 2026-12-05 builder rule): a builder for an approved suggestion nobody builds.
+  // The dep decides whether it can (the item's repo is known from the session's pane); a refusal is an owner notice, never silence.
+  async function buildSuggestion(rec, base, a, why) {
+    if (!startBuilder) return ownerNotify(rec, base, { reason: 'suggestion-build-failed', note: `No builder started for ${a.session} suggestion ${a.n}: no builder runner is wired.` }, why);
+    try {
+      const r = await startBuilder(a.session, a.n);
+      if (r?.skip) return write(rec, base, { action: `none (${r.why})`, reason: why });
+      if (!r?.started) throw new Error(r?.why || 'no builder started');
+      return write(rec, base, { action: `builder ${r.name ? `(${r.name}) ` : ''}started for ${a.session} suggestion ${a.n}${r.builder ? ` on ${r.builder}` : ''}`, reason: why });
+    } catch (e) {
+      const m = clip(e.message || e, 160);
+      return ownerNotify(rec, base, { reason: 'suggestion-build-failed', note: `No builder started for ${a.session} suggestion ${a.n}: ${m}` }, `the builder could not start (${m})`);
+    }
   }
 
   async function judge(rec, kind, f, s, by = 'judge', model = null) {
@@ -203,6 +239,8 @@ export function createRulesExecutor({ config = () => ({}), appendAction, send, o
       if (!allowed(s, id)) { toDigest(rec, `rule ${id} is off`); return write(rec, base, { action: 'digest', reason: `${id} not in rulesActRules` }); }
       const a = d.action || {};
       if (a.type === 'owner') { toDigest(rec, `owner (${a.reason || id})`); return write(rec, base, { action: 'owner: the alert already reached the owner, listed in the digest', reason: d.why }); }
+      if (a.type === 'owner-notify') return ownerNotify(rec, base, a, d.why);
+      if (a.type === 'build-suggestion') return buildSuggestion(rec, base, a, d.why);
       if (a.type === 'keep-open') return write(rec, base, { action: 'none (session kept open)', reason: d.why });
       if (a.type === 'send' && a.to) {
         const sent = await sendTo(a.to, `[ghosty rules, the AI manager is paused] ${clip(rec.title, 200)}${rec.body ? ` — ${clip(rec.body, 400)}` : ''}`);

@@ -21,6 +21,7 @@
 //   doneCheck 'pass'|'fail', managerStarted, suggestionsOpen, ownerQuestionOpen, evidenceDoubt   an accepted-done candidate
 //   ci {main:'red', fixOwner}                              CI state of main and who already owns the fix
 //   diskPct, loadPct                                       health numbers
+//   bugDrainLive                                           the bug drain is in live mode (it starts workers); absent = dry
 export const JUDGEMENT_KINDS = ['diff-review', 'technical-answer', 'done-return', 'design-scope', 'over-cap'];
 export const AI_KINDS = [...JUDGEMENT_KINDS, 'ask-route'];
 
@@ -62,6 +63,12 @@ export function decideEvent(rec = {}, facts = {}) {
     const to = f.triage.verdict === 'yes' ? f.triage.builder || f.triage.session : f.triage.session;
     if (to) return rule('route-suggestion', { type: 'send', to, what: 'suggestion-triage', verdict: f.triage.verdict || null }, 'triage verdict goes to the builder (yes) or back to the session');
   }
+  // An approved suggestion with nobody to build it (2026-12-05): the manager, paused, would start a builder (suggestion-builder.js).
+  // Code starts one only where the executor's builder can tell the repo (a tester's pane); otherwise the owner hears of it at once.
+  if (kind === 'suggestion-orphan') {
+    if (!rec.session || !Number.isInteger(rec.n)) return rule('suggestion-orphan-owner', { type: 'owner-notify', reason: 'suggestion-orphan' }, 'the approved suggestion has nobody to build it');
+    return rule('suggestion-orphan', { type: 'build-suggestion', session: rec.session, n: rec.n }, 'an approved suggestion has nobody to build it: start a builder');
+  }
 
   // 4. Routing questions to the owner (12 %).
   if (isSessionKind(kind, 'asks') || isSessionKind(kind, 'waiting')) {
@@ -78,6 +85,16 @@ export function decideEvent(rec = {}, facts = {}) {
   // 5. Health, disk, load and quota sweeps (3 %): threshold plus an alert.
   if (kind === 'disk' && Number.isFinite(f.diskPct)) return f.diskPct >= DISK_ALERT_PCT ? rule('disk-alert', { type: 'owner', reason: 'disk' }, `disk at ${f.diskPct} %`) : drop('disk-ok', `disk at ${f.diskPct} %`);
   if (kind === 'health' || kind === 'quota' || kind === 'credits') return rule('health-alert', { type: 'owner', reason: kind }, 'covered by ghosty-health-watch: threshold crossed, alert');
+  // A quota hold and its resume (2026-12-05): the quota poll releases a hold when the window recovers (manager.js
+  // reevaluateHolds) and the owner's Resume overrides it. It already pushed its own alert; nothing waits on the manager.
+  if (kind === 'hold' || kind === 'resume') return drop('quota-hold', 'a quota hold ends with the quota window or the owner Resume');
+  // A bug a session filed (2026-12-05). Live drain: it picks open bugs up every 3 h and a bug it cannot start wakes the manager
+  // itself (bug-drain-cannot). Dry drain: nobody fixes it automatically, so the owner hears of it now, not hours later in the digest.
+  if (kind === 'bug') {
+    if (rec.bug?.test) return drop('bug-test', 'a test report, not a real bug');
+    if (f.bugDrainLive === true) return drop('bug-drain', 'the bug drain picks open bugs up; one it cannot start tells the manager');
+    return rule('bug-drain-dry', { type: 'owner-notify', reason: 'bug-drain-dry', note: 'The bug drain is in dry mode: no worker will pick this bug up automatically.' }, 'the bug drain is in dry mode: nobody starts a fixer');
+  }
 
   // 6. CI red on main (2 %).
   if (kind === 'ci' && f.ci?.main === 'red') return f.ci.fixOwner ? drop('ci-owned', `${f.ci.fixOwner} already owns the fix`) : rule('ci-fixer', { type: 'start-session', template: 'ci-fixer' }, 'main is red and nobody owns the fix');
@@ -94,6 +111,13 @@ export function decideEvent(rec = {}, facts = {}) {
       if (f.managerStarted === false) return rule('done-owner-closes', { type: 'keep-open' }, 'not started by the manager: the requester closes it');
       return rule('done-accept-close', { type: 'accept-close' }, 'done check passed, nothing open, the manager started it');
     }
+  }
+
+  // A failed deploy (2026-12-05): the failure already pushed an interrupt to the owner (push.js defaultTier: deploy failed),
+  // so it never waits for the digest. A host skipped for a lease, or a catch-up that already covers it, is not a failure.
+  if (kind === 'deploy' && rec.state === 'failed') {
+    if (/skipped \(leased\)|already covered|no new request|not requested/i.test(text(rec))) return drop('deploy-covered', 'the host was skipped for a lease or already covered by a catch-up, not failed');
+    return drop('deploy-failed', 'the failed deploy already reached the owner as an interrupt push');
   }
 
   // The four judgement kinds.

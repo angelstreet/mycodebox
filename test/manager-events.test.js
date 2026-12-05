@@ -53,6 +53,26 @@ test('an unowned event is recorded with kind unowned and the session it is about
   assert.equal(row.session, 'raw-one');
 });
 
+// 2026-12-05: a suggestion marker key was read as kind "<session>:<n>", session "suggestion-orphan".
+test('classifyKey: suggestion markers keep the real session and the item number', () => {
+  assert.deepEqual(classifyKey('suggestion-orphan:intwait:6'), { kind: 'suggestion-orphan', session: 'intwait', n: 6 });
+  assert.deepEqual(classifyKey('suggestion-recalled:s1:2'), { kind: 'suggestion-recalled', session: 's1', n: 2 });
+  assert.deepEqual(classifyKey('suggestions-owner-review:mac:host:3'), { kind: 'suggestions-owner-review', session: 'mac:host', n: 3 });
+  assert.deepEqual(classifyKey('suggestions-owner:s1'), { kind: 'suggestions-owner', session: 's1' });
+  assert.deepEqual(classifyKey('suggestion-undelivered:mac:host'), { kind: 'suggestion-undelivered', session: 'mac:host' });
+  assert.deepEqual(classifyKey('suggestion-backlog:asks'), { kind: 'asks', session: 'suggestion-backlog' }, 'a real session name is not a marker');
+});
+
+test('a suggestion-orphan line records the session it is about and the item number', async () => {
+  const dir = tmp('me-sugg-');
+  const feed = createManagerEvents({ stateDir: dir });
+  assert.equal(await feed.record({ key: 'suggestion-orphan:intwait:6', title: 'intwait: approved suggestion 6 has no builder' }), true);
+  const [row] = await feed.tail({ limit: 1 });
+  assert.equal(row.kind, 'suggestion-orphan');
+  assert.equal(row.session, 'intwait');
+  assert.equal(row.n, 6);
+});
+
 test('classifyKey: quota / disk / openrouter / other / manager-agent', () => {
   assert.deepEqual(classifyKey('quota:codex:5h'), { kind: 'quota', quotaKey: 'codex:5h' });
   assert.deepEqual(classifyKey('disk:/'), { kind: 'disk', diskPath: '/' });
