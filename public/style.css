@@ -391,6 +391,11 @@ body{ display:flex; flex-direction:column; }
 .reader .rd-close p:last-child{ margin-bottom:0; }
 .reader .rd-status{ color:#fff; }
 .reader .rd-status b{ font-weight:700; }
+/* the suggestions the STATUS line names, inside the same frame (owner 2026-12-05): what "1" is, without scrolling up */
+.reader .rd-close-sug{ margin:.5em 0 0; padding-top:.5em; border-top:1px solid var(--line-2); color:var(--ink-2); }
+.reader .rd-sug{ display:flex; gap:.45em; margin:.25em 0; }
+.reader .rd-sug:last-child{ margin-bottom:0; }
+.reader .rd-sug-n{ flex:none; font-weight:700; color:var(--accent); }
 .card-pane.sl-r .cell{ animation: slin-r 220ms ease-out; }
 .card-pane.sl-l .cell{ animation: slin-l 220ms ease-out; }
 /* QF-04: same slide-in feedback when swiping a focused row in list mode. */
@@ -2238,6 +2243,11 @@ body.side-docked #tabs{ display:none; }
 .session-list li.grp .grow{ flex:1; }
 .session-list li.grp .gx{ background:transparent; border:0; color:var(--ink-3); padding:2px; display:inline-flex; opacity:0; }
 .session-list li.grp:hover .gx{ opacity:1; }
+/* the + that starts a session in this project (owner 2026-12-05): left of the fold arrow, always reachable on touch too */
+.session-list li.grp .gnew{ background:transparent; border:0; color:var(--ink-3); padding:1px 2px; display:inline-flex; align-items:center; opacity:.65; flex-shrink:0; }
+.session-list li.grp .gnew[hidden]{ display:none; }
+.session-list li.grp .gnew:hover{ opacity:1; color:var(--ink); }
+.session-list li.grp:hover .gnew{ opacity:1; }
 /* touch: the invisible x still took taps and removed the group unasked, and a tap's sticky hover showed it (owner 2026-12-01) */
 @media (hover:none){ .session-list li.grp .gx{ display:none; } }
 /* the arrows that move a group up or down (owner 2026-12-03): they sit at the right of the header, shown on hover.
@@ -3522,6 +3532,15 @@ body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pi
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
 body.has-ask-pill:has(.main.sp-closed) .reader .rd-actions{ margin-right:calc(var(--ask-pill-w, 0px) + 16px); }
+/* with no side panel (a phone, a window under 1200px, or the reader, which always turns the panel off) there is
+   no room to step sideways past the pill, so the row goes to the left edge while the pill is on screen
+   (owner 2026-12-05, extended past the phone breakpoint). */
+body.has-ask-pill .main:not(.sp-open):not(.sp-closed) .reader .rd-actions{ justify-content:flex-start; margin-right:0; }
+/* a phone shows the pill on and off, so the row stays left there every time: with the pill gone it used to come back
+   to the right (owner 2026-12-05). */
+@media (max-width: 720px){
+  body .reader .rd-actions{ justify-content:flex-start; margin-right:0; }
+}
 /* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
 @media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
 body:has(.main.sp-open) #dock{ margin-right:var(--sp-w); }

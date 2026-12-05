@@ -53,6 +53,42 @@ test('an unowned event is recorded with kind unowned and the session it is about
   assert.equal(row.session, 'raw-one');
 });
 
+// 2026-12-05: a suggestion marker key was read as kind "<session>:<n>", session "suggestion-orphan".
+test('classifyKey: suggestion markers keep the real session and the item number', () => {
+  assert.deepEqual(classifyKey('suggestion-orphan:intwait:6'), { kind: 'suggestion-orphan', session: 'intwait', n: 6 });
+  assert.deepEqual(classifyKey('suggestion-recalled:s1:2'), { kind: 'suggestion-recalled', session: 's1', n: 2 });
+  assert.deepEqual(classifyKey('suggestions-owner-review:mac:host:3'), { kind: 'suggestions-owner-review', session: 'mac:host', n: 3 });
+  assert.deepEqual(classifyKey('suggestions-owner:s1'), { kind: 'suggestions-owner', session: 's1' });
+  assert.deepEqual(classifyKey('suggestion-undelivered:mac:host'), { kind: 'suggestion-undelivered', session: 'mac:host' });
+  assert.deepEqual(classifyKey('suggestion-backlog:asks'), { kind: 'asks', session: 'suggestion-backlog' }, 'a real session name is not a marker');
+});
+
+test('a suggestion-orphan line records the session it is about and the item number', async () => {
+  const dir = tmp('me-sugg-');
+  const feed = createManagerEvents({ stateDir: dir });
+  assert.equal(await feed.record({ key: 'suggestion-orphan:intwait:6', title: 'intwait: approved suggestion 6 has no builder' }), true);
+  const [row] = await feed.tail({ limit: 1 });
+  assert.equal(row.kind, 'suggestion-orphan');
+  assert.equal(row.session, 'intwait');
+  assert.equal(row.n, 6);
+});
+
+// 2026-12-05: the drain's escalation key was read as kind "bug-1", session "bug-drain-cannot".
+test('classifyKey: bug-drain-cannot keeps its kind and the bug id, not a session', () => {
+  assert.deepEqual(classifyKey('bug-drain-cannot:bug-1'), { kind: 'bug-drain-cannot', bugId: 'bug-1' });
+  assert.deepEqual(classifyKey('bug-drain-cannot:bug-1bea25d8'), { kind: 'bug-drain-cannot', bugId: 'bug-1bea25d8' });
+});
+
+test('a bug-drain-cannot line records the bug id and the filing session named on the event', async () => {
+  const dir = tmp('me-drain-');
+  const feed = createManagerEvents({ stateDir: dir });
+  assert.equal(await feed.record({ key: 'bug-drain-cannot:bug-1', kind: 'bug-drain-cannot', session: 'filer-1', title: 'blocking bug-1 not started by the drain: x' }), true);
+  const [row] = await feed.tail({ limit: 1 });
+  assert.equal(row.kind, 'bug-drain-cannot');
+  assert.equal(row.bugId, 'bug-1');
+  assert.equal(row.session, 'filer-1');
+});
+
 test('classifyKey: quota / disk / openrouter / other / manager-agent', () => {
   assert.deepEqual(classifyKey('quota:codex:5h'), { kind: 'quota', quotaKey: 'codex:5h' });
   assert.deepEqual(classifyKey('disk:/'), { kind: 'disk', diskPath: '/' });

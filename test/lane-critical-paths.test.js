@@ -154,7 +154,9 @@ test('critical path: a diff over the advice cap is read whole by the reviewer an
   assert.notEqual(w.main(), before);
 });
 
-test('critical path: a diff over the approver budget stays refused (the reviewer could not read it) and comes to the owner', async (t) => {
+// suggestion 1 (aubreview-integration, owner 2026-12-05): a diff no reviewer can fit is not sent to the chain at all (a cut diff
+// fails closed), so no model is paid for a verdict that cannot pass. The owner gets it once, with the action that restores a read.
+test('critical path: a diff over the approver budget asks no reviewer and tells the owner to split the branch', async (t) => {
   const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST });
   w.branch('huge', { [FF]: `${'b'.repeat(210000)}\n` });
   const calls = [], owner = [];
@@ -163,9 +165,12 @@ test('critical path: a diff over the approver budget stays refused (the reviewer
   const h = await go(lane, { branch: 'huge', session: 'worker' });
   assert.equal(h.outcome, 'needs_approval');
   await lane.realertApprovals(); await lane.aiIdle();
-  assert.deepEqual(calls.map((c) => c.name), ['opus', 'sonnet'], 'the whole chain reads it');
-  assert.match(calls[0].prompt, /the diff was cut/, 'a diff that does not fit is cut, and the verdict is void');
-  assert.equal(owner.length, 1, 'the owner gets it');
+  assert.equal(calls.length, 0, 'no reviewer is asked: a cut diff cannot pass');
+  assert.equal(owner.length, 1, 'the owner gets it once');
+  assert.match(owner[0].title, /the diff is over the reviewer budget, split the branch/);
+  assert.match(owner[0].body, /over the 200000-character reviewer budget: split the branch into smaller ones/);
+  const r = lane.get(h.id);
+  assert.equal(r.aiReview.pass, false); assert.equal(r.aiReview.cut, true); assert.ok(r.aiReview.size > 200000);
   assert.equal(w.main(), before, 'nothing merged');
 });
 

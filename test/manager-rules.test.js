@@ -68,6 +68,27 @@ test('a session over the context cap goes to the judge (owner 2026-12-04)', () =
   assert.match(parseVerdict('over-cap', '{"verdict":"other"}').error, /bad-verdict/);
 });
 
+test('the four events that waited in the digest (2026-12-05)', () => {
+  // a quota hold ends by itself; the owner's Resume is the override
+  assert.equal(d({ kind: 'hold', session: 's1' }).rule, 'quota-hold');
+  assert.equal(d({ kind: 'resume', session: 's1' }).route, 'drop');
+  // a failed deploy already pushed an interrupt; a lease skip is not a failure
+  assert.equal(d({ kind: 'deploy', state: 'failed', title: 'deploy node1-vpt server failed' }).rule, 'deploy-failed');
+  assert.equal(d({ kind: 'deploy', state: 'failed', body: '# skipped (leased): vpt-pi3' }).rule, 'deploy-covered');
+  assert.equal(d({ kind: 'deploy', state: 'done' }).route, 'manager', 'a routine deploy line is unchanged');
+  // a bug: the live drain picks it up; a dry drain tells the owner now; a test report is not a bug
+  assert.equal(d({ kind: 'bug' }, { bugDrainLive: true }).rule, 'bug-drain');
+  assert.equal(d({ kind: 'bug', session: 's1' }, {}).action.type, 'owner-notify');
+  assert.equal(d({ kind: 'bug', bug: { test: true } }, {}).rule, 'bug-test');
+  // an approved suggestion with nobody to build it starts a builder; an unreadable one reaches the owner
+  assert.deepEqual(d({ kind: 'suggestion-orphan', session: 'tester-1', n: 2 }).action, { type: 'build-suggestion', session: 'tester-1', n: 2 });
+  assert.equal(d({ kind: 'suggestion-orphan', session: 's1', n: 2 }).rule, 'suggestion-orphan');
+  assert.equal(d({ kind: 'suggestion-orphan' }).rule, 'suggestion-orphan-owner');
+  // a bug the drain could not start: the owner hears of it now, keyed by the bug, not hours later in the digest
+  assert.deepEqual(d({ kind: 'bug-drain-cannot', bugId: 'bug-1', session: 'filer-1' }).action, { type: 'owner-notify', reason: 'bug-drain-cannot', subject: 'bug-1', note: 'The bug drain could not start a worker for it: start one, or give it to a session.' });
+  assert.equal(d({ kind: 'bug-drain-cannot' }).rule, 'bug-drain-cannot');
+});
+
 test('coverage counts what needs no model', () => {
   const c = coverage([{ rec: { kind: 'lease' } }, { rec: { kind: 'told' } }, { rec: { kind: 'needs-manager' } }, { rec: { kind: 'weird' } }]);
   assert.equal(c.total, 4); assert.equal(c.drop, 2); assert.equal(c.ai, 1); assert.equal(c.manager, 1); assert.equal(c.noModelShare, 0.5);

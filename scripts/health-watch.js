@@ -5,7 +5,8 @@
 //    Healthy -> exit 0, nothing written but the tiny state file.
 // 2. INVESTIGATE (only when a check trips): markdown report in ~/.local/state/ghosty/health-reports/ (kept 7 days).
 // 3. SAFE AUTO-FIX (only when the disk check trips): see fixLevel in the config file.
-// 4. WAKE THE MANAGER (one line in manager-events.jsonl, kind 'health') only if a problem REMAINS after the
+// 4. WAKE THE MANAGER (one line handed to `POST /api/manager/event`, kind 'health', so the rules executor acts while the AI manager
+//    is paused; the file `manager-events.jsonl` is the fallback) only if a problem REMAINS after the
 //    fixes or needs a decision. Debounced 6 h per issue key unless it worsened.
 //
 // Flags: --force   investigate even if healthy
@@ -1205,6 +1206,24 @@ export function gitHygiene({ cfg, state, now, dryRun = false, log = [], exec = s
 
 // ---------------------------------------------------------------- main
 
+// HAND-OFF (2026-12-05, TASK-302): a manager feed line goes through the dashboard's `POST /api/manager/event`, so the rules executor
+// (manager-rules-exec.js) acts on it while the AI manager is paused; a dashboard that is down or too old gets the plain file append.
+export function managerEventUrl(env = process.env) { return env.GHOSTY_URL || `http://127.0.0.1:${env.PORT || 7777}`; }
+
+export async function recordManagerEvent(event, { stateDir, url = managerEventUrl(), postEvent = null, fetchFn = typeof fetch === 'function' ? fetch : null, timeoutMs = 5000 } = {}) {
+  const json = maskedJson(event);
+  if (postEvent) {
+    try { if (await postEvent(event)) return 'posted'; } catch { /* the file below */ }
+  } else if (url && fetchFn) {
+    try {
+      const r = await fetchFn(`${url}/api/manager/event`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: json, ...(typeof AbortSignal?.timeout === 'function' ? { signal: AbortSignal.timeout(timeoutMs) } : {}) });
+      if (r && r.ok) return 'posted';
+    } catch { /* the file below */ }
+  }
+  await appendFile(join(stateDir, 'manager-events.jsonl'), json + '\n');
+  return 'file';
+}
+
 export async function run(opts) { realCache = new Map(); try { return await runTick(opts); } finally { realCache = null; } }
 async function runTick({ home = homedir(), argv = process.argv.slice(2), now = Date.now(), out = console.log } = {}) {
   const say = (m) => out(maskSecrets(String(m)));   // a secret never reaches the log
@@ -1323,11 +1342,10 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
     if (!d.wake) { R.push(`- ${i.key}: ${d.why}, not written`); continue; }
     const ev = buildEvent(i, fixedNote, reportPath, now);
     events.push(ev);
-    R.push(`- ${i.key}: ${dryRun ? 'WOULD write' : 'wrote'} (${d.why}): \`${JSON.stringify(ev)}\``);
-    if (!dryRun) {
-      await appendFile(join(stateDir, 'manager-events.jsonl'), maskedJson(ev) + '\n');
-      state.issues[ev.key] = { at: now, severity: i.severity };
-    }
+    if (dryRun) { R.push(`- ${i.key}: WOULD write (${d.why}): \`${JSON.stringify(ev)}\``); continue; }
+    const how = await recordManagerEvent(ev, { stateDir });
+    state.issues[ev.key] = { at: now, severity: i.severity };
+    R.push(`- ${i.key}: wrote ${how === 'posted' ? 'through the dashboard' : 'to the file (dashboard unreachable)'} (${d.why}): \`${JSON.stringify(ev)}\``);
   }
   R.push('', '## Manager filter', '', 'monitor-filter.sh only drops kind "deploy" start/done and `jev.pick=="ignore"` deploy lines: kind "health" lines pass (no change needed).');
 

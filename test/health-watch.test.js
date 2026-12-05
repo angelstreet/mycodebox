@@ -1,7 +1,7 @@
 // Pure parts of scripts/health-watch.js: thresholds, owner resolution, scratch eligibility, worktree class, debounce, event shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
+import { cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, recordManagerEvent, managerEventUrl, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
 
 const cfg = DEFAULT_CONFIG;
 const base = { diskPct: 50, diskFreeGB: 30, load1: 0.5, load5: 0.5, cores: 6, ramAvailPct: 50, runaways: [], stuck: [], defunct: 0 };
@@ -130,6 +130,26 @@ test('buildEvent: manager-events shape, title <= 80, body <= 300, no jev', () =>
   assert.equal(buildEvent({ key: 'load', title: 't', what: 'w', decision: true }, '', 'p', 1).priority, 'high');
   const short = buildEvent({ key: 'disk', title: 'disk 86% full', what: 'Disk / is 86% full.' }, 'Auto-freed 2.0 GB.', '/r.md', 1);
   assert.match(short.body, /Disk \/ is 86% full\. Auto-freed 2\.0 GB\. Report: \/r\.md/);
+});
+
+// 2026-12-05 (TASK-302): the wake line goes through the dashboard so the rules executor acts while the manager is paused.
+test('recordManagerEvent hands a health line to the dashboard, else appends it to the feed', async () => {
+  const dir = tmp('hw-post-');
+  const ev = buildEvent({ type: 'disk', key: 'disk', severity: 91, title: 'disk 91% full', what: 'Disk / is 91% full (9 GB free, limit 85%).' }, '', '/r.md', Date.now());
+  const posted = [];
+  assert.equal(await recordManagerEvent(ev, { stateDir: dir, postEvent: async (e) => { posted.push(e); return true; } }), 'posted');
+  assert.deepEqual(posted.map((e) => e.key), ['health:disk']);
+  assert.equal(existsSync(join(dir, 'manager-events.jsonl')), false, 'a posted line is not appended a second time');
+
+  const tried = [];
+  assert.equal(await recordManagerEvent(ev, { stateDir: dir, postEvent: async (e) => { tried.push(e); return false; } }), 'file');
+  const lines = readFileSync(join(dir, 'manager-events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(tried.length, 1);
+  assert.deepEqual(lines.map((l) => [l.kind, l.key]), [['health', 'health:disk']]);
+
+  assert.equal(await recordManagerEvent(ev, { stateDir: dir, url: 'http://127.0.0.1:1', timeoutMs: 500 }), 'file', 'a dead dashboard falls back to the file');
+  assert.equal(managerEventUrl({ GHOSTY_URL: 'http://127.0.0.1:9000' }), 'http://127.0.0.1:9000');
+  assert.equal(managerEventUrl({}), 'http://127.0.0.1:7777');
 });
 
 test('parsePs: parses rows and the owner uid', () => {

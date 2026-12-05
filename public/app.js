@@ -26,6 +26,7 @@ import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
 import { qLevel, OPENROUTER_LOW_USD } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
+import { askedItems } from '/suggestion-offer.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
@@ -2423,17 +2424,23 @@ function layoutSide() {
   const place = (n) => { if (n === cursor) cursor = cursor.nextSibling; else list.insertBefore(n, cursor); };
   for (const p of plan) {
     if (p.hdr) {
+      // a header whose title is the project of its sessions: its + starts a session in that very project (owner 2026-12-05)
+      const isProj = p.hdr.key.startsWith('g:') && names.some((n) => secOfName(n) === p.hdr.key && projectOf(n) === p.hdr.title);
       let h = hdrs[p.hdr.key];
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
         h.className = 'grp'; h.dataset.sec = p.hdr.key;
+        // the + sits before the fold arrow (owner 2026-12-05); a group that is not a project keeps it hidden
+        const add = p.hdr.key.startsWith('g:') ? `<button class="gnew" aria-label="New session in this project" title="New session in this project">${icon('plus', 12)}</button>` : '';
         // the arrows move the group section up or down (owner 2026-12-03); only a group has them, pinned stays on top
         const move = p.hdr.key.startsWith('g:') ? `<span class="gmove"><button class="gup" aria-label="Move group up" title="Move this group up">${icon('chevron-up', 12)}</button><button class="gdn" aria-label="Move group down" title="Move this group down">${icon('chevron-down', 12)}</button></span>` : '';
-        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
+        h.innerHTML = `${add}<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
       }
       h.querySelector('.gt').textContent = p.hdr.title;
       h.querySelector('.gc').textContent = String(p.count);
       h.title = String(p.count).includes('/') ? 'a filter is hiding some sessions' : '';
+      const add = h.querySelector('.gnew');
+      if (add) { add.hidden = !isProj; add.title = `New session in ${p.hdr.title}`; add.setAttribute('aria-label', `New session in ${p.hdr.title}`); }
       h.querySelector('.uch').classList.toggle('on', !L.collapsed.includes(p.hdr.key));
       const mv = groupMoveState(p.hdr.key, groupNames);      // the first group cannot go up, the last cannot go down
       if (mv) { h.querySelector('.gup').disabled = !mv.up; h.querySelector('.gdn').disabled = !mv.down; }
@@ -2506,6 +2513,10 @@ function wireSideDnd() {
     const h = e.target.closest('li.grp');
     if (!h) return;
     const key = h.dataset.sec, L = state.layout;
+    if (e.target.closest('.gnew')) {             // the + starts a session in this project, preselected
+      openNewSessionForGroup(key, h.querySelector('.gt').textContent);
+      return;                                     // the click on the + never folds the section
+    }
     if (e.target.closest('.gup, .gdn')) {
       moveGroup(key.slice(2), e.target.closest('.gup') ? -1 : 1);
       return;                                     // the click on an arrow never folds the section
@@ -2518,6 +2529,11 @@ function wireSideDnd() {
     } else L.collapsed = L.collapsed.includes(key) ? L.collapsed.filter((k) => k !== key) : [...L.collapsed, key];
     saveLayout(); layoutSide();
   });
+}
+// The + on a project group's header (owner 2026-12-05): New session with that project already chosen, one click less.
+function openNewSessionForGroup(key, title) {
+  const member = state.sessions.map((s) => s.name).find((n) => secOfName(n) === key && state.status[n]?.cwd && projectOf(n) === title);
+  openNewSession({ project: title, cwd: member ? state.status[member].cwd : '' });
 }
 // Move a group section up or down in the list (owner 2026-12-03): the pinned section stays on top, the rest stays at the bottom.
 function moveGroup(name, dir) {
@@ -3545,6 +3561,10 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   // (owner 2026-12-05: the summary / verification / STATUS section needed a readable separator). One frame per turn, from the
   // `Summary:` line to the STATUS line; a turn cut before its STATUS line closes at the end of the reply.
   let closing = false;
+  // the transcript's last STATUS line: only that turn's ask gets the ledger's suggestions under it (an older turn's "should I do 1?"
+  // names the items of its own round, not today's)
+  let lastStatusAt = -1;
+  for (let i = 0; i < lines.length; i++) if (closingKind(lines[i]) === 'status') lastStatusAt = i;
   const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
   const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); out.push(`<hr class="rd-sep"><div class="rd-close">${head}`); closing = true; };
   for (let li = 0; li < lines.length; li++) {
@@ -3607,7 +3627,11 @@ function renderReply(text, ai = [], openTools = null, session = '') {
       while (k < lines.length && /^\s{2,}\S/.test(lines[k]) && !closingKind(lines[k].trim())) { t += ' ' + lines[k].trim(); k++; }
       flushPara(); flushCode();
       const m = /^(\W*STATUS\s*:)\s*(.*)$/i.exec(t);
-      out.push(`<p class="rd-status"><b>${inlineMd((m ? m[1] : t).replace(/[*_]/g, ''))}</b>${m && m[2] ? ' ' + inlineMd(m[2]) : ''}</p></div>`); closing = false; li = k - 1; continue;
+      // what "1" is, inside the same frame (owner 2026-12-05: "should I do 1?" must not send the owner scrolling up the discussion)
+      const items = li === lastStatusAt && session ? askedItems(state.status?.[session], t) : [];
+      const clip = (x) => (x.length > 300 ? `${x.slice(0, 299)}…` : x);
+      const sug = items.length ? `<div class="rd-close-sug">${items.map((i) => `<div class="rd-sug"><span class="rd-sug-n">${i.n}.</span><span>${inlineMd(clip(i.text))}</span></div>`).join('')}</div>` : '';
+      out.push(`<p class="rd-status"><b>${inlineMd((m ? m[1] : t).replace(/[*_]/g, ''))}</b>${m && m[2] ? ' ' + inlineMd(m[2]) : ''}</p>${sug}</div>`); closing = false; li = k - 1; continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) { if (closing) closeBlock(); flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
@@ -6036,9 +6060,22 @@ function pickableDir(p) {
   const m = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)\/(.+)$/.exec(String(p || ''));
   return !!m && !m[2].startsWith('integration-lane/') && !m[2].split('/').some((x) => x.startsWith('.') || /^te?mp(?:$|[-_.])/i.test(x));
 }
+// main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
+const projectDirs = (dirs) => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
+// The project a group's new session starts in: the group's own checkout first, then the folder that carries its name.
+function projectDirFor(dirs, { project = '', cwd = '' } = {}) {
+  const list = projectDirs(dirs);
+  if (cwd) { const byPath = list.find((d) => d.path === cwd); if (byPath) return byPath; }
+  const name = String(project || '').toLowerCase();
+  if (!name) return null;
+  return list.find((d) => String(d.name || '').toLowerCase() === name)
+    || list.find((d) => baseName(d.path).toLowerCase() === name) || null;
+}
 
 // Two clicks (owner 2026-11-12): every choice of the last create is preselected, so "+" then "create" starts the same kind of session.
-function openNewSession() {
+// `want` (owner 2026-12-05): the + on a project group's header names that project, so it arrives preselected instead of the last one.
+function openNewSession(want) {
+  const target = want && (typeof want.project === 'string' || typeof want.cwd === 'string') ? want : null;
   let last = {};
   try { last = JSON.parse(lsGet(LS_NEW_LAST, '{}')) || {}; } catch { /* none */ }
   let agent = NEW_AGENTS.includes(last.agent) ? last.agent : (NEW_AGENTS.includes(lsGet('ghosty.newAgent', '')) ? lsGet('ghosty.newAgent', '') : 'claude');
@@ -6086,7 +6123,8 @@ function openNewSession() {
     // put the unfinished draft back into the fields once the project list is ready
     const restoreDraft = () => {
       if (!draft || typeof draft !== 'object') return;
-      if (draft.cwd) {
+      // the project the owner tapped + on wins over the draft's folder; the draft's name and prompt still come back
+      if (draft.cwd && !(target && cwdIn.value)) {
         cwdIn.value = draft.cwd;
         const d = (dirs || []).find((x) => x.path === draft.cwd);
         if (d) pick(draft.cwd); else { projBtn.querySelector('.ucl').textContent = baseName(draft.cwd) || draft.cwd; projBtn.title = draft.cwd; projBtn.classList.add('sel'); }
@@ -6126,7 +6164,7 @@ function openNewSession() {
       closeModelList();
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
-    const projects = () => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
+    const projects = () => projectDirs(dirs);
     const drawDirs = () => {
       if (!dirs) { list.innerHTML = `<div class="sheet-empty">${dirs === null ? 'project list unavailable — type a path' : 'loading…'}</div>`; return; }
       const q = search.value.trim().toLowerCase();
@@ -6157,12 +6195,17 @@ function openNewSession() {
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
     const cloudBox = body.querySelector('#nsCloudBox');
-    const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
-      const can = agent === 'claude';
+    const drawCloud = () => {   // Claude (Anthropic VM) or Codex (OpenAI's Codex Cloud); on: the first message is the task
+      const can = agent === 'claude' || agent === 'codex';
+      const codex = agent === 'codex';
       body.querySelector('#nsCloud').classList.toggle('hidden', !can);
+      body.querySelector('#nsCloud').title = codex ? "Run on OpenAI's Codex Cloud: code only, it uses the project's pushed branch" : 'Run in an Anthropic cloud VM: code only, it pushes a claude/ branch';
       const on = can && cloud;
       cloudBox.checked = on;
-      promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
+      body.querySelector('.nsmodelrow').classList.toggle('hidden', codex && on);   // Codex Cloud picks its own model
+      promptIn.placeholder = on
+        ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
+        : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
@@ -6176,7 +6219,7 @@ function openNewSession() {
     const drawMedia = () => {
       const off = isTextOnlyModel(agent, models[agent]);
       clip.classList.toggle('hidden', off);
-      if (!(agent === 'claude' && cloud)) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+      if (!(cloud && (agent === 'claude' || agent === 'codex'))) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
     };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
@@ -6261,11 +6304,11 @@ function openNewSession() {
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
-      if (agent === 'claude' && cloud) {   // cloud-start takes up to 2 min: no 20 s abort here
+      if (cloud && (agent === 'claude' || agent === 'codex')) {   // cloud-start takes up to 2 min: no 20 s abort here
         if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
         go.disabled = true; go.textContent = 'starting in cloud…';
         try {
-          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, model, prompt, label: name }) });
+          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent, cwd, ...(agent === 'claude' ? { model } : {}), prompt, label: name }) });
           const j = await r.json().catch(() => ({}));
           if (!r.ok || !j.ok) { toast(`cloud start failed: ${j.error || r.status}`, 8000); return; }
           addRecentDir(cwd);
@@ -6273,7 +6316,9 @@ function openNewSession() {
           lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
           lsSet(LS_NEW_DRAFT, '{}');   // draft created: nothing unfinished left
           close();
-          toast(`started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
+          toast(agent === 'codex'
+            ? `started Codex cloud task${j.id ? ` ${j.id}` : ''}${j.env ? ` in ${j.env}` : ''} — track it with codex cloud status`
+            : `started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
           if (j.url) openStartedCloud(j.url);
         } catch (err) { toast(`cloud start failed: ${err.message}`); }
         finally { go.disabled = false; drawCloud(); }
@@ -6333,9 +6378,14 @@ function openNewSession() {
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
     loadLayout().then(drawDirs);                // stars set on another device
-    // last project (when it is still a main checkout), else virtualpytest
+    // the project the owner tapped + on, else the last project (when it is still a main checkout), else virtualpytest
     const preselect = () => {
       if (cwdIn.value && projects().some((d) => d.path === cwdIn.value)) return;
+      if (target) {
+        const d = projectDirFor(dirs, target);
+        if (d) pick(d.path);
+        return;   // not in the list: leave the choice open rather than start in some other project
+      }
       const def = projects().find((d) => d.path === last.cwd)?.path || projects().find((d) => d.name === NEW_DEFAULT_PROJECT)?.path;
       if (def) pick(def);
     };

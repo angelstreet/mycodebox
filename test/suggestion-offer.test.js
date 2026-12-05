@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 import { createSuggestions } from '../suggestions.js';
-import { offerItems, offerText, offerQuestion, OFFER_HEAD } from '../public/suggestion-offer.js';
+import { offerItems, offerText, offerQuestion, askedItems, OFFER_HEAD } from '../public/suggestion-offer.js';
 import { needsDetail } from '../public/needs-detail.js';
 import { deriveButtons } from '../public/buttons.js';
 
@@ -40,6 +40,23 @@ test('a session that offers nothing keeps the question it had', () => {
   assert.equal(offerQuestion({}, 'bare'), 'bare');
   assert.deepEqual(offerItems({ suggestions: { state: 'open', items: [] } }), []);
   assert.equal(offerText([]), '');
+});
+
+// Owner 2026-12-05: the summary card says "should I do 1?" — the item itself is printed under the STATUS line, not up the discussion.
+test('the summary card prints the suggestion its ask names, under the STATUS line', () => {
+  const st = { suggestions: { state: 'open', open: 2, items: [{ n: 1, text: 'extend the left-align rule to tablets' }, { n: 2, text: 'rename journal rows' }] } };
+  assert.deepEqual(askedItems(st, 'STATUS: needs-owner: improvement suggestions above, nothing built — should I do 1?').map((i) => i.n), [1]);
+  assert.deepEqual(askedItems(st, 'STATUS: needs-owner: improvement suggestions above — should I do 1, 2?').map((i) => i.n), [1, 2]);
+  assert.deepEqual(askedItems(st, 'STATUS: needs-manager: should I do them?').map((i) => i.n), [1, 2]);   // "them" names no number: every offered item
+  assert.deepEqual(askedItems(st, 'STATUS: done: 2 tests pass, merged as int-1'), []);                    // no ask: nothing printed
+  assert.deepEqual(askedItems(st, 'STATUS: needs-owner: should I do 3?'), []);                            // an item the offer no longer shows stays out
+  assert.deepEqual(askedItems({ suggestions: { state: 'pending' } }, 'should I do 1?'), []);
+  // the reader renders them inside the closing frame, once, on the turn's last STATUS line
+  const app = readFileSync(join(root, 'public', 'app.js'), 'utf8');
+  assert.match(app, /askedItems\(state\.status\?\.\[session\], t\)/);
+  assert.match(app, /li === lastStatusAt/);
+  assert.match(app, /class="rd-close-sug"/);
+  assert.match(readFileSync(join(root, 'public', 'style.css'), 'utf8'), /\.reader \.rd-close-sug\{/);
 });
 
 test('the items the triage parked with the owner travel with the offer', () => {

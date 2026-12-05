@@ -17,7 +17,8 @@ session decides only the four judgement kinds, with the event and the session's 
   the feed and go to the owner in a batched digest notice.
 - Safety that stays: code never accepts (except the Opus accept-final in the next point), closes or deletes any session and never approves a merge, deploy or permission prompt
   (those rule actions and every `diff-review` verdict go to the digest); a question in a session the manager did not start (the
-  owner's own chat) is never answered by the judge.
+  owner's own chat) is never answered by the judge. The one session code starts (2026-12-05, owner builder rule): a builder for an
+  approved suggestion nobody builds, and only when the item's repo is known from a live pane (`suggestion-orphan`).
 - Opus approves, then the owner (owner 2026-12-05: "now that manager is stopped all must be done either automatically or approved
   by an opus when required and then if he cannot answer directed to me"). A judgement that fails (no or bad JSON, an error), says
   `needs-owner` without an owner-floor word (`owner-stop-triage.js` `ownerKeeps`), or would accept on Sonnet climbs one step:
@@ -51,8 +52,10 @@ session decides only the four judgement kinds, with the event and the session's 
   real one).
 - `manager-rules-exec.js` — the executor: `handle(rec)` per new feed line (manager-events.js `onRecord`), `digestTick()` every 5 min.
   Facts it supplies: `sessionGone` (tmux), `managerStarted`, `ownerChat` (a Mac chat, or a session neither the manager nor an
-  agent started), and for an `over-cap` line the session's last prompt and last turn (what the judge needs). Sends use the
-  dashboard's `/api/send` with `by: "manager-rules"`. Test: `test/manager-rules-exec.test.js`.
+  agent started), `bugDrainLive` (the bug drain's mode file), and for an `over-cap` line the session's last prompt and last turn
+  (what the judge needs). Sends use the dashboard's `/api/send` with `by: "manager-rules"`. Actions: `owner` (already pushed,
+  digest line only), `owner-notify` (one owner push per reason and subject per 6 h), `build-suggestion` (`startBuilder` starts a
+  builder for a session's approved items; a refusal is an owner notice), `keep-open`, `send`. Test: `test/manager-rules-exec.test.js`.
 - `over-cap.js` — the watcher that writes the `over-cap` lines (it detects and records; it never acts). Test: `test/over-cap.test.js`.
 - `scripts/manager-rules-replay.js` — the replay CLI (coverage of a past day, see "Replay a past day"). Test: `test/manager-rules-replay.test.js`.
 - Shadow: with `MANAGER_RULES_SHADOW=1` or `rulesAct` on, the dashboard adds `rules: { route, rule|kind }` to each line of
@@ -73,6 +76,11 @@ session decides only the four judgement kinds, with the event and the session's 
 | `ci-fixer`, `ci-owned` | main red with / without an owner of the fix | start the fixer template / drop |
 | `timebox` | time-box line | timer message to the session |
 | `done-accept-close`, `done-keep-open`, `done-owner-closes`, `done-check-failed` | done check passed, nothing open, manager started it / a suggestion or owner question is open / owner started it / check failed | accept and close / keep open / drop |
+| `quota-hold` | a quota `hold` or `resume` line | drop (the quota poll releases it, the owner Resume overrides it) |
+| `bug-drain`, `bug-test`, `bug-drain-dry` | a `bug` line: the drain is live / a test report / the drain is dry | drop / drop / owner notice now (one per session per 6 h) |
+| `bug-drain-cannot` | a `bug-drain-cannot:<bug id>` line: the drain could not start a worker for it | owner notice now, one per bug per 6 h (the subject is the bug id) |
+| `suggestion-orphan`, `suggestion-orphan-owner` | an approved suggestion nobody builds, with / without its session and item number | start one builder for the session's open items / owner notice |
+| `deploy-failed`, `deploy-covered` | a failed deploy; a host skipped for a lease or already covered by a catch-up | drop (the interrupt push already told the owner) / drop |
 | `over-cap` | a session over its context cap (`over-cap.js`) | judge (`over-cap`): waste / guidance / handover / owner |
 
 ## The judgement kinds

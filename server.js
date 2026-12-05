@@ -93,6 +93,8 @@
 //   GET  /api/deploys/:id/log?tail=200      → the runner's log of that deploy (text)
 //   (the runner itself only starts deploys when manager.json has deployRunner:true, see deploy-runner.js)
 //   POST /api/alert             → {title, body, url?, priority?, tag?} the manager agent's alert; loopback + reporter token, max 10/h
+//   POST /api/manager/event     → {key, title, body?, url?, priority?, ...} a timer script's manager-feed line (bug-drain-tick.js), recorded
+//                                 through this process so the rules executor acts on it while the AI manager is paused; loopback only
 //   POST /api/reporter/event    → ghosty-reporter plugin events; loopback peers + x-ghosty-reporter-token (state dir reporter.token) only
 //   GET  /api/reporter/:session → latest reported turn / prompt / waiting / agents of a session
 //   GET  /api/usage also carries `minimax` (per-session calls this 5h window / 24 h, minimax-meter.js)
@@ -309,7 +311,7 @@ import { createDeployLive } from './deploy-live.js';
 import { createMockups } from './mockups.js';
 import { PAGE_CSP, indexHtml, listPages, pagePathOf, resolvePageFile } from './pages.js';
 import { readCloudSessions, cloudBranchLabel } from './cloud-sessions.js';
-import { checkCloudStart, startCloud } from './cloud-launch.js';
+import { checkCloudStart, startCloud, checkCodexCloudStart, startCodexCloud } from './cloud-launch.js';
 import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createMinimaxConfig, contextWindowConfig } from './minimax-config.js';
@@ -1092,6 +1094,9 @@ const wakesView = createWakesView({ stateDir: STATE_DIR });
 // Rules executor (manager-rules-exec.js, owner 2026-12-04): acts on each new feed line while manager.json `rulesAct` is true, the AI manager paused or not.
 // Sends go through this dashboard's own /api/send (every guard applies), judgements are one `claude -p` each from an empty directory.
 const RULES_SESSION_KIND = /(^|:)(asks|waiting|needs-manager|hold|leftovers|no-progress|ready-to-close|timebox)$/;
+// The bug drain's mode (scripts/bug-drain-tick.js): <state>/bug-drain/mode says live; absent or anything else is dry, so the
+// server never assumes workers are being started.
+const bugDrainLive = () => { try { return readFileSync(join(STATE_DIR, 'bug-drain', 'mode'), 'utf8').trim() === 'live'; } catch { return false; } };
 const rulesJudgeDir = join(STATE_DIR, 'rules-judge');
 const rulesDigestFile = join(STATE_DIR, 'rules-digest.json');
 const rulesClaudeBin = existsSync(join(homedir(), '.local', 'bin', 'claude')) ? join(homedir(), '.local', 'bin', 'claude') : 'claude';
@@ -1115,6 +1120,8 @@ const rulesExec = createRulesExecutor({
     return r.text;
   },
   facts: async (rec) => {
+    // The bug rule needs one fact and no session lookup: a bug filed by a session that is gone still matters (2026-12-05).
+    if (String(rec.kind || '') === 'bug') return { bugDrainLive: bugDrainLive() };
     const raw = String(rec.key || '');
     const name = raw.startsWith('mac:') ? `mac:${raw.split(':')[1]}` : rec.session;
     const overCapKind = String(rec.kind || '') === 'over-cap';
@@ -1163,6 +1170,8 @@ const rulesExec = createRulesExecutor({
     } catch (e) { console.error('[rules-exec] accept notice not typed:', e.message); }
     return rec;
   },
+  // an approved suggestion nobody builds (manager-rules.js suggestion-orphan): the tester's pane names the repo; a gone session has none
+  startBuilder: (session, n) => startSuggestionBuilder(session, n),
 });
 setInterval(() => { rulesExec.digestTick().catch((e) => console.error('[rules-exec] digest', e.message)); }, 5 * 60 * 1000).unref?.();
 const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
@@ -1946,6 +1955,32 @@ async function suggestionBacklog() {
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
   // a tester only tests (owner 2026-11-30): its approved items are the manager's at once, as a closed session's
   return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name));
+}
+// A rule starts the builder for an approved suggestion nobody builds (owner 2026-12-05 builder rule; manager-rules.js
+// suggestion-orphan). One builder session per session: it gets every open item of that second session at once, like a big-context
+// session's fresh builder. Only a session with a pane names its repo; a gone session or a `missed` item (the session still runs
+// and may have built it) starts nothing, and the rules executor tells the owner instead.
+const rulesBuilders = new Map();   // suggestion session -> { fresh, at } of the builder the rules started for it
+async function startSuggestionBuilder(session, n) {
+  const prev = rulesBuilders.get(session);
+  const now = Date.now();
+  // The reservation is set before the first await: two orphan events of one session (item 1 and 2) arrive together, and
+  // without it both would start a builder.
+  if (prev && now - prev.at < 15 * 60000) return { started: false, skip: true, why: `builder ${prev.fresh || 'for this session'} was started less than 15 min ago` };
+  rulesBuilders.set(session, { fresh: prev?.fresh || null, at: now });
+  const restore = () => (prev ? rulesBuilders.set(session, prev) : rulesBuilders.delete(session));
+  try {
+    const panes = await listPanes().catch(() => new Map());
+    if (prev?.fresh && panes.has(prev.fresh)) { restore(); return { started: false, skip: true, why: `builder ${prev.fresh} already works on its approved items` }; }
+    const items = (await suggestionBacklog()).filter((x) => x.session === session && String(x.text || '').trim());
+    if (!items.length) { restore(); return { started: false, why: `no open approved suggestion ${n} for ${session}` }; }
+    if (items.some((x) => x.missed)) { restore(); return { started: false, why: `${session} still runs: check what it built before starting a builder` }; }
+    if (!panes.get(session)?.cwd) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
+    const r = await startFreshForSuggestions(session, items);
+    if (!r) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
+    rulesBuilders.set(session, { fresh: r.name, at: Date.now() });
+    return { started: true, name: r.name, builder: r.builder };
+  } catch (e) { restore(); throw e; }
 }
 async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
@@ -4356,6 +4391,17 @@ async function handleHttp(req, res) {
       return json(res, r.status, r.body);
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'POST' && p === '/api/manager/event') {   // a timer script's manager-feed line (bug-drain-tick.js), loopback only
+    // Appending to manager-events.jsonl from another process only reaches the file: the rules executor (manager-rules-exec.js) acts on
+    // the lines recorded here, so a line a script records straight to the file would wait in the digest while the AI manager is paused.
+    if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
+    try {
+      const e = await readJsonBody(req);
+      if (!e || typeof e.key !== 'string' || !e.key) return json(res, 400, { ok: false, error: 'key is required' });
+      const wrote = await managerEvents.record(e);
+      return json(res, 200, { ok: true, wrote });
+    } catch (err) { return json(res, err instanceof SyntaxError ? 400 : 500, { ok: false, error: err.message }); }
+  }
   if (req.method === 'POST' && p === '/api/mockups') {   // a session posts a mockup to the owner's feed (loopback + reporter token)
     try {
       const r = await mockups.post({ remoteAddress: req.socket.remoteAddress, headers: req.headers, body: await readJsonBody(req) });
@@ -4511,8 +4557,14 @@ async function handleHttp(req, res) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'none'" });
     return res.end(indexHtml(listPages(STATE_DIR)));
   }
-  if (req.method === 'POST' && p === '/api/cloud-sessions') {   // the New session dialog's cloud switch (cloud-launch.js): one cloud session via cloud-start
+  if (req.method === 'POST' && p === '/api/cloud-sessions') {   // the New session dialog's cloud switch: Claude via cloud-start, Codex via codex-cloud-start
     let b; try { b = await readJsonBody(req); } catch (e) { return json(res, e.status || 400, { ok: false, error: e.message }); }
+    if (b.agent === 'codex') {
+      const c = checkCodexCloudStart(b);
+      if (!c.ok) return json(res, c.status, c);
+      const r = await startCodexCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'codex-cloud-start'), run: exec });
+      return json(res, r.ok ? 200 : r.status, r);
+    }
     const c = checkCloudStart(b);
     if (!c.ok) return json(res, c.status, c);
     const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });
@@ -4627,7 +4679,7 @@ async function handleHttp(req, res) {
     if (session && !session.startsWith('mac:')) {
       try { cwd = (await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}'])).stdout.trim(); } catch { /* no session */ }
     }
-    const r = readViewFile(path, { home: homedir(), cwd, base: url.searchParams.get('b') || '' });
+    const r = readViewFile(path, { home: homedir(), cwd, base: url.searchParams.get('b') || '', stateDir: STATE_DIR });
     if (!r.path) return json(res, r.status, { ok: false, error: r.error });
     return json(res, 200, { ok: true, ...r });
   }

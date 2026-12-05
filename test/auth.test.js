@@ -39,7 +39,7 @@ after(() => {
 });
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-test('server: login, gate, CSRF, rate limit, permissions, redaction; existing routes unchanged', async () => {
+test('server: login, gate, CSRF, rate limit, permissions, redaction; existing routes unchanged', { skip: !hasTmux && 'no tmux' }, async () => {
   const port = await freePort(), state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state); fs.mkdirSync(home);
   child = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
