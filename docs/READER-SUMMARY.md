@@ -251,7 +251,8 @@ when that answer is missing, so a session that writes it is never sent back with
 
 > Before `Verification:` and the STATUS line, write `Summary:` and 1 to 10 short plain-language lines for the owner
 > (what happened, what it means, what they must do); no ids, paths or commands. The reader and the play button show
-> only that summary.
+> only that summary. Short closing (owner 2026-12-05): nothing else above them; a follow-up after a done is the done
+> STATUS line alone. Above the STATUS line: the `Suggestions:` block or the single line `no suggestions`.
 
 **Done-check message** (`summaryMessage()`):
 

@@ -134,4 +134,12 @@ test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule',
   assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05\).*A follow-up after a done gets the done STATUS line alone/);
   assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05\)/);
   assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05\)/);
+  // the closing block carries the reflection answer (owner 2026-12-05): the session writes it in its first closing turn, so the harness
+  // asks nothing more and never sends it back
+  const line = (f, re) => read(f).split('\n').find((l) => re.test(l)) || '';
+  assert.match(line('AGENTS.md', /\*\*Short closing\*\*/), /your reflection answer \(the reflection rule below\)/);
+  assert.match(line('AGENTS.md', /\*\*Reflection after an accepted done\*\*/), /`Suggestions:`/);
+  assert.match(line('AGENTS.md', /\*\*Reflection after an accepted done\*\*/), /`no suggestions`/);
+  assert.match(line('opencode-instructions.md', /\*\*Short closing\*\*/), /`Suggestions:` or the single line `no suggestions`/);
+  assert.match(read('scripts/cbsession'), /Above the STATUS line: the \\?`Suggestions:\\?` block or the single line \\?`no suggestions\\?`/);   // the heredoc escapes the backticks
 });

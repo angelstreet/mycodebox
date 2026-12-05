@@ -8,7 +8,7 @@ import { goalQuestion, replyBounceMessage } from '../goal-check.js';
 import { closingReviewMessage, summaryMessage, leftoversMessage } from '../done-check.js';
 import { doneWithOpenMessage, verificationMessage } from '../status-honesty.js';
 
-test('the goal, closing and status checks all carry the same six-item checklist', () => {
+test('the goal, closing and status checks all carry the same seven-item checklist', () => {
   const block = closingChecklist();
   const messages = [
     ['goal question', goalQuestion('fix the thing'), block],
@@ -21,8 +21,8 @@ test('the goal, closing and status checks all carry the same six-item checklist'
     ['leftovers', leftoversMessage(['a filed bug']), block],
   ];
   for (const [name, message, expected] of messages) assert.ok(message.includes(expected), `${name} carries the shared checklist`);
-  assert.equal(CLOSING_ITEMS.length, 6);
-  for (const re of [/STATUS:/, /`Summary:` block/, /`Verification:` block/, /closing review:/, /`bugs:/, /restatement of the goal/]) assert.match(block, re);
+  assert.equal(CLOSING_ITEMS.length, 7);
+  for (const re of [/STATUS:/, /`Summary:` block/, /`Verification:` block/, /`Suggestions:` block/, /no suggestions/, /closing review:/, /`bugs:/, /restatement of the goal/]) assert.match(block, re);
   assert.match(block, /ONE rewrite/);
 });
 
