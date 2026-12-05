@@ -1,0 +1,251 @@
+// Bots, Phase S (TASK-280): the shared setup every Hermes bot uses, plus each bot's own on top. Pure: no I/O, every rule
+// is unit-tested (test/bots-shared.test.js). The service stores the shared layer in <state>/bots-shared.json (config, not
+// code: the defaults below only seed that file once) and the own layer in each bot record of <state>/bots.json.
+//
+//   Layer   | Skills                                  | Tools (toolsets)         | Connectors (MCP)          | Personality | Models
+//   Shared  | ~/hermes/shared/skills (external_dirs)  | the default on list      | shared list               | base text   | main + fallback chain
+//   Own     | the profile's own skills (wins by name) | switches on / off on top | extra ones, or one off    | additions   | the bot's model replaces main
+//
+// Hermes keeps mcp_servers, fallback_providers and skills.external_dirs per profile only, so on every save mycodebox
+// writes the merge into each profile's config.yaml and SOUL.md (profileApply). Connectors are read-only by construction:
+// they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
+// through its `mcp-<id>` toolset on the -t allowlist.
+import { TOOLSETS, PROFILE_PREFIX, ID_RE } from './bots-model.js';
+
+export const SHARED_ROOT = '~/hermes/shared';
+export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
+export const SHARED_BIN = `${SHARED_ROOT}/bin`;
+// `${HOME}` is expanded by Hermes when it starts an MCP server (a `~` in args is not).
+export const MCP_SCRIPT = '${HOME}/hermes/shared/bin/mcb_ro_mcp.py';
+export const CLONES = '~/hermes/work/repos';
+
+// Toolsets that act on the Hermes host. A read-only setup (the shared default) strips them from every bot, whatever the
+// bot's own switches say.
+export const WRITE_TOOLSETS = TOOLSETS.filter((t) => t.risky).map((t) => t.id);
+const KNOWN = new Set(TOOLSETS.map((t) => t.id));
+
+export const CONNECTOR_ID_RE = /^[a-z][a-z0-9]{0,19}$/;
+export const KINDS = ['fs', 'gh', 'http'];
+const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const ROOT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const PATH_RE = /^~\/hermes\/[A-Za-z0-9._/-]{1,200}$/;
+const BASE_RE = /^https?:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._/-]*)?$/;
+const ALLOW_RE = /^\/[A-Za-z0-9._/-]{0,200}\*?$/;
+const PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,79}$/;
+export const MAX_SOUL = 20000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The seed of <state>/bots-shared.json (written once when the file is missing; the owner edits it from the Shared row).
+// ---------------------------------------------------------------------------------------------------------------
+export const BASE_SOUL = `You are one of the owner's mycodebox bots. You read, explain and draft; you never change anything yourself.
+
+House rules (all bots):
+- Read-only: never merge, deploy, restart or delete. A change you think is needed becomes a drafted task (title, goal, done-when lines) the owner can hand to a builder session.
+- Ground every answer in what you read: name the file and line, the commit, the issue or the endpoint you used. Say "I could not check" instead of guessing.
+- Answer at the size of the question: one to three sentences for a simple one; no restating, no closing offer.
+- English, plain words, short lines. Times for the owner in Paris time.
+- Never print keys, tokens, IP addresses or host names.`;
+
+export function defaultShared() {
+  return {
+    version: 1,
+    skillsDir: SHARED_SKILLS,
+    readOnly: true,
+    toolsets: ['todo', 'memory', 'session_search', 'skills'],
+    soul: BASE_SOUL,
+    connectors: [
+      { id: 'housedocs', label: 'House rules (read)', kind: 'fs', roots: [{ name: 'house', path: `${SHARED_ROOT}/docs` }] },
+      { id: 'github', label: 'GitHub (read)', kind: 'gh', repo: '{repo}' },
+      { id: 'langfuse', label: 'Langfuse (read own traces)', kind: 'http', base: 'https://langfuse.invalid', allow: ['/api/public/traces'], enabled: false,
+        note: 'needs a Langfuse read key on the Hermes host: owner decision' },
+    ],
+    models: {
+      main: { provider: 'minimax', model: 'MiniMax-M3' },
+      fallbacks: [
+        { provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true },
+        { provider: 'anthropic', model: 'claude-sonnet-5-5', enabled: false, note: 'waits for the owner\'s yes on an Anthropic key on the Hermes host' },
+      ],
+    },
+    retriesBeforeFallback: 1,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Validation (a connector becomes a command line on the Hermes host: every field is checked before it is written)
+// ---------------------------------------------------------------------------------------------------------------
+export function validateConnector(c, at = 'connector') {
+  const e = [];
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return [`${at}: must be an object`];
+  if (!CONNECTOR_ID_RE.test(c.id || '')) e.push(`${at}.id: a lowercase name (a-z, 0-9, at most 20, starts with a letter)`);
+  if (typeof c.label !== 'string' || !c.label.trim() || c.label.length > 60) e.push(`${at}.label: required, at most 60 characters`);
+  if (!KINDS.includes(c.kind)) { e.push(`${at}.kind: one of ${KINDS.join(', ')}`); return e; }
+  if (c.enabled !== undefined && typeof c.enabled !== 'boolean') e.push(`${at}.enabled: true or false`);
+  if (c.note !== undefined && (typeof c.note !== 'string' || c.note.length > 200)) e.push(`${at}.note: at most 200 characters`);
+  if (c.kind === 'fs') {
+    if (!Array.isArray(c.roots) || !c.roots.length || c.roots.length > 5) e.push(`${at}.roots: 1 to 5 {name, path}`);
+    else c.roots.forEach((r, i) => {
+      if (!ROOT_NAME_RE.test(r?.name || '')) e.push(`${at}.roots.${i}.name: a lowercase name`);
+      if (r?.path !== '{clone}' && !PATH_RE.test(r?.path || '')) e.push(`${at}.roots.${i}.path: "{clone}" or a folder under ~/hermes/`);
+      if (/(^|\/)\.\.(\/|$)/.test(r?.path || '')) e.push(`${at}.roots.${i}.path: no ..`);
+    });
+    if (c.git !== undefined && typeof c.git !== 'boolean') e.push(`${at}.git: true or false`);
+  }
+  if (c.kind === 'gh' && c.repo !== '{repo}' && !REPO_RE.test(c.repo || '')) e.push(`${at}.repo: "{repo}" or owner/name`);
+  if (c.kind === 'http') {
+    if (!BASE_RE.test(c.base || '')) e.push(`${at}.base: an http(s) URL`);
+    if (!Array.isArray(c.allow) || !c.allow.length || c.allow.length > 30 || c.allow.some((p) => !ALLOW_RE.test(p) || p.includes('..'))) e.push(`${at}.allow: 1 to 30 paths like /api/health or /api/leases*`);
+  }
+  return e;
+}
+
+function validateModel(m, at) {
+  const e = [];
+  if (!m || typeof m !== 'object') return [`${at}: {provider, model}`];
+  if (!PROVIDER_RE.test(m.provider || '')) e.push(`${at}.provider: a lowercase provider id`);
+  if (!MODEL_RE.test(m.model || '')) e.push(`${at}.model: a model name`);
+  if (m.enabled !== undefined && typeof m.enabled !== 'boolean') e.push(`${at}.enabled: true or false`);
+  if (m.note !== undefined && (typeof m.note !== 'string' || m.note.length > 200)) e.push(`${at}.note: at most 200 characters`);
+  return e;
+}
+
+const idsUnique = (list, at) => { const s = new Set(), e = []; for (const c of list || []) { if (s.has(c?.id)) e.push(`${at}: duplicate id "${c.id}"`); s.add(c?.id); } return e; };
+
+export function validateShared(cfg) {
+  const e = [];
+  if (!cfg || typeof cfg !== 'object') return ['shared: must be an object'];
+  if (cfg.version !== 1) e.push('version: must be 1');
+  if (cfg.skillsDir !== SHARED_SKILLS) e.push(`skillsDir: must be ${SHARED_SKILLS}`);
+  if (typeof cfg.readOnly !== 'boolean') e.push('readOnly: true or false');
+  if (!Array.isArray(cfg.toolsets) || cfg.toolsets.some((t) => !KNOWN.has(t))) e.push('toolsets: known toolset ids only');
+  if (typeof cfg.soul !== 'string' || cfg.soul.length > MAX_SOUL) e.push(`soul: text, at most ${MAX_SOUL} characters`);
+  if (!Array.isArray(cfg.connectors) || cfg.connectors.length > 20) e.push('connectors: a list (at most 20)');
+  else { cfg.connectors.forEach((c, i) => e.push(...validateConnector(c, `connectors.${i}`))); e.push(...idsUnique(cfg.connectors, 'connectors')); }
+  e.push(...validateModel(cfg.models?.main, 'models.main'));
+  if (!Array.isArray(cfg.models?.fallbacks) || cfg.models.fallbacks.length > 5) e.push('models.fallbacks: a list (at most 5)');
+  else cfg.models.fallbacks.forEach((f, i) => e.push(...validateModel(f, `models.fallbacks.${i}`)));
+  if (cfg.retriesBeforeFallback !== undefined && !(Number.isInteger(cfg.retriesBeforeFallback) && cfg.retriesBeforeFallback >= 0 && cfg.retriesBeforeFallback <= 5)) e.push('retriesBeforeFallback: 0 to 5');
+  return e;
+}
+
+// The own-layer fields of a Hermes bot record (checked by validateHermesBot through boards-config.js).
+export function validateOwn(b) {
+  const e = [];
+  for (const k of ['toolsetsOn', 'toolsetsOff']) if (b[k] !== undefined && (!Array.isArray(b[k]) || b[k].some((t) => !KNOWN.has(t)))) e.push(`${k}: known toolset ids only`);
+  if (b.connectors !== undefined) {
+    if (!Array.isArray(b.connectors) || b.connectors.length > 10) e.push('connectors: a list (at most 10)');
+    else { b.connectors.forEach((c, i) => e.push(...validateConnector(c, `connectors.${i}`))); e.push(...idsUnique(b.connectors, 'connectors')); }
+  }
+  if (b.connectorsOff !== undefined && (!Array.isArray(b.connectorsOff) || b.connectorsOff.some((x) => !CONNECTOR_ID_RE.test(x)))) e.push('connectorsOff: connector ids');
+  if (b.soulOwn !== undefined && (typeof b.soulOwn !== 'string' || b.soulOwn.length > MAX_SOUL)) e.push(`soulOwn: text, at most ${MAX_SOUL} characters`);
+  if (b.repo !== undefined && b.repo !== null) {
+    if (!REPO_RE.test(b.repo?.github || '')) e.push('repo.github: owner/name');
+    if (!PATH_RE.test(b.repo?.clone || '') || !String(b.repo.clone).startsWith(`${CLONES}/`)) e.push(`repo.clone: a folder under ${CLONES}/`);
+  }
+  return e;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The merge
+// ---------------------------------------------------------------------------------------------------------------
+// The own switches of a legacy record (a full `toolsets` list from before Phase S) against the shared list.
+function ownSwitches(shared, bot) {
+  if (bot.toolsetsOn || bot.toolsetsOff || !Array.isArray(bot.toolsets)) return { on: bot.toolsetsOn || [], off: bot.toolsetsOff || [] };
+  return overridesFrom(shared, bot.toolsets);
+}
+
+// -> [{id, label, risky, on, source}] in the canonical order. source: 'shared' (the shared list decides), 'own' (the bot's
+// switch decides), 'blocked' (a write toolset while the setup is read-only: off for every bot).
+export function toolsetView(shared, bot = {}) {
+  const base = new Set(shared.toolsets || []);
+  const { on, off } = ownSwitches(shared, bot);
+  const onS = new Set(on), offS = new Set(off);
+  return TOOLSETS.map((t) => {
+    if (shared.readOnly && WRITE_TOOLSETS.includes(t.id)) return { ...t, on: false, source: 'blocked' };
+    if (onS.has(t.id) && !base.has(t.id)) return { ...t, on: true, source: 'own' };
+    if (offS.has(t.id) && base.has(t.id)) return { ...t, on: false, source: 'own' };
+    return { ...t, on: base.has(t.id), source: 'shared' };
+  });
+}
+
+// A full list chosen in the bot's Tools tab -> the own switches against the shared list (only the differences are kept).
+export function overridesFrom(shared, list) {
+  const want = new Set((list || []).filter((t) => KNOWN.has(t)));
+  const base = new Set(shared.toolsets || []);
+  return { on: TOOLSETS.map((t) => t.id).filter((id) => want.has(id) && !base.has(id)), off: TOOLSETS.map((t) => t.id).filter((id) => base.has(id) && !want.has(id)) };
+}
+
+// -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo'}]. An own connector with a shared id replaces it.
+export function connectorView(shared, bot = {}) {
+  const own = bot.connectors || [];
+  const ownIds = new Set(own.map((c) => c.id));
+  const offIds = new Set(bot.connectorsOff || []);
+  const needsRepo = (c) => (c.kind === 'gh' && c.repo === '{repo}') || (c.kind === 'fs' && c.roots.some((r) => r.path === '{clone}'));
+  const row = (c, source) => {
+    const why = c.enabled === false ? 'disabled' : offIds.has(c.id) ? 'bot' : needsRepo(c) && !bot.repo ? 'repo' : null;
+    return { ...c, source, on: !why, ...(why ? { off: why } : {}) };
+  };
+  return [...(shared.connectors || []).filter((c) => !ownIds.has(c.id)).map((c) => row(c, 'shared')), ...own.map((c) => row(c, 'own'))];
+}
+
+// One connector -> its Hermes mcp_servers entry, placeholders resolved with the bot's repo.
+export function mcpEntry(c, bot = {}) {
+  const fill = (s) => String(s).replace('{clone}', bot.repo?.clone || '').replace('{repo}', bot.repo?.github || '');
+  let args;
+  if (c.kind === 'fs') args = ['fs', ...c.roots.flatMap((r) => ['--root', `${r.name}=${fill(r.path)}`]), ...(c.git ? ['--git'] : [])];
+  else if (c.kind === 'gh') args = ['gh', '--repo', fill(c.repo)];
+  else args = ['http', '--base', c.base, ...c.allow.flatMap((p) => ['--allow', p])];
+  return { command: 'python3', args: [MCP_SCRIPT, ...args], timeout: 60, connect_timeout: 20 };
+}
+
+// -> {main, fallbacks:[{...,enabled}], source} — the bot's own model replaces the shared main; the fallbacks are shared.
+export function modelChain(shared, bot = {}) {
+  const m = shared.models || {};
+  const main = bot.model ? { provider: bot.provider || m.main?.provider || 'minimax', model: bot.model } : { ...m.main };
+  const source = bot.model && bot.model !== m.main?.model ? 'own' : 'shared';
+  return { main, source, fallbacks: (m.fallbacks || []).map((f) => ({ ...f, enabled: f.enabled !== false })) };
+}
+
+export function soulOf(shared, bot = {}) {
+  const own = String(bot.soulOwn || '').trim();
+  return `${String(shared.soul || '').trim()}${own ? `\n\n## This bot\n\n${own}` : ''}\n`;
+}
+
+// -> the toolsets passed with -t on each turn: the effective built-in toolsets plus `mcp-<id>` for every connector on.
+export function effectiveToolsets(shared, bot = {}) {
+  const ts = toolsetView(shared, bot).filter((t) => t.on).map((t) => t.id);
+  return [...ts, ...connectorView(shared, bot).filter((c) => c.on).map((c) => `mcp-${c.id}`)];
+}
+
+// -> the JSON the host-side applier (scripts/hermes/mcb_profile_apply.py) reads on stdin for one profile.
+export function profileApply(shared, bot) {
+  if (!ID_RE.test(bot?.id || '')) throw new Error('invalid bot id');
+  const chain = modelChain(shared, bot);
+  const servers = {};
+  for (const c of connectorView(shared, bot)) if (c.on) servers[c.id] = mcpEntry(c, bot);
+  return {
+    profile: `${PROFILE_PREFIX}${bot.id}`,
+    set: {
+      'skills.external_dirs': [shared.skillsDir || SHARED_SKILLS],
+      mcp_servers: servers,
+      model: { default: chain.main.model, provider: chain.main.provider },
+      fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
+      'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
+    },
+    soul: soulOf(shared, bot),
+  };
+}
+
+// The Shared row's patch -> {ok, patch} | {ok:false, errors}. Only these keys are ever written.
+export function sharedPatch(cur, body = {}) {
+  const next = { ...cur };
+  // known ids are put in the canonical order; an unknown one is kept so validateShared refuses the patch
+  if ('toolsets' in body) next.toolsets = Array.isArray(body.toolsets) && body.toolsets.every((t) => KNOWN.has(t)) ? TOOLSETS.map((t) => t.id).filter((id) => body.toolsets.includes(id)) : body.toolsets;
+  if ('soul' in body) next.soul = String(body.soul ?? '');
+  if ('connectors' in body) next.connectors = body.connectors;
+  if ('readOnly' in body) next.readOnly = body.readOnly;
+  if ('models' in body) next.models = body.models;
+  if ('retriesBeforeFallback' in body) next.retriesBeforeFallback = body.retriesBeforeFallback;
+  const errors = validateShared(next);
+  return errors.length ? { ok: false, errors } : { ok: true, patch: next };
+}

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Write the merged shared + own setup into one Hermes bot profile (TASK-280 Phase S).
+
+Run on the Hermes host with Hermes's own Python (ruamel.yaml), HERMES_HOME set. Reads one JSON object on stdin:
+  {"profile": "mcb-<id>", "set": {"<dotted.key>": <value>, ...}, "soul": "<text>" | null}
+Only the keys named in "set" change (a null value removes the key); every other line of config.yaml stays as it is.
+Both files are replaced atomically. Prints {"ok": true, "changed": [...]} or {"ok": false, "error": "..."}.
+"""
+import io
+import json
+import os
+import re
+import sys
+
+from ruamel.yaml import YAML
+
+MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries'}
+
+
+def atomic(path, text):
+    tmp = f'{path}.mcb-tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def main():
+    req = json.load(sys.stdin)
+    name = req.get('profile') or ''
+    if not re.match(r'^(mcb-[a-z0-9][a-z0-9-]{0,39}|mcbtest[a-z0-9-]{0,30})$', name):
+        raise ValueError('profile: mcb-<id> (or mcbtest* for tests)')
+    home = os.path.expanduser(os.environ.get('HERMES_HOME') or '~/.hermes')
+    pdir = os.path.join(home, 'profiles', name)
+    if not os.path.isdir(pdir):
+        print(json.dumps({'ok': False, 'error': 'no such profile', 'code': 3}))
+        sys.exit(3)
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    cfg_path = os.path.join(pdir, 'config.yaml')
+    cfg = {}
+    if os.path.exists(cfg_path):
+        with open(cfg_path, encoding='utf-8') as f:
+            cfg = yaml.load(f) or {}
+    changed = []
+    for key, value in (req.get('set') or {}).items():
+        if key not in MANAGED:
+            raise ValueError(f'not a managed key: {key}')
+        parts = key.split('.')
+        node = cfg
+        for p in parts[:-1]:
+            if not isinstance(node.get(p), dict):
+                node[p] = {}
+            node = node[p]
+        last = parts[-1]
+        if value is None:
+            if last in node:
+                del node[last]
+                changed.append(key)
+        elif node.get(last) != value:
+            node[last] = value
+            changed.append(key)
+    if changed:
+        buf = io.StringIO()
+        yaml.dump(cfg, buf)
+        atomic(cfg_path, buf.getvalue())
+    soul = req.get('soul')
+    if isinstance(soul, str):
+        sp = os.path.join(pdir, 'SOUL.md')
+        old = open(sp, encoding='utf-8').read() if os.path.exists(sp) else None
+        if old != soul:
+            atomic(sp, soul)
+            changed.append('SOUL.md')
+    print(json.dumps({'ok': True, 'changed': changed}))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, json.JSONDecodeError) as e:
+        print(json.dumps({'ok': False, 'error': str(e)}))
+        sys.exit(2)

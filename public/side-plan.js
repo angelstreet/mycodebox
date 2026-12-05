@@ -1,7 +1,7 @@
 // The plan of the session list (TASK-280, mockup docs/mockups/bots-in-sidebar.html): which header and which row comes where.
 // Bots are sessions of the list (owner 2026-12-05): one per project, the first row of its project group, and the sessions a
 // bot started sit under it like threads. Pinned bots and Pinned sessions are two groups on top. The bot icon of the list
-// header is a filter: on, the list holds only the bots and their threads. Pure: app.js turns the plan into rows.
+// header is a filter: on, the list holds only the bots and their threads, under a Shared row. Pure: app.js turns the plan into rows.
 
 // A session started by a bot records `bot:<id>` as its starter (cbsession with CBSESSION_BY=bot:<id>): the bot it hangs under.
 export const BOT_STARTER = /^bot:([a-z0-9][a-z0-9_-]{0,59})$/;
@@ -27,6 +27,8 @@ export function sidePlan({ names = [], visible = new Set(names), layout = {}, se
   const withHeaders = sections.length > 0;
   if (withHeaders) sections.push({ key: 'other', title: 'Other' });
   const plan = [];
+  // the bot filter is the bot list: it opens with the Shared row (the setup every bot uses, Phase S)
+  if (botsOnly && bots.length) plan.push({ shared: true });
   for (const sec of (withHeaders ? sections : [{ key: 'other' }])) {
     const secBots = bots.filter((b) => botSec(b) === sec.key);
     const own = names.filter((n) => secOf(n) === sec.key && !threadOf(n));

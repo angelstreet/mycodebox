@@ -2625,14 +2625,16 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 
 | Route | What |
 |---|---|
-| `GET /api/bots` / `POST /api/bots {label, project?}` | list (status, unread, models, toolsets) / create: `hermes profile create mcb-<id> --clone --no-alias`, then the record in `<state>/bots.json` |
+| `GET /api/bots` / `POST /api/bots {label, project?}` | list (status, unread, models, toolsets) / create: `hermes profile create mcb-<id> --clone --no-alias`, its bundled skills removed, the record in `<state>/bots.json`, then a sync (below); `shared` is a reserved id |
 | `DELETE /api/bots/:id {confirm: id}` | `hermes profile delete -y mcb-<id>`, the work folder, and the bot's threads here |
-| `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` only; an unknown toolset is 422 |
+| `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` (stored as own switches `toolsetsOn`/`toolsetsOff`), `connectors` (own), `connectorsOff`, `repo {github, clone}`; an unknown toolset is 422; then a sync |
+| `GET /api/bots/:id/effective`, `POST /api/bots/:id/sync` | the merged view (tools, connectors, model chain, each row `shared`/`own`/`blocked`) / write it into the profile again |
 | `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=` | threads (newest first), messages of one |
 | `POST /api/bots/:id/send {text, thread?}` | starts a turn and answers at once with the thread id; 409 `busy` while one runs; no `thread` = new thread |
 | `POST /api/bots/:id/seen` | unread to 0, a failure acknowledged |
 | `GET /api/bots/:id/memory`, `POST /api/bots/:id/memory/clear {confirm: id}` | `MEMORY.md` + `USER.md` of the profile (read-only) / empty both |
-| `GET /api/bots/:id/skills`, `GET`/`PUT /api/bots/:id/soul` | skills in the profile / the personality `SOUL.md` |
+| `GET /api/bots/:id/skills`, `GET`/`PUT /api/bots/:id/soul` | own then shared skills (`source`, `shadowed` when an own one of the same name wins) / `{soul, shared, own}`: PUT saves the bot's own part, `SOUL.md` = shared base + own |
+| `GET`/`PUT /api/bots/shared`, `GET /api/bots/shared/skills`, `POST /api/bots/shared/sync` | the Shared setup (below) / its skills folder / write every bot again |
 
 - **Host:** `GHOSTY_HERMES_HOST` (ssh alias, default `openclaw`); Hermes lives in `~/hermes` there (`home`, `venv314`,
   `work/<id>`). Only `~/hermes/home/profiles/mcb-*` and `~/hermes/work/<id>` are touched. `GHOSTY_HERMES_TIMEOUT_S`
@@ -2652,7 +2654,31 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   opens the Bots view as a card over the grid. A session whose starter is `bot:<id>` (cbsession with
   `CBSESSION_BY=bot:<id>`; the server sends it as `status[name].bot`) sits under that bot as a thread, unless pinned.
   Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
-  header is a filter (localStorage `ghosty.fBots`): only bots and their threads, plus a `+ New bot` row.
+  header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row, plus a `+ New bot` row.
+
+**Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
+(pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when
+missing; invalid = 503), edited from the Shared row.
+
+| Layer | Shared (`bots-shared.json`) | Own (the bot record in `bots.json`) |
+|---|---|---|
+| Skills | `~/hermes/shared/skills` on the host, in every profile's `skills.external_dirs` (live, no restart) | the profile's `skills/`; an own skill of the same name wins |
+| Tools | `toolsets` on by default; `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
+| Connectors | `connectors` (kinds `fs`, `gh`, `http`; `enabled: false` = a slot, not written) | `connectors` (same id replaces the shared one), `connectorsOff`; `{repo}`/`{clone}` need the bot's `repo` |
+| Personality | `soul` (base) | `soulOwn`, appended under `## This bot` |
+| Models | `models.main` + `models.fallbacks` (an `enabled: false` slot is not written) and `retriesBeforeFallback` | `model` replaces main |
+
+- **Connectors are read-only by construction:** each is the stdlib MCP server `mcb_ro_mcp.py` (`fs`: list/read/search
+  under named roots inside `~/hermes`, optional `git log/show`; `gh`: issues, PRs, runs via `gh api` GET only; `http`: GET
+  on allowlisted paths). A connector is reachable in a turn only as `-t mcp-<id>`; Hermes's tool bridge cannot reach the
+  terminal. Any connector secret stays in the host env, never in this config or the browser.
+- **Sync:** on every save (shared or own) `mcb_profile_apply.py` (Hermes's Python, ruamel) rewrites only
+  `skills.external_dirs`, `mcp_servers`, `model`, `fallback_providers`, `agent.api_max_retries` in the profile's
+  `config.yaml`, and `SOUL.md`, atomically; the answer lists each bot `ok` or its error.
+- **Model chain (2026-12-06):** main MiniMax M3, fallback MiniMax M3.1 Flash; Claude Sonnet 5.5 is a disabled slot until
+  the owner approves an Anthropic key on the host. A forced main failure was proven to answer from Flash.
+- **First two bots:** `codebox` (mycodebox) and `vpt` (virtualpytest), read-only clones under `~/hermes/work/repos/`.
+  Tests: `test/bots-shared.test.js`.
 
 ## Security
 

@@ -1,6 +1,8 @@
 // Bots service (T22, T27, T30c, T30d): the Hermes bots of the Bots tab. The pure rules are in bots-model.js; this file
 // holds the I/O: <state>/bots.json (the bot records, no secret), <state>/bots/<id>/{state.json,threads.json,messages.jsonl},
 // the ssh calls to the Hermes host, the reply notification and the Langfuse trace of each turn.
+// Phase S: <state>/bots-shared.json is the shared layer (bots-shared.js); every save of it, of a bot's settings or of a
+// bot's personality writes the merge into the Hermes profile (scripts/hermes/mcb_profile_apply.py on the host).
 //
 // A send returns at once with the bot `working`; the ssh child runs in the background and its exit turns the bot `done`
 // (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn marks it failed.
@@ -8,11 +10,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import * as M from './bots-model.js';
+import * as S from './bots-shared.js';
 import { validateBots } from './boards-config.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
+const SCRIPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scripts', 'hermes');
 
 // ssh <host> <cmd> with stdin. -> {stdout, stderr, sshCode, timedOut}. Never throws.
 export function sshRunner({ connectTimeoutS = 8 } = {}) {
@@ -41,8 +46,10 @@ function writeJson(file, v) {
 const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
 export function createBotsService({ stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
-  host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S } = {}) {
+  host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
+  scriptsDir = SCRIPTS_DIR } = {}) {
   const botsFile = path.join(stateDir, 'bots.json');
+  const sharedFile = path.join(stateDir, 'bots-shared.json');
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
@@ -67,6 +74,66 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return b;
   }
   const hostOf = (b) => b.host || host;
+
+  // ---- the shared layer ----
+  // Missing file -> the seed (written on the first save). An unreadable or invalid file stops every bot write (503).
+  function sharedCfg() {
+    let text;
+    try { text = fs.readFileSync(sharedFile, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return S.defaultShared(); throw httpErr(503, `bots-shared.json: unreadable (${e.code})`); }
+    let cfg; try { cfg = JSON.parse(text); } catch (e) { throw httpErr(503, `bots-shared.json: not valid JSON (${e.message})`); }
+    const errors = S.validateShared(cfg);
+    if (errors.length) throw httpErr(503, 'bots-shared.json is invalid', { errors: errors.map((e) => `bots-shared.json: ${e}`) });
+    return cfg;
+  }
+  // The host scripts are pushed once per server process (so a deploy refreshes them), before the first profile write.
+  let installed = null;
+  function ensureInstalled(h) {
+    if (!installed) {
+      installed = (async () => {
+        for (const name of M.HOST_SCRIPTS) {
+          const r = await run(h, M.installCommand(name, hermes), { input: fs.readFileSync(path.join(scriptsDir, name), 'utf8'), timeoutMs: 30000 });
+          if (r.timedOut || r.sshCode !== 0) throw new Error(`could not install ${name} on the Hermes host: ${redact(lastLine(r.stderr) || `exit ${r.sshCode}`)}`);
+        }
+      })();
+      installed.catch(() => { installed = null; });
+    }
+    return installed;
+  }
+  // One profile <- shared + own. -> {id, ok, changed?, error?}; never throws.
+  async function syncBot(b, shared = sharedCfg()) {
+    try {
+      await ensureInstalled(hostOf(b));
+      const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify(S.profileApply(shared, b)), timeoutMs: 30000 });
+      let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
+      if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
+      if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
+      return { id: b.id, ok: true, changed: out.changed || [] };
+    } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
+  }
+  async function syncAll() {
+    const shared = sharedCfg();
+    const out = [];
+    for (const b of config().bots.filter((x) => x.type === 'hermes')) out.push(await syncBot(b, shared));   // one at a time: one ssh host
+    return out;
+  }
+  async function sharedSkills() {
+    const r = await run(host, M.sharedSkillsCommand(hermes), { timeoutMs: 30000 });
+    if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `Hermes host: ${redact(lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`))}`);
+    return M.parseSkills(r.stdout);
+  }
+  const getShared = () => ({ shared: sharedCfg(), toolsets: M.TOOLSETS, models: M.MODELS, kinds: S.KINDS, blocked: S.WRITE_TOOLSETS });
+  async function putShared(body) {
+    const p = S.sharedPatch(sharedCfg(), body || {});
+    if (!p.ok) throw httpErr(422, p.errors.join('; '), { errors: p.errors });
+    writeJson(sharedFile, p.patch);
+    return { ...getShared(), sync: await syncAll() };
+  }
+  // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
+  function effective(id) {
+    const b = hermesBot(id), shared = sharedCfg();
+    return { toolsets: S.toolsetView(shared, b), connectors: S.connectorView(shared, b), models: S.modelChain(shared, b),
+      soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir, repo: b.repo || null, readOnly: shared.readOnly };
+  }
 
   const stateOf = (id) => readJson(path.join(dirOf(id), 'state.json'), { unread: 0 });
   const setState = (id, ev) => { const s = M.nextState(stateOf(id), ev); writeJson(path.join(dirOf(id), 'state.json'), s); return s; };
@@ -100,8 +167,10 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
-      toolsets: M.allowedToolsets(b.toolsets), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
+      toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
   }
+
+  function safeToolsets(b) { try { return S.toolsetView(sharedCfg(), b).filter((t) => t.on).map((t) => t.id); } catch { return M.allowedToolsets(b.toolsets); } }
 
   function list() {
     return { bots: config().bots.map(publicBot), models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
@@ -126,7 +195,8 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const r = await run(host, M.profileCreateCommand(id, hermes), { timeoutMs: 120000 });
     if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `could not create the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || lastLine(r.stdout) || `exit ${r.sshCode}`)}`);
     saveConfig({ ...cfg, bots: [...cfg.bots, bot] });
-    return publicBot(bot);
+    const sync = await syncBot(bot);
+    return { ...publicBot(bot), sync };
   }
 
   async function remove(id) {
@@ -141,13 +211,22 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { ok: true };
   }
 
-  function updateSettings(id, body) {
+  async function updateSettings(id, body) {
     hermesBot(id);
     const p = M.settingsPatch(body);
     if (!p.ok) throw httpErr(422, p.errors.join('; '));
+    // A full tools list from the panel is kept as the bot's own switches against the shared list (only the differences).
+    const { toolsets, ...patch } = p.patch;
+    if (toolsets) { const o = S.overridesFrom(sharedCfg(), toolsets); patch.toolsetsOn = o.on; patch.toolsetsOff = o.off; }
     const cfg = config();
-    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, ...p.patch } : b)) });
-    return publicBot(config().bots.find((b) => b.id === id));
+    saveConfig({ ...cfg, bots: cfg.bots.map((b) => {
+      if (b.id !== id) return b;
+      const next = { ...b, ...patch };
+      if (toolsets) delete next.toolsets;
+      return next;
+    }) });
+    const b = config().bots.find((x) => x.id === id);
+    return { ...publicBot(b), sync: await syncBot(b) };
   }
 
   // send -> {msg, thread}; the reply lands later in the thread.
@@ -172,7 +251,9 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const start = now();
     let res;
     try {
-      const cmd = M.turnCommand({ id: b.id, model: b.model || M.DEFAULT_MODEL, toolsets: b.toolsets, sessionId: th.sessionId || null, timeoutS }, hermes);
+      const shared = sharedCfg(), chain = S.modelChain(shared, b);
+      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets: S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id),
+        connectors: S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id), sessionId: th.sessionId || null, timeoutS }, hermes);
       res = M.parseTurn(await run(hostOf(b), cmd, { input: text, timeoutMs: (timeoutS + 30) * 1000 }));
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
     const end = now();
@@ -207,15 +288,24 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   const memory = async (id) => M.parseMemory(redact(await remote(id, M.memoryReadCommand)));
   const clearMemory = async (id) => { await remote(id, M.memoryClearCommand); return memory(id); };
   const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
-  const soul = async (id) => ({ soul: redact(await remote(id, M.soulReadCommand)) });
+  // The personality: the shared base (Shared row) + this bot's own additions; the profile's SOUL.md is the merge.
+  const soul = async (id) => {
+    const b = hermesBot(id);
+    return { soul: redact(await remote(id, M.soulReadCommand)), shared: sharedCfg().soul, own: b.soulOwn || '' };
+  };
   async function setSoul(id, text) {
-    const t = String(text ?? '');
-    if (!t.trim() || t.length > 20000) throw httpErr(422, 'personality: 1 to 20000 characters');
-    await remote(id, M.soulWriteCommand, { input: t });
+    hermesBot(id);
+    const t = String(text ?? '').trim();
+    if (t.length > S.MAX_SOUL) throw httpErr(422, `personality: at most ${S.MAX_SOUL} characters`);
+    const cfg = config();
+    saveConfig({ ...cfg, bots: cfg.bots.map((b) => (b.id === id ? { ...b, soulOwn: t } : b)) });
+    const r = await syncBot(config().bots.find((b) => b.id === id));
+    if (!r.ok) throw httpErr(502, `saved, but the Hermes profile was not updated: ${r.error}`);
     return soul(id);
   }
 
-  return { list, threads, thread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight };
+  return { list, threads, thread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+    getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 
 function lastLine(s) { return String(s || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || ''; }

@@ -274,14 +274,17 @@ function openBotCard(bot = null, { panel = false } = {}) {
   syncBotRows();
 }
 function closeBotCard() { botsView?.close(); }
-function syncBotRows() { for (const [id, el] of state.botRows || []) el.classList.toggle('on', !!botsView && botsView.selected() === id); }
+function syncBotRows() {
+  for (const [id, el] of state.botRows || []) el.classList.toggle('on', !!botsView && botsView.selected() === id);
+  state.sharedRow?.classList.toggle('on', !!botsView && botsView.selected() === 'shared');
+}
 function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
   li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div></div><span class="bt-badge hidden"></span>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
-    <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills and tools">${icon('settings', 15)}</button>`;
+    <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
   li.querySelector('.bgear').onclick = (e) => { e.stopPropagation(); openBotCard(id, { panel: true }); };
   li.querySelector('.bpin').onclick = (e) => {
@@ -295,6 +298,15 @@ function buildBotRow(id) {
     a.style.setProperty('--ax', `${r.right + 8}px`);
     a.style.setProperty('--ay', `${r.top + r.height / 2}px`);
   });
+  return li;
+}
+// The Shared row (Phase S): the setup every bot uses (personality, models, tools, connectors, skills).
+function buildSharedRow() {
+  const li = document.createElement('li');
+  li.className = 'bot-row bot-shared';
+  li.innerHTML = `<span class="bi">${icon('settings', 15)}</span><div class="meta"><div class="name">Shared</div></div>`;
+  li.title = 'The setup every bot uses: personality, models, tools, connectors, skills';
+  li.querySelector('.meta').onclick = () => openBotCard('shared');
   return li;
 }
 function paintBotRow(li, b) {
@@ -2512,8 +2524,13 @@ function layoutSide() {
   const place = (n) => { if (n === cursor) cursor = cursor.nextSibling; else list.insertBefore(n, cursor); };
   const botRows = state.botRows || (state.botRows = new Map());
   for (const [id, el] of botRows) if (!plan.some((p) => p.bot === id)) { el.remove(); botRows.delete(id); }
+  if (!plan.some((p) => p.shared)) state.sharedRow?.remove();
   for (const p of plan) {
-    if (p.bot) {
+    if (p.shared) {
+      if (!state.sharedRow) state.sharedRow = buildSharedRow();
+      state.sharedRow.classList.toggle('on', !!botsView && botsView.selected() === 'shared');
+      place(state.sharedRow);
+    } else if (p.bot) {
       const b = listBots().find((x) => x.id === p.bot);
       let el = botRows.get(p.bot);
       if (!el) { el = buildBotRow(p.bot); botRows.set(p.bot, el); }

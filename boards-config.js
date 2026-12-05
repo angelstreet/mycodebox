@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validateHermesBot } from './bots-model.js';
+import { validateOwn } from './bots-shared.js';
 
 export const CANONICAL = ['Backlog', 'To do', 'In progress', 'In review', 'Done'];
 export const BOT_TYPES = ['native', 'local', 'remote-cli', 'webhook', 'hermes'];
@@ -96,6 +97,7 @@ export function validateBots(cfg) {
     if (b.type === 'hermes') {
       // One Hermes profile per bot on the Hermes host (DEV plan §6.4); `host` is an ssh alias, default GHOSTY_HERMES_HOST.
       for (const e of validateHermesBot(b)) errs.push(`${at()}.${e}`);
+      for (const e of validateOwn(b)) errs.push(`${at()}.${e}`);
       if (b.host !== undefined && !SSH_HOST_RE.test(b.host)) errs.push(`${at('host')}: an ssh alias (letters, digits, . _ -)`);
     }
     if (b.type === 'webhook') {

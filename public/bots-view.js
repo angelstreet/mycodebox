@@ -57,18 +57,42 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes' } = {}) {
   return out.join('');
 }
 
-export function toolsHtml(toolsets, on) {
-  const set = new Set(on || []);
-  return `<p class="bt-note">Only these toolsets are passed to Hermes (<code>-t</code>). Hermes runs every tool action without asking, so a risky one (red) lets the bot act on the Hermes host.</p>`
-    + (toolsets || []).map((t) => `<label class="bt-sw${t.risky ? ' risky' : ''}"><span>${esc(t.label)} <span class="bt-dim">${esc(t.id)}</span></span><input type="checkbox" data-tool="${esc(t.id)}" ${set.has(t.id) ? 'checked' : ''}></label>`).join('');
+// Phase S: every item of a bot's panel says where it comes from. shared = the Shared row decides; own = this bot's
+// switch; blocked = a write tool while the shared setup is read-only (off for every bot).
+const SRC = { shared: ['s', 'Shared'], own: ['a', 'own'], blocked: ['x', 'blocked'] };
+export const srcTag = (src) => { const [c, l] = SRC[src] || SRC.shared; return `<span class="bt-src ${c}">${l}</span>`; };
+const SHARED_LINK = '<button class="bt-link" data-open-shared>Edit the shared setup</button>';
+
+// rows: GET /api/bots/:id/effective .toolsets -> [{id, label, risky, on, source}]
+export function toolsHtml(rows) {
+  if (!rows) return '<div class="bt-dim">loading…</div>';
+  return `<p class="bt-note">Only these toolsets are passed to Hermes (<code>-t</code>). A switch here is this bot's own; the rest follows the shared list. ${SHARED_LINK}</p>`
+    + rows.map((t) => `<label class="bt-sw${t.risky ? ' risky' : ''}"><span>${esc(t.label)} <span class="bt-dim">${esc(t.id)}</span></span><span class="bt-sw-r">${srcTag(t.source)}<input type="checkbox" data-tool="${esc(t.id)}" ${t.on ? 'checked' : ''} ${t.source === 'blocked' ? 'disabled' : ''}></span></label>`).join('');
 }
 
-export function skillsHtml(skills) {
+const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
+// rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
+export function connectorsHtml(rows) {
+  if (!rows) return '<div class="bt-dim">loading…</div>';
+  return `<p class="bt-note">Connectors are read-only (files, GitHub, API reads); a bot reaches one only while it is on here. ${SHARED_LINK}</p>`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}</span>`
+      + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
+      : '<div class="bt-dim">No connectors.</div>');
+}
+
+// skills: [{name, category, source:'own'|'shared', shadowed?}] — own first; a shared one the bot overrides is struck out.
+export function skillsHtml(skills, { shared = false } = {}) {
   if (!skills) return '<div class="bt-dim">loading…</div>';
-  if (!skills.length) return '<div class="bt-dim">No skills in this profile.</div>';
+  const note = shared ? '<p class="bt-note">Every bot reads this folder (<code>~/hermes/shared/skills</code> on the Hermes host) on its next message. A bot\'s own skill with the same name wins.</p>' : '';
+  if (!skills.length) return `${note}<div class="bt-dim">No skills${shared ? ' in the shared folder' : ''}.</div>`;
+  const own = skills.filter((x) => x.source !== 'shared').length;
+  const head = shared ? `<div class="bt-dim">${skills.length} shared skills.</div>` : `<div class="bt-dim">${skills.length} skills: ${own} own, ${skills.length - own} shared.</div>`;
   const by = new Map();
-  for (const s of skills) { if (!by.has(s.category)) by.set(s.category, []); by.get(s.category).push(s.name); }
-  return `<div class="bt-dim">${skills.length} skills in this bot's profile (installed and learned).</div>` + [...by].map(([c, n]) => `<div class="bt-skcat">${esc(c || 'other')}</div><div class="bt-sk">${n.map((x) => `<span class="bt-chip">${esc(x)}</span>`).join('')}</div>`).join('');
+  for (const x of skills) { const k = `${x.source || 'own'}\u0000${x.category}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  return note + head + [...by].map(([k, list]) => {
+    const [src, cat] = k.split('\u0000');
+    return `<div class="bt-skcat">${shared ? '' : `${srcTag(src)} `}${esc(cat || 'other')}</div><div class="bt-sk">${list.map((x) => `<span class="bt-chip${x.shadowed ? ' shadowed' : ''}"${x.shadowed ? ' title="this bot has its own skill with this name: its own wins"' : ''}>${esc(x.name)}</span>`).join('')}</div>`;
+  }).join('');
 }
 
 export function memoryHtml(mem) {
@@ -80,24 +104,64 @@ export function memoryHtml(mem) {
     <button class="bt-danger" data-mem-clear>Clear memory</button>`;
 }
 
-export function settingsHtml(b, models, soul) {
+// soul: {soul, shared, own} from GET /soul (null while loading); chain: .models of /effective ({main, source, fallbacks}).
+export function settingsHtml(b, models, soul, chain = null) {
+  const fb = (chain?.fallbacks || []).map((f) => `${esc(modelLabel(models, f.model))}${f.enabled ? '' : ` <span class="bt-dim">(off${f.note ? `: ${esc(f.note)}` : ''})</span>`}`).join(' · ');
   return `<form class="bt-settings" data-settings>
     <div class="bt-f"><label>Name</label><input name="label" maxlength="60" value="${esc(b.label)}"></div>
     <div class="bt-f"><label>Project</label><input name="project" maxlength="60" value="${esc(b.project || '')}" placeholder="none"></div>
-    <div class="bt-f"><label>Model</label><select name="model">${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === b.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+    <div class="bt-f"><label>Model ${chain ? srcTag(chain.source) : ''}</label><select name="model">${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === b.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+    ${chain ? `<div class="bt-dim bt-chain">Fallbacks ${srcTag('shared')} ${fb || 'none'}</div>` : ''}
     <button class="bt-btn">Save</button></form>
     <form class="bt-settings" data-soul>
-    <div class="bt-f"><label>Personality (SOUL.md)</label><textarea name="soul" rows="7" maxlength="20000" ${soul == null ? 'disabled placeholder="loading…"' : ''}>${esc(soul ?? '')}</textarea></div>
+    ${soul?.shared ? `<details class="bt-base"><summary>Base personality ${srcTag('shared')}</summary><div class="bt-mem">${esc(soul.shared).replace(/\n/g, '<br>')}</div></details>` : ''}
+    <div class="bt-f"><label>This bot's personality ${srcTag('own')}</label><textarea name="soul" rows="6" maxlength="20000" placeholder="${soul == null ? 'loading…' : 'Added after the base personality'}" ${soul == null ? 'disabled' : ''}>${esc(soul?.own ?? '')}</textarea></div>
     <button class="bt-btn" ${soul == null ? 'disabled' : ''}>Save personality</button></form>
-    <div class="bt-dim">Hermes profile <code>${esc(b.profile)}</code></div>
+    <div class="bt-dim">Hermes profile <code>${esc(b.profile)}</code> · ${SHARED_LINK}</div>
     <button class="bt-danger" data-delete>Delete bot</button>`;
+}
+
+// ---- the Shared row: one setup every bot uses (GET /api/bots/shared) ----
+export const SHARED_TABS = [['settings', 'Personality'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+export function syncNote(sync) {
+  if (!sync) return '';
+  const bad = sync.filter((x) => !x.ok);
+  return bad.length ? `<p class="bt-note bt-warn">Not applied to ${bad.map((x) => `${esc(x.id)} (${esc(x.error)})`).join(', ')}.</p>` : `<p class="bt-note">Applied to ${sync.length} bot${sync.length === 1 ? '' : 's'}.</p>`;
+}
+export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } = {}) {
+  const tabs = `<div class="bt-ptabs bt-stabs">${SHARED_TABS.map(([k, l]) => `<button class="bt-pt${tab === k ? ' on' : ''}" data-stab="${k}">${l}</button>`).join('')}</div>`;
+  if (!d) return `${tabs}<div class="bt-dim">loading…</div>`;
+  const sh = d.shared;
+  let body;
+  if (tab === 'settings') {
+    const opt = (sel) => (d.models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+    body = `<form class="bt-settings" data-shared-soul>
+      <div class="bt-f"><label>Base personality (every bot)</label><textarea name="soul" rows="10" maxlength="20000">${esc(sh.soul)}</textarea></div>
+      <button class="bt-btn">Save personality</button></form>
+      <form class="bt-settings" data-shared-models>
+      <div class="bt-f"><label>Main model</label><select name="main">${opt(sh.models.main.model)}</select></div>
+      <div class="bt-f"><label>Fallbacks, in order</label>${sh.models.fallbacks.map((f, i) => `<label class="bt-sw"><span>${esc(modelLabel(d.models, f.model))} <span class="bt-dim">${esc(f.provider)}</span>${f.note ? `<span class="bt-dim bt-cnote">${esc(f.note)}</span>` : ''}</span><input type="checkbox" data-fb="${i}" ${f.enabled !== false ? 'checked' : ''}></label>`).join('')}</div>
+      <button class="bt-btn">Save models</button></form>
+      <p class="bt-note">A bot's own model replaces the main one; the fallbacks are the same for every bot.</p>`;
+  } else if (tab === 'tools') {
+    const on = new Set(sh.toolsets);
+    body = `<p class="bt-note">The tools every bot has unless its own switch says otherwise.</p>
+      <label class="bt-sw"><span>Read-only setup <span class="bt-dim">write tools off for every bot</span></span><input type="checkbox" data-readonly ${sh.readOnly ? 'checked' : ''}></label>`
+      + (d.toolsets || []).map((t) => { const blocked = sh.readOnly && (d.blocked || []).includes(t.id); return `<label class="bt-sw${t.risky ? ' risky' : ''}"><span>${esc(t.label)} <span class="bt-dim">${esc(t.id)}</span></span><span class="bt-sw-r">${blocked ? srcTag('blocked') : ''}<input type="checkbox" data-stool="${esc(t.id)}" ${on.has(t.id) && !blocked ? 'checked' : ''} ${blocked ? 'disabled' : ''}></span></label>`; }).join('');
+  } else if (tab === 'connectors') {
+    body = `<p class="bt-note">Read-only connectors every bot gets (a bot can switch one off, or add its own). <code>{repo}</code> and <code>{clone}</code> are the bot's own repo. A connector that needs a key stays off until the key is on the Hermes host.</p>`
+      + sh.connectors.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)} · ${esc(c.id)}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}</span><input type="checkbox" data-sconn="${esc(c.id)}" ${c.enabled !== false ? 'checked' : ''}></label>`).join('')
+      + `<details class="bt-base"><summary>Edit as JSON</summary><form class="bt-settings" data-shared-conn><textarea name="json" rows="12" spellcheck="false">${esc(JSON.stringify(sh.connectors, null, 2))}</textarea><button class="bt-btn">Save connectors</button></form></details>`;
+  } else body = skillsHtml(skills, { shared: true });
+  return `${tabs}<div class="bt-shared-b">${syncNote(sync)}${body}</div>`;
 }
 
 const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><line x1="9" y1="17" x2="15" y2="17"/>');
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
-export const PANEL_TABS = [['settings', 'Settings'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools']];
+export const PANEL_TABS = [['settings', 'Settings'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+export const SHARED_ID = 'shared';
 
 // ---------------------------------------------------------------------------------------------------------------
 // DOM
@@ -115,6 +179,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   (parent || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
+    eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
     creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false };
 
   async function api(path, { method = 'GET', body } = {}) {
@@ -126,10 +191,25 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
 
   const bot = () => v.bots.find((b) => b.id === v.sel) || null;
+  const isShared = () => v.sel === SHARED_ID;
   const narrow = () => matchMedia('(max-width: 900px)').matches;
 
   function paintList() { if (asCard) return; $('[data-side]').innerHTML = '<div class="bt-tabs"><button class="bt-tab" data-close>Sessions</button><button class="bt-tab on">Bots</button></div>' + listHtml(v.bots, v.sel, { creating: v.creating, newOpen: v.newOpen }); }
+  function paintShared() {
+    root.classList.add('has-bot');
+    $('[data-head]').innerHTML = `<span class="bt-shico">${BOT_SVG}</span><b>Shared</b><span class="bt-dim">the setup every bot uses</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the shared setup">×</button>`;
+    $('[data-threads]').innerHTML = '';
+    $('[data-send]').classList.add('hidden');
+    const box = $('[data-msgs]');
+    const sig = JSON.stringify([v.sh, v.stab, v.sskills, v.sync]);
+    if (sig === v.shSig) return;                                                            // a poll repaints only on a change
+    if (box.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never under the cursor
+    v.shSig = sig;
+    box.innerHTML = `<div class="bt-shared">${sharedHtml(v.sh, { tab: v.stab, skills: v.sskills, sync: v.sync })}</div>`;
+  }
   function paintChat() {
+    if (isShared()) return paintShared();
+    v.shSig = '';
     const b = bot();
     root.classList.toggle('has-bot', !!b);
     $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
@@ -149,12 +229,14 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     root.classList.toggle('panel-open', v.panelOpen);
     const panel = $('[data-panel]');
     panel.classList.toggle('hidden', !b || !!b.disabled);
+    if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
     $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
-    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills) : toolsHtml(v.toolsets, b.toolsets);
+    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
+      : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
   }
   const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
 
@@ -165,7 +247,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     onBots(v.bots);
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
-    if (v.sel && !bot()) v.sel = null;
+    if (v.sel && !bot() && !isShared()) v.sel = null;
   }
   async function loadThreads() {
     const b = bot();
@@ -180,14 +262,29 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     if (b && !b.disabled && (b.unread || b.status === 'failed') && !document.hidden) { const j = await api(`/api/bots/${b.id}/seen`, { method: 'POST', body: {} }); Object.assign(b, j.bot); onUnread(totalUnread(v.bots)); }
   }
+  async function loadShared(force = false) {
+    try {
+      if (force || !v.sh) v.sh = await api('/api/bots/shared');
+      if (v.stab === 'skills' && (force || !v.sskills)) { v.sskills = null; paintChat(); v.sskills = (await api('/api/bots/shared/skills')).skills; }
+    } catch (e) { toast(e.message, 4000); if (v.stab === 'skills' && !v.sskills) v.sskills = []; }
+    paintChat();
+  }
+  async function putShared(body) {
+    try { const j = await api('/api/bots/shared', { method: 'PUT', body }); v.sh = j; v.sync = j.sync; toast('shared setup saved', 1500); document.activeElement?.blur(); }
+    catch (er) { toast(er.message, 5000); }
+    v.shSig = ''; paintChat();
+  }
+  const loadEff = async (b) => { v.eff = await api(`/api/bots/${b.id}/effective`); };
   async function loadPanel(force = false) {
+    if (isShared()) return loadShared(force);
     const b = bot();
     if (!b || b.disabled) return;
     try {
+      if (['settings', 'tools', 'connectors'].includes(v.tab) && (force || !v.eff)) await loadEff(b);
       if (v.tab === 'memory' && (force || !v.mem)) { v.mem = null; paintPanel(); v.mem = await api(`/api/bots/${b.id}/memory`); }
       if (v.tab === 'skills' && (force || !v.skills)) { v.skills = null; paintPanel(); v.skills = (await api(`/api/bots/${b.id}/skills`)).skills; }
-      if (v.tab === 'settings' && (force || v.soul === undefined)) { v.soul = null; paintPanel(); v.soul = (await api(`/api/bots/${b.id}/soul`)).soul; }
-    } catch (e) { toast(e.message, 4000); if (v.tab === 'settings') v.soul = ''; }
+      if (v.tab === 'settings' && (force || v.soul === undefined)) { v.soul = null; paintPanel(); v.soul = await api(`/api/bots/${b.id}/soul`); }
+    } catch (e) { toast(e.message, 4000); if (v.tab === 'settings' && !v.soul) v.soul = { own: '' }; }
     paintPanel();
   }
   async function refresh() {
@@ -196,7 +293,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.panelOpen = !!openPanel;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -214,6 +311,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
     if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return root.querySelector('[data-send] textarea').focus(); }
     if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
+    if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }
+    if ('openShared' in t.dataset) return select(SHARED_ID);
     if ('memClear' in t.dataset && b) {
       if (!confirm(`Clear the memory of ${b.label}? It forgets what it saved (MEMORY.md and USER.md). This cannot be undone.`)) return;
       try { v.mem = await api(`/api/bots/${b.id}/memory/clear`, { method: 'POST', body: { confirm: b.id } }); toast('memory cleared', 2000); } catch (er) { toast(er.message, 4000); }
@@ -227,11 +326,31 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     }
   });
   root.addEventListener('change', async (e) => {
-    const c = e.target.closest('[data-tool]'); const b = bot(); if (!c || !b) return;
+    const x = e.target;
+    if (isShared() && v.sh) {
+      const sh = v.sh.shared;
+      if (x.matches('[data-stool]')) return putShared({ toolsets: [...root.querySelectorAll('[data-stool]')].filter((i) => i.checked).map((i) => i.dataset.stool) });
+      if (x.matches('[data-readonly]')) {
+        if (!x.checked && !confirm('Lift read-only? Each bot\'s own switches can then turn on write tools (files, terminal, browser) on the Hermes host.')) { x.checked = true; return; }
+        return putShared({ readOnly: x.checked });
+      }
+      if (x.matches('[data-sconn]')) return putShared({ connectors: sh.connectors.map((c) => (c.id === x.dataset.sconn ? { ...c, enabled: x.checked } : c)) });
+      return;
+    }
+    const b = bot(); if (!b) return;
+    if (x.matches('[data-conn]')) {
+      const off = new Set((v.eff?.connectors || []).filter((c) => c.off === 'bot').map((c) => c.id));
+      if (x.checked) off.delete(x.dataset.conn); else off.add(x.dataset.conn);
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { connectorsOff: [...off] } })).bot); await loadEff(b); toast('connectors saved: used from the next message', 2000); }
+      catch (er) { toast(er.message, 4000); x.checked = !x.checked; }
+      return paintPanel();
+    }
+    const c = x.closest('[data-tool]'); if (!c) return;
     const on = [...root.querySelectorAll('[data-tool]')].filter((x) => x.checked).map((x) => x.dataset.tool);
     if (!on.length) { c.checked = true; return toast('keep at least one toolset', 2500); }
-    try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { toolsets: on } })).bot); toast('tools saved: used from the next message', 2000); }
+    try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { toolsets: on } })).bot); await loadEff(b); toast('tools saved: used from the next message', 2000); }
     catch (er) { toast(er.message, 4000); c.checked = !c.checked; }
+    paintPanel();
   });
   root.addEventListener('submit', async (e) => {
     const f = e.target; const b = bot();
@@ -250,13 +369,27 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       catch (er) { toast(er.message, 4000); f.querySelector('button').disabled = false; }
       return;
     }
+    if (isShared() && v.sh) {
+      const sh = v.sh.shared;
+      if ('sharedSoul' in f.dataset) return putShared({ soul: f.soul.value });
+      if ('sharedModels' in f.dataset) {
+        const m = (v.models || []).find((x) => x.id === f.main.value);
+        return putShared({ models: { main: { provider: m?.provider || sh.models.main.provider, model: f.main.value },
+          fallbacks: sh.models.fallbacks.map((fb, i) => ({ ...fb, enabled: !!f.querySelector(`[data-fb="${i}"]`)?.checked })) } });
+      }
+      if ('sharedConn' in f.dataset) {
+        let list; try { list = JSON.parse(f.json.value); } catch (er) { return toast(`not valid JSON: ${er.message}`, 5000); }
+        return putShared({ connectors: list });
+      }
+      return;
+    }
     if ('settings' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value } })).bot); toast('saved', 1500); document.activeElement?.blur(); paint(); }
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
       catch (er) { toast(er.message, 4000); }
       return;
     }
     if ('soul' in f.dataset && b) {
-      try { v.soul = (await api(`/api/bots/${b.id}/soul`, { method: 'PUT', body: { soul: f.soul.value } })).soul; toast('personality saved', 1500); document.activeElement?.blur(); paintPanel(); }
+      try { v.soul = await api(`/api/bots/${b.id}/soul`, { method: 'PUT', body: { soul: f.soul.value } }); toast('personality saved', 1500); document.activeElement?.blur(); paintPanel(); }
       catch (er) { toast(er.message, 4000); }
     }
   });

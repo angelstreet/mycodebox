@@ -31,9 +31,33 @@ test('done transitions, thread chips, messages, tools', () => {
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
   assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /Hermes · .* · 2 s/); assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
   assert.match(V.messagesHtml([]), /new Hermes session/);
-  const t = V.toolsHtml([{ id: 'todo', label: 'Todo' }, { id: 'terminal', label: 'Terminal', risky: true }], ['todo']);
-  assert.match(t, /data-tool="todo" checked/); assert.match(t, /bt-sw risky.*data-tool="terminal" >/s);
-  assert.match(V.skillsHtml([{ name: 'arxiv', category: 'research' }]), /1 skills.*research.*arxiv/s);
+  const t = V.toolsHtml([{ id: 'todo', label: 'Todo', on: true, source: 'shared' }, { id: 'web', label: 'Web', on: true, source: 'own' }, { id: 'terminal', label: 'Terminal', risky: true, on: false, source: 'blocked' }]);
+  assert.match(t, /bt-src s">Shared<.*data-tool="todo" checked/s); assert.match(t, /bt-src a">own<.*data-tool="web" checked/s);
+  assert.match(t, /bt-sw risky.*bt-src x">blocked<.*data-tool="terminal"  disabled/s); assert.match(t, /data-open-shared/);
+  const sk = V.skillsHtml([{ name: 'arxiv', category: 'research', source: 'own' }, { name: 'arxiv', category: 'research', source: 'shared', shadowed: true }, { name: 'github', category: '', source: 'shared' }]);
+  assert.match(sk, /3 skills: 1 own, 2 shared/); assert.match(sk, /bt-chip shadowed/);
+  assert.match(V.skillsHtml([], { shared: true }), /hermes\/shared\/skills.*No skills in the shared folder/s);
+  const cn = V.connectorsHtml([{ id: 'github', label: 'GitHub (read)', kind: 'gh', source: 'shared', on: false, off: 'bot' }, { id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: true },
+    { id: 'langfuse', label: 'Langfuse', kind: 'http', source: 'shared', on: false, off: 'disabled', note: 'needs a key' }]);
+  assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
-  assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*disabled placeholder="loading…".*mcb-ops.*data-delete/s);
+  assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*mcb-ops.*data-delete/s);
+  const models = [{ id: 'MiniMax-M3', label: 'MiniMax M3' }, { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash' }, { id: 'claude-sonnet-5-5', label: 'Sonnet' }];
+  const chain = { main: { model: 'MiniMax-M3' }, source: 'shared', fallbacks: [{ model: 'MiniMax-M3.1-Flash', enabled: true }, { model: 'claude-sonnet-5-5', enabled: false, note: 'waits for a key' }] };
+  const st = V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, models, { soul: 'x', shared: 'House <rules>', own: 'Mine' }, chain);
+  assert.match(st, /Fallbacks .*MiniMax M3.1 Flash · Sonnet .*off: waits for a key/s); assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
+});
+
+test('the Shared row editor: tabs, personality + model chain, tools with read-only, connectors, sync result', () => {
+  const d = { shared: { soul: 'Base', readOnly: true, toolsets: ['todo'], connectors: [{ id: 'github', label: 'GitHub', kind: 'gh', repo: '{repo}' }, { id: 'langfuse', label: 'LF', kind: 'http', enabled: false, note: 'key' }],
+    models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [{ provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true }, { provider: 'anthropic', model: 'claude-sonnet-5-5', enabled: false, note: 'owner' }] } },
+    toolsets: [{ id: 'todo', label: 'Todo' }, { id: 'terminal', label: 'Terminal', risky: true }], models: [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], blocked: ['terminal'] };
+  assert.match(V.sharedHtml(null), /loading/);
+  const p = V.sharedHtml(d);
+  assert.match(p, /data-stab="settings"/); assert.match(p, /data-shared-soul.*>Base<\/textarea>/s); assert.match(p, /data-fb="0" checked/); assert.match(p, /data-fb="1" >/);
+  const t = V.sharedHtml(d, { tab: 'tools' });
+  assert.match(t, /data-readonly checked/); assert.match(t, /data-stool="todo" checked/); assert.match(t, /blocked<.*data-stool="terminal"  disabled/s);
+  const c = V.sharedHtml(d, { tab: 'connectors', sync: [{ id: 'codebox', ok: true }, { id: 'vpt', ok: false, error: 'missing' }] });
+  assert.match(c, /data-sconn="github" checked/); assert.match(c, /data-sconn="langfuse" >/); assert.match(c, /Not applied to vpt \(missing\)/); assert.match(c, /data-shared-conn/);
+  assert.match(V.syncNote([{ id: 'a', ok: true }]), /Applied to 1 bot\./);
 });

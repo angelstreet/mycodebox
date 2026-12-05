@@ -5,14 +5,20 @@
 //   Hermes bots (TASK-280, DEV plan §6.4; every write: strict Origin):
 //   POST   /api/bots                      {label, project?, model?} -> {ok, bot}   creates the Hermes profile mcb-<id>
 //   DELETE /api/bots/:id                  {confirm:<id>}            -> {ok}        deletes the profile (confirm = the id)
-//   POST   /api/bots/:id/settings         {label?, project?, model?, toolsets?} -> {ok, bot}
+//   POST   /api/bots/:id/settings         {label?, project?, model?, toolsets?, connectors?, connectorsOff?, repo?} -> {ok, bot}
+//          (writes the merged shared + own setup into the profile; bot.sync = {ok, changed|error})
+//   GET    /api/bots/:id/effective        -> {ok, toolsets, connectors, models, soul:{shared,own}} each item marked shared|own|blocked
+//   POST   /api/bots/:id/sync             -> {ok, sync}   rewrite the profile from shared + own
+//   GET    /api/bots/shared               -> {ok, shared, toolsets, models, kinds}   PUT {toolsets?, soul?, connectors?, models?, readOnly?}
+//   GET    /api/bots/shared/skills        -> {ok, skills:[{name,category,source:'shared'}]}
+//   POST   /api/bots/shared/sync          -> {ok, sync:[{id, ok, changed|error}]}   (a PUT syncs every profile too)
 //   GET    /api/bots/:id/threads          -> {ok, threads:[{id,title,lastAt,resumable}]}
 //   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?}]}
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
 //   GET    /api/bots/:id/memory           -> {ok, memory, user}       POST /api/bots/:id/memory/clear {confirm:<id>}
-//   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category}]}
-//   GET    /api/bots/:id/soul             -> {ok, soul}               PUT  /api/bots/:id/soul {soul}
+//   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category,source:'own'|'shared',shadowed?}]}
+//   GET    /api/bots/:id/soul             -> {ok, soul, shared, own}  PUT  /api/bots/:id/soul {soul} (the bot's own additions)
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
 import { createAuth } from './auth.js';
 import { createSecretsStore } from './secrets-store.js';
@@ -63,6 +69,14 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       if (m === 'POST') { const b = await body(); return send(res, 200, { ok: true, bot: await bots.create(b) }); }
       return send(res, 405, { ok: false, error: 'GET or POST' });
     }
+    // The Shared row (Phase S). `shared` is a reserved id, so this never hides a bot.
+    if (p === '/api/bots/shared') {
+      if (m === 'GET') return send(res, 200, { ok: true, ...bots.getShared() });
+      if (m === 'PUT') return send(res, 200, { ok: true, ...(await bots.putShared(await body())) });
+      return send(res, 405, { ok: false, error: 'GET or PUT' });
+    }
+    if (p === '/api/bots/shared/skills' && m === 'GET') return send(res, 200, { ok: true, skills: await bots.sharedSkills() });
+    if (p === '/api/bots/shared/sync' && m === 'POST') return send(res, 200, { ok: true, sync: await bots.syncAll() });
     const [, id, ...rest] = p.slice('/api/bots'.length).split('/');
     const sub = rest.join('/');
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id || '')) return send(res, 404, { ok: false, error: 'not found' });
@@ -72,7 +86,9 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       if (b.confirm !== id) return send(res, 400, { ok: false, error: `confirm with {"confirm":"${id}"}` });
       return send(res, 200, await bots.remove(id));
     }
-    if (sub === 'settings' && m === 'POST') return send(res, 200, { ok: true, bot: bots.updateSettings(id, await body()) });
+    if (sub === 'settings' && m === 'POST') return send(res, 200, { ok: true, bot: await bots.updateSettings(id, await body()) });
+    if (sub === 'effective' && m === 'GET') return send(res, 200, { ok: true, ...bots.effective(id) });
+    if (sub === 'sync' && m === 'POST') return send(res, 200, { ok: true, sync: await bots.syncBot(id) });
     if (sub === 'threads' && m === 'GET') return send(res, 200, { ok: true, threads: bots.threads(id) });
     if (sub === 'thread' && m === 'GET') return send(res, 200, { ok: true, messages: bots.thread(id, q.get('thread') || '') });
     if (sub === 'send' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.send(id, { text: b.text, thread: b.thread || null }) }); }
