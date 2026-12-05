@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OPENROUTER_MODELS, CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.js';
+import { opencodeModel } from './opencode-config.js';
 import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 
 export const SEAT_IDS = [
@@ -98,6 +99,34 @@ const modelsOf = (raw, mode) => {
   const list = Array.isArray(raw) ? raw : (mode === 'native' ? CLAUDE_MODELS : []);
   return [...new Set(list.map((m) => norm(m, 80)).filter((m) => MODEL_RE.test(m)))].slice(0, 12);
 };
+
+// The catalogs the New session dialog uses, one per seat provider, supplied by the server (2026-12-05 owner: Codex and
+// OpenCode offer the same models in the switch sheet as in New session). The proxy runs an OpenCode choice as
+// opencode-go/<model>, so the move carries that id and the dropdown shows the New session name.
+const NEW_SESSION_CATALOG = { codex: 'codex', 'opencode-go': 'opencode' };
+function modelChoices(seat, providerModels, proxyModels) {
+  const catalog = providerModels?.[NEW_SESSION_CATALOG[seat.provider]];
+  if (!catalog || !Array.isArray(catalog.models) || !catalog.models.length) return { models: seat.models };
+  let labels = null;
+  let models;
+  if (seat.provider !== 'opencode-go') {
+    models = [...catalog.models];
+  } else {
+    labels = new Map();
+    for (const m of catalog.models) { const id = opencodeModel(m); if (!labels.has(id)) labels.set(id, m); }
+    models = [...labels.keys()];
+  }
+  // The bridge refuses a model id it does not know (its /v1/models list is the local allow-list); offer only those it
+  // runs, and keep the whole catalog if that list is empty or shares no id (a bridge build we cannot read).
+  if (proxyModels?.size) {
+    const runnable = models.filter((m) => proxyModels.has(m));
+    if (runnable.length) {
+      models = runnable;
+      if (labels) labels = new Map([...labels].filter(([id]) => runnable.includes(id)));
+    }
+  }
+  return { models, ...(labels ? { modelLabels: Object.fromEntries(labels) } : {}) };
+}
 
 // Normalize one seat; a credential VALUE supplied in config is dropped (only references may live in the registry).
 function normalizeSeat(id, raw) {
@@ -197,7 +226,7 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
   return { state: 'blocked', selectable: false, reason: 'No per-session gateway executor in this build; configuration alone does not prove execution.' };
 }
 
-export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, proxyHealthy = false, now = Date.now } = {}) {
+export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, proxyHealthy = false, providerModels = null, proxyModels = null, now = Date.now } = {}) {
   const cfg = normalizeUnified(config);
   const acct = new Map((accounts || []).map((a) => [a.id, a]));
   const seats = Object.entries(cfg.seats).map(([id, s]) => {
@@ -206,6 +235,7 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
     const cred = s.mode === 'gateway' ? !!s.credentialRef : false;
     const present = cred ? credentialPresent(s.credentialRef) : false;
     const c = seatCapability(s, { globalEnabled: cfg.enabled, login: hasLogin, credentialPresent: present, gatewayRouteVerified: cfg.gatewayRouteVerified, proxyHealthy });
+    const choices = modelChoices(s, providerModels, proxyModels);
     return {
       id,
       label: s.label,
@@ -219,7 +249,8 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
       ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
       ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
       ...(s.compactWindow ? { compactWindow: s.compactWindow } : {}),
-      models: s.models,
+      models: choices.models,
+      ...(choices.modelLabels ? { modelLabels: choices.modelLabels } : {}),
       features: s.features,
       quota: { source: s.quotaSource, freshness: 'unknown' },
       enabled: cfg.enabled && s.enabled && c.selectable,
@@ -327,7 +358,10 @@ function usageNaming(seat) {
 }
 
 export function moveOptions(registry, { currentSeat = null, allowMetered = false } = {}) {
-  return registry.seats.map((s) => {
+  // Anthropic API-key seats are hidden from the switch sheet (owner 2026-12-05: we cannot switch to them); a session
+  // already running on one still sees its own current row.
+  const seen = registry.seats.filter((s) => s.provider !== 'anthropic-api' || s.id === currentSeat);
+  return seen.map((s) => {
     if (currentSeat && s.id === currentSeat) return { id: s.id, label: s.label, ...usageNaming(s), current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode };
     const v = currentSeat ? validateMove(registry, { from: currentSeat, to: s.id, allowMetered }) : { ok: false, reason: s.reason || 'no current seat' };
     return {
@@ -336,7 +370,7 @@ export function moveOptions(registry, { currentSeat = null, allowMetered = false
       billing: s.billing, provider: s.provider, mode: s.mode, available: s.available, warnings: v.warnings || [],
       // Every seat with models offers them on its Switch action, exactly like the New session dialog (owner 2026-12-05);
       // the seat's documented default is preselected (MiniMax M3[1m], native Claude sonnet).
-      ...(s.models.length ? { models: s.models, defaultModel: seatModel(s, null) } : {}),
+      ...(s.models.length ? { models: s.models, defaultModel: seatModel(s, null), ...(s.modelLabels ? { modelLabels: s.modelLabels } : {}) } : {}),
     };
   });
 }

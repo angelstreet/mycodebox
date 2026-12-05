@@ -124,14 +124,15 @@ test('metered native seats still require explicit authorization and the handover
   assert.equal(transitionFor(gateway, { ...gateway, id: 'gateway:fake-2' }, { gatewayRouteVerified: true }), 'in-process');
 });
 
-test('move options and capability table keep every target seat visible and honest', () => {
+test('move options hide the Anthropic API-key seats; the capability table still lists them', () => {
   const on = registry(allEnabled({ enabled: true }));
   const opts = moveOptions(on, { currentSeat: 'claude:seat-a' });
-  assert.equal(opts.length, 9);
+  assert.equal(opts.length, 7);
   assert.equal(opts.find((o) => o.id === 'claude:seat-a').current, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-b').eligible, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-c').eligible, false);
-  assert.equal(opts.find((o) => o.id === 'anthropic-api:seat-a').eligible, false);
+  assert.equal(opts.find((o) => o.id === 'anthropic-api:seat-a'), undefined, 'no switch row for an API-key seat');
+  assert.equal(moveOptions(on, { currentSeat: 'anthropic-api:seat-a' }).find((o) => o.id === 'anthropic-api:seat-a')?.current, true, 'its own session still sees the current row');
   const table = capabilityTable(on);
   assert.equal(table.length, 9);
   assert.ok(table.every((row) => row.liveAcceptance === 'not-run'));
@@ -162,7 +163,7 @@ test('move options carry the usage naming for every provider: account label and 
   assert.deepEqual([by('codex:main').displayLabel, by('codex:main').displayDetail], ['Codex', 'ChatGPT Plus']);
   assert.deepEqual([by('minimax:main').displayLabel, by('minimax:main').displayDetail], ['MiniMax', 'Token Plan']);
   assert.deepEqual([by('opencode-go:main').displayLabel, by('opencode-go:main').displayDetail], ['OpenCode', 'Go']);
-  assert.deepEqual([by('anthropic-api:seat-a').displayLabel, by('anthropic-api:seat-a').displayDetail], ['Anthropic API A', 'Pay as you go']);
+  assert.equal(by('anthropic-api:seat-a'), undefined, 'the API-key seats are hidden from the sheet');
   assert.deepEqual([by('openrouter:main').displayLabel, by('openrouter:main').displayDetail], ['OpenRouter', 'Pay as you go']);
   // Every eligible seat offers a model dropdown, with the New session dialog's choices and default (owner 2026-12-05).
   assert.deepEqual(by('claude:seat-b').models, ['opus', 'sonnet', 'haiku', 'fable']);
@@ -170,8 +171,36 @@ test('move options carry the usage naming for every provider: account label and 
   assert.deepEqual(by('codex:main').models, ['gpt-x']);
   assert.equal(by('codex:main').defaultModel, 'gpt-x', 'a one-model seat still gets a dropdown');
   assert.equal(by('minimax:main').defaultModel, 'MiniMax-M3[1m]');
-  assert.deepEqual(by('anthropic-api:seat-a').models, ['claude-sonnet-4-6']);
-  assert.equal(by('anthropic-api:seat-a').defaultModel, 'claude-sonnet-4-6');
+});
+
+test('the seat sheet offers Codex and OpenCode the same model catalogs as New session', () => {
+  const providerModels = {
+    codex: { models: ['gpt-6.1-sol', 'gpt-6-luna'], default: 'gpt-6.1-sol' },
+    opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
+  };
+  const config = { enabled: true, seats: {
+    'claude:seat-a': { enabled: true },
+    'codex:main': { enabled: true, mode: 'gateway', provider: 'codex', billing: 'subscription', executor: 'claude-code-proxy', baseUrl: 'http://127.0.0.1:18765', credentialRef: 'env:PROXY', models: ['gpt-6-sol'] },
+    'opencode-go:main': { enabled: true, mode: 'gateway', provider: 'opencode-go', billing: 'subscription', executor: 'claude-code-proxy', baseUrl: 'http://127.0.0.1:18765', credentialRef: 'env:PROXY', models: ['opencode-go/deepseek-v4.1-flash'] },
+  } };
+  const reg = buildRegistry({ config: normalizeUnified(config), accounts, proxyHealthy: true, credentialPresent: () => true, providerModels });
+  const opts = moveOptions(reg, { currentSeat: 'claude:seat-a' });
+  const by = (id) => opts.find((o) => o.id === id);
+  assert.deepEqual(by('codex:main').models, ['gpt-6.1-sol', 'gpt-6-luna'], 'the seat drops its stale gpt-6-sol for the New session list');
+  assert.equal(by('codex:main').defaultModel, 'gpt-6.1-sol');
+  // The proxy launches opencode-go/<model>, so the value is resolved and the label stays the New session name.
+  assert.deepEqual(by('opencode-go:main').models, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash', 'opencode-go/glm-5.4', 'opencode/nemotron-3.5-super-vl-free']);
+  assert.equal(by('opencode-go:main').modelLabels['opencode-go/deepseek-v4.1-flash'], 'deepseek/deepseek-v4.1-flash:free');
+  assert.equal(by('opencode-go:main').defaultModel, 'opencode-go/deepseek-v4.1-flash');
+  assert.equal(validateMove(reg, { from: 'claude:seat-a', to: 'opencode-go:main', model: 'opencode-go/glm-5.3-flash' }).ok, true, 'a catalog choice validates and is the model the launch passes');
+  assert.equal(by('claude:seat-a').models, undefined, 'the current row shows no picker');
+  // The bridge refuses an id outside its /v1/models list, so the dropdown keeps only those it runs.
+  const bridged = buildRegistry({ config: normalizeUnified(config), accounts, proxyHealthy: true, credentialPresent: () => true, providerModels,
+    proxyModels: new Set(['gpt-6.1-sol', 'opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash']) });
+  const bo = (id) => moveOptions(bridged, { currentSeat: 'claude:seat-a' }).find((o) => o.id === id);
+  assert.deepEqual(bo('codex:main').models, ['gpt-6.1-sol']);
+  assert.deepEqual(bo('opencode-go:main').models, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash']);
+  assert.deepEqual(Object.keys(bo('opencode-go:main').modelLabels), ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash']);
 });
 
 test('resolveLaunch: native clears gateway/API vars, gateway refuses without an executor', () => {

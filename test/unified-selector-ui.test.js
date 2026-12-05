@@ -42,6 +42,7 @@ test('a seat moves on the picked model, its documented default preselected', () 
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /data-model/);
   assert.match(fn, /o\.defaultModel/);
+  assert.match(fn, /o\.modelLabels/, 'an OpenCode choice shows the New session name and carries the proxy id');
   assert.match(fn, /model: pick\.value/);
   assert.doesNotMatch(fn, /models\.length > 1/, 'every eligible seat offers its models, like the New session dialog');
 });
