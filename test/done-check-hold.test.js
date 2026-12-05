@@ -62,7 +62,7 @@ const REMINDERS = {
   'live claim before the deploy landed': [/deployed \/ live/, () => done(`It is deployed and live now.\n\nSTATUS: done — x · ${OK}`,
     { pendingLiveOf: async () => [{ id: 'int-9', deployId: 'd-1', truth: { pending: true, hosts: [{ host: 'h1', lease: 'l', holder: 'b' }] } }] })],
   'proof by risk': [/no browser proof/, () => done('STATUS: done — added the save button · closing review: docs RELEASE-NOTES.md · leftovers none · unverified none · bugs: none — a feature, nothing was broken',
-    { integrationsOf: async () => mergedUi })],
+    { integrationsOf: async () => mergedUi, proofMode: () => 'live' })],   // off by default since 2026-12-05: the fixture turns it on
   summary: [/Summary:/, ({ dir }) => {
     writeFileSync(join(dir, 'done-check.json'), JSON.stringify({ told: {}, summarySince: '2026-01-01T00:00:00Z' }));
     return { listSessions: async () => [{ name: 'a', text: 'answer\n\nSTATUS: done — y' }], summaryMode: () => 'live' };
