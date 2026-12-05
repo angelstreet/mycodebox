@@ -3486,23 +3486,25 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 
 /* the single card's right panel (side-panel.js): open it takes 320px beside the card, closed a thin strip.
    One small type size for every section, so the panel stays readable in its 320px (owner 2026-12-04). */
-#sidePanel{ --sp-fs:12px; position:absolute; top:0; right:0; bottom:0; width:320px; display:flex; flex-direction:column; background:var(--bg-2); border-left:1px solid var(--line); z-index:5; font-size:var(--sp-fs); }
+/* one source for the panel widths: the pane/strip offsets, dock margin and the pill all derive from these */
+:root{ --sp-w:320px; --sp-strip-w:46px; --pill-gap:30px; }
+#sidePanel{ --sp-fs:12px; position:absolute; top:0; right:0; bottom:0; width:var(--sp-w); display:flex; flex-direction:column; background:var(--bg-2); border-left:1px solid var(--line); z-index:5; font-size:var(--sp-fs); }
 #sidePanel[hidden]{ display:none; }
-#sidePanel.closed{ width:46px; }
-.main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:320px; }
-.main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:46px; }
+#sidePanel.closed{ width:var(--sp-strip-w); }
+.main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:var(--sp-w); }
+.main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:var(--sp-strip-w); }
 /* the "need you" pill stays left of the panel, never over its rows or the card's scroll bar
    (.cbar sits 8 px in from the pane edge + 14 px wide; 30 px clears it — owner 2026-12-05) */
-body:has(.main.sp-open) #askPopupPill{ right:350px; }
-body:has(.main.sp-closed) #askPopupPill{ right:76px; }
+body:has(.main.sp-open) #askPopupPill{ right:calc(var(--sp-w) + var(--pill-gap)); }
+body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pill-gap)); }
 /* …and the reader's copy + play-audio row steps left of the pill, which otherwise sits over both
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
 body.has-ask-pill:has(.main.sp-closed) .reader .rd-actions{ margin-right:calc(var(--ask-pill-w, 0px) + 16px); }
 /* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
 @media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
-body:has(.main.sp-open) #dock{ margin-right:320px; }
-body:has(.main.sp-closed) #dock{ margin-right:46px; }
+body:has(.main.sp-open) #dock{ margin-right:var(--sp-w); }
+body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 #sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; flex:1; }
 #sidePanel.closed .sp-full, #sidePanel .sp-strip{ display:none; }
 #sidePanel.closed .sp-strip{ display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 0; }
