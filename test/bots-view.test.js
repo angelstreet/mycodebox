@@ -28,7 +28,7 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.deepEqual(V.newlyFinished([{ id: 'ops', status: 'working' }, { id: 'q', status: 'done' }], [{ id: 'ops', status: 'done' }, { id: 'q', status: 'done' }, { id: 'n', status: 'done' }]).map((b) => b.id), ['ops']);
   const th = V.threadsHtml([{ id: 'a', title: 'Disk' }, { id: 'b', title: 'Report' }], 'b');
   assert.match(th, /bt-th-t" data-thread="a"/); assert.match(th, /bt-th on" data-thwrap="b"/); assert.match(th, /bt-th-t" data-thread="b"/);
-  assert.match(th, /data-th-edit="a" aria-label="Rename thread Disk"/); assert.match(th, /data-thread="">\+ New thread/);
+  assert.match(th, /data-th-edit="a" aria-label="Rename thread Disk"[^>]*><svg class="ico"/); assert.match(th, /data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([], null), /bt-th bt-th-new on" data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([{ id: 'a', title: 'A <b>' }], 'a'), /Rename thread A &lt;b&gt;/);
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });

@@ -4,8 +4,8 @@
 message (owner, 2026-12-06 00:15 Paris: "we need to be able to rename a thread", with a screenshot of the thread bar).
 
 **Done when:**
-1. A visible control on a thread chip opens a one-line editor; Enter saves, Escape keeps the old name, the new name
-   persists across reloads.
+1. A visible control on a thread chip (the same pencil icon as the session rename) opens a one-line editor; Enter
+   saves, Escape keeps the old name, the new name persists across reloads.
 2. The server stores the title only: the thread id, Hermes `sessionId` and `lastAt` (list order) do not change.
 3. An unknown thread is 404; an empty or over-80-character name is 422.
 4. The chip repaints as soon as editing ends, and the poll never wipes an open editor.
@@ -33,9 +33,11 @@ moves on. The owner wanted a name of their own, without starting a new Hermes se
 strict same-origin write gate as the other bots routes.
 
 **View** (`public/bots-view.js`): a chip is `<span class="bt-th"><button class="bt-th-t" data-thread>…</button>
-<button class="bt-th-e" data-th-edit>✎</button></span>`; the pencil replaces the chip with an input (`.bt-th-in`),
-Enter saves, Escape cancels, an empty name reverts. `v.renaming` is set while the input is open: `paintChat` skips the
-chips repaint under it and, once cleared before `paint()`, renders the new title immediately after save or cancel.
+<button class="bt-th-e" data-th-edit>pencil icon</button></span>`; the pencil is `icon('pencil', 12)` from
+`public/icons.js`, the same glyph as the session rename in the left panel. It replaces the chip with an input
+(`.bt-th-in`), Enter saves, Escape cancels, an empty name reverts. `v.renaming` is set while the input is open:
+`paintChat` skips the chips repaint under it and, once cleared before `paint()`, renders the new title immediately
+after save or cancel.
 
 **CSS** (`public/style.css`): the chip wrapper keeps the rounded border; the title truncates at 200 px; the pencil is
 `--ink-3` and darkens on hover/focus.

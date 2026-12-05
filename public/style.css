@@ -3758,7 +3758,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-th{ flex-shrink:0; display:inline-flex; align-items:center; border:1px solid var(--line-2); color:var(--ink-2); border-radius:14px; background:transparent; font:inherit; font-size:12px; }
 .bt-th.on{ border-color:var(--accent); color:var(--ink); }
 .bt-th-t{ max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; border:0; color:inherit; padding:4px 4px 4px 10px; font:inherit; font-size:12px; cursor:pointer; }
-.bt-th-e{ background:transparent; border:0; color:var(--ink-3); padding:4px 8px 4px 2px; font:inherit; font-size:12px; cursor:pointer; }
+.bt-th-e{ display:inline-flex; align-items:center; background:transparent; border:0; color:var(--ink-3); padding:4px 8px 4px 2px; font:inherit; font-size:12px; cursor:pointer; }
 .bt-th-e:hover, .bt-th-e:focus-visible{ color:var(--ink); }
 .bt-th-new{ padding:4px 10px; cursor:pointer; }
 .bt-th-in{ width:180px; max-width:60vw; background:var(--bg-2); border:0; color:var(--ink); border-radius:14px; padding:4px 10px; font:inherit; font-size:12px; outline:none; }
