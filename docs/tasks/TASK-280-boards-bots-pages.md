@@ -123,6 +123,20 @@ dedicated session that starts other sessions we follow like threads.
   (`test/side-plan.test.js`); a session started with `CBSESSION_BY=bot:<id>` is that bot's thread; the bot card is the
   Bots view in card mode; the top-bar Bots button is gone; `/?bots=1&bot=<id>` still opens the bot.
 
+## One message bar for bots and sessions (built 2026-12-06, owner 2026-12-06)
+
+- The bot card has **no input of its own**. Picking a bot (list row, its card, or the bar's target picker, which has a
+  `Bots` group) points the dashboard's normal bar at it: the target chip shows the bot icon and name; Send posts to the
+  thread on screen through `POST /api/bots/:id/send` (no thread = a new one). Picking a session closes the card and the
+  bar targets that session as before.
+- Voice, prompt chips and paste/drop work as for a session. A picture or text file (`@<path>` of a dashboard upload) is
+  copied to the bot's work folder on the Hermes host before the turn (`<work>/<id>/uploads/`) and the turn reads that
+  path; the thread keeps the codebox path. Attach is greyed unless the bot has the Vision or Files toolset.
+- Greyed for a bot, with no text: terminal keys, multi-target, Send while the bot is still answering. Each bot reply has
+  the play button (its `Summary:` lines when it has some, else the reply).
+- Code: `public/dock-target.js` (pure, `test/dock-target.test.js`), `public/app.js` (bar), `bots-model.js` /
+  `bots-service.js` (upload copy). Proof: unit tests and a headless run on a temp-state dashboard at desktop and phone width.
+
 ## The first two bots (design, owner 2026-12-05)
 
 Page: `docs/explain/first-two-bots.html`. Both bots are read-only at first: they read, explain and draft; real changes go to a

@@ -173,6 +173,27 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
     ...(sessionId ? ['--resume', sq(sessionId)] : []), '-z', '"$(cat)"'];
   return `U=$(mktemp) && mkdir -p ${work} && cd ${work} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
 }
+// Attachments (TASK-280, one message bar): the bar adds `@<path>` for a file the dashboard's upload saved on the codebox
+// (<ms>-<hex>[-stem].<ext> in the uploads folder). The Hermes host cannot read the codebox, so each one is copied into the
+// bot's work folder before the turn and the bot gets that path. Only names of that exact shape, directly in `dir`.
+export const UPLOAD_NAME_RE = /^\d{10,16}-[0-9a-f]{6}(?:-[A-Za-z0-9._-]{1,80})?\.[A-Za-z0-9]{1,8}$/;
+export function attachedUploads(text, dir) {
+  const out = [], seen = new Set(), d = String(dir || '').replace(/\/+$/, '');
+  if (!d) return out;
+  for (const m of String(text || '').matchAll(/(^|\s)@(\/\S+)/g)) {
+    const p = m[2], i = p.lastIndexOf('/'), name = p.slice(i + 1);
+    if (p.slice(0, i) !== d || !UPLOAD_NAME_RE.test(name) || seen.has(p)) continue;
+    seen.add(p); out.push({ token: `@${p}`, file: p, name });
+  }
+  return out;
+}
+// -> the remote shell string that stores stdin as <work>/<id>/uploads/<name> and prints `__MCB_UP=<absolute path>`.
+export function uploadCommand(id, name, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  need(UPLOAD_NAME_RE.test(name || ''), 'upload name');
+  return `D=${remotePath(h.work)}/${sq(id)}/uploads && mkdir -p "$D" && cat > "$D"/${sq(name)} && cd "$D" && echo "__MCB_UP=$PWD/"${sq(name)}`;
+}
+export const uploadedPath = (stdout) => (/^__MCB_UP=(\/\S+)$/m.exec(String(stdout || '')) || [])[1] || null;
 const profileDir = (id, h) => `${remotePath(h.home)}/profiles/${sq(profileOf(id))}`;
 export function profileCreateCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');

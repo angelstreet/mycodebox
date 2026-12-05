@@ -46,14 +46,15 @@ export function threadsHtml(threads, cur) {
     + `<button class="bt-th${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
 }
 
-export function messagesHtml(msgs, { working = false, label = 'Hermes' } = {}) {
+// chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
+export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null } = {}) {
   const out = (msgs || []).map((m) => {
     if (m.from === 'owner') return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`;
     if (m.from === 'system') return `<div class="bt-m err">${esc(m.text)}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
-    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div><div class="bt-meta">${esc(label)} · ${hhmm(m.at)}${m.ms ? ` · ${Math.max(1, Math.round(m.ms / 1000))} s` : ''}</div></div>`;
+    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${chip ? `<div class="bt-acts">${chip(m.text)}</div>` : ''}<div class="bt-meta">${esc(label)} · ${hhmm(m.at)}${m.ms ? ` · ${Math.max(1, Math.round(m.ms / 1000))} s` : ''}</div></div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…<div class="bt-meta">${esc(label)}</div></div>`);
-  if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message below.</div>');
+  if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
   return out.join('');
 }
 
@@ -72,19 +73,10 @@ export function toolsHtml(rows) {
 
 const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
 // rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
-// A read token lives only on the VM (the profile's .env); the panel says whether the last sync found its name set.
-export function authLine(c) {
-  if (!c.auth) return '';
-  const open = (c.allow || []).join(', ') || 'nothing';
-  const paths = (c.auth.allow || []).join(', ');
-  if (c.authSet === true) return `<span class="bt-dim bt-cnote">Token ${esc(c.auth.env)} is on the VM: ${esc(paths)} read with it.</span>`;
-  const why = c.authSet === false ? 'is not set on the VM' : 'not checked yet (save or sync)';
-  return `<span class="bt-cnote bt-warn">${esc(c.auth.env)} ${why}: only ${esc(open)} for now; ${esc(paths)} need it.</span>`;
-}
 export function connectorsHtml(rows) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
   return `<p class="bt-note">Connectors are read-only (files, GitHub, API reads); a bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}</span>`
       + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }
@@ -177,12 +169,14 @@ export const SHARED_ID = 'shared';
 // ---------------------------------------------------------------------------------------------------------------
 // asCard (TASK-280): the bot opened from the session list, as a card over the board (parent = the board's main area):
 // no bot list, the gear opens the panel, × closes. Without it: the old full-screen view (kept for the tests).
-export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, onBots = () => {}, onSelect = () => {}, initialBot = null, asCard = false, parent = null, panel = false } = {}) {
+// No input of its own (owner 2026-12-06): the dashboard's message bar sends through handle.send(); focusInput puts the
+// cursor there; chip / wireChips are the reader's play button for each reply.
+export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, onBots = () => {}, onSelect = () => {}, initialBot = null, asCard = false, parent = null, panel = false,
+  focusInput = () => {}, chip = null, wireChips = () => {} } = {}) {
   const root = document.createElement('div');
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
-    <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div>
-      <form class="bt-in" data-send><textarea name="text" rows="1" maxlength="4000" placeholder="Message"></textarea><button class="bt-btn">Send</button></form></section>
+    <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div></section>
     <aside class="bt-panel" data-panel><div class="bt-ptabs" data-ptabs></div><div class="bt-pb" data-pb></div></aside>`;
   root.innerHTML = SHELL;
   (parent || document.body).appendChild(root);
@@ -201,14 +195,13 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
 
   const bot = () => v.bots.find((b) => b.id === v.sel) || null;
   const isShared = () => v.sel === SHARED_ID;
-  const narrow = () => matchMedia('(max-width: 900px)').matches;
 
   function paintList() { if (asCard) return; $('[data-side]').innerHTML = '<div class="bt-tabs"><button class="bt-tab" data-close>Sessions</button><button class="bt-tab on">Bots</button></div>' + listHtml(v.bots, v.sel, { creating: v.creating, newOpen: v.newOpen }); }
   function paintShared() {
     root.classList.add('has-bot');
     $('[data-head]').innerHTML = `<span class="bt-shico">${BOT_SVG}</span><b>Shared</b><span class="bt-dim">the setup every bot uses</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the shared setup">×</button>`;
     $('[data-threads]').innerHTML = '';
-    $('[data-send]').classList.add('hidden');
+    v.msgsHtml = null;
     const box = $('[data-msgs]');
     const sig = JSON.stringify([v.sh, v.stab, v.sskills, v.sync]);
     if (sig === v.shSig) return;                                                            // a poll repaints only on a change
@@ -226,12 +219,12 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    box.innerHTML = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes' });
+    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip });
+    if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
+    v.msgsHtml = html;
+    box.innerHTML = html;
+    wireChips(box);
     if (atEnd) box.scrollTop = box.scrollHeight;
-    const f = $('[data-send]');
-    f.classList.toggle('hidden', !b || !!b.disabled);
-    f.text.placeholder = b ? `Message ${b.label}` : 'Message';
-    f.querySelector('button').disabled = !!b && b.status === 'working';
   }
   function paintPanel() {
     const b = bot();
@@ -318,7 +311,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
-    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return root.querySelector('[data-send] textarea').focus(); }
+    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
     if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
     if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }
     if ('openShared' in t.dataset) return select(SHARED_ID);
@@ -371,13 +364,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       try { const j = await api('/api/bots', { method: 'POST', body: { label, ...(project ? { project } : {}) } }); v.creating = false; v.newOpen = false; toast(`${j.bot.label} created`, 2000); return select(j.bot.id); }
       catch (er) { v.creating = false; paintList(); return toast(er.message, 6000); }
     }
-    if ('send' in f.dataset && b) {
-      const text = f.text.value.trim(); if (!text) return;
-      f.querySelector('button').disabled = true;
-      try { const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(v.thread ? { thread: v.thread } : {}) } }); f.text.value = ''; autosize(f.text); v.thread = j.thread; await refresh(); }
-      catch (er) { toast(er.message, 4000); f.querySelector('button').disabled = false; }
-      return;
-    }
     if (isShared() && v.sh) {
       const sh = v.sh.shared;
       if ('sharedSoul' in f.dataset) return putShared({ soul: f.soul.value });
@@ -402,12 +388,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       catch (er) { toast(er.message, 4000); }
     }
   });
-  const autosize = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 180)}px`; };
-  root.addEventListener('input', (e) => { if (e.target.matches('[data-send] textarea')) autosize(e.target); });
-  root.addEventListener('keydown', (e) => {
-    if (e.target.matches('[data-send] textarea') && e.key === 'Enter' && !e.shiftKey && !narrow()) { e.preventDefault(); e.target.form.requestSubmit(); }
-  });
-
   // poll: fast while a turn runs, slower otherwise
   const tick = async () => { if (v.dead) return; await refresh(); v.timer = setTimeout(tick, v.bots.some((b) => b.status === 'working') ? 2500 : 8000); };
   function stop() { clearTimeout(v.timer); }
@@ -418,6 +398,15 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     close() { v.dead = true; stop(); document.removeEventListener('visibilitychange', onVis); root.remove(); if (/[?&]bots=1/.test(location.search)) history.replaceState(null, '', '/'); onClose(); },
     select,
     selected: () => v.sel,
+    // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
+    async send(text) {
+      const b = bot();
+      if (!b || b.disabled) throw new Error('no bot to send to');
+      const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(v.thread ? { thread: v.thread } : {}) } });
+      v.thread = j.thread; v.autoPick = false;
+      clearTimeout(v.timer); tick();                    // poll fast from now on: the bot is working
+      return j;
+    },
   };
   (async () => {
     paint(); await tick(); loadPanel();

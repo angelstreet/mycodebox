@@ -8,6 +8,7 @@
 // (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn marks it failed.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,7 @@ function writeJson(file, v) {
 const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
 export function createBotsService({ stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
+  uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'),
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
   scriptsDir = SCRIPTS_DIR } = {}) {
   const botsFile = path.join(stateDir, 'bots.json');
@@ -87,7 +89,6 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   }
   // The host scripts are pushed once per server process (so a deploy refreshes them), before the first profile write.
   let installed = null;
-  const envSeen = new Map();   // bot id -> {MCB_RO_X: true|false} from the last sync (whether a read token is on the VM; never a value)
   function ensureInstalled(h) {
     if (!installed) {
       installed = (async () => {
@@ -108,7 +109,6 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
       if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
       if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
-      envSeen.set(b.id, { ...(out.env || {}) });
       return { id: b.id, ok: true, changed: out.changed || [] };
     } catch (e) { return { id: b.id, ok: false, error: redact(String(e.message || e)) }; }
   }
@@ -133,9 +133,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
   function effective(id) {
     const b = hermesBot(id), shared = sharedCfg();
-    const seen = envSeen.get(b.id);
-    const connectors = S.connectorView(shared, b).map((c) => (c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c));
-    return { toolsets: S.toolsetView(shared, b), connectors, models: S.modelChain(shared, b),
+    return { toolsets: S.toolsetView(shared, b), connectors: S.connectorView(shared, b), models: S.modelChain(shared, b),
       soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir, repo: b.repo || null, readOnly: shared.readOnly };
   }
 
@@ -251,6 +249,20 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { msg, thread: th.id };
   }
 
+  // The files the message attaches (`@<codebox upload>`), copied to the Hermes host: the bot gets their path there.
+  async function withUploads(b, text) {
+    let out = text;
+    for (const u of M.attachedUploads(text, uploadsDir)) {
+      let buf;
+      try { buf = await fs.promises.readFile(u.file); } catch { throw new Error(`the attached file ${u.name} is gone from the codebox`); }
+      const r = await run(hostOf(b), M.uploadCommand(b.id, u.name, hermes), { input: buf, timeoutMs: 60000 });
+      const remote = r.sshCode === 0 && !r.timedOut ? M.uploadedPath(r.stdout) : null;
+      if (!remote) throw new Error(`could not copy ${u.name} to the Hermes host${r.timedOut ? ' (timeout)' : ''}`);
+      out = out.split(u.token).join(remote);
+    }
+    return out;
+  }
+
   async function turn(b, th, text, msg) {
     const start = now();
     let res;
@@ -258,7 +270,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets: S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id),
         connectors: S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id), sessionId: th.sessionId || null, timeoutS }, hermes);
-      res = M.parseTurn(await run(hostOf(b), cmd, { input: text, timeoutMs: (timeoutS + 30) * 1000 }));
+      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (timeoutS + 30) * 1000 }));
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
     const end = now();
     const at = new Date(end).toISOString();

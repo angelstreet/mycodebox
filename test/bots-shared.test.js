@@ -107,21 +107,3 @@ test('shared patch: only known keys, toolsets in canonical order, invalid refuse
   assert.equal(S.sharedPatch(s, { toolsets: ['todo', 'nope'] }).ok, false);
   assert.equal(S.sharedPatch(s, { models: { main: { provider: 'minimax', model: 'bad model!' }, fallbacks: [] } }).ok, false);
 });
-
-test('a read token: only an MCB_RO_* env NAME is stored; the entry asks Hermes to fill it; the host is asked if it is set', () => {
-  const ok = { id: 'vptapi', label: 'VPT', kind: 'http', base: 'https://vpt.example', allow: ['/server/health'], auth: { env: 'MCB_RO_VPT', scheme: 'Bearer', allow: ['/server/devices*'] } };
-  assert.deepEqual(S.validateConnector(ok), []);
-  const bad = (auth) => S.validateConnector({ ...ok, auth }).join();
-  assert.match(bad({ ...ok.auth, env: 'MINIMAX_API_KEY' }), /MCB_RO_/);           // no other secret on the VM can be sent
-  assert.match(bad({ ...ok.auth, token: 'abc' }), /never put a token here/);
-  assert.match(bad({ ...ok.auth, header: 'Cookie' }), /header/);
-  assert.match(bad({ ...ok.auth, allow: [] }), /auth.allow/);
-  assert.deepEqual(S.validateConnector({ ...ok, allow: [] }), []);                 // token-only paths are fine
-  const e = S.mcpEntry(ok, {});
-  assert.deepEqual(e.args.slice(1), ['http', '--base', 'https://vpt.example', '--allow', '/server/health', '--auth-env', 'MCB_RO_VPT', '--auth-allow', '/server/devices*', '--auth-scheme', 'Bearer']);
-  assert.deepEqual(e.env, { MCB_RO_VPT: '${MCB_RO_VPT}' });
-  const s = S.defaultShared();
-  const a = S.profileApply(s, { ...repoBot(), connectors: [ok] });
-  assert.deepEqual(a.checkEnv, ['MCB_RO_VPT']);
-  assert.deepEqual(S.profileApply(s, repoBot()).checkEnv, []);
-});

@@ -581,6 +581,10 @@ body{ display:flex; flex-direction:column; }
   display:flex; align-items:center; justify-content:center;
 }
 .dock .send:disabled{ opacity:0.4; }
+/* one bar for bots and sessions (TASK-280): what a bot cannot take is greyed, no text */
+.dock .mic:disabled, .dock .pbtn:disabled, .dock .keys button:disabled{ opacity:0.35; cursor:default; }
+.adot.tbot{ width:auto; height:auto; border-radius:0; background:none; display:inline-flex; color:#c08cf0; }
+.prow-s .tbot{ display:inline-flex; color:#c08cf0; flex-shrink:0; }
 .dock.target-waiting textarea{ border-color:rgba(255,95,95,0.6); }
 
 /* ------------ Edge swipe ------------ */
@@ -3764,8 +3768,8 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-m.working{ color:var(--working); }
 .bt-meta{ margin-top:4px; font-size:11px; color:var(--ink-3); white-space:normal; }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }
-.bt-in{ display:flex; gap:8px; align-items:flex-end; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
-.bt-in textarea{ resize:none; max-height:180px; }
+.bt-acts{ margin-top:6px; display:flex; }
+.bt-acts .audio-chip{ flex:0 0 auto; }
 .bt-panel{ border-left:1px solid var(--line); background:var(--bg-2); overflow-y:auto; display:flex; flex-direction:column; }
 .bt-ptabs{ display:flex; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); }
 .bt-pt{ flex:1; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 4px; font:inherit; font-size:12px; }
