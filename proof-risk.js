@@ -1,6 +1,6 @@
 // Proof by risk (owner 2026-11-25): a `STATUS: done` on a fix or feature that touches the web UI needs a real headless-browser check on the
 // DEPLOYED site (playwright / headless mention + a screenshot file taken after the deploy + a URL on the deployed host). A cosmetic change
-// (wording, layout, CSS, docs) needs no e2e. Pure: done-check.js (P) does the sending; mode: manager.json `proofRisk` live (default) | dry | off.
+// (wording, layout, CSS, docs) needs no e2e. Pure: done-check.js (P) does the sending; mode: manager.json `proofRisk` off (default, owner 2026-12-05: a browser check is the agent's choice, never pushed) | dry | live.
 //   integrations: [{ id, repo, files, patch?, deployedAt?, mergedAt? }] (integration-lane.js mergedFor); patch = `git diff -U0` of the frontend files.
 import { statSync } from 'node:fs';
 

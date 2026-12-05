@@ -9,10 +9,12 @@ import { claimsLive, claimMessage } from './deploy-live.js';
 import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
+import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
+import { isBareStatus } from './public/status-line.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -143,7 +145,7 @@ export function closingReviewMessage({ bugsMissing = false } = {}) {
 // ended `closing review: docs updated (...) · bugs: none` with no release-note entry and no bug record; the owner had to ask. `integrations` are the session's
 // merged lane requests ({ id, repo, branch, files, subjects }, from integration-lane.js `mergedFor`). Pure.
 // Owner 2026-12-03 ("i dont want no release note at all on mycodebox this is only for virtualpytest"): the note is asked for VirtualPyTest merges only;
-// the bug record stays for both repositories. docs/RELEASE-NOTES.md is kept as history and is no longer written.
+// the bug record stays for both repositories. docs/RELEASE-NOTES.md was removed on 2026-12-05 (owner: mycodebox needs no release note).
 export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/ };
 const NOT_CODE = /(^|\/)docs\/|\.md$|^VERSION\.txt$|(^|\/)package-lock\.json$/;
 const isCode = (f) => isRuntimeDoc(f) || !NOT_CODE.test(f);   // a runtime skill .md is shipped behaviour: it owes a release note
@@ -173,7 +175,8 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
     if (reasoned || mine.some((i) => i.files.some((f) => RELEASE_NOTE_FILES[repo].test(f)))) continue;   // the merged diff carries an entry, or a stated reason
     releaseNote.push(repo);
   }
-  const round = ofThisRound(ints, since);
+  // a low-risk change (auto-ship.js: public/, docs, tests only) owes no bug record (owner 2026-12-05: a CSS nudge was woken for one)
+  const round = ofThisRound(ints, since).filter((i) => !lowRiskOf(i.files).low);
   const fixes = round.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
   if (fixes.length || (round.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
@@ -268,7 +271,7 @@ export function shipOfferOf(text) {
   return null;
 }
 export function shipOfferMessage(f) {
-  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify visually yourself with headless Playwright (skill vpt-headless-verify) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
+  return `Done check: you ended on an offer or a permission question, and git shows unfinished work (${f.text}). You are authorised (AGENTS.md, autonomy by default): do not ask. Now: run the touched tests / typecheck yourself, verify yourself if you judge it useful (headless Playwright, skill vpt-headless-verify, is optional) instead of asking the owner, commit by explicit path, \`git push -u origin <branch>\`, then \`integrate request <branch> [--deploy frontend|server|host]\`. Never end a turn with "I can ...", "if you want" or "should I" for a step the rules already allow. End with a STATUS line (waiting: integration <id> or done with the closing review). Hard-floor items (data deletion, credentials, money, sudoers, force-push) are the only questions.`;
 }
 
 export function message(f) {
@@ -288,7 +291,7 @@ export const MESSAGE_HOLD_MS = 2 * 60000;   // no done-check message right after
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
 export function summaryGapOf(text) {
   const st = lastStatusOf(text || '');
-  if (!st || !SUMMARY_KINDS.has(st.kind)) return null;
+  if (!st || !SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const sm = summaryOf(text);
   if (sm?.lines.length && !sm.tooLong) return null;
   return { kind: st.kind, missing: !sm?.lines.length, tooLong: !!sm?.tooLong, lineCount: sm?.lineCount || 0 };
@@ -314,7 +317,7 @@ export function createDoneCheck({
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
-  proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
+  proofMode = () => 'off', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.

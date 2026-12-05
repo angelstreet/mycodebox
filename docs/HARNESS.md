@@ -73,7 +73,7 @@ STATUS: done ──> done-check (regex): closing review · release note · proof
 | **Bug, unrelated** | Small: finder fixes it in its own worktree. Large: `found-bug` with proof (`scripts/found-bug:4-11`) → manager sends it back or starts a worker | Manager picks: "MiniMax with a Sonnet gate, else Sonnet" (`TASK-44-MANAGER.md:170`) | `--checked-main`, `--tried`, `--why-not-fixed` | `found-bug --resolve` |
 | **Bug drain** | Timer 5×/day | MiniMax ≤80% window, else Sonnet (`bug-drain-tick.js:26-27`) | - | **Dry: logs "started", starts nothing** |
 | **Small UI label / style** | One session | Same | proof-risk classifies `cosmetic` → no e2e (`proof-risk.js:56-58`); VPT UI review still runs (Haiku, advisory) | done |
-| **Verification / e2e** | The session itself (skill `vpt-headless-verify`) | Same | Required only for a **frontend** logic diff: headless mention + screenshot newer than the deploy + non-localhost URL (`proof-risk.js:84-94`, `docs/REFERENCE.md:2688-2690`) | done-check push, then `proof-risk:<s>` manager event |
+| **Verification / e2e** | The session itself (skill `vpt-headless-verify`) | Same | Optional, the agent chooses (owner 2026-12-05; `proofRisk` defaults to off). When `proofRisk: live`, required for a **frontend** logic diff: headless mention + screenshot newer than the deploy + non-localhost URL (`proof-risk.js:84-94`, `docs/REFERENCE.md:2688-2690`) | done-check push, then `proof-risk:<s>` manager event |
 
 **Gaps and contradictions found**
 

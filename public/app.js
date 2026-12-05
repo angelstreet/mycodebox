@@ -30,6 +30,7 @@ import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
+import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
@@ -37,7 +38,7 @@ import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
-import { spokenSummaryOf } from '/reader-summary.js';
+import { spokenSummaryOf, closingKind } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
@@ -1853,7 +1854,7 @@ function showParked(anchor) {
   const project = tileProject('sg');
   const m = suggestionsModel(namedItems(state.parked), { undelivered: namedItems(state.undelivered), project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
-    ? (m.shown.length ? parkedNoteHtml(m.shown, { approvedBelow: m.lost.length > 0 }) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
@@ -1877,7 +1878,8 @@ function showParked(anchor) {
         if (review) {   // either answer settles it: a yes makes it the owner's own, which is not listed; a no drops it
           state.undelivered = state.undelivered.filter((i) => !same(i));
           state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by, i.plain || '']));
-          toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
+          // no toast on "no" (owner 2026-12-05): the row leaving already says it, and the toast covered the popup text
+          if (b.dataset.a === 'yes') toast(`${displayName(row.dataset.s)} ${row.dataset.n}: approved by you`, 2500);
           // the row leaves where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
           row.remove();
           if (!pop.querySelector('.prk, .und')) pop.remove();
@@ -1885,7 +1887,8 @@ function showParked(anchor) {
           return;
         }
         row.remove();
-        toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved, the session is told' : 'declined'}`, 2500);
+        // no toast on "no" (owner 2026-12-05): the row leaving already says it, and the toast covered the popup text
+        if (b.dataset.a === 'yes') toast(`${displayName(row.dataset.s)} ${row.dataset.n}: approved, the session is told`, 2500);
         // drop it here (the next poll then sees no change, so the strip is not redrawn under the open popup); the last one closes it
         state.parked = (state.parked || []).filter((i) => !same(i));
         state.parkedKey = JSON.stringify(state.parked.map((i) => [i.session, i.n]));
@@ -2731,6 +2734,7 @@ function buildCell(s) {
     <div class="mwhy hidden"></div>
     <div class="apill hidden"></div>
     <div class="reader"></div>
+    <button class="rd-pin" hidden aria-label="Back to the prompt this reply answers"></button>
     <div class="b"></div>
     <div class="docview"></div>
     <div class="jump">
@@ -2857,6 +2861,38 @@ function jumpTo(cell, name, where) {
 }
 // Reader only (owner 2026-11-22): one click puts the owner's latest request at the top of the reader to read on from there; each
 // further click steps to the request before it. A reader showing the last reply only loads the whole conversation first.
+// Reader pinned prompt (reader-pin.js): the first sentence of the owner's prompt the reply on screen answers, pinned at the top of the
+// reader once that prompt has scrolled out of view, as the terminal keeps the `❯ prompt` line in sight. A tap goes back to the prompt.
+function schedulePin(cell) {
+  if (cell._pinRaf) return;
+  cell._pinRaf = requestAnimationFrame(() => { cell._pinRaf = 0; updateReaderPin(cell); });
+}
+function updateReaderPin(cell) {
+  const el = cell.querySelector('.reader'), pin = cell.querySelector('.rd-pin');
+  if (!el || !pin) return;
+  const mine = cell.classList.contains('rd-on') ? [...el.querySelectorAll('.rq.me')] : [];
+  const base = el.getBoundingClientRect().top - el.scrollTop;
+  const boxes = mine.map((q) => { const r = q.getBoundingClientRect(); return { top: r.top - base, bottom: r.bottom - base }; });
+  const i = pinnedIndexOf(boxes, el.scrollTop);
+  const text = i < 0 ? '' : firstSentenceOf(mine[i].textContent);
+  if (!text) { pin.hidden = true; pin._target = null; return; }
+  pin._target = mine[i];
+  if (pin.textContent !== text) pin.textContent = text;
+  pin.style.top = `${el.offsetTop}px`;
+  pin.hidden = false;
+  if (!pin._wired) {
+    pin._wired = true;
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const q = pin._target; if (!q || !q.isConnected) return;
+      const rd = cell.querySelector('.reader');
+      const top = q.getBoundingClientRect().top - rd.getBoundingClientRect().top + rd.scrollTop - 8;
+      rd._busyUntil = Date.now() + 1500;   // no repaint under the jump
+      rd.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      q.classList.remove('rq-flash'); void q.offsetWidth; q.classList.add('rq-flash');
+    });
+  }
+}
 async function jumpToMine(cell, name) {
   const el = cell.querySelector('.reader');
   if (!el || !cell.classList.contains('rd-on')) return;
@@ -3325,6 +3361,7 @@ function paintReader(cell, n, opts = {}) {
     wireAudioChips(el);
     if (copyFocus) el.querySelector('.rd-copy-trigger')?.focus({ preventScroll: true });
     el.scrollTop = top;
+    schedulePin(cell);
     return;
   }
   if (!el._wired) {
@@ -3362,7 +3399,7 @@ function paintReader(cell, n, opts = {}) {
       // A scroll that ends at the bottom (the reader's own jump after a repaint) is no reading position to protect: marking it busy held the
       // next live repaint back 1.2 s (owner 2026-11-29: reader behind the terminal).
       if (e.type !== 'scroll' || el.scrollHeight - el.scrollTop - el.clientHeight >= 24) busy();
-      if (e.type === 'scroll') { flushPending(); if (el.scrollTop < 300 && state.replies.get(n)?.fullPartial) loadOlderConversation(n); }
+      if (e.type === 'scroll') { flushPending(); schedulePin(cell); if (el.scrollTop < 300 && state.replies.get(n)?.fullPartial) loadOlderConversation(n); }
     }, { passive: true });
   }
   const decision = decideReaderPaint({
@@ -3395,6 +3432,7 @@ function paintReader(cell, n, opts = {}) {
   // newest content is at the bottom: jump there after each rebuild (the user
   // is at the bottom when we got here, see decideReaderPaint)
   el.scrollTop = el.scrollHeight;
+  schedulePin(cell);
 }
 function inlineMd(t) {
   return escapeHtml(t)
@@ -3479,6 +3517,12 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   const flushPara = () => { if (para.length) { out.push(para.prompt ? promptHtml() : `<p>${para.join('<br>')}</p>`); if (para.media) out.push(mediaRowHtml(para.media, seen, rel ? session : '')); para = []; } };
   const noteMedia = (l) => { const m = mediaPathsIn(l, { relative: rel }); if (m.length) (para.media ||= []).push(...m); };
   const flushCode = () => { if (code) { out.push(`<pre>${escapeHtml(code.join('\n'))}</pre>`); code = null; } };
+  // The turn's closing block (Summary / Verification / STATUS, docs/READER-SUMMARY.md) is framed and set apart from the prose above
+  // (owner 2026-12-05: the summary / verification / STATUS section needed a readable separator). One frame per turn, from the
+  // `Summary:` line to the STATUS line; a turn cut before its STATUS line closes at the end of the reply.
+  let closing = false;
+  const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
+  const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); out.push(`<hr class="rd-sep"><div class="rd-close">${head}`); closing = true; };
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li];
     const line = raw.replace(/\s+$/, '');
@@ -3516,10 +3560,33 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     if (code) { if (!line.trim()) { code.push(''); continue; } flushCode(); }
     if (!line.trim()) { flushPara(); continue; }
     // "> " lines are the owner's prompts (the conversation view): one highlighted block, like the prompt in the terminal
-    if (/^> ?/.test(line)) { if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } para.raw.push(line.replace(/^> ?/, '')); para.push(inlineMd(line.replace(/^> ?/, ''))); noteMedia(line); continue; }
+    if (/^> ?/.test(line)) { if (closing) closeBlock(); if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } para.raw.push(line.replace(/^> ?/, '')); para.push(inlineMd(line.replace(/^> ?/, ''))); noteMedia(line); continue; }
     if (para.prompt) flushPara();
+    // the closing block's own markers (Summary / Verification / STATUS) get their frame and labels
+    const kind = closingKind(line);
+    if (kind === 'summary') {
+      // a bare `Summary:` header, or the same label with the sentence after it (owner 2026-12-05: an inline summary must still open the
+      // frame); text after the colon stays normal weight, like the STATUS line
+      const rest = line.replace(/^\s*[⏺●•]\s+/, '').replace(/^[*_#\s]*summary[*_]*\s*:?[*_]*\s*/i, '');
+      openBlock('<div class="rd-close-h">Summary</div>' + (rest ? `<div class="rd-close-sub">${inlineMd(rest)}</div>` : ''));
+      continue;
+    }
+    if (kind === 'verification') {
+      const rest = line.replace(/^\s*[⏺●•]\s+/, '').replace(/^[*_#\s]*verification[*_]*\s*:?[*_]*\s*/i, '');
+      if (closing) flushPara(); else openBlock();
+      out.push('<div class="rd-close-h">Verification</div>' + (rest ? `<div class="rd-close-sub">${inlineMd(rest)}</div>` : ''));
+      continue;
+    }
+    if (kind === 'status' && closing) {
+      // the STATUS line and its wrapped tail (a narrow pane) close the frame; only the STATUS label is bold (owner 2026-12-05)
+      let t = line.replace(/^\s*[⏺●•]\s+/, '').trim(), k = li + 1;
+      while (k < lines.length && /^\s{2,}\S/.test(lines[k]) && !closingKind(lines[k].trim())) { t += ' ' + lines[k].trim(); k++; }
+      flushPara(); flushCode();
+      const m = /^(\W*STATUS\s*:)\s*(.*)$/i.exec(t);
+      out.push(`<p class="rd-status"><b>${inlineMd((m ? m[1] : t).replace(/[*_]/g, ''))}</b>${m && m[2] ? ' ' + inlineMd(m[2]) : ''}</p></div>`); closing = false; li = k - 1; continue;
+    }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) { flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
+    if (h) { if (closing) closeBlock(); flushPara(); out.push(`<div class="rh">${inlineMd(h[2])}</div>`); continue; }
     // tmux hard-wraps at the pane width (can be ~20 cols): glue wrapped lines back together,
     // but keep list items and table/box rows on their own line
     noteMedia(line);
@@ -3529,6 +3596,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     else { para.push(inlineMd(line.replace(/^(\s*)[-*] /, '$1\u2022 '))); para.boxy = boxy; }
   }
   flushPara(); flushCode();
+  if (closing) out.push('</div>');
   return out.join('');
 }
 

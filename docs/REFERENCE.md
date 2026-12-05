@@ -2630,7 +2630,9 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 
 **Closing a tester reopen with evidence (manager 2026-11-30).** A tester reopen made before a repo's testers were switched off has no tester left to clear it, and a deploy alone never clears one. The owner or the manager closes it: `POST /api/tasks/<task>/close-reopen` `{"by":"manager-agent","evidence":"<what shows the line holds now: a run, a check, a URL>","line":"<n>"}` (loopback or dashboard; `line` optional = every open tester reopen of the task; evidence 20 characters at least). It records `reopen-closed` in `tasks.jsonl` (`tasks.closeReopen`); a later reopen stays open.
 
-**A tester only tests, then closes (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester just test").** Once a `tester-*` session has recorded its verdict (`tester-worker.js` `judged`), the goal check asks it `testerReflectionQuestion` (`reflection.js`): suggestions only, build none. Opus triages them as anyone's (`suggestion-triage.js`), and the tester is told `testerTriageMessage` (approved / not done, build nothing), never "build now". An approval starts no round on a tester (`server.js` `startRound`); its approved items are the manager's backlog at once (`suggestionBacklog`, event `suggestion-orphan`: "a tester only tests: start a Sonnet builder"). Before, the approved items came back to the tester as a new round: it wrote code, got a tester of its own and stayed open.
+**A tester only tests, then closes (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester just test").** Once a `tester-*` session has recorded its verdict (`tester-worker.js` `judged`), the goal check asks it `testerReflectionQuestion` (`reflection.js`): suggestions only, build none. Opus triages them as anyone's (`suggestion-triage.js`), and the tester is told `testerTriageMessage` (approved / not done, build nothing), never "build now". An approval starts no round on a tester (`server.js` `startRound`); its approved items are the manager's backlog at once (`suggestionBacklog`, event `suggestion-orphan`: "a tester only tests: start a builder"). Before, the approved items came back to the tester as a new round: it wrote code, got a tester of its own and stayed open.
+
+**Builders for approved suggestions (owner 2026-12-05: "all suggestion validated by opus should prioritize opencode Deepseek-v4.1-flash or minimax for implementing and only fallback to claude sonnet 5.5 as last resort").** Every new builder for an Opus-approved suggestion (a big-context session's fresh `-sugNNNN` session, and the `suggestion-orphan` event the manager acts on) uses `suggestion-builder.js`: OpenCode DeepSeek-v4.1-flash (`cbsession -p opencode -m opencode-go/deepseek-v4.1-flash`), then MiniMax (`-p minimax`), then Claude Sonnet (`-p claude -m sonnet`) only when both fail to start. A failed `cbsession` start moves to the next one; the result is journalled as `suggestion-builder` (`builder`, `fellBack`). manager.json `suggestionBuilders` may reorder the keys `opencode-deepseek`, `minimax`, `sonnet`. Every approved item of a session that is not itself on OpenCode or MiniMax goes to such a new builder (`bigContext` hook, `onCheapBuilder`); a session already on an OpenCode or MiniMax seat builds its own in its round, and when no builder starts at all the session builds them as before.
 
 Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no
 deploy scope, of a request that carries a task id and is not docs-only (a dashboard self-deploy with a restart: once that code is
@@ -3947,9 +3949,7 @@ repository, run by the server in its own clone, one request at a time per repo (
   could write the damaged text to the target.
   A branch that edited a shipped section is returned with `release note conflict with main: ...` naming the line. A red test whose output says a shipped
   section differs from its tag is returned as `release note conflict with main: merge origin/main and keep main's shipped sections`, not as a branch failure.
-  **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
-  of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
-  (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
+  **mycodebox**: no union file (owner 2026-12-05: its `docs/RELEASE-NOTES.md` was removed; the repo owes no release note).
   **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
   between `// lane:union-list` and `// lane:union-list-end` (no file has one today: its one user, the temp folder prefix list, is gone since 2026-12-01) merges that block as a set: both sides'
   additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
@@ -4340,8 +4340,9 @@ reflection reply.
   session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
   item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them all in `.undelivered` of
   `GET /api/suggestions`. `GET /api/suggestions/owner` and so the dashboard leave out the owner's own approvals (owner 2026-12-01: "apporved by
-  you should not continuously show"). The Suggestions tile counts the rest ("N not delivered"), each row of its list says **Approved by**
-  the manager / Opus / Fable and "Not delivered to the Mac session yet" with what each answer and no answer do (in everyday words, READER-SUMMARY), and the phone chip counts them. A listed row
+  you should not continuously show"). The Suggestions tile counts the rest ("N not delivered"), each row of its list shows the session on
+  its own line and the suggestion as "<n>. <everyday words>" under it, with who approved it (the manager / Opus / Fable) and what each
+  answer and no answer do in the row's hover text (owner 2026-12-05: the tag and the repeated note took the space), and the phone chip counts them. A listed row
   has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
   undelivered and leaves the list), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
@@ -4880,7 +4881,10 @@ needs") and every `cbsession` prompt, all providers (`-H`, `-f`, `-t`).
 ### Owner summary before the STATUS (owner, 2026-11-28)
 
 A closing turn (`done`, `failed`, `blocked`, `needs-manager`, `needs-owner`) carries `Summary:` and 1 to 10 plain lines of at most 160
-characters, before `Verification:` and the STATUS line (AGENTS.md "Summary before the STATUS", the `cbsession` brief). Design and the
+characters, before `Verification:` and the STATUS line (AGENTS.md "Short closing", the `cbsession` brief). Short closing (owner 2026-12-05, "make agents write shorter closings"): nothing
+above the summary but the answer itself, no account of steps, commands, files or test output; a reply that is only a done STATUS line
+(a follow-up after a done: a harness notice, a check) owes no new summary, and neither the closing guard hook nor the done-check asks one
+(`isBareStatus` in public/status-line.js). Design and the
 later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 
 - `public/reader-summary.js` (pure, server and browser): `summaryOf(text)` -> `{ lines, lineCount, tooLong }` for the last `Summary:`
@@ -4957,8 +4961,8 @@ id, repo, branch, files of the merge, commit subjects; last 12 h) and sends a do
 - **Release note**: an integration of `virtualpytest` (`docs/release_note/README.md`) changed code (anything but `docs/`, `*.md`,
   `VERSION.txt`, lockfile) and no integration of that repo touched its release-note file, unless the closing review's `docs` says
   `release note none needed: <reason>`. The words "release note updated" without a diff do not pass. mycodebox owes no release note
-  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): `docs/RELEASE-NOTES.md` is kept
-  as history and is no longer written (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
+  (owner 2026-12-03: "i dont want no release note at all on mycodebox this is only for virtualpytest"): its `docs/RELEASE-NOTES.md`
+  was removed on 2026-12-05 (`RELEASE_NOTE_FILES` in `done-check.js` names `virtualpytest` only).
 - **Bug record**: an integration's branch or commit subject says fix / bug / hotfix / regression (or the task goal does), and the `bugs:` field names no `bug-<hex>` id,
   is not `fixed — <what was broken>` (a bug inside the session's own task, which `found-bug` never files; manager 2026-11-26) and is not `none` with a reason after it.
   Only this round's merges are read for this (2026-11-29, the stored goal's `since`, as in [Proof by risk](#proof-by-risk-owner-2026-11-25)); with no `since`, all of them. The release-note part still reads all of them.
@@ -4981,7 +4985,7 @@ A `STATUS: done` after a UI fix or feature needs a real browser check on the dep
 - **Only this round's changes** (2026-11-29): when approved suggestions open a new round, the stored goal gets `since`, the time of the done turn the round before it was accepted on (`goal-check.js` `approvedRound` / `closedAt`), and a request merged before `since` is not looked at (`ofThisRound`). Everything merged since still needs proof, including work done between that done and the approval. A round that was never accepted keeps its own start, so a second approval mid-round moves nothing. With no `since` (a first task, a goal stored before this change, an unreadable merge time) the check looks at all the session's merged requests of the last 12 h, as before. The time the goal was stored is never used as the start: it can be taken after the work was merged.
 - **Required in the closing text for fix / feature**: a headless run mention (`playwright` / `headless`), a screenshot path (`.png/.jpg/.webp`) that exists with an mtime after the integration's deploy (`times.deployedAt`, else `mergedAt`), and a URL that is not localhost / 127.x / a vite dev port 517x-518x (unless the task goal says it is a local worktree preview). Recipe: skill `vpt-headless-verify`.
 - **Push**: one per done line ("Run the e2e yourself on the deployed URL with vpt-headless-verify, quote the screenshot path and URL"). A second, different miss is not pushed: it becomes a manager event `proof-risk:<session>`. While a gap is open the goal question waits.
-- **Switch**: manager.json `proofRisk` `live` (default) | `dry` (journal `done-check.jsonl` only) | `off`. Tests: `test/proof-risk.test.js`. The goal check asks for evidence of any kind and never for a screenshot as such, so cosmetic work needs none.
+- **Switch**: manager.json `proofRisk` `off` (default since 2026-12-05: a browser check is the agent's choice, never pushed) | `dry` (journal `done-check.jsonl` only) | `live`. Tests: `test/proof-risk.test.js`. The goal check asks for evidence of any kind and never for a screenshot as such, so cosmetic work needs none.
 
 ### Done-check ignores long-lived branches (owner, 2026-10-28)
 
@@ -5222,3 +5226,15 @@ service env (`200M`, `500k` or a plain number; invalid = default; restart to app
 against 7 days of rolling 24 h windows (879 sessions in the ledger): 200M / 500k fires on 8 distinct sessions (volume alone 5, context
 alone 3, about one a day); 300k would fire on 25, so the defaults stay. Redo the check any time with `node scripts/heavy-sweep.js [--days 7] [--vol 200M,300M] [--ctx 300k,500k]` (read-only, from the usage ledger). The dedupe key (`sentKey`), the finding-kind list (`FINDING_KINDS`) and the
 stored-state cleanup (`pruneSent`) live once in `context-advisory.js`: a new finding kind is added there only.
+
+## Auto ship
+
+Owner 2026-12-05 (session cliboard-verlay: a CSS fix ran `integrate request`, ended `waiting`, then was woken four times about a restart a `public/` file never needs).
+In mycodebox, a change that only touches `public/`, `docs/` or `test/` has no integration step for the agent: commit, push, end `STATUS: done`.
+On that stop the harness files the lane request itself (`auto-ship.js`, journal `auto-ship.jsonl`); the lane merges and deploys in the background,
+and the session hears back only if the change comes back (conflict, red tests). Do not run `integrate request`, do not end `waiting` on it, do not
+wait for a restart (the dashboard serves `public/` from disk). Such a change owes no bug record either.
+
+Not low-risk, so `integrate request` as before: server or script code, a `public/` file the server imports, AGENTS.md / CLAUDE.md and the rule docs,
+`.claude/` and `claude-plugin/`, lane-control and guard/auth files, deploy and infra, secrets, migrations, and every other repo.
+Switch: manager.json `autoShip` `live` (default) | `dry` | `off`; repos: `autoShipRepos` (default `["mycodebox"]`).

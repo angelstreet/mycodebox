@@ -20,8 +20,9 @@ the 390 px render is [images/reader-summary-mockup-phone.png](images/reader-summ
 | Waiting prompt | `paintReader` | While the session waits for input, the last 24 pane lines are appended as a code block. |
 | Copy and audio | `paintReader` → `copyPromptButtonHtml`, `audioChipHtml` (`public/audio-chip.js`) | Both get `audioText = text`, the **same text the reader shows**. |
 
-What the reader does not do: it never singles out the STATUS line, it has no summary, and nothing hides the agent's
-working narration, lane notices or verification blocks.
+What the reader does not do: it has no separate summary view, and nothing hides the agent's working narration, lane
+notices or verification blocks. The turn's closing block (`Summary:` through the STATUS line) is only framed by a rule
+and an inset panel (`renderReply` → `closingKind`, owner 2026-12-05), so it reads apart from the prose above it.
 
 **Audio bug found on the way.** For a Claude session `text` is the whole loaded conversation (`c.full`, up to 40 000
 characters on the first load, 200 000 after "older conversation"). `tts.js` refuses anything over `MAX_TEXT = 8000`
@@ -141,6 +142,14 @@ New file `public/reader-summary.js` (pure, no DOM; the server imports it the way
 `summary: string[] | null` and `status: { kind, headline } | null`. The reader asks for them when the reply hash
 changes, as today, so there is no new polling.
 
+### First gate: the Stop hook, in the same turn (owner 2026-12-05)
+
+`scripts/closing-guard-hook.js`, a plain `settings.json` Stop hook (the plugin's Stop guard is skipped on Team accounts), checks the
+closing text with the same parsers as below: no STATUS line, or a closing STATUS without a good `Summary:`, blocks the stop once
+with a two-line reason, and the agent fixes it before its turn ends. No message, no wait, no model. Fails open (outside tmux,
+manager, subagent, second pass, any error). `scripts/install-guard-hooks.js --all-accounts` puts it in every Claude config dir;
+`cbsession` runs that on each Claude launch. The done-check gate below stays as the backup (Codex, MiniMax, a missing hook).
+
 ### The gate: done-check sends back a missing or too long summary
 
 A new check in `done-check.js`, built like the bugs-field check (A): a session whose turn ended with a STATUS of
@@ -228,6 +237,9 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 > in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may
 > carry one. Missing or too long, the done-check sends it back once (link: `docs/READER-SUMMARY.md`).
 
+Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
+account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked).
+
 **`scripts/cbsession` brief**, new line after "End every turn with one STATUS line …":
 
 > Before `Verification:` and the STATUS line, write `Summary:` and 1 to 10 short plain-language lines for the owner
@@ -274,6 +286,11 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
+- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times): the closing hook names each summary line over
+  160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the plain-words check splits
+  a label joined into a bullet on the pane back onto its own line (a label with a colon mid-line) and counts length on those lines; the send-back
+  asks for one short sentence per label, under 160 characters, no bullets above. The same question back within 10 min of a working flicker
+  keeps its verdict, with no new model call (`FLICKER_MS` in `owner-stop-triage.js`).
 - **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
   `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its
   own total instead of "no later question" (rows from before this change have no such outcome). `node scripts/plain-words-count.js

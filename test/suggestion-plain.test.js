@@ -87,7 +87,7 @@ test('an undelivered approval gets everyday text too, also once its session is g
   assert.ok(html.includes(`</b> ${PLAIN}`));
   assert.match(html, /title="[^"]*--json switch/);
   assert.match(html, /If you do nothing: it stays approved/);
-  assert.match(parkedNoteHtml([{}], { approvedBelow: true }), /Rows without an "Approved by" label: Yes/);
+  assert.match(parkedNoteHtml([{}]), /Yes: it gets built/);
 });
 
 test('an approval not delivered whose text stayed technical says it was not simplified', (t) => {

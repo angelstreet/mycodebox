@@ -1,7 +1,7 @@
 // A file an agent names in its reply ("docs/X.md", `server.js:120`, ~/notes/a.txt) opens in the dashboard's file panel
 // (owner 2026-11-23: "in Cursor or Claude Code I can click a file to read it; in codebox we don't"). GET /api/file?s=<session>&p=<path>
 // (&b=<folder>: a link inside an open document, resolved beside it first) -> { path, name, text, size, truncated }. Text files only (an extension or name allowlist, no NUL byte), at most 1 MB, under the
-// home folder or the scratchpads and never through a dot folder (files-route.js placeError), never a name that reads like a secret.
+// home folder or the scratchpads; only explicitly permitted Claude dot-folder documents are readable (files-route.js placeError), never a name that reads like a secret.
 // A file this user owns elsewhere under /tmp opens too (owner 2026-11-29: "if an agent provides me a file I should be able to read
 // it"), unless only its owner may read it (mktemp's 0600: where scripts put private copies).
 // A relative path resolves in the session's folder (files-route.js findInFolder: direct, else a bounded search).
@@ -15,9 +15,9 @@ export const TEXT_NAMES = new Set(['Makefile', 'Dockerfile', 'README', 'LICENSE'
 const SECRET_NAME = /secret|credential|token|passw|keystore|private[-_]?key|api[-_]?key|\.env(\.|$)|\.pem$|\.key$/i;
 export const isTextName = (p) => TEXT_EXT.has(extname(p).toLowerCase()) || TEXT_NAMES.has(basename(p));
 export const MAX_BYTES = 1 << 20;
-// dot-folder files an agent often names and that hold no secret: Claude's skills, agents, memory notes and CLAUDE.md (read only).
-// Transcripts (~/.claude/projects/*/*.jsonl), ~/.local, ~/.config stay closed: they can hold tokens.
-const READABLE_DOT = /^\.claude\/(?:skills\/[^/]+\/.+|agents\/[^/]+|projects\/[^/]+\/memory\/[^/]+\.md|CLAUDE\.md)$/;
+// Dot-folder documents an agent names: Claude's skills, agents, memory notes, project notes and CLAUDE.md (read only).
+// Other project files (including transcripts), ~/.local and ~/.config stay closed: they can hold tokens.
+const READABLE_DOT = /^\.claude\/(?:skills\/[^/]+\/.+|agents\/[^/]+|projects\/[^/.][^/]*\/(?:memory\/[^/]+\.md|notes-[^/]+\.md)|CLAUDE\.md)$/;
 
 // path: absolute, ~/..., or relative to cwd (the session's folder) -> { path, name, text, size, truncated } or { status, error }
 export function readViewFile(path, { home, cwd = '', base = '', uid = process.getuid?.() ?? 0, maxBytes = MAX_BYTES, real = realpathSync, stat = statSync, find = findInFolder, read, tmpDir = '/tmp' } = {}) {

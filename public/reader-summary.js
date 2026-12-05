@@ -4,6 +4,9 @@ export const SUMMARY_MAX_LINES = 10, SUMMARY_MAX_CHARS = 160;
 
 const GLYPH = /^\s*[⏺●•]\s+/;
 const HEADER = /^[*_#\s]*summary[*_]*\s*:[*_]*\s*$/i;            // `Summary:`, `**Summary:**`, `**Summary**:`
+const SUMMARY_START = /^[*_#\s]*summary[*_]*\s*:/i;              // the reader's frame starts here too: `Summary: <sentence>`
+const VERIF = /^[*_#\s]*verification[*_]*\s*:/i;                 // `Verification:` (the checks; trailing text is kept)
+const STATUS = /^[*_#\W]*status\s*:/i;                        // the STATUS line
 const END = /^[*_#\W]*(?:verification|status)\s*:/i;          // the checks or the STATUS line end the block
 const BULLET = /^(?:[-*•]|\d+[.)])\s+/;
 const indentOf = (l) => /^\s*/.exec(l)[0].length;
@@ -32,6 +35,17 @@ export function summaryOf(text) {
   }
   const lines = out.map((l) => l.replace(BULLET, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   return { lines, lineCount: lines.length, tooLong: lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS) };
+}
+
+// Which part of a turn's closing block a line opens, for the reader's frame around it (owner 2026-12-05: the summary / verification /
+// STATUS block needed a readable separator): 'summary', 'verification', 'status', or null. A `Summary:` with text after it still opens
+// the frame (the agent skipped the bare-header form; owner 2026-12-05), while `summaryOf` keeps the bare-header rule for the audio.
+export function closingKind(line) {
+  const t = String(line == null ? '' : line).replace(GLYPH, (m) => ' '.repeat(m.length)).replace(/\s+$/, '');
+  if (SUMMARY_START.test(t)) return 'summary';
+  if (VERIF.test(t)) return 'verification';
+  if (STATUS.test(t)) return 'status';
+  return null;
 }
 
 // What the play button reads when a summary exists: its lines as sentences, '' otherwise.

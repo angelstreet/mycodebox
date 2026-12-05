@@ -381,6 +381,16 @@ body{ display:flex; flex-direction:column; }
 }
 .reader .rd-actions .copy-prompt{ float:none; margin:0; }   /* override the mdbody float-right so the chip + button sit on one row */
 .reader .rd-actions .audio-chip{ flex:0 0 auto; }
+/* a turn's closing block (Summary / Verification / STATUS, owner 2026-12-05): a rule and a framed panel set it apart from the prose
+   above, so the owner can read what happened and what was checked without wading through the reply */
+.reader hr.rd-sep{ height:0; margin:18px 0 8px; border:0; border-top:1px solid var(--line-2); }
+.reader .rd-close{ margin:0 0 12px; padding:9px 12px 10px; border:1px solid var(--line-2); border-left:3px solid var(--accent); border-radius:8px; background:var(--bg-2); }
+.reader .rd-close-h{ margin:.1em 0 .6em; font-size:.8em; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--ink-2); }
+.reader .rd-close-sub{ margin:-.4em 0 .7em; color:var(--ink-2); }
+.reader .rd-close p{ margin:0 0 .55em; }
+.reader .rd-close p:last-child{ margin-bottom:0; }
+.reader .rd-status{ color:#fff; }
+.reader .rd-status b{ font-weight:700; }
 .card-pane.sl-r .cell{ animation: slin-r 220ms ease-out; }
 .card-pane.sl-l .cell{ animation: slin-l 220ms ease-out; }
 /* QF-04: same slide-in feedback when swiping a focused row in list mode. */
@@ -2833,7 +2843,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qrec{ color:var(--working); padding-left:14px; }
 .qpop .qreplied{ color:var(--ink); border-left:2px solid var(--working); margin:4px 0 2px 14px; padding-left:8px; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
-.qpop .undtag{ color:var(--ink-2); border:1px solid var(--line-2); border-radius:6px; padding:0 5px; font-size:11px; font-weight:600; white-space:nowrap; }
+.qpop .undname{ margin-bottom:1px; }
+.qpop .undsugg{ margin-bottom:2px; }
 .qpop .prknote{ color:var(--ink-2); padding:6px 14px; font-size:11px; }
 .qpop .undnote{ color:var(--ink-2); padding-left:14px; font-size:11px; }
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
@@ -3212,6 +3223,9 @@ body.reading #diskBanner{ display:none !important; }
    the owner's prompts as a highlighted block like the terminal's prompt line, selectable text */
 .cell.rd-on .reader{ font-family:'JetBrains Mono', monospace; font-size:max(11px, calc(var(--tfa, var(--tf, 12)) * 1px)); line-height:1.34; color:#dddbd2; background:var(--bg-term); }
 .cell.rd-on .reader p{ margin:0 0 1.2em; }
+/* the closing frame keeps its own tighter paragraph rhythm in the terminal look (the rule above is too loose inside the panel) */
+.cell.rd-on .reader .rd-close p{ margin:0 0 .55em; }
+.cell.rd-on .reader .rd-close p:last-child{ margin-bottom:0; }
 .cell.rd-on .reader .rh{ font-size:inherit; }
 .cell.rd-on .reader pre{ font-size:inherit; line-height:1.34; }
 .cell.rd-on .reader code{ font-size:inherit; }
@@ -3228,6 +3242,16 @@ body.reading #diskBanner{ display:none !important; }
 .cell.rd-on .reader .rq.me{ background:#1c3054; }
 .cell.rd-on .reader .rq-flash{ animation:rq-flash 1.6s ease-out; }
 @keyframes rq-flash{ 0%,30%{ box-shadow:0 0 0 2px var(--accent); } 100%{ box-shadow:0 0 0 2px transparent; } }
+/* pinned prompt (reader-pin.js): the first sentence of my prompt, held at the top of the reader while its reply scrolls by; top set from JS */
+.cell .rd-pin{ display:none; }
+.cell.rd-on .rd-pin:not([hidden]){
+  display:block; position:absolute; left:0; right:0; z-index:3; margin:0; border:0; border-bottom:1px solid #2c4a7c; border-radius:0;
+  padding:3px max(14px, calc((100% - var(--reader-measure)) / 2)); background:#1c3054; color:#fff; text-align:left; cursor:pointer;
+  font-family:'JetBrains Mono', monospace; font-size:max(11px, calc(var(--tfa, var(--tf, 12)) * 1px)); line-height:1.34;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 2px 6px rgb(0 0 0 / .35);
+}
+.cell.rd-on .rd-pin::before{ content:'❯ '; color:#949494; }
+.cell.rd-on .reader{ scroll-padding-top:2.2em; }
 /* my-last-request jump: reader only */
 .cell:not(.rd-on) .jump .jme{ display:none; }
 .cell.rd-on .jump .jme{ color:#8fb4ff; }
@@ -3473,24 +3497,26 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 
 /* the single card's right panel (side-panel.js): open it takes 320px beside the card, closed a thin strip.
    One small type size for every section, so the panel stays readable in its 320px (owner 2026-12-04). */
-#sidePanel{ --sp-fs:12px; position:absolute; top:0; right:0; bottom:0; width:320px; display:flex; flex-direction:column; background:var(--bg-2); border-left:1px solid var(--line); z-index:5; font-size:var(--sp-fs); }
+/* one source for the panel widths: the pane/strip offsets, dock margin and the pill all derive from these */
+:root{ --sp-w:320px; --sp-strip-w:46px; --pill-gap:30px; --pill-gap-strip:24px; }
+#sidePanel{ --sp-fs:12px; position:absolute; top:0; right:0; bottom:0; width:var(--sp-w); display:flex; flex-direction:column; background:var(--bg-2); border-left:1px solid var(--line); z-index:5; font-size:var(--sp-fs); }
 #sidePanel[hidden]{ display:none; }
-#sidePanel.closed{ width:46px; }
-.main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:320px; }
-.main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:46px; }
+#sidePanel.closed{ width:var(--sp-strip-w); }
+.main.sp-open > .card-pane, .main.sp-open > .grid-pane{ right:var(--sp-w); }
+.main.sp-closed > .card-pane, .main.sp-closed > .grid-pane{ right:var(--sp-strip-w); }
 /* the "need you" pill stays left of the panel, never over its rows or the card's scroll bar
    (.cbar sits 8 px in from the pane edge + 14 px wide; open: 30 px clears it, folded: 24 px, as close
    to the right edge as the bar allows — owner 2026-12-05: the folded position was too far left) */
-body:has(.main.sp-open) #askPopupPill{ right:350px; }
-body:has(.main.sp-closed) #askPopupPill{ right:70px; }
+body:has(.main.sp-open) #askPopupPill{ right:calc(var(--sp-w) + var(--pill-gap)); }
+body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pill-gap-strip)); }
 /* …and the reader's copy + play-audio row steps left of the pill, which otherwise sits over both
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
 body.has-ask-pill:has(.main.sp-closed) .reader .rd-actions{ margin-right:calc(var(--ask-pill-w, 0px) + 16px); }
 /* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
 @media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
-body:has(.main.sp-open) #dock{ margin-right:320px; }
-body:has(.main.sp-closed) #dock{ margin-right:46px; }
+body:has(.main.sp-open) #dock{ margin-right:var(--sp-w); }
+body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 #sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; flex:1; }
 #sidePanel.closed .sp-full, #sidePanel .sp-strip{ display:none; }
 #sidePanel.closed .sp-strip{ display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 0; }
