@@ -391,6 +391,11 @@ body{ display:flex; flex-direction:column; }
 .reader .rd-close p:last-child{ margin-bottom:0; }
 .reader .rd-status{ color:#fff; }
 .reader .rd-status b{ font-weight:700; }
+/* the suggestions the STATUS line names, inside the same frame (owner 2026-12-05): what "1" is, without scrolling up */
+.reader .rd-close-sug{ margin:.5em 0 0; padding-top:.5em; border-top:1px solid var(--line-2); color:var(--ink-2); }
+.reader .rd-sug{ display:flex; gap:.45em; margin:.25em 0; }
+.reader .rd-sug:last-child{ margin-bottom:0; }
+.reader .rd-sug-n{ flex:none; font-weight:700; color:var(--accent); }
 .card-pane.sl-r .cell{ animation: slin-r 220ms ease-out; }
 .card-pane.sl-l .cell{ animation: slin-l 220ms ease-out; }
 /* QF-04: same slide-in feedback when swiping a focused row in list mode. */

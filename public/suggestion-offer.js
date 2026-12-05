@@ -24,3 +24,17 @@ export function offerQuestion(st, baseQ = '') {
   const text = offerText(offerItems(st));
   return text || baseQ;
 }
+
+// The suggestions a closing STATUS line names ("... nothing built — should I do 1?"), in the ledger's order; [] when the line asks
+// nothing. No number named ("should I do them?") -> every item the offer shows. An item the offer no longer shows is never printed.
+// (Owner 2026-12-05: the summary card prints them under the STATUS line, so the owner reads what "1" is without scrolling.)
+export function askedItems(st, question) {
+  const open = offerItems(st);
+  if (!open.length) return [];
+  const m = /\bshould\s+i\s+do\b([^?\n]*)/i.exec(String(question || ''));
+  if (!m) return [];
+  const nums = (m[1].match(/\d+/g) || []).map(Number);
+  if (!nums.length) return open;
+  const want = new Set(nums);
+  return open.filter((i) => want.has(i.n));
+}
