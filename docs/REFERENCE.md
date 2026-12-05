@@ -2629,7 +2629,7 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 | `DELETE /api/bots/:id {confirm: id}` | `hermes profile delete -y mcb-<id>`, the work folder, and the bot's threads here |
 | `POST /api/bots/:id/settings` | `label`, `project`, `model`, `toolsets` (stored as own switches `toolsetsOn`/`toolsetsOff`), `connectors` (own), `connectorsOff`, `repo {github, clone}`; an unknown toolset is 422; then a sync |
 | `GET /api/bots/:id/effective`, `POST /api/bots/:id/sync` | the merged view (tools, connectors, model chain, each row `shared`/`own`/`blocked`) / write it into the profile again |
-| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=`, `POST /api/bots/:id/thread {thread, title}` | threads (newest first, each with its `usage` token chip), messages of one, rename one (title only, at most 80 characters, no reorder) |
+| `GET /api/bots/:id/threads`, `GET /api/bots/:id/thread?thread=`, `POST /api/bots/:id/thread {thread, title}` | threads (newest first, each with its `usage` token chip), messages of one, rename one (title only, at most 80 characters, no reorder); a bot reply carries `ms` (wall clock of the turn) and `usage {model, input, output, cacheRead, cacheWrite, total}` from the Hermes `--usage-file` (null when Hermes wrote none), shown under the answer with a copy button |
 | `POST /api/bots/:id/send {text, thread?}` | starts a turn and answers at once with the thread id; 409 `busy` while one runs; no `thread` = new thread |
 | `POST /api/bots/:id/seen` | unread to 0, a failure acknowledged |
 | `GET /api/bots/:id/memory`, `POST /api/bots/:id/memory/clear {confirm: id}` | `MEMORY.md` + `USER.md` of the profile (read-only) / empty both |

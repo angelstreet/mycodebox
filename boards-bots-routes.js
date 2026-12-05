@@ -13,7 +13,7 @@
 //   GET    /api/bots/shared/skills        -> {ok, skills:[{name,category,source:'shared'}]}
 //   POST   /api/bots/shared/sync          -> {ok, sync:[{id, ok, changed|error}]}   (a PUT syncs every profile too)
 //   GET    /api/bots/:id/threads          -> {ok, threads:[{id,title,lastAt,resumable}]}
-//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?}]}
+//   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?,usage?}]}  usage: the turn's tokens or null
 //   POST   /api/bots/:id/thread           {thread, title} -> {ok, thread}   renames a thread (title only, no reorder)
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
