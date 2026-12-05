@@ -140,6 +140,20 @@ test('parsers: memory files and skills', () => {
     [{ name: 'probe', category: 'mcb', source: 'own' }, { name: 'probe', category: 'mcb', source: 'shared', shadowed: true }, { name: 'github', category: '', source: 'shared' }]);
 });
 
+test('token usage: a turn maps to its split; the summary counts the primary model over the window, today apart', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, output_tokens: 5, cache_read_tokens: 50, cache_write_tokens: 7 }),
+    { model: 'MiniMax-M3', input: 100, output: 5, cacheRead: 50, cacheWrite: 7, total: 162 });
+  assert.equal(M.usageOfTurn(null), null);
+  const u = (at, model, input) => ({ at, usage: { model, input, output: 0, cacheRead: 0, cacheWrite: 0, total: input } });
+  const turns = [u('2026-12-06T10:00:00Z', 'MiniMax-M3', 10), u('2026-12-06T11:00:00Z', 'MiniMax-M3', 10),
+    u('2026-12-05T10:00:00Z', 'MiniMax-M3', 30), u('2026-12-06T10:30:00Z', 'fallback-model', 999), u('2026-11-01T10:00:00Z', 'MiniMax-M3', 500)];
+  assert.deepEqual(M.usageSummary(turns, { model: 'MiniMax-M3', days: 14, now }),
+    { totalTokens: 50, todayTokens: 20, todayInput: 20, todayOutput: 0, todayCacheRead: 0, todayCacheWrite: 0, todayFresh: true, windowDays: 14 });
+  assert.equal(M.usageSummary(turns, { model: 'nothing-ran-on-it', days: 14, now }), null);
+  assert.equal(M.usageSummary([], { model: 'MiniMax-M3' }), null);
+});
+
 test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
   let n = 0;
   const ev = M.turnTraceEvents({ bot: { id: 'ops', project: 'mycodebox' }, thread: 't1', turnId: 'm1', input: 'hi', output: 'yo',

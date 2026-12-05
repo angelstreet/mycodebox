@@ -31,6 +31,10 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(th, /data-th-edit="a" aria-label="Rename thread Disk"/); assert.match(th, /data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([], null), /bt-th bt-th-new on" data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([{ id: 'a', title: 'A <b>' }], 'a'), /Rename thread A &lt;b&gt;/);
+  // a thread's chip shows its tokens on the primary model (owner 2026-12-06), like a session row's chip
+  const thTok = V.threadsHtml([{ id: 'a', title: 'Disk', usage: { totalTokens: 1234567, windowDays: 14 } }], 'a');
+  assert.match(thTok, /bt-th-tok" title="1,234,567 tokens in the last 14 days">1.2M<\/span>/);
+  assert.doesNotMatch(V.threadsHtml([{ id: 'b', title: 'No tokens' }], null), /bt-th-tok/);
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
   assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /Hermes · .* · 2 s/); assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
   assert.match(V.messagesHtml([]), /new Hermes session/);

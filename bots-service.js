@@ -156,6 +156,25 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((m) => m && (!thread || m.thread === thread));
   }
 
+  const usageCache = new Map();   // bot id -> { key, bot, threads }: the token chip shapes, recomputed when messages.jsonl moves
+  // The bot's turns grouped for the token chips: `bot` = its primary model's tokens over the window, `threads` = the same
+  // per thread. Cached by the messages file's size + mtime and by UTC day (today's split rolls over at midnight).
+  function usageIndex(b) {
+    const file = path.join(dirOf(b.id), 'messages.jsonl');
+    let st = null; try { st = fs.statSync(file); } catch {}
+    const key = st ? `${st.mtimeMs}:${st.size}:${new Date(now()).toISOString().slice(0, 10)}` : 'none';
+    const hit = usageCache.get(b.id);
+    if (hit && hit.key === key) return hit;
+    const msgs = st ? messagesOf(b.id) : [];
+    const model = b.model || M.DEFAULT_MODEL;
+    const byThread = new Map();
+    for (const m of msgs) { if (!m.thread) continue; if (!byThread.has(m.thread)) byThread.set(m.thread, []); byThread.get(m.thread).push(m); }
+    const out = { key, bot: M.usageSummary(msgs, { model, now: now() }), threads: new Map() };
+    for (const [id, list] of byThread) out.threads.set(id, M.usageSummary(list, { model, now: now() }));
+    usageCache.set(b.id, out);
+    return out;
+  }
+
   // A turn the server lost (restart while running) is failed, never left `working` forever.
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
@@ -173,6 +192,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
+      usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
       toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
   }
 
@@ -183,8 +203,9 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
   }
 
   function threads(id) {
-    hermesBot(id);
-    return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId }));
+    const b = hermesBot(id);
+    const idx = usageIndex(b);
+    return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId, usage: idx.threads.get(t.id) || null }));
   }
   function thread(id, threadId) {
     hermesBot(id);
@@ -225,6 +246,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     if (!gone) throw httpErr(502, `could not delete the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || `exit ${r.sshCode}`)}`);
     const cfg = config();
     saveConfig({ ...cfg, bots: cfg.bots.filter((x) => x.id !== id) });
+    usageCache.delete(id);
     fs.rmSync(dirOf(id), { recursive: true, force: true });
     return { ok: true };
   }
@@ -291,13 +313,13 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const end = now();
     const at = new Date(end).toISOString();
     if (res.ok) {
-      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL });
+      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
       setState(b.id, { type: 'reply', at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {
       const reason = redact(res.reason);
-      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason });
+      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
       setState(b.id, { type: 'fail', reason, at });
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));

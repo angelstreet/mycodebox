@@ -309,6 +309,40 @@ export function parseSkills(stdout) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Token usage (the session list's token chip, for a bot): the turns' tokens on the bot's primary model.
+// ---------------------------------------------------------------------------------------------------------------
+// One Hermes turn's token split, as stored on its message. Hermes writes these names in its --usage-file JSON;
+// `model` is the model that actually served the turn (a fallback, when the primary one was down).
+export function usageOfTurn(u) {
+  if (!u || typeof u !== 'object') return null;
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
+  const input = n(u.input_tokens), output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens);
+  return { model: isModel(u.model) ? u.model : null, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite };
+}
+
+// The session row's token chip shape (public/usage.js `sessionTokenChip`) for one bot: the tokens of the turns that
+// ran on its primary model over the last `days` UTC days, plus today's split. null when none burned a token.
+// `turns`: the bot's stored messages ({ at, usage }).
+export function usageSummary(turns = [], { model, days = 14, now = Date.now() } = {}) {
+  const start = now - days * 86400000;
+  const day = new Date(now).toISOString().slice(0, 10);
+  let totalTokens = 0, todayTokens = 0, todayInput = 0, todayOutput = 0, todayCacheRead = 0, todayCacheWrite = 0;
+  for (const m of turns) {
+    const u = m?.usage;
+    if (!u) continue;
+    if (model && u.model && u.model !== model) continue;                 // a fallback model's turn is not the primary model's
+    const at = Date.parse(m.at);
+    if (!Number.isFinite(at) || at < start) continue;
+    totalTokens += u.total;
+    if (new Date(at).toISOString().slice(0, 10) === day) {
+      todayTokens += u.total; todayInput += u.input; todayOutput += u.output; todayCacheRead += u.cacheRead; todayCacheWrite += u.cacheWrite;
+    }
+  }
+  if (!totalTokens) return null;
+  return { totalTokens, todayTokens, todayInput, todayOutput, todayCacheRead, todayCacheWrite, todayFresh: true, windowDays: days };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The Langfuse events of one turn (same project as the sessions: agent "hermes", the bot, its project and thread).
 // ---------------------------------------------------------------------------------------------------------------
 export function turnTraceEvents({ bot, thread, turnId, input, output, usage, error, startMs, endMs, model }, { uuid, hash }) {
