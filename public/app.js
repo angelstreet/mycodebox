@@ -3526,7 +3526,13 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     if (para.prompt) flushPara();
     // the closing block's own markers (Summary / Verification / STATUS) get their frame and labels
     const kind = closingKind(line);
-    if (kind === 'summary') { openBlock('<div class="rd-close-h">Summary</div>'); continue; }
+    if (kind === 'summary') {
+      // a bare `Summary:` header, or the same label with the sentence after it (owner 2026-12-05: an inline summary must still open the
+      // frame); text after the colon stays normal weight, like the STATUS line
+      const rest = line.replace(/^\s*[⏺●•]\s+/, '').replace(/^[*_#\s]*summary[*_]*\s*:?[*_]*\s*/i, '');
+      openBlock('<div class="rd-close-h">Summary</div>' + (rest ? `<div class="rd-close-sub">${inlineMd(rest)}</div>` : ''));
+      continue;
+    }
     if (kind === 'verification') {
       const rest = line.replace(/^\s*[⏺●•]\s+/, '').replace(/^[*_#\s]*verification[*_]*\s*:?[*_]*\s*/i, '');
       if (closing) flushPara(); else openBlock();

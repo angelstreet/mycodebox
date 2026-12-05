@@ -4,6 +4,7 @@ export const SUMMARY_MAX_LINES = 10, SUMMARY_MAX_CHARS = 160;
 
 const GLYPH = /^\s*[⏺●•]\s+/;
 const HEADER = /^[*_#\s]*summary[*_]*\s*:[*_]*\s*$/i;            // `Summary:`, `**Summary:**`, `**Summary**:`
+const SUMMARY_START = /^[*_#\s]*summary[*_]*\s*:/i;              // the reader's frame starts here too: `Summary: <sentence>`
 const VERIF = /^[*_#\s]*verification[*_]*\s*:/i;                 // `Verification:` (the checks; trailing text is kept)
 const STATUS = /^[*_#\W]*status\s*:/i;                        // the STATUS line
 const END = /^[*_#\W]*(?:verification|status)\s*:/i;          // the checks or the STATUS line end the block
@@ -37,11 +38,11 @@ export function summaryOf(text) {
 }
 
 // Which part of a turn's closing block a line opens, for the reader's frame around it (owner 2026-12-05: the summary / verification /
-// STATUS block needed a readable separator): 'summary', 'verification', 'status', or null. Only the bare `Summary:` header counts
-// (text after it is prose); a `Verification:` line with trailing text still opens the checks section.
+// STATUS block needed a readable separator): 'summary', 'verification', 'status', or null. A `Summary:` with text after it still opens
+// the frame (the agent skipped the bare-header form; owner 2026-12-05), while `summaryOf` keeps the bare-header rule for the audio.
 export function closingKind(line) {
   const t = String(line == null ? '' : line).replace(GLYPH, (m) => ' '.repeat(m.length)).replace(/\s+$/, '');
-  if (HEADER.test(t)) return 'summary';
+  if (SUMMARY_START.test(t)) return 'summary';
   if (VERIF.test(t)) return 'verification';
   if (STATUS.test(t)) return 'status';
   return null;
