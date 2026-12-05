@@ -2424,17 +2424,23 @@ function layoutSide() {
   const place = (n) => { if (n === cursor) cursor = cursor.nextSibling; else list.insertBefore(n, cursor); };
   for (const p of plan) {
     if (p.hdr) {
+      // a header whose title is the project of its sessions: its + starts a session in that very project (owner 2026-12-05)
+      const isProj = p.hdr.key.startsWith('g:') && names.some((n) => secOfName(n) === p.hdr.key && projectOf(n) === p.hdr.title);
       let h = hdrs[p.hdr.key];
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
         h.className = 'grp'; h.dataset.sec = p.hdr.key;
+        // the + sits before the fold arrow (owner 2026-12-05); a group that is not a project keeps it hidden
+        const add = p.hdr.key.startsWith('g:') ? `<button class="gnew" aria-label="New session in this project" title="New session in this project">${icon('plus', 12)}</button>` : '';
         // the arrows move the group section up or down (owner 2026-12-03); only a group has them, pinned stays on top
         const move = p.hdr.key.startsWith('g:') ? `<span class="gmove"><button class="gup" aria-label="Move group up" title="Move this group up">${icon('chevron-up', 12)}</button><button class="gdn" aria-label="Move group down" title="Move this group down">${icon('chevron-down', 12)}</button></span>` : '';
-        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
+        h.innerHTML = `${add}<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
       }
       h.querySelector('.gt').textContent = p.hdr.title;
       h.querySelector('.gc').textContent = String(p.count);
       h.title = String(p.count).includes('/') ? 'a filter is hiding some sessions' : '';
+      const add = h.querySelector('.gnew');
+      if (add) { add.hidden = !isProj; add.title = `New session in ${p.hdr.title}`; add.setAttribute('aria-label', `New session in ${p.hdr.title}`); }
       h.querySelector('.uch').classList.toggle('on', !L.collapsed.includes(p.hdr.key));
       const mv = groupMoveState(p.hdr.key, groupNames);      // the first group cannot go up, the last cannot go down
       if (mv) { h.querySelector('.gup').disabled = !mv.up; h.querySelector('.gdn').disabled = !mv.down; }
@@ -2507,6 +2513,10 @@ function wireSideDnd() {
     const h = e.target.closest('li.grp');
     if (!h) return;
     const key = h.dataset.sec, L = state.layout;
+    if (e.target.closest('.gnew')) {             // the + starts a session in this project, preselected
+      openNewSessionForGroup(key, h.querySelector('.gt').textContent);
+      return;                                     // the click on the + never folds the section
+    }
     if (e.target.closest('.gup, .gdn')) {
       moveGroup(key.slice(2), e.target.closest('.gup') ? -1 : 1);
       return;                                     // the click on an arrow never folds the section
@@ -2519,6 +2529,11 @@ function wireSideDnd() {
     } else L.collapsed = L.collapsed.includes(key) ? L.collapsed.filter((k) => k !== key) : [...L.collapsed, key];
     saveLayout(); layoutSide();
   });
+}
+// The + on a project group's header (owner 2026-12-05): New session with that project already chosen, one click less.
+function openNewSessionForGroup(key, title) {
+  const member = state.sessions.map((s) => s.name).find((n) => secOfName(n) === key && state.status[n]?.cwd && projectOf(n) === title);
+  openNewSession({ project: title, cwd: member ? state.status[member].cwd : '' });
 }
 // Move a group section up or down in the list (owner 2026-12-03): the pinned section stays on top, the rest stays at the bottom.
 function moveGroup(name, dir) {
@@ -6045,9 +6060,22 @@ function pickableDir(p) {
   const m = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)\/(.+)$/.exec(String(p || ''));
   return !!m && !m[2].startsWith('integration-lane/') && !m[2].split('/').some((x) => x.startsWith('.') || /^te?mp(?:$|[-_.])/i.test(x));
 }
+// main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
+const projectDirs = (dirs) => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
+// The project a group's new session starts in: the group's own checkout first, then the folder that carries its name.
+function projectDirFor(dirs, { project = '', cwd = '' } = {}) {
+  const list = projectDirs(dirs);
+  if (cwd) { const byPath = list.find((d) => d.path === cwd); if (byPath) return byPath; }
+  const name = String(project || '').toLowerCase();
+  if (!name) return null;
+  return list.find((d) => String(d.name || '').toLowerCase() === name)
+    || list.find((d) => baseName(d.path).toLowerCase() === name) || null;
+}
 
 // Two clicks (owner 2026-11-12): every choice of the last create is preselected, so "+" then "create" starts the same kind of session.
-function openNewSession() {
+// `want` (owner 2026-12-05): the + on a project group's header names that project, so it arrives preselected instead of the last one.
+function openNewSession(want) {
+  const target = want && (typeof want.project === 'string' || typeof want.cwd === 'string') ? want : null;
   let last = {};
   try { last = JSON.parse(lsGet(LS_NEW_LAST, '{}')) || {}; } catch { /* none */ }
   let agent = NEW_AGENTS.includes(last.agent) ? last.agent : (NEW_AGENTS.includes(lsGet('ghosty.newAgent', '')) ? lsGet('ghosty.newAgent', '') : 'claude');
@@ -6095,7 +6123,8 @@ function openNewSession() {
     // put the unfinished draft back into the fields once the project list is ready
     const restoreDraft = () => {
       if (!draft || typeof draft !== 'object') return;
-      if (draft.cwd) {
+      // the project the owner tapped + on wins over the draft's folder; the draft's name and prompt still come back
+      if (draft.cwd && !(target && cwdIn.value)) {
         cwdIn.value = draft.cwd;
         const d = (dirs || []).find((x) => x.path === draft.cwd);
         if (d) pick(draft.cwd); else { projBtn.querySelector('.ucl').textContent = baseName(draft.cwd) || draft.cwd; projBtn.title = draft.cwd; projBtn.classList.add('sel'); }
@@ -6135,7 +6164,7 @@ function openNewSession() {
       closeModelList();
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
-    const projects = () => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
+    const projects = () => projectDirs(dirs);
     const drawDirs = () => {
       if (!dirs) { list.innerHTML = `<div class="sheet-empty">${dirs === null ? 'project list unavailable — type a path' : 'loading…'}</div>`; return; }
       const q = search.value.trim().toLowerCase();
@@ -6349,9 +6378,14 @@ function openNewSession() {
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
     loadLayout().then(drawDirs);                // stars set on another device
-    // last project (when it is still a main checkout), else virtualpytest
+    // the project the owner tapped + on, else the last project (when it is still a main checkout), else virtualpytest
     const preselect = () => {
       if (cwdIn.value && projects().some((d) => d.path === cwdIn.value)) return;
+      if (target) {
+        const d = projectDirFor(dirs, target);
+        if (d) pick(d.path);
+        return;   // not in the list: leave the choice open rather than start in some other project
+      }
       const def = projects().find((d) => d.path === last.cwd)?.path || projects().find((d) => d.name === NEW_DEFAULT_PROJECT)?.path;
       if (def) pick(def);
     };

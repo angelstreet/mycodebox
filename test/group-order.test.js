@@ -89,3 +89,44 @@ test('a removed group leaves the saved order too', () => {
   const click = app.slice(app.indexOf('list.addEventListener(\'click\''), app.indexOf('function moveGroup('));
   assert.match(click, /L\.groupOrder = \(L\.groupOrder \|\| \[\]\)\.filter\(\(x\) => x !== g\);/);
 });
+
+// The + on a project group's header (owner 2026-12-05): New session opens with that project already chosen, so creating
+// one there is one click less. Only a group whose title is a project carries it; Pinned, Other and groups that are not a
+// project keep it hidden. The project is found by the group's own checkout, then by the folder that carries its name.
+test('projectDirFor: the group checkout first, then the folder named like the project, never a worktree', () => {
+  const body = fn('projectDirFor');
+  const dirs = [
+    { path: '/home/u/virtualpytest', name: 'virtualpytest', git: true, worktree: false },
+    { path: '/home/u/ghosty-sessions', name: 'mycodebox', git: true, worktree: false },
+    { path: '/home/u/ghosty-sessions-wt', name: 'ghosty-sessions-wt', git: true, worktree: true },
+  ];
+  const run = (target) => runInNewContext(`${body}\nJSON.stringify(projectDirFor(dirs, target))`, {
+    dirs, target,
+    projectDirs: (d) => (d || []).filter((x) => x.git !== false && !x.worktree),
+    baseName: (p) => String(p || '').replace(/\/+$/, '').split('/').pop() || '',
+  });
+  assert.equal(JSON.parse(run({ project: 'mycodebox' }))?.path, '/home/u/ghosty-sessions', 'the folder named like the project');
+  assert.equal(JSON.parse(run({ project: 'virtualpytest', cwd: '/home/u/virtualpytest' }))?.path, '/home/u/virtualpytest', 'the group checkout');
+  assert.equal(JSON.parse(run({ cwd: '/home/u/virtualpytest' }))?.path, '/home/u/virtualpytest', 'a cwd alone is enough');
+  assert.equal(JSON.parse(run({ project: 'ghosty-sessions-wt' })), null, 'a worktree is not a project to start in');
+  assert.equal(JSON.parse(run({ project: 'nothing-here' })), null, 'an unknown project invents no path');
+});
+
+test('the + sits before the fold arrow and only on a project group', () => {
+  const body = fn('layoutSide');
+  assert.match(body, /const isProj = p\.hdr\.key\.startsWith\('g:'\) && names\.some\(\(n\) => secOfName\(n\) === p\.hdr\.key && projectOf\(n\) === p\.hdr\.title\)/);
+  assert.match(body, /const add = p\.hdr\.key\.startsWith\('g:'\) \? `<button class="gnew"/);
+  assert.match(body, /h\.innerHTML = `\$\{add\}<i class="uch"><\/i>/);
+  assert.match(body, /add\.hidden = !isProj/);
+  const click = app.slice(app.indexOf('list.addEventListener(\'click\''), app.indexOf('function moveGroup('));
+  assert.match(click, /closest\('\.gnew'\)/, 'the + is caught before the fold');
+  assert.match(click, /openNewSessionForGroup\(key, h\.querySelector\('\.gt'\)\.textContent\)/);
+  assert.match(app, /function openNewSession\(want\) \{\n  const target = want &&/);
+  assert.match(app, /const preselect = \(\) => \{\n      if \(cwdIn\.value && projects\(\)\.some/);
+});
+
+test('the + is always visible, not only on hover, and the phone keeps it', () => {
+  assert.match(css, /\.session-list li\.grp \.gnew\{[^}]*opacity:\.65/);
+  assert.match(css, /\.session-list li\.grp \.gnew:hover\{ opacity:1/);
+  assert.match(css, /\.session-list li\.grp \.gnew\[hidden\]\{ display:none; \}/, 'hidden wins over the rule\'s display');
+});
