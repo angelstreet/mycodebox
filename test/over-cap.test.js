@@ -10,13 +10,16 @@ import { tmp } from './helpers-tmp.js';
 
 const NOW = 1_800_000_000_000;
 const row = (label, ts, agent = 'minimax', usage = {}) => ({ label, agent, ts, session: label, usage: { input: 0, output: 0, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0, ...usage } });
+// The watcher tests: every session started small (1k) hours ago, and the line is 50k of growth, so a 62k call is over it.
+const CFG = () => capConfig({ growth: 50e3 });
+const withStart = (rows) => [...new Set(rows.map((r) => r.label))].map((l) => row(l, NOW - 20 * 3600e3, 'minimax', { cache_read: 1e3 })).concat(rows);
 
 test('pure: the settings come from manager.json', () => {
-  assert.equal(capConfig({}).context, 50e3, 'the cap line is 50k tokens of context by default');
+  assert.equal(capConfig({}).growth, 75e3, 'the cap line is 75k tokens of context growth by default');
   assert.equal(capConfig({}).mode, 'live');
   assert.equal(capConfig({ mode: 'off' }).mode, 'off');
-  assert.equal(capConfig({ context: 80e3 }).context, 80e3);
-  assert.equal(capConfig({ context: 10 }).context, CAP_DEFAULTS.context, 'a cap line under 1k is a typo, not a setting');
+  assert.equal(capConfig({ growth: 100e3 }).growth, 100e3);
+  assert.equal(capConfig({ growth: 10 }).growth, CAP_DEFAULTS.growth, 'a cap line under 1k is a typo, not a setting');
   assert.equal(capConfig({ step: 0 }).step, 0, 'a step of 0 judges the session on every tick after the cooldown');
   assert.deepEqual(capConfig({ agents: ['claude', 'manager'] }).agents, ['claude'], 'the manager is never covered');
 });
@@ -32,7 +35,10 @@ test('pure: the context of a session is what its newest call re-reads', () => {
   assert.equal(t.get('a').ctx, 62e3, 'the newest call is the context it re-reads now');
   assert.equal(t.get('a').calls, 2);
   assert.equal(t.get('a').tokens, 72e3);
+  assert.equal(t.get('a').base, 10e3, 'the smallest call is where the session started');
+  assert.equal(t.get('a').growth, 52e3, 'growth = newest call - smallest call');
   assert.equal(t.get('b').ctx, 30e3);
+  assert.equal(t.get('b').growth, 0, 'one call: nothing grew yet');
   assert.equal(t.has('c'), false, 'the manager is not a session');
   const only = sessionContexts(rows, NOW - 24 * 3600e3, NOW, { agents: ['claude'] });
   assert.equal(only.has('a'), false);
@@ -40,20 +46,26 @@ test('pure: the context of a session is what its newest call re-reads', () => {
   assert.equal(ctxOf({ usage: { input: 1, cache_read: 2, cache_write_5m: 3, cache_write_1h: 4 } }), 10);
 });
 
-test('pure: the sessions over the cap line, the biggest context first', () => {
-  const t = new Map([['small', { session: 'small', ctx: 49e3 }], ['big', { session: 'big', ctx: 90e3 }], ['mid', { session: 'mid', ctx: 50e3 }]]);
+test('pure: the sessions whose context grew past the cap line, the biggest growth first', () => {
+  const t = new Map([['small', { session: 'small', ctx: 120e3, growth: 74e3 }], ['big', { session: 'big', ctx: 150e3, growth: 100e3 }], ['mid', { session: 'mid', ctx: 125e3, growth: 75e3 }]]);
   const over = overCap(t, capConfig({})).map((e) => e.session);
   assert.deepEqual(over, ['big', 'mid'], 'the line itself counts');
+  // the arduino-host case (2026-12-05): a 49k start-up load and a few steps is not a waste
+  const start = sessionContexts([row('fresh', NOW - 120e3, 'claude', { cache_read: 49e3 }), row('fresh', NOW - 60e3, 'claude', { cache_read: 69e3 })], NOW - 24 * 3600e3, NOW, {});
+  assert.deepEqual(overCap(start, capConfig({})), [], 'a session that only carries its start-up load is never over the cap');
+  // a compaction resets the start: the growth counts from what the compaction left
+  const compacted = sessionContexts([row('long', NOW - 9e6, 'claude', { cache_read: 49e3 }), row('long', NOW - 6e6, 'claude', { cache_read: 160e3 }), row('long', NOW - 3e6, 'claude', { cache_read: 40e3 }), row('long', NOW - 60e3, 'claude', { cache_read: 120e3 })], NOW - 24 * 3600e3, NOW, {});
+  assert.equal(compacted.get('long').growth, 80e3);
   assert.equal(fmtK(62e3), '62k');
   assert.equal(fmtK(1.25e6), '1.3M');
 });
 
 test('pure: the event names the session, the line and the numbers', () => {
-  const e = capEvent({ session: 'intwait', ctx: 62e3, tokens: 1.2e6, calls: 84 }, capConfig({}), '2026-12-04T12:00:00Z');
+  const e = capEvent({ session: 'intwait', ctx: 130e3, base: 50e3, growth: 80e3, tokens: 1.2e6, calls: 84 }, capConfig({}), '2026-12-04T12:00:00Z');
   assert.equal(e.key, 'intwait:over-cap');
   assert.equal(e.session, 'intwait');
-  assert.match(e.title, /intwait: over the context cap \(62k tokens\)/);
-  assert.match(e.body, /cap line is 50k/);
+  assert.match(e.title, /intwait: over the context cap \(\+80k tokens\)/);
+  assert.match(e.body, /grew by 80k tokens \(from 50k to 130k; the cap line is \+75k\)/);
   assert.match(e.body, /84 calls/);
 });
 
@@ -64,8 +76,8 @@ test('the watcher records one event per session, then waits for the cooldown and
   const rows = () => Object.entries(ctx).map(([label, c]) => row(label, t - 60e3, 'minimax', { cache_read: c }));
   const w = createOverCap({
     stateDir: null,
-    cfg: () => capConfig({}),
-    readRows: () => rows(),
+    cfg: CFG,
+    readRows: () => withStart(rows()),
     record: async (e) => { events.push(e); },
     isLive: () => true,
     now: () => t,
@@ -88,7 +100,7 @@ test('the watcher skips a session that stopped and one the board does not know',
   let t = NOW;
   const rows = [row('idle', NOW - 3600e3, 'minimax', { cache_read: 62e3 }), row('gone', NOW - 60e3, 'minimax', { cache_read: 62e3 })];
   const w = createOverCap({
-    stateDir: null, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    stateDir: null, cfg: CFG, readRows: () => withStart(rows), record: async (e) => events.push(e),
     isLive: (n) => n !== 'gone', now: () => t,
   });
   assert.equal(await w.tick(), 0, 'one stopped spending, the other is unknown');
@@ -122,7 +134,7 @@ test('the watcher leaves a finished session and a lane-waiting one alone', async
     working: { status: 'running', info: '' },
   }[n] || null);
   const w = createOverCap({
-    stateDir: null, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    stateDir: null, cfg: CFG, readRows: () => withStart(rows), record: async (e) => events.push(e),
     isLive: () => true, statusOf, now: () => NOW,
   });
   assert.equal(await w.tick(), 1, 'only the session still at work');
@@ -139,7 +151,7 @@ test('every skipped session leaves one journal line with its reason', async () =
   let status = { finished: { status: 'done', info: 'shipped' }, working: { status: 'running', info: '' } };
   const events = [];
   const w = createOverCap({
-    stateDir: dir, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    stateDir: dir, cfg: CFG, readRows: () => withStart(rows), record: async (e) => events.push(e),
     isLive: () => true, statusOf: (n) => status[n], now: () => t,
   });
   const read = () => readFileSync(join(dir, JOURNAL_NAME), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -167,7 +179,7 @@ test('the state survives a restart: no wave of judge calls', async () => {
   const events = [];
   const rows = [row('runaway', NOW - 60e3, 'minimax', { cache_read: 62e3 })];
   const mk = () => createOverCap({
-    stateDir: dir, cfg: () => capConfig({}), readRows: () => rows, record: async (e) => events.push(e),
+    stateDir: dir, cfg: CFG, readRows: () => withStart(rows), record: async (e) => events.push(e),
     isLive: () => true, now: () => NOW,
   });
   assert.equal(await mk().tick(), 1);
@@ -192,8 +204,8 @@ test('end to end: the watcher event reaches the feed, the judge and the session'
   });
   const ev = createManagerEvents({ stateDir: '/x', fs, onRecord: (r) => ex.handle(r) });
   const w = createOverCap({
-    stateDir: null, cfg: () => capConfig({}),
-    readRows: () => [row('intwait', NOW - 60e3, 'minimax', { cache_read: 62e3 })],
+    stateDir: null, cfg: CFG,
+    readRows: () => withStart([row('intwait', NOW - 60e3, 'minimax', { cache_read: 62e3 })]),
     record: (e) => ev.record(e), isLive: () => true, now: () => NOW,
   });
   assert.equal(await w.tick(), 1);

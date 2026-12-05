@@ -6109,7 +6109,7 @@ server.listen(PORT, HOST, async () => {
   });
   // A session over its context cap (owner 2026-12-04, over-cap.js): the watcher only detects and records one event per
   // session; the rules engine judges it (Opus by default) and acts on the class the judge names. The owner is asked only
-  // when the judge says only the owner can decide. Settings: manager.json `overCap` { context: 50000, step: 25000, ... }.
+  // when the judge says only the owner can decide. Settings: manager.json `overCap` { growth: 75000, step: 25000, ... }.
   // The agent's own last STATUS gates the rule (owner 2026-12-05): a session that said `done` is finished and a session that
   // waits on an integration is the lane's: judging them costs a call and a wake for nothing.
   const overCap = createOverCap({
