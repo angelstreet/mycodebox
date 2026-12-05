@@ -9,6 +9,10 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
 export const groupOf = (b) => (b.type === 'hermes' ? 'hermes' : b.type === 'native' ? 'native' : 'linked');
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+// The Hermes web dashboard (TASK-280): the same host the page is on, https on the Serve port; a bot is its profile `mcb-<id>`.
+export const HERMES_PORT = 9119;
+export const hermesUrl = (loc, path = '', profile = '') =>
+  `https://${loc.hostname}:${HERMES_PORT}/${path}${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`;
 export const modelLabel = (models, id) => (models || []).find((m) => m.id === id)?.label || id || '';
 export const totalUnread = (bots) => (bots || []).reduce((n, b) => n + (b.disabled ? 0 : b.unread || 0), 0);
 
@@ -270,6 +274,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
     $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
+      + `<a class="bt-pt bt-hermes" target="_blank" rel="noopener" href="${esc(hermesUrl(location, v.tab === 'skills' ? 'skills' : 'profiles', b.profile))}" title="Edit this bot's own skills and profile in the Hermes dashboard">Edit in Hermes ↗</a>`
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor

@@ -188,3 +188,11 @@ Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it dir
 
 - 2026-12-05: login removed on the owner's words "why any login or password, remove that. If I can access codebox over Tailscale I need to access the bot tab too." (`auth.js` is now the same-origin gate only; `scripts/owner-token.js` deleted; the bot callback token stays for the parked webhook work).
 - Design and test plans are kept outside the repo (they name private hosts); this doc holds the public summary.
+
+## Hermes web dashboard link (2026-12-06)
+Done: More menu `Hermes`, bot panel `Edit in Hermes`; services and port in REFERENCE ("Hermes web dashboard"). Checked headless on the
+tailnet URL: Profiles page lists `default`, `mcb-codebox`, `mcb-vpt`; `?profile=<name>` is the deep link.
+Decision (owner addition 2026-12-06, "configure bots in Hermes"): the Hermes pages edit a profile's skills and show its profiles, but
+personality (`SOUL.md`), model, tools/MCP and `skills.external_dirs` are rewritten by our sync, so those editors stay here; memory has
+no Hermes page (read-only + clear stays). Replacing them would need Hermes to be the source of truth and the sync to stop writing
+those keys: a new ask.
