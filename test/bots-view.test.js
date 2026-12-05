@@ -43,6 +43,10 @@ test('done transitions, thread chips, messages, tools', () => {
   const bare = V.messagesHtml([{ id: 'b3', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z' }]);
   assert.doesNotMatch(bare, /cached|↑|bt-meta|Hermes/);
   assert.match(bare, /<div class="bt-stats">.*bt-s bt-t">\d{2}:\d{2}/);
+  // the play button sits next to the clipboard one on that line (owner 2026-12-06), not above it
+  const withChip = V.messagesHtml([{ id: 'b4', from: 'bot', text: 'hi', at: '2026-12-06T10:00:00Z' }], { chip: (t) => `<button class="fake-play" data-text="${t}"></button>` });
+  assert.match(withChip, /<div class="bt-stats">.*class="bt-end"><button class="fake-play".*class="bt-copy"/);
+  assert.doesNotMatch(withChip, /bt-acts/);
   assert.equal(V.fmtSecs(9930), '9.9s'); assert.equal(V.fmtSecs(61000), '1m 01s'); assert.equal(V.fmtSecs(0), ''); assert.equal(V.fmtCount(14275), '14,275');
   assert.match(V.messagesHtml([]), /new Hermes session/);
   const t = V.toolsHtml([{ id: 'todo', label: 'Todo', on: true, source: 'shared' }, { id: 'web', label: 'Web', on: true, source: 'own' }, { id: 'terminal', label: 'Terminal', risky: true, on: false, source: 'blocked' }]);
@@ -93,9 +97,10 @@ test('the Shared row editor: tabs, personality + model chain, tools with read-on
 
 test('one bar (owner 2026-12-06): the card has no input of its own; a reply carries the play chip it is given', () => {
   const m = V.messagesHtml([{ from: 'owner', text: 'hi', at: 'x' }, { from: 'bot', text: 'hello', at: 'x' }], { chip: (t) => `<span class="audio-chip" data-text="${t}"></span>` });
-  assert.match(m, /bt-acts"><span class="audio-chip" data-text="hello">/);
+  assert.match(m, /<div class="bt-stats"><span class="bt-end"><span class="audio-chip" data-text="hello">.*class="bt-copy"/);
   assert.equal((m.match(/audio-chip/g) || []).length, 1);            // the owner's own message has none
-  assert.doesNotMatch(V.messagesHtml([{ from: 'bot', text: 'hello', at: 'x' }]), /bt-acts/);
+  assert.doesNotMatch(m, /bt-acts/);
+  assert.doesNotMatch(V.messagesHtml([{ from: 'bot', text: 'hello', at: 'x' }]), /audio-chip|bt-acts/);
   assert.match(V.messagesHtml([]), /in the bar below/);
   const src = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /data-send|bt-in\b|<textarea name="text"/);
