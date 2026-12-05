@@ -132,3 +132,77 @@ test('critical path: a manager that can answer keeps the ask and the owner keeps
   assert.equal(calls.length, 0, 'a manager that can answer keeps the ask');
   assert.equal(owner.length, 1, 'the owner still has it'); assert.match(owner[0].title, /critical files/);
 });
+
+// owner 2026-12-05: the reviewer must read the WHOLE diff. A cut diff fails closed, so a real change of 70k characters was
+// refused for a reason that was not about the change ("the diff was cut"). The approver's budget is bigger than the advice read's.
+test('critical path: a diff over the advice cap is read whole by the reviewer and a pass merges it', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST });
+  w.branch('big', { [FF]: `${'a'.repeat(70000)}\n` });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const before = w.main();
+  const h = await go(lane, { branch: 'big', session: 'worker' });
+  assert.equal(h.outcome, 'needs_approval');
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.equal(calls.length, 1, 'Opus reads it');
+  assert.match(calls[0].prompt, /a{60000}/, 'the reviewer gets the whole diff, not a cut');
+  assert.doesNotMatch(calls[0].prompt, /the diff was cut/);
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:opus');
+  assert.notEqual(w.main(), before);
+});
+
+test('critical path: a diff over the approver budget stays refused (the reviewer could not read it) and comes to the owner', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST });
+  w.branch('huge', { [FF]: `${'b'.repeat(210000)}\n` });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS }, sonnet: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const before = w.main();
+  const h = await go(lane, { branch: 'huge', session: 'worker' });
+  assert.equal(h.outcome, 'needs_approval');
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'sonnet'], 'the whole chain reads it');
+  assert.match(calls[0].prompt, /the diff was cut/, 'a diff that does not fit is cut, and the verdict is void');
+  assert.equal(owner.length, 1, 'the owner gets it');
+  assert.equal(w.main(), before, 'nothing merged');
+});
+
+test('critical path: a verdict on a cut diff is void and the commit is read again', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const before = w.main();
+  const h = await go(lane, { branch: 'ff', session: 'worker' });
+  assert.equal(h.outcome, 'needs_approval');
+  // a read that could not read the whole diff, at an older budget: the verdict is void, the commit is read again (the stop that
+  // the refusal left behind does not hold it)
+  const r0 = lane.get(h.id);
+  r0.aiReview = { sha: h.branchSha, pass: false, by: null, steps: [], at: new Date().toISOString(), cut: true, cap: 1000 };
+  r0.realert = { n: 0, stop: 'ai review failed: owner', at: new Date().toISOString() };
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.equal(calls.length, 1, 'the commit is read again');
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:opus');
+  assert.notEqual(w.main(), before);
+});
+
+test('critical path: a verdict from before the cut field (unknown) is read again once, and a refusal on a whole diff is not', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const h = await go(lane, { branch: 'ff', session: 'worker' });
+  const r0 = lane.get(h.id);
+  r0.aiReview = { sha: h.branchSha, pass: false, by: null, steps: [], at: new Date().toISOString() };   // no cut, no cap: an old verdict
+  r0.realert = { n: 0, stop: 'ai review failed: owner', at: new Date().toISOString() };
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 1, 'an old verdict is read again once');
+  const r1 = lane.get(h.id);
+  r1.aiReview = { sha: h.branchSha, pass: false, by: null, steps: [], at: new Date().toISOString(), cut: false, cap: 200000 };  // a refusal on a whole diff
+  r1.realert = { n: 0, stop: 'ai review failed: owner', at: new Date().toISOString() };
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 1, 'a refusal on a whole diff is not read again');
+});
