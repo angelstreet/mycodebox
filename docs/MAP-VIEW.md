@@ -41,7 +41,7 @@ The parts a map has to make sense of:
 | The dashboard | `public/` | the browser app: the session grid, the reader, the send dock, and one sheet per feature (Leases, Integration, History, Usage, Voice, Harness, Decisions) |
 | The routines | `systemd/` | the timers and services that run on the box: the daily checks, the health watchdog, the manager watch and the nightly fresh start, the disk cleanup and sweep, the bug drain, the RTSP nightly run |
 | The ops scripts | `scripts/` | what the timers and the owner run by hand: `daily-checks.js`, `manager-fresh.sh`, `health-watch.js`, `cbsession`, `integrate`, `vpt-lease`, the guards |
-| The agent skills | `claude-plugin/ghosty-reporter/` | the reporter plugin the agents install: its hooks report a turn to the dashboard |
+| The agent skills | `agent-skills.js`, `claude-plugin/ghosty-reporter/` | the skill packages the agents have: the ones in the agent home (`~/.claude/skills`, `~/.minimax/skills`, `~/.codex/skills`) and the reporter plugin in this checkout, whose hooks report a turn to the dashboard |
 | The signposts | `docs/` | `README.md` (index), `MAP.md` (code map), `REFERENCE.md` (route and behaviour reference), `CONTRACT.md` (agent contract), `USAGE.md` (the owner guide) |
 | The tests | `test/` | one file per concern, and a browser suite under `test/browser/` |
 
@@ -67,6 +67,11 @@ Pure over the checkout, so a test asserts on it without a server running (`build
 
 - **The walk.** Every tracked file, minus the dependency trees, the build output, the private keys
   (`certs/`), the test fixtures and the design images. Pictures and binaries are not in the map.
+- **The skills.** The walk never sees them: a skill is a capability package in the **agent home**
+  (`~/.claude/skills`, `~/.minimax/skills`, `~/.codex/skills`), not in this checkout. `agent-skills.js`
+  reads them from there — the name, the description, and the repo files each `SKILL.md` names, which
+  become **uses** edges. One plugin directory in the checkout (`claude-plugin/ghosty-reporter/`) is a
+  skill too, and it **ships** the files it owns.
 - **The kind.** Where a file lives decides what it is: `systemd/*.timer|*.service` → *routine*, a plugin
   directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*, the
   server-side modules → *core*, `*.md` → *doc*. The **root** node is the repository itself, and the
@@ -119,6 +124,9 @@ From the live box (main, `ebb9f007c9af`; the harness node was added after that r
 | Links | **5 874** — 2 746 imports, 1 979 test→module, 1 101 doc→file, 31 runs, 12 works-in, 5 ships (and 4 governs) |
 | Areas | **99** from the ownership table of `MAP.md` (and one more, *The harness*, for the three harness documents) |
 | Files the signpost does not claim | **573** — they show under their own folder, marked *not in MAP.md* |
+
+The agent skills are read from the home folder, so their number is the number of packages the host has
+(about 57 on the box), not a number this repository decides.
 
 Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
 `scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files

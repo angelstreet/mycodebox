@@ -10,10 +10,12 @@
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, basename, extname } from 'node:path';
+import { homedir } from 'node:os';
+import { readAgentSkills, SKILL_AREA } from './agent-skills.js';
 
 export const KINDS = ['harness', 'routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session', 'root'];
 export const LAYERS = ['harness', 'routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs', 'runtime'];
-export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents', 'works in', 'governs'];
+export const HOWS = ['runs', 'ships', 'imports', 'covers', 'documents', 'works in', 'governs', 'uses'];
 
 // Directories that never belong in the map: dependencies, build output, the private keys, the test
 // fixtures (sample data, not code) and the design images.
@@ -297,7 +299,7 @@ export function mergeSessions(map, sessions) {
 
 // The whole map. Nodes are files (and the routines and skills that are not files), links are the relations
 // between them, and every link says how it was found.
-export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks = 60 } = {}) {
+export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks = 60, home = homedir() } = {}) {
   const files = walk(root);
   const kinds = new Map();
   for (const f of files) {
@@ -396,6 +398,19 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
   for (const [dir, owned] of skillDirs) {
     addNode(dir, 'skill', { label: basename(dir), note: `${owned.length} files`, area: 'skills' });
     for (const f of owned) { addNode(f, kinds.get(f) || 'module', { area: 'skills' }); addLink(dir, f, 'ships'); }
+  }
+
+  // 4b. the skills the agents actually have: the capability packages in the agent home, outside this
+  // checkout. The map walks the tree, so it never saw them: the Skills column was one repo plugin. They
+  // are read from the home folder, and the edges are the repo files each SKILL.md names.
+  const agentSkills = readAgentSkills({ home, files });
+  if (agentSkills.length) {
+    let skillArea = areas.find((a) => a.name === SKILL_AREA);
+    if (!skillArea) { skillArea = { name: SKILL_AREA, label: shortLabel(SKILL_AREA), files: [] }; areas.push(skillArea); }
+    for (const s of agentSkills) {
+      addNode(s.id, 'skill', { label: s.name, note: s.note, area: SKILL_AREA, path: null });
+      for (const rel of s.uses) addLink(s.id, rel, 'uses');
+    }
   }
 
   // 5. the imports between the files
