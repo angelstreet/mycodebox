@@ -544,7 +544,7 @@ not stop the watchdog or the nightly restart.
 
 **Rules executor (owner 2026-12-04, `manager-rules-exec.js`).** While `manager.json` `rulesAct` is `true`, every new line of
 `manager-events.jsonl` is decided by `manager-rules.js` with the session's facts (session gone, manager-started, the owner's own chat,
-the bug drain's mode) and acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). A timer script's line only reaches this executor when the script hands it to the dashboard: `POST /api/manager/event` (loopback only, `key` required) records it through `managerEvents.record`, so the bug drain's `bug-drain-cannot:<id>` escalation gets its owner notice instead of only sitting in the file. `drop`: logged only. `rule`: a
+the bug drain's mode) and acted on, whether the AI manager is paused or not (it ignores `ownerPaused`). A timer script's line only reaches this executor when the script hands it to the dashboard: `POST /api/manager/event` (loopback only, `key` required) records it through `managerEvents.record`, so the bug drain's `bug-drain-cannot:<id>` escalation gets its owner notice instead of only sitting in the file, and `health-watch.js`'s `health` line reaches the owner through the rules digest instead of waiting for a manager that is paused. `drop`: logged only. `rule`: a
 send goes through the dashboard's own `/api/send` (`by: "manager-rules"`, `when: "idle"`, every guard applies); an owner rule lists the
 event in the owner digest (the alert itself already reached the owner) and an `owner-notify` rule pushes one owner notice at once (per
 reason and subject per 6 h); accept-close, approve and start-session are never done by code and go to the digest, except one: a builder
@@ -1003,9 +1003,10 @@ outside `/tmp/claude-1000` for the scratch cleanup. Every deletion and its size 
 
 The AI manager is woken only if a problem REMAINS after the fixes (disk still over the limit) or needs a decision (a
 runaway inside a live session, sustained load, low RAM, a stuck `node --test`): one line `kind: "health"`, key
-`health:<issue>` appended to `manager-events.jsonl` (no `jev` field: the watchdog writes it directly, not through
-ghosty). The same issue key is written at most once per `debounceHours` (6) unless it worsened (disk +3 points, a new
-runaway). `--force` investigates even when healthy; `--dry-run` deletes nothing and writes no event.
+`health:<issue>` handed to the dashboard's `POST /api/manager/event` (loopback only) so the rules executor decides it while the AI
+manager is paused; when that route does not answer, the watchdog appends the line to `manager-events.jsonl` itself (no `jev` field:
+the watchdog writes it directly, not through ghosty). The same issue key is written at most once per `debounceHours` (6) unless it
+worsened (disk +3 points, a new runaway). `--force` investigates even when healthy; `--dry-run` deletes nothing and writes no event.
 
 **Owner labels.** In the manager panel every stop has 👎 (stopped for no reason) / 👍 (legit) buttons,
 a "wrong case" picker and an optional note; "unlabelled stops only" filters the list and a row's session
