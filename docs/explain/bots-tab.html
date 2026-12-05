@@ -42,13 +42,13 @@ push. When you open it, it goes back to <b>idle</b>. If the VM can't be reached 
 <tr><td>Logs and cost</td><td>Every reply is logged in the mycodebox Langfuse project, tagged with the bot and thread.</td></tr>
 </table>
 
-<h2>Next: shared setup for all bots</h2>
+<h2>Shared setup for all bots</h2>
 <table>
 <tr><th>Layer</th><th>Skills</th><th>Tools</th><th>Connectors</th><th>Personality</th></tr>
 <tr><td><b>Shared</b> (all bots)</td><td>one shared folder every bot reads</td><td>default on/off list, set in the app</td><td>shared list</td><td>base text</td></tr>
 <tr><td><b>Per bot</b></td><td>its own skills win over shared ones with the same name</td><td>switches on top</td><td>extra ones</td><td>its own additions</td></tr>
 </table>
-<div class="card">A "Shared" row at the top of the bot list opens the same four tabs. Each bot's panel marks what comes from Shared.</div>
+<div class="card">A "Shared" row at the top of the bot list opens the shared setup: personality and models, tools, connectors, skills. Each bot's panel marks every item <b>Shared</b>, <b>own</b> or <b>blocked</b>. While the shared setup is read-only, no bot can turn on terminal, file writes or the browser. Saving writes the merged setup into every bot at once.</div>
 
 <h2>What you see on screen</h2>
 <div class="card"><ul>
@@ -64,7 +64,9 @@ push. When you open it, it goes back to <b>idle</b>. If the VM can't be reached 
 <tr><td>Bots tab, Hermes bots, threads, panel, phone button</td><td class="ok">Live</td></tr>
 <tr><td>A real test message: reply, push, Langfuse log</td><td class="ok">Checked live</td></tr>
 <tr><td>Login screen for Bots</td><td class="ok">Removed: Tailscale access is enough</td></tr>
-<tr><td>Shared setup for all bots (skills, tools, connectors, personality) plus each bot's own</td><td class="warn">Next task</td></tr>
+<tr><td>Shared setup for all bots (skills, tools, connectors, personality) plus each bot's own</td><td class="ok">Built</td></tr>
+<tr><td>Model chain: MiniMax M3, then MiniMax M3.1 Flash if it fails</td><td class="ok">Checked live</td></tr>
+<tr><td>Claude Sonnet 5.5 as a third model</td><td class="warn">Waits for your yes on an Anthropic key</td></tr>
 <tr><td>Tailscale on the OpenClaw VM</td><td class="warn">Next task, needs your Tailscale sign-in</td></tr>
 <tr><td>Native bots and OpenClaw bots</td><td>Shown greyed out, not built</td></tr>
 <tr><td>Grok Bot and outside webhooks</td><td>Dropped / parked</td></tr>

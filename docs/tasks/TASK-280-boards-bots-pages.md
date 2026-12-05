@@ -18,7 +18,7 @@ token or key ever reaches the browser, a log or this public repo.
 | 2 | Board writes (labels, comments, moves) | After 1 |
 | 3 | Bots core (threads, history, backends behind one interface) | After 2 |
 | H | Bots tab with Hermes bots (T30c, T30d), built before Phases 1-3 | **Built** 2026-12-05 (branch `feat/bots-tab-hermes`); the tab became bots in the session list (`feat/bots-in-sidebar`) |
-| S | Shared bot setup: one root (skills, tools, connectors, personality) all Hermes bots use, plus each bot's own | **Next** (owner 2026-12-05) |
+| S | Shared bot setup: one root (skills, tools, connectors, personality) all Hermes bots use, plus each bot's own | **Built** 2026-12-06 (branch `feat/bots-shared-two`), with the first two bots |
 | T | Tailscale on the OpenClaw VM so the Mac, phone, codebox and Proxmox reach it directly | **Next** (owner 2026-12-05); needs the owner's Tailscale sign-in |
 | 4A | Local CLI bots and the OpenClaw `remote-cli` backend (shown as disabled rows until then) | After 3 |
 | 4B | Webhook bots (Grok) | **Parked** 2026-12-05: Hermes instead of Grok Bot |
@@ -88,7 +88,7 @@ in `docs/RELEASE-NOTES.md`.
   deleted after), and a headless run of the whole UI on a temp-state dashboard with a fake Hermes host (desktop and
   phone width).
 
-## Phase S — shared bot setup (next, owner 2026-12-05)
+## Phase S — shared bot setup (built 2026-12-06, owner 2026-12-05)
 
 Today each new bot is a one-time copy (`--clone`) of the default Hermes profile, the default toolsets are fixed in
 `bots-model.js`, and nothing is shared between bots. Owner: a root setup all bots use, then each bot's own on top.
@@ -104,6 +104,10 @@ Today each new bot is a one-time copy (`--clone`) of the default Hermes profile,
 - Done when: a skill added to the shared folder shows in every bot without a restart; a per-bot skill of the same name wins;
   a shared tool or connector change reaches all bots, a per-bot change only that bot; unit tests for the merge; one live check
   on two `mcbtest*` profiles (deleted after); this doc, the explainer page and REFERENCE updated.
+
+- **Built** 2026-12-06 (`feat/bots-shared-two`): `bots-shared.js` + `scripts/hermes/`; REFERENCE "Shared bot setup". Live
+  checks on `mcbtest1` (deleted): a shared skill shows with no restart, the own skill of the same name wins, a connector is
+  reachable only through `-t mcp-<id>` and cannot reach the terminal, a forced main failure answers from Flash.
 
 ## Bots in the session list (owner 2026-12-05, replaces the Bots tab/button layout)
 
@@ -137,6 +141,10 @@ visible builder session. Built on Phase S (shared + own layers).
   get-started, features, api, LEASE-RULES, bugs; connectors VPT server read API, lease registry (read), GitHub CI runs, read-only clone.
 - Done when (with Phase S): both bots exist in the Bots tab under a Shared row; each answers one real question from its own docs; the
   panel marks shared vs own; the fallback order is proven with a forced main failure; no write tool reachable.
+
+- **Built** 2026-12-06: both bots live (`codebox`, `vpt`) with the shared skills above, their own skills, the house
+  rules doc and read-only clones on the host. Still a slot: Langfuse read connector (needs a read key on the host) and the
+  Sonnet fallback (owner yes on an Anthropic key).
 
 ## Phase T — Tailscale on the OpenClaw VM (next, owner 2026-12-05)
 

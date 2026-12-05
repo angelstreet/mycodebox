@@ -37,8 +37,12 @@ const ALLOWED = new Set(TOOLSETS.map((t) => t.id));
 // The models offered in Settings (per call, `-m`). The provider is the Hermes profile's own (its key lives on the VM).
 export const MODELS = [
   { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax' },
+  { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash', provider: 'minimax' },
   { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax' },
 ];
+// Ids a bot can never take: `shared` is the Shared row (/api/bots/shared).
+export const RESERVED_IDS = ['shared'];
+const CONNECTOR_RE = /^[a-z][a-z0-9]{0,19}$/;
 export const DEFAULT_MODEL = MODELS[0].id;
 
 // -> the toolsets in the canonical order, unknown names dropped, never empty (an empty list falls back to the defaults).
@@ -57,7 +61,7 @@ export const isSessionId = (s) => typeof s === 'string' && SID_RE.test(s);
 export function slugOf(label, taken = []) {
   let base = String(label || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'bot';
   if (!/^[a-z0-9]/.test(base)) base = `b${base}`;
-  const t = new Set(taken);
+  const t = new Set([...taken, ...RESERVED_IDS]);
   if (!t.has(base)) return base;
   for (let i = 2; ; i++) if (!t.has(`${base}-${i}`)) return `${base}-${i}`;
 }
@@ -105,6 +109,7 @@ export const sortedThreads = (store) => [...(store?.threads || [])].sort((a, b) 
 export function validateHermesBot(b) {
   const errs = [];
   if (!ID_RE.test(b?.id || '')) errs.push('id: must be a lowercase slug (a-z, 0-9, -)');
+  else if (RESERVED_IDS.includes(b.id)) errs.push(`id: "${b.id}" is reserved`);
   if (typeof b?.label !== 'string' || !b.label.trim() || b.label.length > 60) errs.push('label: required, at most 60 characters');
   if (b?.project !== undefined && b.project !== null && (typeof b.project !== 'string' || b.project.length > 60)) errs.push('project: a project name or empty');
   if (b?.model !== undefined && !isModel(b.model)) errs.push('model: letters, digits and . _ / : - only');
@@ -129,6 +134,9 @@ export function settingsPatch(body = {}) {
     else if (bad.length) errors.push(`tools: not allowed: ${bad.join(', ')}`);
     else patch.toolsets = allowedToolsets(body.toolsets);
   }
+  // The own layer on top of the shared setup (checked in full by bots-shared.js validateOwn when the record is saved).
+  for (const k of ['connectors', 'connectorsOff']) if (k in body) { if (!Array.isArray(body[k])) errors.push(`${k}: a list`); else patch[k] = body[k]; }
+  if ('repo' in body) patch.repo = body.repo || null;
   return errors.length ? { ok: false, errors } : { ok: true, patch };
 }
 
@@ -138,7 +146,7 @@ export function settingsPatch(body = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 export const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work' };
+export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared' };
 // `~/x` -> `"$HOME"/'x'`: the home expands on the remote, the rest stays quoted.
 export function remotePath(p) {
   const s = String(p);
@@ -151,27 +159,31 @@ function need(ok, what) { if (!ok) throw Object.assign(new Error(`invalid ${what
 
 // One Hermes turn. -> the remote shell string (the ssh argument). The output is: reply text, then a `__MCB_RC=<n>` line,
 // then the --usage-file JSON (absent when Hermes was killed by the timeout).
-export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, sessionId = null, timeoutS = DEFAULT_TIMEOUT_S }, h = HERMES_DEFAULTS) {
+// `connectors`: the ids of the bot's connectors that are on; each is reachable only through its `mcp-<id>` toolset here.
+export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
   need(PROVIDER_RE.test(provider), 'provider');
   need(sessionId === null || isSessionId(sessionId), 'session id');
   need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
-  const ts = allowedToolsets(toolsets);
+  need(Array.isArray(connectors) && connectors.every((c) => CONNECTOR_RE.test(c)), 'connector ids');
+  const ts = [...allowedToolsets(toolsets), ...connectors.map((c) => `mcp-${c}`)];
   const work = `${remotePath(h.work)}/${sq(id)}`;
   const args = ['-p', sq(profileOf(id)), '--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(',')), '--usage-file', '"$U"',
     ...(sessionId ? ['--resume', sq(sessionId)] : []), '-z', '"$(cat)"'];
   return `U=$(mktemp) && mkdir -p ${work} && cd ${work} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
 }
+const profileDir = (id, h) => `${remotePath(h.home)}/profiles/${sq(profileOf(id))}`;
 export function profileCreateCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
-  return `${env(h)} ${remotePath(h.bin)} profile create ${sq(profileOf(id))} --clone --no-alias`;
+  // --clone keeps the provider keys of the default profile; the bundled skills it copies are removed (a profile starts with
+  // its own skills only, the shared ones come from skills.external_dirs). Hermes does not seed them again.
+  return `${env(h)} ${remotePath(h.bin)} profile create ${sq(profileOf(id))} --clone --no-alias && find ${profileDir(id, h)}/skills -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +`;
 }
 export function profileDeleteCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   return `${env(h)} ${remotePath(h.bin)} profile delete -y ${sq(profileOf(id))} && rm -rf ${remotePath(h.work)}/${sq(id)}`;
 }
-const profileDir = (id, h) => `${remotePath(h.home)}/profiles/${sq(profileOf(id))}`;
 // Read-only views. Memory: MEMORY.md and USER.md; skills: every SKILL.md path under skills/ (category/name).
 export function memoryReadCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
@@ -186,7 +198,23 @@ export function memoryClearCommand(id, h = HERMES_DEFAULTS) {
 export function skillsListCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   const d = profileDir(id, h);
-  return `test -d ${d} || exit 3; cd ${d}/skills && find . -maxdepth 4 -name SKILL.md -printf '%h\\n' | sort | head -500`;
+  const list = `find -L . -maxdepth 4 -name SKILL.md -printf '%h\\n' 2>/dev/null | sort | head -500`;
+  return `test -d ${d} || exit 3; echo __MCB_SRC=own; (cd ${d}/skills && ${list}); echo __MCB_SRC=shared; (cd ${remotePath(h.shared)}/skills 2>/dev/null && ${list}); true`;
+}
+// The skills of the shared folder every bot mounts (the Shared row's Skills tab).
+export function sharedSkillsCommand(h = HERMES_DEFAULTS) {
+  return `cd ${remotePath(h.shared)}/skills 2>/dev/null || exit 0; echo __MCB_SRC=shared; find -L . -maxdepth 4 -name SKILL.md -printf '%h\\n' 2>/dev/null | sort | head -500`;
+}
+// The shared setup -> one profile: the applier reads profileApply() JSON on stdin (exit 3 = no such profile).
+export function applyCommand(h = HERMES_DEFAULTS) {
+  return `${env(h)} ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_profile_apply.py`;
+}
+// The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
+export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py'];
+export function installCommand(name, h = HERMES_DEFAULTS) {
+  need(HOST_SCRIPTS.includes(name), 'script');
+  const s = remotePath(h.shared);
+  return `mkdir -p ${s}/bin ${s}/skills ${s}/docs && cat > ${s}/bin/${sq(name)}.mcb-tmp && mv ${s}/bin/${sq(name)}.mcb-tmp ${s}/bin/${sq(name)}`;
 }
 export function soulReadCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
@@ -233,10 +261,21 @@ export function parseMemory(stdout) {
   }
   return out;
 }
-// "./creative/p5js" -> {name:'p5js', category:'creative'}
+// "./creative/p5js" -> {name:'p5js', category:'creative', source:'own'}. `__MCB_SRC=own|shared` lines switch the source;
+// a shared skill whose name the bot also has is marked `shadowed` (the bot's own wins in Hermes).
 export function parseSkills(stdout) {
-  return String(stdout || '').split('\n').map((l) => l.trim().replace(/^\.\//, '')).filter((l) => l && l !== '.')
-    .map((l) => { const parts = l.split('/'); return { name: parts.at(-1), category: parts.length > 1 ? parts.slice(0, -1).join('/') : '' }; });
+  let source = 'own';
+  const out = [];
+  for (const raw of String(stdout || '').split('\n')) {
+    const l = raw.trim().replace(/^\.\//, '');
+    const m = /^__MCB_SRC=(own|shared)$/.exec(l);
+    if (m) { source = m[1]; continue; }
+    if (!l || l === '.') continue;
+    const parts = l.split('/');
+    out.push({ name: parts.at(-1), category: parts.length > 1 ? parts.slice(0, -1).join('/') : '', source });
+  }
+  const own = new Set(out.filter((s) => s.source === 'own').map((s) => s.name));
+  return out.map((s) => (s.source === 'shared' && own.has(s.name) ? { ...s, shadowed: true } : s));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

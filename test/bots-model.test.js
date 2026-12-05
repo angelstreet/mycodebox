@@ -88,7 +88,7 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
     execFileSync('bash', ['-n', '-c', f('ops')]);
     assert.match(f('ops'), /'mcb-ops'/);
   }
-  assert.equal(M.profileCreateCommand('ops'), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/hermes' profile create 'mcb-ops' --clone --no-alias`);
+  assert.equal(M.profileCreateCommand('ops'), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/hermes' profile create 'mcb-ops' --clone --no-alias && find "$HOME"/'hermes/home'/profiles/'mcb-ops'/skills -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +`);
   assert.equal(M.sq("it's"), `'it'\\''s'`);
 });
 
@@ -127,7 +127,10 @@ test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
 
 test('parsers: memory files and skills', () => {
   assert.deepEqual(M.parseMemory('__MCB_FILE=MEMORY.md\nOwner is in France.\n\n__MCB_FILE=USER.md\n\n'), { memory: 'Owner is in France.', user: '' });
-  assert.deepEqual(M.parseSkills('./creative/p5js\n./apple/apple-notes\n.\n'), [{ name: 'p5js', category: 'creative' }, { name: 'apple-notes', category: 'apple' }]);
+  assert.deepEqual(M.parseSkills('./creative/p5js\n./apple/apple-notes\n.\n'), [{ name: 'p5js', category: 'creative', source: 'own' }, { name: 'apple-notes', category: 'apple', source: 'own' }]);
+  // own then shared; a shared skill the bot also has is shadowed (the own one wins in Hermes)
+  assert.deepEqual(M.parseSkills('__MCB_SRC=own\n./mcb/probe\n__MCB_SRC=shared\n./mcb/probe\n./github\n'),
+    [{ name: 'probe', category: 'mcb', source: 'own' }, { name: 'probe', category: 'mcb', source: 'shared', shadowed: true }, { name: 'github', category: '', source: 'shared' }]);
 });
 
 test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
@@ -144,4 +147,15 @@ test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
   const bad = M.turnTraceEvents({ bot: { id: 'ops' }, thread: 't', turnId: 'm', error: 'timeout', startMs: 0, endMs: 1, model: 'M' }, { uuid: () => 'u', hash: (s) => s });
   assert.equal(bad[1].body.level, 'ERROR');
   assert.ok(!bad[0].body.tags.some((t) => t.startsWith('project:')));
+});
+
+test('Phase S commands: connectors join -t as mcp-<id>, ids validated; reserved id; apply + install', () => {
+  assert.match(M.turnCommand({ id: 'vpt', connectors: ['github', 'repo'] }), / -t 'todo,memory,session_search,skills,mcp-github,mcp-repo' /);
+  assert.throws(() => M.turnCommand({ id: 'vpt', connectors: ["x';rm -rf ~"] }), /connector ids/);
+  assert.equal(M.slugOf('Shared', []), 'shared-2');
+  assert.match(M.validateHermesBot({ id: 'shared', label: 'S' }).join(), /reserved/);
+  assert.equal(M.applyCommand(), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/python' "$HOME"/'hermes/shared'/bin/mcb_profile_apply.py`);
+  assert.match(M.installCommand('mcb_ro_mcp.py'), /^mkdir -p .*\/skills .*\/docs && cat > /);
+  assert.throws(() => M.installCommand('../evil.py'), /script/);
+  assert.ok(M.MODELS.some((m) => m.id === 'MiniMax-M3.1-Flash'));
 });

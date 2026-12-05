@@ -12,7 +12,7 @@ const base = (over = {}) => {
   return { names: Object.keys(proj), layout, secOf, groupNames: ['mycodebox', 'virtualpytest'], bots, botOf: (n) => startedBy[n] || null, ...over, layout };
 };
 // a compact view of the plan: '#title count', 'bot:id', '  name' (a thread), 'name'
-const view = (plan) => plan.map((p) => (p.hdr ? `#${p.hdr.title} ${p.count}` : p.bot ? `bot:${p.bot}` : p.thread ? `  ${p.name}` : p.name));
+const view = (plan) => plan.map((p) => (p.shared ? 'shared' : p.hdr ? `#${p.hdr.title} ${p.count}` : p.bot ? `bot:${p.bot}` : p.thread ? `  ${p.name}` : p.name));
 
 test('a bot is the first row of its project group, its sessions under it like threads', () => {
   assert.deepEqual(view(sidePlan(base())), ['#mycodebox 4', 'bot:codebox', '  a', 'b', 'm', '#virtualpytest 3', 'bot:vpt', '  c', 'd']);
@@ -21,13 +21,16 @@ test('a bot is the first row of its project group, its sessions under it like th
   assert.equal(thr.sec, 'g:mycodebox');
 });
 
-test('the bot filter keeps only the bots and their threads', () => {
-  assert.deepEqual(view(sidePlan(base({ botsOnly: true }))), ['#mycodebox 2', 'bot:codebox', '  a', '#virtualpytest 2', 'bot:vpt', '  c']);
+test('the bot filter keeps only the bots and their threads, under the Shared row', () => {
+  assert.deepEqual(view(sidePlan(base({ botsOnly: true }))), ['shared', '#mycodebox 2', 'bot:codebox', '  a', '#virtualpytest 2', 'bot:vpt', '  c']);
 });
 
 test('the bot filter drops a section without a bot', () => {
   const plan = sidePlan(base({ botsOnly: true, bots: [bots[0]] }));
-  assert.deepEqual(view(plan), ['#mycodebox 2', 'bot:codebox', '  a']);
+  assert.deepEqual(view(plan), ['shared', '#mycodebox 2', 'bot:codebox', '  a']);
+  // no bot: no Shared row; the filter off: no Shared row
+  assert.equal(sidePlan(base({ botsOnly: true, bots: [] })).some((p) => p.shared), false);
+  assert.equal(sidePlan(base()).some((p) => p.shared), false);
 });
 
 test('pinned bots and pinned sessions are two groups on top; a pinned bot keeps its threads', () => {

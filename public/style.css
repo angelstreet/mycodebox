@@ -3773,6 +3773,24 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-sw input{ width:auto; }
 .bt-sw.risky > span:first-child{ color:var(--waiting); }
 .bt-skcat{ font-size:11px; color:var(--ink-3); text-transform:uppercase; letter-spacing:.06em; margin:10px 0 4px; }
+.bt-src{ display:inline-block; font-size:10px; line-height:1.4; padding:0 6px; border-radius:8px; border:1px solid var(--line-2); color:var(--ink-3); text-transform:none; letter-spacing:0; vertical-align:middle; }
+.bt-src.s{ color:var(--hermes); border-color:var(--hermes); }
+.bt-src.a{ color:var(--accent); border-color:var(--accent); }
+.bt-src.x{ color:var(--waiting); border-color:var(--waiting); }
+.bt-sw-r{ display:flex; align-items:center; gap:8px; flex:none; }
+.bt-sw > span:first-child{ display:flex; flex-direction:column; min-width:0; }
+.bt-cnote{ font-size:11px; }
+.bt-link{ background:transparent; border:0; padding:0; color:var(--hermes); font:inherit; font-size:inherit; text-decoration:underline; cursor:pointer; }
+.bt-chain{ margin:2px 0 8px; font-size:12px; }
+.bt-base{ margin:4px 0 8px; font-size:12px; }
+.bt-base summary{ cursor:pointer; color:var(--ink-2); margin-bottom:4px; }
+.bt-base textarea{ width:100%; font-family:ui-monospace, monospace; font-size:12px; }
+.bt-chip.shadowed{ text-decoration:line-through; opacity:.6; }
+.bt-warn{ color:var(--waiting); }
+.bt-shared{ max-width:720px; }
+.bt-shared .bt-stabs{ position:static; background:transparent; margin-bottom:10px; }
+.bt-shared .bt-settings textarea{ width:100%; }
+.bt-shico{ color:var(--hermes); display:inline-flex; margin-right:6px; }
 .bt-sk{ display:flex; flex-wrap:wrap; gap:4px; }
 @media (max-width:1200px){
   .bots-view{ grid-template-columns:240px minmax(0,1fr); }
