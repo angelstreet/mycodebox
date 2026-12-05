@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=28  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=29  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -123,8 +123,36 @@ report() {
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
       case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = main_red_stopped ]; then printf 'Main stayed red for 24 h: nothing to fix on your branch. Run integrate request again once main is green; no rebase or force-push needed.\n'; elif [ "$(val outcome)" = needs_approval ] && [ "$(val aiApprover)" = 1 ]; then printf 'The lane gets this approval itself: a manager approves it, or, with no manager available, an AI reviewer chain reads this commit and approves it or sends it to the owner. Nothing to fix or ask: do not request it again; end the turn with STATUS: waiting: approval of <branch>.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself. This is a decision, not a fix: end the turn with STATUS: needs-manager: <what the manager must approve>.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
+  case "$_state" in merged|deployed) [ "${DOCS:-0}" = 1 ] && printf 'Docs-only: it is on the target now and nothing deploys a doc. No STATUS: waiting for it: finish the turn (STATUS: done when nothing else is left).\n' ;; esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"
+}
+
+# docs_only REV BASE: 0 when every file REV changes against BASE is a doc (the lane's own rule, merge-policy.js isDocFile:
+# .md/.markdown, LICENSE-like names, non-code files under docs/; markdown the product runs is NOT a doc). VERSION.txt, which
+# every VirtualPyTest branch stamps, is left out as the lane does. No file, or git cannot tell: not docs-only.
+docs_only() {
+  _files=$(git diff --name-only "$2...$1" -- 2>/dev/null) || return 1
+  _n=0
+  while IFS= read -r _f; do
+    case "$_f" in ""|VERSION.txt) continue ;; esac
+    is_doc "$_f" || return 1
+    _n=$((_n + 1))
+  done <<EOF_FILES
+$_files
+EOF_FILES
+  [ "$_n" -gt 0 ]
+}
+is_doc() {
+  # markdown the product reads at run time is behaviour (merge-policy.js RUNTIME_MD), except a README
+  if printf '%s\n' "$1" | grep -q -E '^(backend_server/src/agent/skills/(definitions|templates)/|features/[^/]+/skills/|features/[^/]+/lib/knowledge\.md$).*\.md$'; then
+    case "$1" in */README.md) return 0 ;; *) return 1 ;; esac
+  fi
+  printf '%s\n' "$1" | grep -q -E -i '\.(md|markdown)$' && return 0
+  printf '%s\n' "$1" | grep -q -E '(^|/)(LICENSE|CHANGELOG|NOTICE|AUTHORS|CONTRIBUTING|CODEOWNERS)(\.(md|txt))?$' && return 0
+  case "$1" in docs/*) ;; *) return 1 ;; esac
+  printf '%s\n' "$1" | grep -q -E -i '\.(m?[jt]sx?|cjs|py|sh|bash|ps1|psm1|bat|cmd|rb|go|rs|java|c|cc|cpp|h|json|ya?ml|toml|sql|service|timer|socket|html?|css|php|pl)$|(^|/)(gnu)?makefile$' && return 1
+  return 0
 }
 
 do_wait() {   # do_wait ID MINUTES
@@ -193,6 +221,17 @@ case "$cmd" in
       [ ${#_rem} -ge 40 ] || die "--sha: cannot read origin's tip of $BRANCH from here; run it from a checkout of the ${REPO:-requested} repo"
       case "$_rem" in "$PIN"*) ;; *) die "approval refused: $BRANCH on origin is $(printf %.12s "$_rem"), not $PIN. A push came after your read: read the diff of $(printf %.12s "$_rem"), then integrate request $BRANCH${REPO:+ --repo $REPO} --approved-by $APPROVER --sha $(printf %.12s "$_rem")${DEPLOY:+ --deploy $DEPLOY}" ;; esac
     fi
+    # Docs-only (owner 2026-12-05: "never require integration for a docs-only merge, it should be done directly"): the lane merges
+    # such a branch at once on its docs side lane (no CI, no deploy), so the request waits for that merge here, in the same call,
+    # and the session never ends a turn on STATUS: waiting for a doc. The lane stays the only writer of main (leak gate, VERSION.txt).
+    DOCS=0
+    if [ -z "$APPROVER" ] && [ "${INTEGRATE_DOCS_INLINE:-1}" = 1 ]; then
+      _tgt=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null); _tgt=${_tgt:-origin/main}
+      _head=${_rem:-$_loc}
+      if [ -n "$_head" ] && git fetch -q origin "${_tgt#origin/}" 2>/dev/null && git cat-file -e "$_head^{commit}" 2>/dev/null && docs_only "$_head" "$_tgt"; then
+        DOCS=1; WAIT=1
+      fi
+    fi
     SESSION=${MYCODEBOX_SESSION:-}
     # Resolve the caller's pane, never tmux's current/most recently active session.
     if [ -z "$SESSION" ] && [ -n "${TMUX_PANE:-}" ]; then
@@ -247,6 +286,7 @@ case "$cmd" in
     _sv=$(val clientScripts); case "$_sv" in ""|*[!0-9]*) ;; *) [ "$_sv" -gt "$CLIENT_SCRIPTS_VERSION" ] && printf 'client scripts are old (v%s, server v%s): run integrate self-update\n' "$CLIENT_SCRIPTS_VERSION" "$_sv" ;; esac
     command -v found-bug >/dev/null 2>&1 || printf 'found-bug is not installed here: run integrate self-update (then found-bug --help)\n'
     printf '%s\n' "$FOLLOWUP"
+    if [ "$DOCS" = 1 ]; then printf 'Docs-only branch: the lane merges it now (no CI, no deploy); waiting for the merge in this call.\n'; do_wait "$ID" 15; fi
     if [ "$WAIT" = 1 ]; then do_wait "$ID" 60; fi
     if [ -n "$EXT" ]; then
       external_note "$ID" "$EXT"
