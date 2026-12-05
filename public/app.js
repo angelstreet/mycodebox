@@ -472,8 +472,11 @@ async function openMoveSheet(name) {
   openSheet(`Seat for ${name}`, ({ body, close }) => {
     body.innerHTML = j.options.map((o) => {
       const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
+      // A gateway seat with several models (MiniMax M3/M4) picks one here; its documented default is preselected.
+      const pick = o.eligible && Array.isArray(o.models) && o.models.length > 1
+        ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(o.label || o.id)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : '';
       const right = o.current ? '<span class="dim">current</span>'
-        : (o.eligible ? `<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
+        : (o.eligible ? `${pick}<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
       const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
       return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(o.label || o.id)}</b><small>${escapeHtml(sub)}${why}</small></span>${right}</div>`;
     }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
@@ -484,7 +487,9 @@ async function openMoveSheet(name) {
       toast(`moving ${name}…`, 6000);
       try {
         const key = `move:${name}:${Date.now()}:${b.dataset.seat}`;
-        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: b.dataset.seat, expectedRevision: rev, idempotencyKey: key }) });
+        const pick = b.closest('.prow-s')?.querySelector('[data-model]');
+        const payload = { to: b.dataset.seat, expectedRevision: rev, idempotencyKey: key, ...(pick?.value ? { model: pick.value } : {}) };
+        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
         const out = await r.json().catch(() => ({}));
         if (r.ok && out.state === 'noop') toast(`${name} is already there`, 2500);
         else if (r.ok) { toast(`${name} moved`, 2500); close(); }
@@ -6050,7 +6055,7 @@ function addRecentDir(d) { lsSet(LS_RECENT, JSON.stringify([d, ...recentDirs().f
 function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop() || ''; }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
-const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3', 'MiniMax-M3.1-Flash'], default: 'MiniMax-M3' },
+const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash'], default: 'MiniMax-M3' },
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
   openrouter: { models: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)

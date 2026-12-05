@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS, OPENROUTER_MODELS } from '../new-session.js';
+import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, MINIMAX_MODELS, DEFAULT_MODELS, OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS, OPENROUTER_MODELS } from '../new-session.js';
 
 const H = '/home/u';
 
@@ -27,6 +27,12 @@ test('launch args carry the model per CLI and read the prompt from a file', () =
   assert.equal(launchArgs('bash', { promptFile: '/s/p.txt' }), '');
   assert.equal(launchArgs('claude', {}), '');
   assert.throws(() => launchArgs('claude', { model: 'opus; rm -rf ~' }), /invalid model/);
+});
+
+test('the MiniMax picker offers M4 too, with M3 still first and the default (owner 2026-12-05)', () => {
+  assert.deepEqual(MINIMAX_MODELS, ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash']);
+  assert.equal(DEFAULT_MODELS.minimax, 'MiniMax-M3', 'picking nothing must start M3, not M4');
+  assert.equal(launchArgs('minimax', { model: 'MiniMax-M4' }), " -m 'minimax/MiniMax-M4'");
 });
 
 test('OpenRouter exposes four free and three paid coding models and rejects anything else', () => {
