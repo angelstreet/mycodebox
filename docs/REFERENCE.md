@@ -2681,7 +2681,7 @@ missing; invalid = 503), edited from the Shared row.
 | Layer | Shared (`bots-shared.json`) | Own (the bot record in `bots.json`) |
 |---|---|---|
 | Skills | `~/hermes/shared/skills` on the host, in every profile's `skills.external_dirs` (live, no restart) | the profile's `skills/`; an own skill of the same name wins |
-| Tools | `toolsets` on by default; `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
+| Tools | `toolsets` on by default (`todo`, `memory`, `session_search`, `skills`, `vision`: an attached image is readable out of the box); `readOnly: true` blocks `file`, `terminal`, `browser`, `code_execution` and the other write toolsets for every bot | `toolsetsOn` / `toolsetsOff` switches |
 | Connectors | `connectors` (kinds `fs`, `gh`, `http`; `enabled: false` = a slot, not written) | `connectors` (same id replaces the shared one), `connectorsOff`; `{repo}`/`{clone}` need the bot's `repo` |
 | Personality | `soul` (base) | `soulOwn`, appended under `## This bot` |
 | Models | `models.main` + `models.fallbacks` (an `enabled: false` slot is not written) and `retriesBeforeFallback` | `model` replaces main |

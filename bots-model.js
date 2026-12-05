@@ -21,7 +21,7 @@ export const TOOLSETS = [
   { id: 'skills', label: 'Skills', default: true },
   { id: 'web', label: 'Web fetch' },
   { id: 'search', label: 'Web search' },
-  { id: 'vision', label: 'Vision' },
+  { id: 'vision', label: 'Vision', default: true },   // an attached image is readable out of the box, like a session's
   { id: 'image_gen', label: 'Image generation' },
   { id: 'file', label: 'Files', risky: true },
   { id: 'terminal', label: 'Terminal', risky: true },

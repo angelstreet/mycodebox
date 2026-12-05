@@ -50,7 +50,7 @@ test('threads: new thread first, touch stores a valid session id only, sorted by
 });
 
 test('toolset allowlist: canonical order, unknown names dropped, never empty', () => {
-  assert.deepEqual(M.DEFAULT_TOOLSETS, ['todo', 'memory', 'session_search', 'skills']);
+  assert.deepEqual(M.DEFAULT_TOOLSETS, ['todo', 'memory', 'session_search', 'skills', 'vision']);   // vision: an attached image is readable (owner 2026-12-06)
   assert.deepEqual(M.allowedToolsets(['skills', 'whatsapp', 'terminal', 'todo', 'hermes-telegram']), ['todo', 'skills', 'terminal']);
   assert.deepEqual(M.allowedToolsets([]), M.DEFAULT_TOOLSETS);
   assert.deepEqual(M.allowedToolsets(['discord']), M.DEFAULT_TOOLSETS);
@@ -171,7 +171,7 @@ test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
 });
 
 test('Phase S commands: connectors join -t as mcp-<id>, ids validated; reserved id; apply + install', () => {
-  assert.match(M.turnCommand({ id: 'vpt', connectors: ['github', 'repo'] }), / -t 'todo,memory,session_search,skills,mcp-github,mcp-repo' /);
+  assert.match(M.turnCommand({ id: 'vpt', connectors: ['github', 'repo'] }), / -t 'todo,memory,session_search,skills,vision,mcp-github,mcp-repo' /);
   assert.throws(() => M.turnCommand({ id: 'vpt', connectors: ["x';rm -rf ~"] }), /connector ids/);
   assert.equal(M.slugOf('Shared', []), 'shared-2');
   assert.match(M.validateHermesBot({ id: 'shared', label: 'S' }).join(), /reserved/);

@@ -13,3 +13,9 @@ test('the ask pill offset derives from the side panel widths', () => {
 test('panel width variables keep the 320 / 46 / 30 / 24 values', () => {
   assert.match(css, /:root\{ --sp-w:320px; --sp-strip-w:46px; --pill-gap:30px; --pill-gap-strip:24px; \}/);
 });
+// The bot card's own settings panel carries the dock and the ask pill too, at its own width (owner 2026-12-06).
+test('the bot card panel moves the dock and the ask pill left of its 360px', () => {
+  assert.match(css, /\.bots-view\.as-card \.bt-panel\{[^}]*width:min\(360px, 100%\)/);
+  assert.match(css, /body:has\(\.bots-view\.as-card\.panel-open\) #dock\{ margin-right:min\(360px, 100vw\); \}/);
+  assert.match(css, /body:has\(\.bots-view\.as-card\.panel-open\) #askPopupPill\{ right:calc\(min\(360px, 100vw\) \+ var\(--pill-gap\)\); \}/);
+});

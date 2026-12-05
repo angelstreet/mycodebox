@@ -47,7 +47,7 @@ test('create runs profile create with mcb-<id>, stores the record (no secret), d
   const cfg = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8'));
   assert.equal(cfg.bots[0].applied.model, 'MiniMax-M3');
   delete cfg.bots[0].applied;
-  assert.deepEqual(cfg.bots[0], { id: 'ops-assistant', label: 'Ops assistant', type: 'hermes', project: 'mycodebox', model: 'MiniMax-M3', toolsets: ['todo', 'memory', 'session_search', 'skills'], profile: 'mcb-ops-assistant' });
+  assert.deepEqual(cfg.bots[0], { id: 'ops-assistant', label: 'Ops assistant', type: 'hermes', project: 'mycodebox', model: 'MiniMax-M3', toolsets: ['todo', 'memory', 'session_search', 'skills', 'vision'], profile: 'mcb-ops-assistant' });
   // a second bot with the same name gets its own id and profile
   assert.equal((await svc.create({ label: 'Ops assistant' })).id, 'ops-assistant-2');
   await svc.remove('ops-assistant');
@@ -72,7 +72,7 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   let b = svc.list().bots[0];
   assert.equal(b.status, 'done'); assert.equal(b.unread, 1);
   const first = f.calls.at(-1);
-  assert.match(first.cmd, / -p 'mcb-ops' /); assert.match(first.cmd, / -t 'todo,memory,session_search,skills,mcp-housedocs' /);
+  assert.match(first.cmd, / -p 'mcb-ops' /); assert.match(first.cmd, / -t 'todo,memory,session_search,skills,vision,mcp-housedocs' /);
   assert.doesNotMatch(first.cmd, /--resume/);
   assert.equal(first.input, 'disk left?');
   assert.deepEqual(svc.thread('ops', r.thread).map((m) => [m.from, m.text]), [['owner', 'disk left?'], ['bot', 'echo: disk left?']]);
@@ -178,7 +178,7 @@ test('settings: only allowed keys are stored, tools as own switches on the share
   // terminal is a write toolset: the read-only shared setup blocks it whatever the bot asks
   assert.deepEqual([b.label, b.model, b.toolsets, b.project, b.sync.ok], ['Ops 2', 'MiniMax-M2.7-highspeed', ['todo', 'web'], 'VirtualPyTest', true]);
   const rec = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8')).bots[0];
-  assert.deepEqual([rec.toolsets, rec.toolsetsOn, rec.toolsetsOff], [undefined, ['web', 'terminal'], ['memory', 'session_search', 'skills']]);
+  assert.deepEqual([rec.toolsets, rec.toolsetsOn, rec.toolsetsOff], [undefined, ['web', 'terminal'], ['memory', 'session_search', 'skills', 'vision']]);
   const apply = f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1);
   assert.equal(JSON.parse(apply.input).set.model.default, 'MiniMax-M2.7-highspeed');
   svc.send('ops', { text: 'x' }); await svc.inflight.get('ops');
