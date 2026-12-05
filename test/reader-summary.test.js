@@ -57,12 +57,12 @@ test('spokenSummaryOf: the lines as sentences, nothing without lines', () => {
 test('closingKind: the marker lines the reader frames, and only those (owner 2026-12-05)', () => {
   assert.equal(closingKind('Summary:'), 'summary');
   assert.equal(closingKind('**Summary:**'), 'summary');
+  assert.equal(closingKind('Summary: this turn shipped the fix'), 'summary');   // an inline summary still opens the frame (owner 2026-12-05)
   assert.equal(closingKind('Verification:'), 'verification');
   assert.equal(closingKind('Verification: 3 of 3 pass'), 'verification');
   assert.equal(closingKind('STATUS: done — merged'), 'status');
   assert.equal(closingKind('⏺ Summary:'), 'summary');            // a pane row still carries Claude's glyph
   assert.equal(closingKind('⏺ STATUS: waiting: integration int-1'), 'status');
-  assert.equal(closingKind('Summary: this turn shipped the fix'), null);   // text after the colon is prose
   assert.equal(closingKind('The summary: it is long'), null);
   assert.equal(closingKind(''), null);
   assert.equal(closingKind(null), null);
