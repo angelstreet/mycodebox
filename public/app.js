@@ -471,16 +471,16 @@ async function openMoveSheet(name) {
   const rev = j.revision;
   openSheet(`Seat for ${name}`, ({ body, close }) => {
     body.innerHTML = j.options.map((o) => {
-      const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
       const label = o.displayLabel || o.label || o.id;
-      const detail = o.displayLabel ? (o.displayDetail || '') : sub;
-      // A gateway seat with several models (MiniMax M3/M4) picks one here; its documented default is preselected.
-      const pick = o.eligible && Array.isArray(o.models) && o.models.length > 1
+      // Every eligible seat offers the same model choices as the New session dialog; its documented default is
+      // preselected (native Claude sonnet, MiniMax M3[1m]).
+      const pick = o.eligible && Array.isArray(o.models) && o.models.length
         ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(label)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : '';
       const right = o.current ? '<span class="dim">current</span>'
-        : (o.eligible ? `${pick}<button class="sbtn primary sbtn-seat" data-seat="${escapeHtml(o.id)}">Switch</button>` : '<span class="dim">disabled</span>');
-      const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
-      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(label)}</b><small>${escapeHtml(detail)}${why}</small></span>${right}</div>`;
+        : (o.eligible ? `${pick}<button class="sbtn primary sbtn-seat" data-seat="${escapeHtml(o.id)}">Switch</button>` : `<span class="dim" title="${escapeHtml(o.reason || 'not available')}">disabled</span>`);
+      // One line per seat (owner 2026-12-05): the name the usage table shows, then model picker and Switch; a disabled
+      // seat keeps its reason on hover so the row stays a single line.
+      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(label)}</b></span>${right}</div>`;
     }).join('');
     body.onclick = async (e) => {
       const b = e.target.closest('[data-seat]');

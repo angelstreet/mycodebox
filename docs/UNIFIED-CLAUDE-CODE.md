@@ -20,9 +20,10 @@ provider response or full acceptance.
   `/api/sessions/:name/claude-account` route and `swapClaudeAccount` keep their behaviour but take the same gate.
 - `public/app.js` (phase 4, merged `5aaf394c4dd8`): when `GET /api/providers` reports the feature on, the account badge
   opens a seat selector (`move-options`, then `move` with `expectedRevision` and an idempotency key); a `waiting-idle`
-  move (HTTP 202) is reported, never claimed done. A gateway seat with several models (MiniMax) shows a model choice in
-  the row, preselecting its documented default (`minimax:main` -> `MiniMax-M3[1m]`); the chosen model travels in the move
-  request. Off by default, so the legacy account sheet is unchanged.
+  move (HTTP 202) is reported, never claimed done. Every eligible seat with models shows a model dropdown in its row,
+  offering the same choices as the New session dialog, and preselecting its documented default (`minimax:main` ->
+  `MiniMax-M3[1m]`, a native Claude seat -> `sonnet`); the chosen model travels in the move request. Each row is one line:
+  the usage-table name, the dropdown and the Switch button. Off by default, so the legacy account sheet is unchanged.
 - Tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`,
   `test/unified-selector-ui.test.js`.
 - This change adds key-backed Anthropic-compatible endpoint launches for MiniMax Coding Plan, and gives both Anthropic

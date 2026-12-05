@@ -3,7 +3,7 @@
 // The feature is off by default; callers must pass enabled:true before a move is offered.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OPENROUTER_MODELS } from './new-session.js';
+import { OPENROUTER_MODELS, CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.js';
 import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 
 export const SEAT_IDS = [
@@ -42,7 +42,15 @@ export function seatModel(seat, model) {
   if (!models.length) return asked || null;
   const exact = seatModelExact(seat, asked);
   if (exact) return exact;
-  if (!asked) { const def = seatModelExact(seat, SEAT_DEFAULT_MODEL[seat?.id]); if (def) return def; }
+  if (!asked) {
+    const def = seatModelExact(seat, SEAT_DEFAULT_MODEL[seat?.id]);
+    if (def) return def;
+    // A native Claude seat starts on the same model the New session dialog preselects (Sonnet, owner 2026-11-28/12-05).
+    if (seat?.mode === 'native' && seat?.provider === 'claude') {
+      const native = seatModelExact(seat, DEFAULT_MODELS.claude);
+      if (native) return native;
+    }
+  }
   return models[0];
 }
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
@@ -87,7 +95,7 @@ const features = (raw) => ({
 });
 
 const modelsOf = (raw, mode) => {
-  const list = Array.isArray(raw) ? raw : (mode === 'native' ? ['opus', 'sonnet', 'haiku'] : []);
+  const list = Array.isArray(raw) ? raw : (mode === 'native' ? CLAUDE_MODELS : []);
   return [...new Set(list.map((m) => norm(m, 80)).filter((m) => MODEL_RE.test(m)))].slice(0, 12);
 };
 
@@ -326,9 +334,9 @@ export function moveOptions(registry, { currentSeat = null, allowMetered = false
       id: s.id, label: s.label, ...usageNaming(s), current: false, eligible: !!v.ok,
       ...(v.ok ? { transition: v.transition } : { reason: v.reason, code: v.code }),
       billing: s.billing, provider: s.provider, mode: s.mode, available: s.available, warnings: v.warnings || [],
-      // A gateway target with several models (MiniMax: M3[1m], M4, M3.1-Flash) lets the owner pick one; the seat's
-      // documented default is preselected, so a move stays on M3 unless M4 is explicitly chosen (2026-12-05).
-      ...(s.mode === 'gateway' && s.models.length > 1 ? { models: s.models, defaultModel: seatModel(s, null) } : {}),
+      // Every seat with models offers them on its Switch action, exactly like the New session dialog (owner 2026-12-05);
+      // the seat's documented default is preselected (MiniMax M3[1m], native Claude sonnet).
+      ...(s.models.length ? { models: s.models, defaultModel: seatModel(s, null) } : {}),
     };
   });
 }

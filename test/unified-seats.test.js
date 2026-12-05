@@ -164,6 +164,14 @@ test('move options carry the usage naming for every provider: account label and 
   assert.deepEqual([by('opencode-go:main').displayLabel, by('opencode-go:main').displayDetail], ['OpenCode', 'Go']);
   assert.deepEqual([by('anthropic-api:seat-a').displayLabel, by('anthropic-api:seat-a').displayDetail], ['Anthropic API A', 'Pay as you go']);
   assert.deepEqual([by('openrouter:main').displayLabel, by('openrouter:main').displayDetail], ['OpenRouter', 'Pay as you go']);
+  // Every eligible seat offers a model dropdown, with the New session dialog's choices and default (owner 2026-12-05).
+  assert.deepEqual(by('claude:seat-b').models, ['opus', 'sonnet', 'haiku', 'fable']);
+  assert.equal(by('claude:seat-b').defaultModel, 'sonnet');
+  assert.deepEqual(by('codex:main').models, ['gpt-x']);
+  assert.equal(by('codex:main').defaultModel, 'gpt-x', 'a one-model seat still gets a dropdown');
+  assert.equal(by('minimax:main').defaultModel, 'MiniMax-M3[1m]');
+  assert.deepEqual(by('anthropic-api:seat-a').models, ['claude-sonnet-4-6']);
+  assert.equal(by('anthropic-api:seat-a').defaultModel, 'claude-sonnet-4-6');
 });
 
 test('resolveLaunch: native clears gateway/API vars, gateway refuses without an executor', () => {
@@ -394,4 +402,8 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   assert.equal(seatModel(mm, null), 'MiniMax-M3[1m]', 'no model asked: M3, not the first listed M4');
   assert.equal(seatModel(mm, 'MiniMax-M3'), 'MiniMax-M3[1m]');
   assert.equal(seatModel(mm, 'MiniMax-M4'), 'MiniMax-M4');
+  // A native Claude seat launches on the New session dialog's default, sonnet, when no model is asked (owner 2026-12-05).
+  const claude = { id: 'claude:seat-a', provider: 'claude', mode: 'native', models: ['opus', 'sonnet', 'haiku', 'fable'] };
+  assert.equal(seatModel(claude, null), 'sonnet');
+  assert.equal(seatModel(claude, 'fable'), 'fable', 'fable is a listed choice now, as in the New session dialog');
 });
