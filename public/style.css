@@ -3753,10 +3753,13 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-threads:empty{ display:none; }
 .bt-th{ flex-shrink:0; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:transparent; border:1px solid var(--line-2); color:var(--ink-2); border-radius:14px; padding:4px 10px; font:inherit; font-size:12px; }
 .bt-th.on{ border-color:var(--accent); color:var(--ink); }
-.bt-msgs{ flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
-.bt-m{ max-width:min(680px, 88%); align-self:flex-start; background:var(--bg-2); border:1px solid var(--line); border-radius:12px; padding:9px 12px; font-size:14px; line-height:1.45; overflow-wrap:anywhere; white-space:pre-wrap; }
-.bt-m .mdbody{ white-space:normal; }
-.bt-m.me{ align-self:flex-end; background:var(--bg-3); }
+.bt-msgs{ flex:1; overflow-y:auto; padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+/* Bubbles as in the owner's Grok Bot chat (owner 2026-12-06): sans text, round grey bot bubbles, the owner's own bubble filled orange on the right. */
+.bt-m{ max-width:min(680px, 88%); align-self:flex-start; background:var(--bg-2); border:1px solid var(--line); border-radius:18px; padding:10px 14px;
+  font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; font-size:15px; line-height:1.55; color:var(--ink); overflow-wrap:anywhere; white-space:pre-wrap; }
+.bt-m .mdbody{ white-space:normal; font-size:inherit; line-height:inherit; }
+.bt-m.me{ align-self:flex-end; background:#c4770e; border-color:transparent; color:#fff; }
+.bt-m.me .bt-meta{ color:rgba(255,255,255,0.75); }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
 .bt-m.working{ color:var(--working); }
 .bt-meta{ margin-top:4px; font-size:11px; color:var(--ink-3); white-space:normal; }
