@@ -2436,11 +2436,11 @@ function layoutSide() {
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
         h.className = 'grp'; h.dataset.sec = p.hdr.key;
-        // the + sits before the fold arrow (owner 2026-12-05); a group that is not a project keeps it hidden
+        // the + sits at the right of the header, after the title and count (owner 2026-12-05); a group that is not a project keeps it hidden
         const add = p.hdr.key.startsWith('g:') ? `<button class="gnew" aria-label="New session in this project" title="New session in this project">${icon('plus', 12)}</button>` : '';
         // the arrows move the group section up or down (owner 2026-12-03); only a group has them, pinned stays on top
         const move = p.hdr.key.startsWith('g:') ? `<span class="gmove"><button class="gup" aria-label="Move group up" title="Move this group up">${icon('chevron-up', 12)}</button><button class="gdn" aria-label="Move group down" title="Move this group down">${icon('chevron-down', 12)}</button></span>` : '';
-        h.innerHTML = `${add}<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
+        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${add}${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
       }
       h.querySelector('.gt').textContent = p.hdr.title;
       h.querySelector('.gc').textContent = String(p.count);
