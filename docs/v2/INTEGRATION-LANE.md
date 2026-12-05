@@ -262,23 +262,31 @@ Typing `--approved-by owner` records `<session> citing owner`, never `owner`. **
 owner-only control, a program on another tailnet machine that forges browser headers cannot be told from the owner's browser.
 The rule in [CONTRACT](../CONTRACT.md#who-may-do-what-one-rule-text) forbids it; the journal and the manager notice show each use.
 
-## Critical paths: the owner's approval only (owner 2026-12-04)
+## Critical paths: the owner's approval or an AI reviewer (owner 2026-12-04, owner 2026-12-05)
 
 A repo can name the files whose fault stops its product for everyone in `scripts/review/critical_paths.txt` (VirtualPyTest: the
 FFmpeg capture `run_ffmpeg.sh`, the host update `update_core.sh`, and the script-run path: executors, detached runs, timeouts,
 the host and server script routes). A request that changes one of them is held as `needs_approval` (`criticalPaths: [files]`,
-reason `needs owner approval: touches critical paths ...`) until the owner taps **approve** on the dashboard for that exact commit
-(owner approval above). Nothing else opens it: not `--approved-by manager`, not an agent's own merge (the free path for
-infra paths), not the AI approver. The check runs before the AI read, so no model is paid for a commit only the owner opens.
+reason `needs owner approval: touches critical paths ...`) until it is opened for that exact commit, in one of two ways:
+
+- **the owner's tap** on the dashboard (Integration, owner approval above);
+- **an AI reviewer's pass** (owner 2026-12-05, with the manager gone): the AI approver chain (Opus, then Sonnet, then Codex,
+  MiniMax, OpenCode DeepSeek) reads the diff of the held commit; the first one that passes it queues the branch again, approved by
+  `ai-review:<step>` for that commit only. A pass is bound to the commit it read: a push since voids it.
+
+Not `--approved-by manager`, not an agent's own merge (the free path for infra paths). The owner is not asked before the reviewers
+read it: when every reviewer refuses (or none can run, after its three tries), the request comes to the owner with their reasons
+(`lane:ai-review-failed:<id>:<sha>`). The owner may still tap approve at any time.
 
 - **The list is read from the target ref**, never from the branch: a branch that empties the list in its own diff is still held.
   A change to the list applies to the merges after it lands. No list on the target: no gate.
 - **Format:** the fingerprint list's (`merge-policy.js` `parseCriticalPaths`): one path per line, `dir/` for a folder, `*` for one
   path segment and `**` for any depth, `#` comments. Docs (`isDocFile`) never count.
-- **Told once:** the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`, dashboard + push, high priority); the
-  manager gets the ask for information and no reminders (it cannot approve it).
-- **The session** reads `Only the owner approves a change to critical files ...` and does not request again: the owner's tap
-  queues it. A new commit needs a new tap.
+- **Told once:** with the chain off (or a cloud branch), the owner gets one item per held commit (`lane:critical-paths:<id>:<sha>`,
+  dashboard + push, high priority); the manager gets the ask for information and no reminders (it cannot approve it). With the chain
+  on, the owner gets that item only when every reviewer refuses.
+- **The session** reads `The lane gets this approval itself ...` (chain on) or `Only the owner approves a change to critical files ...`
+  (chain off) and does not request again. A new commit needs a new read or a new tap.
 - **Not held:** a revert (`integrate revert`): undoing a bad critical change never waits.
 - **Off for a repo:** `criticalGate: false` in its lane config.
 

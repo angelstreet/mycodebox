@@ -899,6 +899,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (r.state === 'queued') o.position = ahead(r) + 1;
     if (awaitsApproval(r)) o.ownerApprovable = true;
     if (r.ownerEscalated && awaitsApproval(r)) o.needsOwner = true;
+    // a critical-path hold the AI chain is reading (owner 2026-12-05): the board says so instead of "waits for your approval"
+    if (awaitsApproval(r) && r.aiApprover && (r.criticalPaths || []).length) o.aiReading = true;
     return o;
   }
   // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
@@ -971,7 +973,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   }
   async function realertOne(r) {
     if (!unanswered(r) || aiBusy.has(r.id)) return;   // the AI approver is reading it: no reminder, no expiry meanwhile
-    if ((r.criticalPaths || []).length) return;   // only the owner opens it and was told when it was held: no manager reminder
+    // a critical-path hold the chain reads: no manager reminder (the manager cannot approve it); the expiry below still rescues a
+    // hold the chain never read. A critical-path hold the chain does not read keeps the owner's item and no reminder either.
+    if ((r.criticalPaths || []).length && !r.aiApprover) return;
     const t = now();
     const asked = Date.parse(r.askedAt) || 0;
     const n = r.realert?.n || 0;
@@ -1020,11 +1024,16 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const noneRan = (tried) => tried.length > 0 && tried.every((t) => !t.pass && t.ran === false);
   const infraDue = (r) => r.realert?.stop === AI_INFRA_STOP && r.aiInfra?.sha === r.branchSha && now() >= (Date.parse(r.aiInfra.next) || 0);
   const aiOn = () => { if (!aiApproverSteps) return false; let m; try { m = aiApproverMode(); } catch { m = 'on'; } return m !== 'off'; };
+  // The AI approver's pass on this exact commit (owner 2026-12-05): the chain read the diff of this commit and passed it. Bound to
+  // the commit read, like the owner's tap: a new commit needs a new read. It opens a gate the owner's tap opens (a critical path).
+  const aiPassAt = (r) => !!r?.approvedBy && String(r.approvedBy).startsWith('ai-review:') && r.approvedSha === r.branchSha;
   const managerDown = async () => !!managerAvailable && Promise.resolve().then(() => managerAvailable()).then((v) => v === false, () => false);
-  // A hold the chain may read: the latest request of its branch, returned for an infra approval only, asked by this code, not yet read
-  // at this commit. An ask already expired to the owner is read too (the owner item stays; a pass makes it moot).
+  // A hold the chain may read: the latest request of its branch, returned for an infra approval only (CI/deploy/infra, lane-control,
+  // guard/auth paths) or for a critical path (owner 2026-12-05), asked by this code, not yet read at this commit. An ask already expired
+  // to the owner is read too (the owner item stays; a pass makes it moot).
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
-    && Array.isArray(r.infraPaths) && r.infraPaths.length > 0 && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
+    && ((Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
+    && !r.cloud && !isCloudRequest(r) && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
     && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r)) && r.aiReview?.sha !== r.branchSha && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // The chain reads one commit's diff against the target. -> { files, tried, passed } | null (diff unreadable now, or the lane stopped)
@@ -1626,6 +1635,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // thumbnails, the archive or the script runs is held for the OWNER's tap on this exact commit. Read from the target ref; a repo
   // without the file has no gate. `c.criticalGate: false` turns it off for a repo. A revert is never held: undoing a bad critical
   // change must not wait. The owner is told once per commit (dashboard + push); the manager gets the item for information only.
+  // owner 2026-12-05: with the manager gone, the AI approver chain reads this hold too (Opus, then Sonnet): the first reviewer that
+  // passes the diff of this exact commit opens the gate and the lane merges it; only when every reviewer refuses does it come to the
+  // owner. The owner's tap still opens it, and a manager --approved-by still does not.
   async function criticalAsk(r, c) {
     if (c.criticalGate === false || r.revertOf) return null;
     const lf = await G(r, c, ['show', `${c.remote}/${c.target}:${CRITICAL_PATHS_FILE}`]);
@@ -1633,18 +1645,21 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
     const { touched } = criticalTouched({ files: String(nm.out || '').split('\n').filter(Boolean), list: parseCriticalPaths(lf.out) });
     if (!touched.length || (r.ownerApproval && r.ownerApproval.sha === r.branchSha)) return null;
+    if (aiPassAt(r)) return null;   // a reviewer passed this exact commit: the gate is open (owner 2026-12-05)
     const stat = await diffStat(r, c);
     const sha12 = String(r.branchSha).slice(0, 12);
     const reason = `needs owner approval: touches critical paths (stream, thumbnails, archive or script runs; ${CRITICAL_PATHS_FILE}): ${touched.join(', ')}`;
     const key = `lane:critical-paths:${r.id}:${sha12}`;
-    if (r.criticalTold !== r.branchSha) {
+    const byAi = aiOn() && !isCloudRequest(r) && (await managerDown());   // the chain reads it now (no manager to answer); the owner is told only when every reviewer refuses
+    if (!byAi && r.criticalTold !== r.branchSha) {
       r.criticalTold = r.branchSha;
       try { ownerItem?.({ key, title: `${r.repo}: ${r.branch} changes critical files: your approval is needed`, priority: 'high', url: '/?integration=1', session: r.session || undefined,
         body: `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nApprove on the dashboard (Integration), for commit ${sha12} only.` }); } catch (e) { log('owner item failed', e?.message); }
     }
-    return { reason, tail: stat, extra: { outcome: 'needs_approval', criticalPaths: touched, reasons: [reason] },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: touched, diffStat: stat, ownerOnly: true,
-        text: `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nOnly the owner approves a critical-path change: Approve on the dashboard (Integration), for commit ${sha12} only. --approved-by manager does not cover it; do not request it again.` } };
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', criticalPaths: touched, reasons: [reason], ...(byAi ? { aiApprover: true } : {}) },
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: touched, diffStat: stat, ownerOnly: !byAi,
+        text: byAi ? `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nAn AI reviewer reads this commit's diff (Opus first, then Sonnet): the first one that passes it queues it again, approved for this commit only; if every reviewer refuses it comes to you on the dashboard (Integration).`
+          : `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nOnly the owner approves a critical-path change: Approve on the dashboard (Integration), for commit ${sha12} only. --approved-by manager does not cover it; do not request it again.` } };
   }
   // Duplicate task numbers (owner 2026-12-03): a branch that adds docs/tasks/TASK-<n>-*.md next to another file with that n is returned.
   async function duplicateTaskNumberReason(r, c) {
