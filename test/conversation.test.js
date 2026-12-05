@@ -28,6 +28,36 @@ test('a progress update never shows the closing section it drafts, so the reader
   ].join('\n');
   assert.equal(renderConversation(jsonl), 'Draft:\n\nLet me finalize. · summary\n\nSummary:\nWhat happened: one.\n\nVerification: checked - one.\n\nSTATUS: done - x');
 });
+test('one closing section per turn: a stop-hook rewrite replaces the earlier draft (owner 2026-12-05, "reader summary is shown twice")', () => {
+  const block = (n) => `Summary:\nTurn ${n}.\n\nVerification:\n- pass\n\nSTATUS: done — ${n}`;
+  const jsonl = [
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: block('draft') }] } }),
+    L({ type: 'user', isMeta: true, message: { content: 'Stop hook feedback:\nClosing check: shorten the summary.' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: block('real') }] } }),
+  ].join('\n');
+  assert.equal(renderConversation(jsonl), block('real'));
+});
+test('a check prompt is not a new turn, a new owner prompt is: the reader keeps one closing block per turn', () => {
+  const jsonl = [
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Work one.\n\nSummary:\nFirst.\n\nSTATUS: done — one' }] } }),
+    L({ type: 'user', message: { content: '\n\n<pasted_content id="1">\nDone check: rewrite the done line.\n</pasted_content id="1">' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nFirst, corrected.\n\nSTATUS: done — one again' }] } }),
+    L({ type: 'user', message: { content: 'a new task' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nSecond.\n\nSTATUS: done — two' }] } }),
+  ].join('\n');
+  assert.equal(renderConversation(jsonl), 'Work one.\n\n> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nFirst, corrected.\n\nSTATUS: done — one again\n\n> a new task\n\nSummary:\nSecond.\n\nSTATUS: done — two');
+});
+test('the backwards reader cuts the same duplicate closing block (the reader tail path)', async () => {
+  const root = fs.realpathSync(makeTmp('convo-'));
+  const f = path.join(root, 's.jsonl');
+  fs.writeFileSync(f, [
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nDraft.\n\nSTATUS: done — draft' }] } }),
+    L({ type: 'user', message: { content: '\n\n<pasted_content id="1">\nDone check: rewrite the done line.\n</pasted_content id="1">' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nReal.\n\nSTATUS: done — real' }] } }),
+  ].join('\n') + '\n');
+  assert.equal(await readConversation(f), '> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nReal.\n\nSTATUS: done — real');
+  fs.rmSync(root, { recursive: true });
+});
 
 test('findSessionFile finds <id>.jsonl under any project dir, refuses a bad id', async () => {
   const root = fs.realpathSync(makeTmp('convo-'));
