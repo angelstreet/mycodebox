@@ -202,3 +202,6 @@ Owner decision: edit in both places, small effort, keep them in sync. Done: read
 per field (model, personality), `applied`/`ownAt` baselines in `bots.json`; details in REFERENCE. Live check with a `mcb-mcbtestsync`
 profile: Hermes edit seen here, a later sync kept it, a mycodebox edit seen in Hermes; profile deleted. Not covered: toolsets (not in
 the profile, `-t` per turn), connectors and the shared base (still pushed from here).
+
+## Handover (2026-12-06, hermes-web-link session)
+Note: ~/handovers/hermes-web-link-handover.md. Open: confirm the dashboard runs ec313b12 after its pending restart; toolsets/connectors are not read back; Hermes as single source of truth is an open owner decision.
