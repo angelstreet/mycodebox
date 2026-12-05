@@ -3785,6 +3785,13 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-src.x{ color:var(--waiting); border-color:var(--waiting); }
 .bt-sw-r{ display:flex; align-items:center; gap:8px; flex:none; }
 .bt-sw > span:first-child{ display:flex; flex-direction:column; min-width:0; }
+/* the shared fallback chain: a numbered row with its model picker, an on switch and a remove button (owner 2026-12-06) */
+.bt-fbrow{ flex-wrap:wrap; gap:8px; }
+.bt-fbrow .bt-fbnum{ flex:none; width:14px; color:var(--ink-3); font-size:11px; text-align:right; }
+.bt-fbrow select{ flex:1; min-width:0; }
+.bt-fbrow .bt-sw-r{ flex:none; }
+.bt-f .bt-fb-on{ display:flex; align-items:center; gap:4px; flex:none; text-transform:none; letter-spacing:0; font-size:12px; color:var(--ink-2); }
+.bt-fbnote{ flex-basis:100%; padding-left:22px; }
 .bt-cnote{ font-size:11px; }
 .bt-link{ background:transparent; border:0; padding:0; color:var(--hermes); font:inherit; font-size:inherit; text-decoration:underline; cursor:pointer; }
 .bt-chain{ margin:2px 0 8px; font-size:12px; }
