@@ -3522,6 +3522,12 @@ body:has(.main.sp-closed) #askPopupPill{ right:calc(var(--sp-strip-w) + var(--pi
    buttons at the card's bottom-right (owner 2026-12-05). Width measured in ask-popup.js. */
 body.has-ask-pill:has(.main.sp-open) .reader .rd-actions,
 body.has-ask-pill:has(.main.sp-closed) .reader .rd-actions{ margin-right:calc(var(--ask-pill-w, 0px) + 16px); }
+/* phones have no side panel, so neither rule above applies and the pill covered the copy + play row. There is
+   no room to step sideways past it: on a phone the row goes to the left edge while the pill is on screen
+   (owner 2026-12-05). */
+@media (max-width: 720px){
+  body.has-ask-pill .reader .rd-actions{ justify-content:flex-start; margin-right:0; }
+}
 /* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
 @media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
 body:has(.main.sp-open) #dock{ margin-right:var(--sp-w); }
