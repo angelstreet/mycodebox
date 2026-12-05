@@ -1,7 +1,7 @@
 // Bots tab (TASK-280, DEV plan §6.4, mockup bots.html): a grouped bot list with status dots and unread badges, the chat
 // with thread chips, and the Settings panel (Settings, Memory, Skills, Tools). Hermes bots chat; Native and Linked rows
 // show disabled until their backends are built. The pure builders are exported for tests; mountBots() owns the DOM.
-// Every /api/bots* call needs the owner login (cookie) and, on writes, the X-Ghosty-CSRF header (auth.js).
+// No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -104,30 +104,15 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.innerHTML = SHELL;
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
-  const v = { csrf: null, bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
+  const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], tab: 'settings', mem: null, skills: null, soul: undefined,
     creating: false, newOpen: false, panelOpen: false, timer: null, sig: '', dead: false };
 
   async function api(path, { method = 'GET', body } = {}) {
-    const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(method !== 'GET' && v.csrf ? { 'x-ghosty-csrf': v.csrf } : {}) },
+    const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}), credentials: 'same-origin' });
     const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
     if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code });
     return j;
-  }
-
-  function loginForm(err = '') {
-    root.classList.add('login');
-    root.innerHTML = `<form class="bt-login" data-login><h3>Sign in to Bots</h3>
-      <p class="bt-note">Bots need the owner login. Paste the owner token (on codebox: <code>node scripts/owner-token.js</code>). The browser keeps a 30-day cookie; the token is not stored.</p>
-      <input type="password" name="token" autocomplete="off" placeholder="Owner token" required>${err ? `<div class="bt-err">${esc(err)}</div>` : ''}
-      <button class="bt-btn">Sign in</button></form>`;
-    root.querySelector('[data-login]').onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        const j = await api('/api/auth/login', { method: 'POST', body: { token: e.target.token.value } });
-        v.csrf = j.csrf; root.classList.remove('login'); root.innerHTML = SHELL; paint(); await tick(); loadPanel();
-      } catch (er) { loginForm(er.message); }
-    };
   }
 
   const bot = () => v.bots.find((b) => b.id === v.sel) || null;
@@ -196,7 +181,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function refresh() {
     try { await loadBots(); await loadThreads(); await markSeen(); paint(); }
-    catch (e) { if (e.status === 401) { stop(); return loginForm(); } toast(e.message, 3000); }
+    catch (e) { toast(e.message, 3000); }
   }
   async function select(id) {
     v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.panelOpen = false;
@@ -236,7 +221,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   });
   root.addEventListener('submit', async (e) => {
     const f = e.target; const b = bot();
-    if ('login' in f.dataset) return;
     e.preventDefault();
     if ('newForm' in f.dataset) {
       const label = f.label.value.trim(), project = f.project.value.trim();
@@ -279,7 +263,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     select,
   };
   (async () => {
-    try { v.csrf = (await api('/api/auth/me')).csrf; } catch (e) { if (e.status === 401) return loginForm(); toast(e.message, 4000); }
     paint(); await tick(); loadPanel();
   })();
   return handle;

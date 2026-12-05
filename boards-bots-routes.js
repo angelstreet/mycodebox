@@ -1,10 +1,8 @@
 // HTTP routes of Boards, Bots and Pages (Phase 0: auth + gated stubs). Mounted by one line in server.js.
-//   POST /api/auth/login   {token} -> {ok, csrf} + cookie        (strict Origin; 5 failures / 10 min / client, then 429)
-//   POST /api/auth/logout  -> {ok}, clears the cookie             (strict Origin + session + X-Ghosty-CSRF)
-//   GET  /api/auth/me      -> {ok, csrf, expires}                 (session)
-//   GET  /api/boards       -> {ok, boards:[{id,label,writable}]}  (session; stub until Phase 1)
-//   GET  /api/bots         -> {ok, bots:[{id,label,type,status,unread,...}], models, toolsets}   (session)
-//   Hermes bots (TASK-280, DEV plan §6.4; every write: session + strict Origin + CSRF):
+// No login (owner request 2026-12-05): Tailscale is the gate. Every write keeps the strict same-origin check (auth.js).
+//   GET  /api/boards       -> {ok, boards:[{id,label,writable}]}  (stub until Phase 1)
+//   GET  /api/bots         -> {ok, bots:[{id,label,type,status,unread,...}], models, toolsets}
+//   Hermes bots (TASK-280, DEV plan §6.4; every write: strict Origin):
 //   POST   /api/bots                      {label, project?, model?} -> {ok, bot}   creates the Hermes profile mcb-<id>
 //   DELETE /api/bots/:id                  {confirm:<id>}            -> {ok}        deletes the profile (confirm = the id)
 //   POST   /api/bots/:id/settings         {label?, project?, model?, toolsets?} -> {ok, bot}
@@ -21,19 +19,18 @@ import { createSecretsStore } from './secrets-store.js';
 import { loadBoards } from './boards-config.js';
 import { createBotsService } from './bots-service.js';
 
-// /api/auth/*, /api/boards[/...], /api/bots[/...], /api/pages/refresh-ops. Not /api/botsX or /api/pages (existing route).
+// /api/boards[/...], /api/bots[/...], /api/pages/refresh-ops. Not /api/botsX or /api/pages (existing route).
 export function isGatedPath(p) {
-  return p.startsWith('/api/auth/') || /^\/api\/(?:boards|bots)(?:\/|$)/.test(p) || p === '/api/pages/refresh-ops';
+  return /^\/api\/(?:boards|bots)(?:\/|$)/.test(p) || p === '/api/pages/refresh-ops';
 }
 
 export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun }) {
   const secrets = createSecretsStore(stateDir);
-  const auth = createAuth({ stateDir, secrets, publicUrl });
+  const auth = createAuth();
   const bots = createBotsService({ stateDir, notify, trace, redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
   try { bots.recover(); } catch (e) { console.error('[bots] recover:', e.message); }
 
-  function send(res, status, body, cookie) {
-    if (cookie) res.setHeader('set-cookie', cookie);
+  function send(res, status, body) {
     res.setHeader('cache-control', 'no-store');
     let safe;
     try { safe = JSON.parse(secrets.redact(JSON.stringify(body))); }
@@ -46,19 +43,8 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     const sc = secrets.check();
     if (!sc.ok) return send(res, 503, { ok: false, error: sc.reason, reason: 'secrets_permissions' });
 
-    if (p === '/api/auth/login') {
-      if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'POST only' });
-      const g = auth.gate(req, { allowAnonymous: true });
-      if (g) return send(res, g.status, g.body);
-      const r = auth.login(req, await readJsonBody(req).catch(() => ({})));
-      return send(res, r.status, r.body, r.cookie);
-    }
-
     const g = auth.gate(req);
     if (g) return send(res, g.status, g.body);
-
-    if (p === '/api/auth/logout' && req.method === 'POST') { const r = auth.logout(req); return send(res, r.status, r.body, r.cookie); }
-    if (p === '/api/auth/me' && req.method === 'GET') { const s = auth.sessionOf(req); return send(res, 200, { ok: true, csrf: s.csrf, expires: s.expires }); }
 
     if (p === '/api/boards' && req.method === 'GET') {
       const c = loadBoards(stateDir);

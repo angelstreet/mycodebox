@@ -4268,7 +4268,7 @@ async function handleHttp(req, res) {
     return json(res, 415, { ok: false, error: 'content-type must be application/json' });
   }
 
-  // --- Boards, Bots and Pages: owner login + strict Origin + CSRF on every new route (boards-bots-routes.js, auth.js) ---
+  // --- Boards, Bots and Pages: no login, strict same-origin check on writes (boards-bots-routes.js, auth.js) ---
   if (isGatedPath(p)) return boardsBotsRoutes.handle(req, res, p);
 
   // --- V2 task routes (behind the Origin + JSON content-type checks above) ---
