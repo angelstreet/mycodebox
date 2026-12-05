@@ -262,6 +262,16 @@ Typing `--approved-by owner` records `<session> citing owner`, never `owner`. **
 owner-only control, a program on another tailnet machine that forges browser headers cannot be told from the owner's browser.
 The rule in [CONTRACT](../CONTRACT.md#who-may-do-what-one-rule-text) forbids it; the journal and the manager notice show each use.
 
+## The gate on the gate: the approver's own code (owner 2026-12-05)
+
+The files that decide what needs an approval and who gives it are the *lane-control* kind (`merge-policy.js`
+`LANE_CONTROL_FILES['lane-control']`): `merge-policy.js`, `scripts/merge-eval.js`, `scripts/integrate`,
+`manager-owned.js`, and — since 2026-12-05 — `integration-lane.js` and `ai-approver.js`, the code of the lane and of
+the reviewer that reads the diffs. A change to the approver is therefore read by the AI approver chain before it
+merges (`aiGate`): the first pass merges it, approved by `ai-review:<step>` for that commit only, and every
+reviewer refusing brings the request to the owner (`lane:ai-review-failed:<id>:<sha>`). Before this, a change to
+the approver's own code merged with no review of it at all (`approvedBy: null`).
+
 ## Critical paths: the owner's approval or an AI reviewer (owner 2026-12-04, owner 2026-12-05)
 
 A repo can name the files whose fault stops its product for everyone in `scripts/review/critical_paths.txt` (VirtualPyTest: the

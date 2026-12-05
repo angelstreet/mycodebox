@@ -107,7 +107,7 @@ Tests: **76 pass / 0 fail** on the touched files, **410 pass / 0 fail** over the
   what is left goes to the cheap model, and only on the files still in conflict.
 - **The "merged without a manager" notice** is emitted at push time, and not at all when nothing was merged or when the request is held.
 - **The approvable files** (`merge-policy.js`): lane-control = `merge-policy.js`, `scripts/merge-eval.js`, `scripts/integrate`,
-  `manager-owned.js`; guard-auth = the guard hooks, `lease-routes.js`, `lease-token.js`, `client-scripts.js`, `deploy-live.js`,
+  `manager-owned.js`, `integration-lane.js`, `ai-approver.js` (the gate on the gate, owner 2026-12-05); guard-auth = the guard hooks, `lease-routes.js`, `lease-token.js`, `client-scripts.js`, `deploy-live.js`,
   `routine-restart.js`. `server.js` is **not** one of them, which is why the `over-cap` branch merges without an approval.
 - **The `over-cap` branch lands first** (queued ahead of mine). Its `server.js` hunks and mine are about a dozen lines apart, so the
   merge is expected to be clean; if the lane does hit a conflict there, it is in the wake block, it is one line, and the cheap resolver
