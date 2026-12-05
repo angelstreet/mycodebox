@@ -176,6 +176,9 @@ test('usage detail: the bot thread\'s dock line (context, session, in/out, cache
   // a window smaller than what the thread read is stale: tokens alone
   assert.deepEqual(M.usageDetail([t('2026-12-06T10:00:00Z', { model: 'MiniMax-M2.7-highspeed', input: 300000, output: 1, cacheRead: 0, cacheWrite: 0, total: 300001 })]).context,
     { used: 300000, window: null, pct: null });
+  // a message with no usable date (an old record) never crashes and still counts
+  assert.deepEqual(M.usageDetail([t(undefined, { model: 'MiniMax-M3', input: 10, output: 1, cacheRead: 0, cacheWrite: 0, total: 11 })]).context,
+    { used: 10, window: 1000000, pct: 0 });
 });
 
 test('trace events: agent hermes, bot, project, thread; usage mapped', () => {

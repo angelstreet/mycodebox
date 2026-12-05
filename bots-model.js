@@ -370,7 +370,7 @@ export function usageDetail(turns = [], { model = null } = {}) {
     if (!u) continue;
     total.tokens += u.total; total.input += u.input; total.output += u.output; total.cacheRead += u.cacheRead; total.cacheWrite += u.cacheWrite;
     const at = Date.parse(m.at);
-    if (!last || (Number.isFinite(at) && at >= last.at)) last = { at: Number.isFinite(at) ? at : last.at, usage: u };
+    if (!last || (Number.isFinite(at) && at >= last.at)) last = { at: Number.isFinite(at) ? at : (last ? last.at : -Infinity), usage: u };
   }
   if (!total.tokens) return null;
   const served = last?.usage.model || model || null;
