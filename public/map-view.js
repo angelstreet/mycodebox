@@ -13,7 +13,7 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 export const KIND_ORDER = ['harness', 'routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session'];
 export const KIND_LABEL = { harness: 'Harness', routine: 'Routines', skill: 'Skills', script: 'Scripts', module: 'Core', view: 'Views', test: 'Tests', doc: 'Docs', session: 'Running', root: 'Root' };
-export const HOW_LABEL = { runs: 'runs', ships: 'ships', imports: 'imports', covers: 'is covered by', documents: 'is documented by', 'works in': 'works in', governs: 'governs' };
+export const HOW_LABEL = { runs: 'runs', ships: 'ships', imports: 'imports', covers: 'is covered by', documents: 'is documented by', 'works in': 'works in', governs: 'governs', uses: 'uses' };
 export const NOT_SIGNPOSTED = '(not in the signpost)';
 
 // A stable colour per area, so the same concern keeps the same colour in every picture.
