@@ -1795,7 +1795,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       throw new Ret(`AI review: no reviewer could run (${tried.map((t) => `${t.name}: ${t.why}`).join('; ')}); the lane reads it again in ${Math.round(aiInfraRetryMs / 60e3)} min`, reviewLines(tried),
         { outcome: 'needs_approval', infraPaths: paths, reasons: [reason], aiRetry: { tries: r.aiInfra.tries, of: AI_INFRA_TRIES, mins: Math.round(aiInfraRetryMs / 60e3) } });
     }
-    r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, model: passed?.model || null, steps: tried, at: iso(), gate: true };
+    // cut and cap travel with the verdict (owner 2026-12-05): a verdict on a cut diff is void and the commit is read again once the
+    // budget has grown. A verdict on a whole diff says so here, so the same commit is not read twice.
+    r.aiReview = { sha, pass: !!passed, by: passed ? passed.name : null, model: passed?.model || null, steps: tried, at: iso(), gate: true, cut: !!read.x.truncated, cap: APPROVER_DIFF_MAX };
     jr({ decision_id: `lane-ai-approval-${r.id}-${sha.slice(0, 12)}`, kind: 'ai_approval', ts: iso(), question: `Merge the agent's own ${r.repo} ${r.branch}@${sha.slice(0, 12)} into ${c.target}? (${reason.slice(0, 300)})`,
       chosen: passed ? 'approve' : 'owner', rationale: passed ? `${passed.name} (${passed.model || 'default model'}) passed it${tried.length > 1 ? ` after ${tried.slice(0, -1).map((t) => `${t.name}: ${t.why}`).join('; ')}` : ''}` : `every reviewer failed: ${tried.map((t) => `${t.name}: ${t.why}`).join('; ') || 'no reviewer configured'}`,
       evidence: [`sha: ${sha}`, `files: ${files.length}`, ...tried.map((t) => `${t.name}${t.model ? ` (${t.model})` : ''}: ${t.pass ? 'pass' : t.why}${t.summary ? ` (${t.summary})` : ''}`)],

@@ -207,7 +207,10 @@ export function sensitivePath(f) {
 export const LANE_CONTROL_REPOS = ['mycodebox', 'ghosty-sessions'];
 // guard-auth: every rule module scripts/session-guard-hook.js loads, also through another guard module (test/merge-policy.test.js checks it)
 const LANE_CONTROL_FILES = {
-  'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js'],
+  // the gate on the gate (owner 2026-12-05, suggestion 1): the approver's own code is lane-control too. Without it a change to the
+  // reviewer that guards the merge floor merged with no review of it at all (approvedBy: null). With it, the AI approver chain reads
+  // the change before it merges, and a refusal comes to the owner.
+  'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js', 'integration-lane.js', 'ai-approver.js'],
   'guard-auth': ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
     'scripts/send-keys-guard.js', 'scripts/kill-search-guard.js', 'scripts/is-entry.js',
     'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'],
