@@ -580,7 +580,14 @@ async function openMoveSheet(name) {
         const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
         const out = await r.json().catch(() => ({}));
         if (r.ok && out.state === 'noop') toast(`${name} is already there`, 2500);
-        else if (r.ok) { toast(`${name} moved`, 2500); close(); }
+        // The moved session resumes the same conversation, so its pane looks unchanged and can end on the old turn's
+        // errors (a 429 from the seat it left): say it moved and that it waits for a new message (owner 2026-12-05).
+        else if (r.ok) {
+          const seatName = b.closest('.prow-s')?.querySelector('.pn b')?.textContent || b.dataset.seat;
+          const modelName = pick?.selectedOptions?.[0]?.textContent || '';
+          topToast(`${name} now runs on ${seatName}${modelName ? ` · ${modelName}` : ''}. Same conversation: what is above came before the switch. Send a message to continue.`, 9000, 'info');
+          close();
+        }
         else if (r.status === 202) topToast(`${name} will move when its turn ends`, 9000);
         else topToast(`Can't move ${name}: ${out.error || `HTTP ${r.status}`}`, 9000);
       } catch (err) { b.disabled = false; topToast(`Can't move ${name}: ${err.message}`, 9000); }
