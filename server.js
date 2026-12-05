@@ -5850,12 +5850,21 @@ server.listen(PORT, HOST, async () => {
   // A session over its context cap (owner 2026-12-04, over-cap.js): the watcher only detects and records one event per
   // session; the rules engine judges it (Opus by default) and acts on the class the judge names. The owner is asked only
   // when the judge says only the owner can decide. Settings: manager.json `overCap` { context: 50000, step: 25000, ... }.
+  // The agent's own last STATUS gates the rule (owner 2026-12-05): a session that said `done` is finished and a session that
+  // waits on an integration is the lane's: judging them costs a call and a wake for nothing.
   const overCap = createOverCap({
     stateDir: STATE_DIR,
     cfg: () => capConfig(readManagerConfig()?.overCap),
     readRows: () => budgetRows(join(STATE_DIR, 'usage-ledger.jsonl')),
     record: (e) => managerEvents.record(e),
     isLive: (n) => !!(latest || lastPolled)?.status?.[n],
+    statusOf: (n) => {
+      const row = (latest || lastPolled)?.status?.[n] || null;
+      if (!row) return null;
+      const turn = row.lastTurn || null;   // the finished turn's own STATUS word and text (null while the session works)
+      const status = turn?.status || (row.state === 'working' ? null : row.stall?.status) || null;
+      return { status, info: turn?.info || '', waitLane: row.waitLane || null };
+    },
     log: (m) => console.error(m),
   });
   const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); overCap.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap

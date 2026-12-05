@@ -84,6 +84,11 @@ What runs: `over-cap.js` on the usage tick (30 s). Over the cap line (the contex
 writes ONE `<session>:over-cap` event. One judgement per session per 90 min, and only again once the context grew by 25k more;
 the state is in `<state>/over-cap.json`, so a restart does not fire a wave of judge calls. The watcher never acts on a session.
 
+The agent's own last STATUS gates the watcher (owner 2026-12-05): a session that wrote `STATUS: done` is finished, and a session
+that wrote `STATUS: waiting: integration <id>` has handed its next step to the lane (the lane wakes it with its own message).
+Neither is judged — no event, no judge call, no wake. A session that waits on something else (a lease, the owner's go-ahead) is
+still judged (`over-cap.js` `skipsByStatus`).
+
 What decides: the `over-cap` judgement kind (Opus by default, one short `claude -p` whose only context is the event, the session's
 last prompt and its last turn). The judge names one class, and `manager-rules-exec.js` does the action:
 

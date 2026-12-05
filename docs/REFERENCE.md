@@ -2252,7 +2252,11 @@ the session's prompt and last turn as its only context), and `manager-rules-exec
 session; the owner gets one notice with the question the judge wrote, at most one per session per 6 h, plus the digest). The
 owner is asked only for that one class. Settings: manager.json `overCap`: `{ context: 50000, step: 25000, cooldownMin: 90,
 windowH: 24, activeMin: 10, agents: [], mode: "live" }`; the judge is bounded by the rules executor's `rulesJudgePerHour` (12) and
-can be switched off alone with `rulesActRules`. Tests: `test/over-cap.test.js`, `test/manager-rules.test.js`,
+can be switched off alone with `rulesActRules`. **The agent's last STATUS gates the rule (owner 2026-12-05):** a session that wrote
+`STATUS: done` is finished and a session that wrote `STATUS: waiting: integration <id>` has handed its next step to the lane — the
+lane wakes it with its own message — so neither is judged: no event, no judge call, no wake (`over-cap.js` `skipsByStatus`, the
+status read from the board row: the STATUS word, the text of that line and the lane request it names). A session that waits on
+something else (a lease, the owner's go-ahead) is still judged. Tests: `test/over-cap.test.js`, `test/manager-rules.test.js`,
 `test/manager-rules-exec.test.js`.
 
 **The cached share next to the counted volume (`usage/waste.js`, `public/usage-view.js`).** The dashboard counts every token the
