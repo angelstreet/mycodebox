@@ -86,7 +86,7 @@ test('feature off: move options are visible but a move is refused with feature-d
   const o = await s.api('GET', '/api/sessions/move-fixture/move-options');
   assert.equal(o.status, 200);
   assert.equal(o.body.enabled, false);
-  assert.equal(o.body.options.length, 9);
+  assert.equal(o.body.options.length, 7, 'the two Anthropic API-key seats are hidden from the switch sheet');
   assert.equal(o.body.revision, 0);
   const m = await s.api('POST', '/api/sessions/move-fixture/move', { to: 'claude:seat-b', expectedRevision: 0, idempotencyKey: 'off-1' });
   assert.equal(m.status, 403);

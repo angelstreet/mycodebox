@@ -2568,14 +2568,35 @@ function unifiedLogin(account) {
 // only while the bridge answers. Any HTTP response (even 404 at /) means it is up; a refused connection means down.
 const UNIFIED_PROXY_URL = process.env.UNIFIED_PROXY_URL || 'http://127.0.0.1:18765';
 let unifiedProxy = { url: UNIFIED_PROXY_URL, healthy: false, at: 0 };
+let unifiedProxyModels = null;   // the ids the bridge runs (its /v1/models allow-list), refreshed with the health probe
 async function probeUnifiedProxy() {
-  let healthy = false;
+  let healthy = false, models = null;
   try { await fetch(`${UNIFIED_PROXY_URL}/`, { signal: AbortSignal.timeout(1500) }); healthy = true; } catch { healthy = false; }
+  if (healthy) {
+    try {
+      const r = await fetch(`${UNIFIED_PROXY_URL}/v1/models`, { signal: AbortSignal.timeout(1500) });
+      const j = r.ok ? await r.json() : null;
+      const ids = (j?.data || []).map((m) => m?.id).filter((id) => typeof id === 'string');
+      if (ids.length) models = new Set(ids);
+    } catch { /* keep the previous allow-list */ }
+  }
   unifiedProxy = { url: UNIFIED_PROXY_URL, healthy, at: Date.now() };
+  if (models) unifiedProxyModels = models;
 }
 setInterval(() => { try { if (readUnifiedConfig().enabled) probeUnifiedProxy(); } catch { /* feature off */ } }, 5000).unref();
+// The model catalogs the New session dialog offers, shared with the switch sheet (owner 2026-12-05: Codex and OpenCode
+// show there the same models as in New session). The Codex cache is read once per half minute so a poll never reads it.
+let unifiedModelsCache = { at: 0, catalog: null };
+function unifiedProviderModels() {
+  if (unifiedModelsCache.catalog && Date.now() - unifiedModelsCache.at < 30000) return unifiedModelsCache.catalog;
+  let cache = null, toml = '';
+  try { cache = JSON.parse(readFileSync(join(HOME, '.codex', 'models_cache.json'), 'utf8')); } catch { /* no codex cache */ }
+  try { toml = readFileSync(join(HOME, '.codex', 'config.toml'), 'utf8'); } catch { /* no codex config */ }
+  unifiedModelsCache = { at: Date.now(), catalog: { codex: codexModels(cache, toml), opencode: { models: OPENCODE_MODELS, default: DEFAULT_MODELS.opencode } } };
+  return unifiedModelsCache.catalog;
+}
 function unifiedRegistry() {
-  return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent, proxyHealthy: unifiedProxy.healthy });
+  return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent, proxyHealthy: unifiedProxy.healthy, providerModels: unifiedProviderModels(), proxyModels: unifiedProxyModels });
 }
 async function unifiedCurrentSession(name) {
   const row = (latest || lastPolled)?.status?.[name];
@@ -5101,12 +5122,9 @@ async function handleHttp(req, res) {
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/new-session/models') {   // the New session dialog's model picker
-    let cache = null, toml = '';
-    try { cache = JSON.parse(await readFile(join(HOME, '.codex', 'models_cache.json'), 'utf8')); } catch { /* no codex cache */ }
-    try { toml = await readFile(join(HOME, '.codex', 'config.toml'), 'utf8'); } catch { /* no codex config */ }
-    const cx = codexModels(cache, toml);
-    return json(res, 200, { claude: { models: CLAUDE_MODELS, default: DEFAULT_MODELS.claude }, codex: cx, minimax: { models: MINIMAX_MODELS, default: DEFAULT_MODELS.minimax },
-    opencode: { models: OPENCODE_MODELS, default: DEFAULT_MODELS.opencode }, openrouter: { models: OPENROUTER_MODELS, default: DEFAULT_MODELS.openrouter } });
+    const shared = unifiedProviderModels();
+    return json(res, 200, { claude: { models: CLAUDE_MODELS, default: DEFAULT_MODELS.claude }, codex: shared.codex, minimax: { models: MINIMAX_MODELS, default: DEFAULT_MODELS.minimax },
+    opencode: shared.opencode, openrouter: { models: OPENROUTER_MODELS, default: DEFAULT_MODELS.openrouter } });
   }
   // A name for a new session from its first prompt: one haiku call (about 6 s, never the owner's session or files), else its first words.
   if (req.method === 'POST' && p === '/api/new-session/name') {

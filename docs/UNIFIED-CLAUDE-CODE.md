@@ -22,8 +22,11 @@ provider response or full acceptance.
   opens a seat selector (`move-options`, then `move` with `expectedRevision` and an idempotency key); a `waiting-idle`
   move (HTTP 202) is reported, never claimed done. Every eligible seat with models shows a model dropdown in its row,
   offering the same choices as the New session dialog, and preselecting its documented default (`minimax:main` ->
-  `MiniMax-M3[1m]`, a native Claude seat -> `sonnet`); the chosen model travels in the move request. Each row is one line:
-  the usage-table name, the dropdown and the Switch button. Off by default, so the legacy account sheet is unchanged.
+  `MiniMax-M3[1m]`, a native Claude seat -> `sonnet`); the chosen model travels in the move request. Codex and OpenCode
+  use the New session catalogs; the OpenCode row shows those names while its value is the `opencode-go/<model>` id the
+  bridge runs, and the bridge's `/v1/models` allow-list keeps out a choice it would refuse. The two Anthropic API-key
+  seats are hidden from the sheet (not switchable, owner 2026-12-05), though the capability table still lists them. Each
+  row is one line: the usage-table name, the dropdown and the Switch button. Off by default, so the legacy account sheet is unchanged.
 - Tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`,
   `test/unified-selector-ui.test.js`.
 - This change adds key-backed Anthropic-compatible endpoint launches for MiniMax Coding Plan, and gives both Anthropic
