@@ -2560,6 +2560,7 @@ another, a test says which module it covers, a doc says which file it documents.
 | Route | `GET /api/map` → the map, cached 60 s (about 120 KB gzipped) |
 | Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
 | UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
+| Caching | the page keeps the map between openings: the sheet shows the copy it already has **at once** (the drawn picture is not drawn again) and fetches a fresh one in the background once that copy is older than 60 s (`mapIsStale`, `public/map-view.js`). The Harness sheet does the same |
 | Areas | the "Code ownership map" table of `docs/MAP.md`. A file the table does not claim shows under its own folder, marked "not in MAP.md" |
 | Skills | `agent-skills.js` → `readAgentSkills({home, files})`: the capability packages in the agent home (`~/.claude/skills`, `~/.minimax/skills`, `~/.codex/skills`), which the tree walk never sees. Each one is a node in the area *Agent skills*; the repo files its `SKILL.md` names become **uses** edges. The plugin directory in the checkout (`claude-plugin/…`) is a skill too, and it **ships** its files |
 | Never | the private keys, `.env`, the build trees and the test fixtures are not in the map |

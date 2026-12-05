@@ -29,3 +29,16 @@ test('the synthetic summary has what the usage page needs (a Waste finding and a
   assert.ok(s.waste.findings.length && s.burn.length && s.loops.length);
   assert.ok(Object.values(s.perDayModel).every((d) => Object.values(d).every((m) => m.total > 0)));
 });
+
+test('the map page keeps its picture between openings: a copy younger than the window is not fetched again', async () => {
+  const { mapIsStale, MAP_FRESH_MS } = await import('../public/map-view.js');
+  const now = Date.now();
+  assert.equal(mapIsStale(0, now), true, 'no copy yet: the first opening fetches');
+  assert.equal(mapIsStale(now - 1000, now), false, 'a fresh copy is kept');
+  assert.equal(mapIsStale(now - MAP_FRESH_MS - 1, now), true, 'an old copy is refreshed');
+  const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
+  assert.match(app, /let mapPane = null, mapData = null, mapDataAt = 0;/, 'the map keeps its payload and its drawn pane');
+  assert.match(app, /if \(mapPane\) \{ body\.innerHTML = ''; body\.appendChild\(mapPane\); \}/, 'a reopened sheet shows the picture it has');
+  assert.match(app, /if \(!mapData \|\| mapIsStale\(mapDataAt\)\)/, 'the fetch only happens when the copy is stale');
+  assert.match(app, /if \(!harnessData \|\| mapIsStale\(harnessAt\)\)/, 'the harness page keeps its copy too');
+});
