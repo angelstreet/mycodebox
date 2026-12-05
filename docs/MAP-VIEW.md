@@ -101,6 +101,11 @@ Pure over the checkout, so a test asserts on it without a server running (`build
 The map **stores nothing**: it reads the tree and answers. The dashboard rule "show, don't store" holds —
 if the map died, nothing would be lost, because every fact still sits in a file the owner owns.
 
+**It is kept between openings.** The map is a picture of a tree that rarely moves, so the page keeps it: the
+sheet shows the copy it already has at once — the drawn picture is not drawn again — and a fresh one is
+fetched in the background once that copy is older than 60 s, the window the server keeps its own copy for.
+The Harness sheet does the same.
+
 ### `public/map-view.js` — the picture
 
 - **The matrix.** One row per area, one column per kind (Harness · Routines · Skills · Scripts · Core · Views ·

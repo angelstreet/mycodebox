@@ -16,6 +16,14 @@ export const KIND_LABEL = { harness: 'Harness', routine: 'Routines', skill: 'Ski
 export const HOW_LABEL = { runs: 'runs', ships: 'ships', imports: 'imports', covers: 'is covered by', documents: 'is documented by', 'works in': 'works in', governs: 'governs', uses: 'uses' };
 export const NOT_SIGNPOSTED = '(not in the signpost)';
 
+// The map is a picture of a tree that rarely moves, so the page keeps it between openings: the sheet shows
+// the copy it has at once, and a fresh one is fetched in the background once the copy is older than this
+// window (the server keeps its own copy for the same 60 s).
+export const MAP_FRESH_MS = 60_000;
+export function mapIsStale(at, now = Date.now(), freshMs = MAP_FRESH_MS) {
+  return !at || now - at >= freshMs;
+}
+
 // A stable colour per area, so the same concern keeps the same colour in every picture.
 export function areaColor(area) {
   const s = String(area || '');

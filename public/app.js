@@ -20,7 +20,7 @@ import { fitAction, fitSatisfied } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
-import { mountMap } from '/map-view.js';
+import { mountMap, mapIsStale } from '/map-view.js';
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
@@ -6525,35 +6525,61 @@ function alertsHtml() {
 
 // ----- Harness (⋮ menu): the harness documents, read-only: AGENTS.md, the STATUS table and the contract
 // (GET /api/harness; /api/rules is the same answer under the old name) -----
+// Kept between openings like the map: the three documents rarely change, so the sheet shows what it has
+// and refreshes in the background once the copy is older than the cache window.
+let harnessData = null, harnessAt = 0;
 function openHarness() {
   openSheet('Harness', ({ body, foot }) => {
     body.closest('.sheet').classList.add('uv-sheet');
-    body.innerHTML = '<div class="sheet-empty">loading…</div>';
-    getJson('/api/harness', 15000).then((j) => {
+    const draw = (j) => {
       const files = j.files || [];
       if (!files.length) { body.innerHTML = '<div class="sheet-empty">no harness files found on the server</div>'; return; }
-      const draw = (i) => {
+      const pick = (i) => {
         body.innerHTML = `<div class="mdbar">${files.map((f, k) => `<button class="sbtn${k === i ? ' on' : ''}" data-rf="${k}">${escapeHtml(f.name)}</button>`).join('')}</div><div class="mdbody">${renderMd(files[i].text)}</div>`;
         body.scrollTop = 0;
       };
-      body.onclick = (e) => { const b = e.target.closest('[data-rf]'); if (b) draw(+b.dataset.rf); };
-      draw(0);
-    }).catch(() => { body.innerHTML = '<div class="sheet-empty">harness unavailable</div>'; });
+      body.onclick = (e) => { const b = e.target.closest('[data-rf]'); if (b) pick(+b.dataset.rf); };
+      pick(0);
+    };
+    if (harnessData) draw(harnessData);
+    else body.innerHTML = '<div class="sheet-empty">loading…</div>';
+    if (!harnessData || mapIsStale(harnessAt)) {
+      getJson('/api/harness', 15000).then((j) => {
+        harnessData = j;
+        harnessAt = Date.now();
+        if (body.isConnected) draw(j);
+      }).catch(() => { if (!harnessData) body.innerHTML = '<div class="sheet-empty">harness unavailable</div>'; });
+    }
   });
 }
 $('#harnessBtn').onclick = openHarness;
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
+//
+// The map is a picture of a tree that rarely moves, so it is kept between openings: the sheet shows the
+// picture it already has, at once, and a fresh one is fetched in the background when the picture is older
+// than the server's own cache (60 s). The drawn map lives in one node, so reopening does not draw it again.
+let mapPane = null, mapData = null, mapDataAt = 0;
 function openMap() {
   openSheet('Map', ({ body }) => {
     body.closest('.sheet').classList.add('uv-sheet');
-    body.innerHTML = '<div class="sheet-empty">reading the tree…</div>';
-    getJson('/api/map', 30000).then((data) => {
-      const open = (path) => getJson(`/api/map/file?path=${encodeURIComponent(path)}`, 15000)
-        .then((f) => { body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`); body.scrollTop = body.scrollHeight; })
-        .catch(() => { body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>'); });
-      mountMap(body, data, { onOpen: open });
-    }).catch(() => { body.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+    const open = (path) => getJson(`/api/map/file?path=${encodeURIComponent(path)}`, 15000)
+      .then((f) => { body.insertAdjacentHTML('beforeend', `<div class="map-file"><div class="map-file-h">${escapeHtml(f.path)}</div><pre class="map-pre">${escapeHtml((f.text || '').slice(0, 40000))}</pre></div>`); body.scrollTop = body.scrollHeight; })
+      .catch(() => { body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>'); });
+    const paint = (data) => {
+      mapData = data;
+      mapDataAt = Date.now();
+      if (!mapPane) mapPane = document.createElement('div');
+      mountMap(mapPane, data, { onOpen: open });
+      body.innerHTML = '';
+      body.appendChild(mapPane);
+    };
+    if (mapPane) { body.innerHTML = ''; body.appendChild(mapPane); }   // the picture is already drawn
+    else body.innerHTML = '<div class="sheet-empty">reading the tree…</div>';
+    if (!mapData || mapIsStale(mapDataAt)) {
+      getJson('/api/map', 30000).then(paint)
+        .catch(() => { if (!mapData) body.innerHTML = '<div class="sheet-empty">map unavailable</div>'; });
+    }
   });
 }
 $('#mapBtn').onclick = openMap;
