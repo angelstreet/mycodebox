@@ -118,6 +118,43 @@ console.log('ECHO:' + a[a.indexOf('-z') + 1] + '|' + a[a.indexOf('-p') + 1] + '|
   assert.equal(p.sessionId, 'local-1');
 });
 
+test('turn command starts inside the bot\'s repo copy, so the repo rules load (TASK-280 Phase A, step 1)', () => {
+  const c = M.turnCommand({ id: 'vpt', toolsets: ['todo'], repo: '~/hermes/work/repos/virtualpytest' });
+  assert.match(c, /cd "\$HOME"\/'hermes\/work\/repos\/virtualpytest'/);
+  // a copy that is not on the host falls back to the work folder: the turn still answers
+  assert.match(c, /2>\/dev\/null \|\| cd "\$HOME"\/'hermes\/work'\/'vpt'/);
+  // no repo: the work folder, as before
+  const w = M.turnCommand({ id: 'vpt', toolsets: ['todo'] });
+  assert.match(w, /&& cd "\$HOME"\/'hermes\/work'\/'vpt' &&/);
+  assert.doesNotMatch(w, /\|\| cd/);
+  // a clone path outside the clones folder is refused before it reaches the shell
+  assert.throws(() => M.turnCommand({ id: 'vpt', repo: '~/hermes/work/../etc' }), /invalid repo clone/);
+  assert.throws(() => M.turnCommand({ id: 'vpt', repo: "/tmp'; rm -rf ~" }), /invalid repo clone/);
+  execFileSync('bash', ['-n', '-c', c]);
+});
+
+test('a turn really runs in the repo copy: the repo rules file is there', () => {
+  // a fake hermes in a home of its own: the clone lives under it, as on the Hermes host
+  const dir = tmp('bots-repo-');
+  const bin = path.join(dir, 'fake-hermes');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+console.log('CWD:' + process.cwd());
+console.log('RULES:' + (require('fs').existsSync('AGENTS.md') ? require('fs').readFileSync('AGENTS.md', 'utf8').trim() : 'none'));
+`, { mode: 0o755 });
+  const clone = path.join(dir, 'hermes/work/repos/mycodebox');
+  fs.mkdirSync(clone, { recursive: true });
+  fs.writeFileSync(path.join(clone, 'AGENTS.md'), 'House rules of the repo.\n');
+  const cmd = M.turnCommand({ id: 'ops', toolsets: ['todo'], repo: '~/hermes/work/repos/mycodebox' }, { home: path.join(dir, 'hermes/home'), bin, work: '~/hermes/work' });
+  const out = execFileSync('bash', ['-c', cmd], { input: 'who are you?', encoding: 'utf8', env: { ...process.env, HOME: dir } });
+  assert.match(out, new RegExp(`CWD:${clone}`));
+  assert.match(out, /RULES:House rules of the repo\./);
+  // no clone on the host: the turn still answers, from the work folder
+  const cmd2 = M.turnCommand({ id: 'ops', toolsets: ['todo'], repo: '~/hermes/work/repos/gone' }, { home: path.join(dir, 'hermes/home'), bin, work: '~/hermes/work' });
+  const out2 = execFileSync('bash', ['-c', cmd2], { input: 'hello', encoding: 'utf8', env: { ...process.env, HOME: dir } });
+  assert.match(out2, /CWD:/);
+  assert.match(out2, /RULES:none/);
+});
+
 test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
   const usage = JSON.stringify({ session_id: 'local-abc', completed: true, failed: false, model: 'MiniMax-M3', input_tokens: 10 });
   let p = M.parseTurn({ stdout: `KITE-9\n\n__MCB_RC=0\n${usage}`, sshCode: 0 });

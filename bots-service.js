@@ -361,7 +361,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), connectors = S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
-      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS }, hermes);
+      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS, repo: b.repo?.clone || null }, hermes);
       res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (timeoutS + 30) * 1000 }));
       if (!sessionId) res.launchToolsets = all;
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }

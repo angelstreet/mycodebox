@@ -2660,6 +2660,11 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   (default 300) bounds a turn.
 - **A turn:** `timeout <s> hermes -p mcb-<id> --provider minimax -m <model> -t <allowlist> --usage-file <tmp> [--resume
   <session_id>] -z "$(cat)"`, the text on stdin. The usage file gives the `session_id` the thread resumes next time.
+- **A turn runs in the bot's repo copy (2026-12-06, TASK-280 Phase A step 1):** a bot with a `repo` starts its turn in
+  that folder (`repo.clone`, under `~/hermes/work/repos/`), so the repo's own rules file (`AGENTS.md`) loads and the bot
+  works under the same rules as a session. A copy that is not on the host falls back to `~/hermes/work/<id>` (the turn
+  still answers). A bot without a repo keeps the work folder. The path is validated (`bots-model.js` `CLONE_RE`) before
+  it reaches the shell.
 - **State:** `<state>/bots/<id>/state.json` (running, unread, last error), `threads.json`, `messages.jsonl`. A restart
   during a turn marks it failed.
 - **Notify:** a reply or failure sends a push (`push.record` in quiet hours), url `/?bots=1&bot=<id>`.
