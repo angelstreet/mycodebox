@@ -19,7 +19,8 @@ test('the closing check carries the same seven-item checklist', () => {
   ];
   for (const [name, message, expected] of messages) assert.ok(message.includes(expected), `${name} carries the shared checklist`);
   assert.equal(CLOSING_ITEMS.length, 7);
-  for (const re of [/STATUS:/, /`Summary:` block/, /`Verification:` block/, /`Suggestions:` block/, /no suggestions/, /closing review:/, /`bugs:/, /restatement of the goal/]) assert.match(block, re);
+  for (const re of [/STATUS:/, /`Summary:` block/, /`Verification:` block/, /`Suggestions:` block/, /closing review:/, /`bugs:/, /restatement of the goal/]) assert.match(block, re);
+  assert.doesNotMatch(block, /no suggestions/);   // optional since 2026-12-06 (approved suggestion 3)
   assert.match(block, /ONE rewrite/);
   assert.doesNotMatch(block, /goal, closing and status checks/);   // the list is the closing check's alone since 2026-12-06
 });
@@ -46,10 +47,11 @@ test('the status, bugs and goal checks name only their own missing field', () =>
   assert.match(doneWithOpenMessage({ open: ['unverified: x'] }), /Status check: done is only for a task with nothing open/);
 });
 
-test('a checklist item the message already knows is satisfied is left out', () => {
-  assert.doesNotMatch(closingChecklist({ skip: ['bugs'] }), /`bugs: none \| fixed/);
+test('the checklist leaves out the optional bugs field and says it is optional otherwise', () => {
+  assert.doesNotMatch(closingChecklist({ skip: ['bugs'] }), /`bugs: fixed/);
   assert.match(closingChecklist({ skip: ['bugs'] }), /`Summary:` block/);
-  assert.doesNotMatch(closingReviewMessage(), /`bugs: none \| fixed/);
-  assert.match(closingReviewMessage({ bugsMissing: true }), /`bugs: none \| fixed <what> \| reported <id>`/);
+  assert.doesNotMatch(closingReviewMessage(), /`bugs: fixed/);
+  assert.doesNotMatch(closingReviewMessage({ bugsMissing: true }), /`bugs: fixed/);
+  assert.match(closingChecklist(), /`bugs: fixed <what> \| reported <id>` .*only when a bug was fixed or filed/);
   assert.equal(withChecklist('x', { skip: CLOSING_ITEMS.map((i) => i.key) }), 'x');
 });

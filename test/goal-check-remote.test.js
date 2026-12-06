@@ -52,8 +52,7 @@ test('Mac: the first prompt is the goal; a done stop is answered with the owner\
   // the reply comes back with stop_hook_active (Claude Code continues because of the hook): judged, never answered (loop guard)
   const r2 = await call('POST', '/stops', { machine: 'mac-test', project: 'demo', session_id: 'sid-goal-1aaaa', session_name: 'menu', text: 'Yes.\n' + CLEAN, stop_hook_active: true });
   assert.equal(r2.body.answerable, false);
-  assert.equal(records.length, 1, 'the rejected reply went to the manager');
-  assert.match(records[0].title, /SendMessage to the session name/);
+  assert.equal(records.length, 0, 'nothing is relayed to the manager: no reflection question exists any more');
 });
 
 test('Mac: the owner\'s example line is bounced by the fix-first rule', async () => {
@@ -99,7 +98,7 @@ test('Mac: a done line needs a Verification block per stored Done-when line (ans
   const ok = await post('Verification:\n1. pass — int-1a1cbfa071\n2. pass — run 1a2b3c4d5e6f\n' + DONE.replace('menu fixed', 'menu fixed again'));
   assert.equal(ok.status, 200);
   const b = await call('GET', `/stops/${ok.body.id}/answer?wait=1`);
-  assert.match(b.body.answer, /^Reflection \(your done is accepted/, 'verified: no verification refusal and no goal question, only the reflection');
+  assert.doesNotMatch(String(b.body.answer || ''), /^(?:Reflection|Goal check|Status check)/, 'verified: no verification refusal, no goal question and no reflection');
   assert.match(fs.readFileSync(path.join(stateDir, 'verification.jsonl'), 'utf8'), /"passed":2,"total":2/);
 });
 
@@ -125,16 +124,13 @@ const GOOD_REPLY = 'Goal: fix the Apple TV menu edge on appletv-orchtnet so goto
 const answerOf = async (r) => (await call('GET', `/stops/${r.body.id}/answer?wait=2`)).body;
 const poster = (id, name, extra = {}) => (text, more = {}) => call('POST', '/stops', { machine: 'mac-test', project: 'demo', session_id: id, session_name: name, text, takes_reflect: true, ...extra, ...more });
 
-test('Mac: question, accepted reply (loop-guarded) gets the reflection once; its reply gets nothing more', async () => {
+test('Mac: question, then the accepted reply (loop-guarded): nothing more is asked or relayed (approved suggestion 3, 2026-12-06)', async () => {
   const post = poster('sid-refl-4dddd', 'refl', { first_prompt: 'Fix the Apple TV menu edge on appletv-orchtnet so goto home passes three runs in a row.' });
   assert.match((await answerOf(await post(CLEAN))).answer, /^Goal check: Goal as given/);
+  const before = records.length;
   const r = await post(GOOD_REPLY, { stop_hook_active: true });
-  assert.equal(r.body.answerable, true);
-  assert.equal(r.body.reflect, true, 'the hook waits for this one although it is loop-guarded');
-  const a = await answerOf(r);
-  assert.match(a.answer, /^Reflection \(your done is accepted/);
-  assert.match(a.answer, /STATUS: needs-owner: improvement suggestions above, nothing built/);
-  assert.match(a.answer, /without claiming `no suggestions`\.$/, 'not cut by the answer limit');
+  assert.equal(r.body.reflect, undefined, 'no reflection to wait for');
+  assert.equal(r.body.answerable, false);
   await new Promise((res) => setTimeout(res, 100));
   const done = await post('no suggestions\n' + CLEAN, { stop_hook_active: true });
   assert.equal(done.body.reflect, undefined);
@@ -142,9 +138,10 @@ test('Mac: question, accepted reply (loop-guarded) gets the reflection once; its
   const later = await post(CLEAN.replace('menu edge fixed', 'menu edge fixed again'));
   const l = await answerOf(later);
   assert.doesNotMatch(String(l.answer || ''), /^(?:Reflection|Goal check)/);
+  assert.equal(records.length, before, 'nothing relayed to the manager');
 });
 
-test('Mac: an older hook (no takes_reflect) cannot be answered under the loop guard: the manager relays the question, once', async () => {
+test('Mac: an older hook (no takes_reflect) is not relayed anything either: no reflection question exists', async () => {
   const post = poster('sid-refl-5eeee', 'oldhook', { first_prompt: 'Fix the Apple TV menu edge on appletv-orchtnet so goto home passes three runs in a row.', takes_reflect: undefined });
   await answerOf(await post(CLEAN));
   const before = records.length;
@@ -152,16 +149,14 @@ test('Mac: an older hook (no takes_reflect) cannot be answered under the loop gu
   assert.equal(r.body.reflect, undefined);
   assert.equal(r.body.answerable, false);
   await post(GOOD_REPLY + ' ', { stop_hook_active: true });
-  const mine = records.slice(before).filter((e) => e.key.startsWith('reflection-relay:'));
-  assert.equal(mine.length, 1);
-  assert.match(mine[0].body, /^Reflection \(/);
+  assert.equal(records.slice(before).filter((e) => e.key.startsWith('reflection-relay:')).length, 0);
 });
 
-test('Mac: every Verification row passes -> the reflection at once, no goal question', async () => {
+test('Mac: every Verification row passes -> accepted at once: no goal question, no reflection', async () => {
   const post = poster('sid-refl-6ffff', 'rows', { first_prompt: PROMPT2 });
   const r = await post(ROWS + CLEAN);
-  assert.equal(r.body.reflect, true);
-  assert.match((await answerOf(r)).answer, /^Reflection \(/);
+  assert.equal(r.body.reflect, undefined);
+  assert.doesNotMatch(String((await answerOf(r)).answer || ''), /^(?:Reflection|Goal check)/);
 });
 
 test('Mac: failed, blocked, waiting, partial, a bounced done and an accepted-final result get no reflection', async () => {

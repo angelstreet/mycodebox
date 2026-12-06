@@ -122,21 +122,22 @@ test('cbsession: the handover Goal / Done when / Time box lines reach the prompt
   for (const n of ['bug-cbg-fix', 'cbg-feat']) { const p = promptOf(n); assert.match(p, /\n2\. deployed, live sha\n/); assert.match(p, /\*\*Goal first, verification last/); }
   const r = run('-x', '-n', 'cbg-h3', '-d', work, '-H', h, '-T', '3 h'); assert.match(promptOf('cbg-h3'), /\nTime box: 3 h\n/);
 });
-test('cbsession: the brief asks for the reflection answer in the closing block, so the harness opens no reflection round (owner 2026-12-05)', () => {
+test('cbsession: the brief makes suggestions optional, so the harness opens no reflection round (owner 2026-12-05; approved suggestion 3, 2026-12-06)', () => {
   const h = path.join(home, 'h4.md'); fs.writeFileSync(h, 'Goal: ship it.\nDone when:\n1. merged, integration id\n');
   const rules2 = path.join(home, 'rules2'); fs.mkdirSync(rules2);
   fs.writeFileSync(path.join(rules2, 'AGENTS.md'), '**The seven STATUS words**\n**Goal first, verification last**\nfound-bug --why-not-fixed\n## Closing Review\n');
-  // the handover brief names the closing block, with or without a rules sheet in the repo
+  // the handover brief names the optional suggestions, with or without a rules sheet in the repo
   for (const [name, dir] of [['cbp-ref-h', work], ['cbp-ref-hr', rules2]]) {
     const r = run('-x', '-N', '-n', name, '-d', dir, '-H', h);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(promptOf(name), /Above the STATUS line: the `Suggestions:` block or the single line `no suggestions`/, `${name} carries the closing block`);
+    assert.match(promptOf(name), /Above it: `Suggestions:` only if you recommend some/, `${name} carries the closing block`);
   }
-  // a repo without a rules sheet gets the whole reflection rule in the prompt itself
+  // a repo without a rules sheet gets the whole rule in the prompt itself
   for (const [name, args] of [['cbp-ref-f', ['-f', h]], ['cbp-ref-t', ['-t', 'Fix the lease thing']]]) {
     const r = run('-x', '-n', name, '-d', work, ...args);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(promptOf(name), /\*\*The answer is in the closing turn\*\*/, `${name} carries the reflection rule`);
+    assert.match(promptOf(name), /\*\*Reflection after an accepted done\*\* \(owner 2026-11-26, 12-05; optional 2026-12-06/, `${name} carries the optional-suggestions rule`);
+    assert.match(promptOf(name), /the harness asks no question after the done/, `${name} says nothing is asked`);
   }
 });
 test('cbsession: -f and -t briefs retain one Goal, including wrapped text and an explicit -g override', () => {

@@ -5,10 +5,9 @@ import { rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDoneCheck, unacceptedBody, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createGoalGate } from '../goal-check.js';
-import { createSuggestions } from '../suggestions.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
-const REVIEW = 'closing review: docs none needed · leftovers none · unverified none';
+const REVIEW = 'closing review: leftovers none · unverified none';
 const quiet = { error() {} };
 function harness(t, extra, fixture) {
   const dir = makeTmp('done-check-hold-');
@@ -24,7 +23,6 @@ function harness(t, extra, fixture) {
 // One case per reminder: [what its text must say, the done-check options that trigger it]. The text match matters: a
 // fixture that sets off another reminder first (the old "leftovers" one sent the closing-review reminder) must fail.
 const OK = `${REVIEW} · bugs: none`;
-const PROVEN = `Verification:\n1. pass — int-0000000000000001\n\nSTATUS: done — x · goal: achieved · evidence: int-0000000000000001 · ${OK}`;
 const done = (text, extra = {}) => ({ listDone: async () => [{ name: 'a', cwd: '/nowhere', text }], ...extra });
 const stopped = (text) => ({ listDone: async () => [], listBlocked: async () => [{ name: 'a', text }], blockedMode: () => 'live' });
 const dirtyGit = async (cwd, args) => {
@@ -42,7 +40,6 @@ const REMINDERS = {
   'git disagrees': [/git disagrees/, () => done('STATUS: done — x', { git: dirtyGit })],
   'ship offer': [/integrate request/, () => done('Nothing is committed. Want me to commit and push this?', { git: dirtyGit })],
   'closing review': [/has no closing review/, () => done('STATUS: done — fixed')],
-  'bugs field': [/has no bugs field/, () => done(`STATUS: done — fixed · ${REVIEW}`)],
   leftovers: [/not an end state/, () => done('STATUS: not fully confirmed: live replay of the second page')],
   'done but not achieved': [/goal was not achieved/, () => done(`STATUS: done — goal not met, no v3 was built · ${OK}`)],
   'proof without evidence': [/names no evidence/, () => done(`STATUS: done — playback proven green on the device · ${OK}`)],
@@ -57,33 +54,17 @@ const REMINDERS = {
   'tester done without a verdict': [/verdict/i, () => done(`STATUS: done — x · ${OK}`, { testerDoneOf: () => ({ ok: false, problem: 'no verdict recorded' }) })],
   'time box': [/time box/i, () => ({ listDone: async () => [], listSessions: async () => [{ name: 'a', text: 'STATUS: running: job' }], timeBoxMode: () => 'live',
     summaryMode: () => 'off', goalEntryOf: () => ({ at: '2026-01-10T09:00:00Z', timeBoxMs: 3600e3, parts: [] }) })],
-  'done with open items': [/nothing open/, () => done('STATUS: done — x · closing review: docs none needed · leftovers none · unverified the phone run · bugs: none')],
+  'done with open items': [/nothing open/, () => done(`STATUS: done — x · closing review: leftovers none · unverified the phone run · bugs: none`)],
   'release note and bug record': [/missing evidence/, () => done(`STATUS: done — x · ${OK}`, { integrationsOf: async () => merged })],
   'live claim before the deploy landed': [/deployed \/ live/, () => done(`It is deployed and live now.\n\nSTATUS: done — x · ${OK}`,
     { pendingLiveOf: async () => [{ id: 'int-9', deployId: 'd-1', truth: { pending: true, hosts: [{ host: 'h1', lease: 'l', holder: 'b' }] } }] })],
-  'proof by risk': [/no browser proof/, () => done('STATUS: done — added the save button · closing review: docs RELEASE-NOTES.md · leftovers none · unverified none · bugs: none — a feature, nothing was broken',
+  'proof by risk': [/no browser proof/, () => done('STATUS: done — added the save button · closing review: leftovers none · unverified none · bugs: none — a feature, nothing was broken',
     { integrationsOf: async () => mergedUi, proofMode: () => 'live' })],   // off by default since 2026-12-05: the fixture turns it on
   summary: [/Summary:/, ({ dir }) => {
     writeFileSync(join(dir, 'done-check.json'), JSON.stringify({ told: {}, summarySince: '2026-01-01T00:00:00Z' }));
     return { listSessions: async () => [{ name: 'a', text: 'answer\n\nSTATUS: done — y' }], summaryMode: () => 'live' };
   }],
   'goal check': [/Goal as given/, ({ dir, now }) => done(`STATUS: done — x · ${OK}`, { goalGate: gateIn(dir, now) })],
-  reflection: [/Reflection/, ({ dir, now }) => ({ listDone: async () => [{ name: 'a', cwd: '/nowhere', verified: true, text: PROVEN }],
-    goalEntryOf: () => ({ parts: ['the thing works'] }), goalGate: gateIn(dir, now) })],
-  'reflection reply missing': [/no reflection reply was recorded/, async ({ dir, now }) => {
-    const goalGate = gateIn(dir, now);
-    const asked = await goalGate.evaluate({ name: 'a', text: PROVEN, verified: true });
-    assert.equal(asked?.kind, 'reflect');
-    await goalGate.sent('a', asked);
-    return done(PROVEN.replace('done — x', 'done — still fine'), { goalGate, goalEntryOf: () => ({ parts: ['the thing works'] }) });
-  }],
-  'open suggestions': [/you cannot be done/, ({ dir, now }) => {
-    const suggestions = createSuggestions({ stateDir: dir, now, log: quiet });
-    suggestions.observe('a', 'Suggestions:\nWorth doing:\n1. Add a retry to the upload because it fails sometimes.\nRecommendation: 1. Should I do them?\n\nSTATUS: needs-owner: improvement suggestions above, nothing built — should I do 1?\n');
-    const goalGate = gateIn(dir, now, { suggestions });
-    assert.equal(goalGate.openCount('a'), 1);
-    return done(`STATUS: done — x · ${OK}`, { goalGate });
-  }],
 };
 
 // liveNames: without the session in it the goal gate drops its state at the end of each tick
@@ -144,8 +125,8 @@ test('log: a time box reminder held by the cached draft flag is logged as a hold
 });
 
 test('log: a send held for a recent message is logged as a hold (suggestion 2)', async (t) => {
-  const r = await logged(t, REMINDERS['bugs field'][1], { lastMessageAt: () => Date.parse('2026-01-10T12:00:00Z') });
-  assert.deepEqual([r.sent, r.error, r.log], [[], [], ['[done-check] bugs held a another message just reached the session']]);
+  const r = await logged(t, REMINDERS['closing review'][1], { lastMessageAt: () => Date.parse('2026-01-10T12:00:00Z') });
+  assert.deepEqual([r.sent, r.error, r.log], [[], [], ['[done-check] closing review held a another message just reached the session']]);
 });
 
 test('hold: the goal check is not evaluated during the hold, so a once-only message is not used up unsent', async (t) => {
@@ -160,19 +141,6 @@ test('hold: the goal check is not evaluated during the hold, so a once-only mess
   await h.w.tick();
   assert.deepEqual(h.sent, [['a', 'answer the reflection']]);
   assert.deepEqual(delivered, ['a']);
-});
-
-test('hold: the open-suggestions message waits too and is not marked sent', async (t) => {
-  const delivered = [];
-  const goalGate = { openSuggestions: async () => (delivered.length ? null : { kind: 'suggestions-open', message: 'open suggestions' }), openCount: () => 1,
-    evaluate: async () => null, sent: async (n) => { delivered.push(n); }, forget: async () => {} };
-  const h = harness(t, { goalGate, listDone: async () => [{ name: 'a', cwd: '/nowhere', text: 'STATUS: done — x' }] });
-  h.clock.heard = h.clock.at;
-  await h.w.tick();
-  assert.deepEqual([h.sent.length, delivered.length], [0, 0]);
-  h.clock.at += MESSAGE_HOLD_MS;
-  await h.w.tick();
-  assert.deepEqual([h.sent, delivered], [[['a', 'open suggestions']], ['a']]);
 });
 
 test('hold: a held message brings its own tick when the hold ends, not at the next 5-minute one', async (t) => {
