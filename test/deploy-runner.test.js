@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp as mkTmp } from './helpers-tmp.js';
 import { deploysIndependent, DEFAULT_SERVER_BOXES } from '../lease-service.js';
+import { newerDeployedRef, ledgerDeploys, deployRepoDir } from '../catchup-supersede.js';
 import { deployKeys, keysOverlap, CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan } from '../deploy-runner.js';
 
 // In-memory registry that mimics `vpt-lease deploy ...` (start = atomic check against leases + one running per env).
@@ -1173,4 +1174,32 @@ test('server boxes: the list comes from config per env (function or object); ano
   await runner.tick(); await sleep(40);
   assert.deepEqual(started, ['h']);
   g.release();
+});
+
+test('bug-680c10a6: a catch-up at an older ref than a deployed one is retargeted, never run', () => {
+  const order = ['r1', 'r2', 'r3'];   // r3 contains r2 contains r1
+  const contains = (n, o) => order.indexOf(n) >= order.indexOf(o);
+  const d = { id: 'c', env: 'e', ref: 'r1', state: 'queued', hosts: ['vpt-mf1'], purpose: 'catch-up for x: skipped vpt-mf1' };
+  assert.equal(newerDeployedRef(d, [d], contains), null);
+  assert.equal(newerDeployedRef(d, [d, { id: 'q', env: 'e', ref: 'r3', state: 'queued' }], contains), null, 'a queued (unstarted) ref does not count');
+  assert.equal(newerDeployedRef(d, [d, { id: 'o', env: 'other', ref: 'r3', state: 'done' }], contains), null, 'another env does not count');
+  assert.equal(newerDeployedRef(d, [d, { id: 'old', env: 'e', ref: 'r0', state: 'done' }], () => false), null, 'an older or diverged ref does not count');
+  const got = newerDeployedRef(d, [d, { id: 'a', env: 'e', ref: 'r2', state: 'done' }, { id: 'b', env: 'e', ref: 'r3', state: 'failed' }], contains);
+  assert.equal(got.id, 'b', 'the newest started ref wins, even from a deploy that failed elsewhere');
+});
+
+test('bug-680c10a6: the ledger of the catch-up hosts gives the deployed refs (last done and last attempt)', () => {
+  const d = { id: 'c', env: 'e', ref: 'r1', hosts: ['vpt-mf1'] };
+  const ledger = { e: { 'vpt-mf1': { ref: 'r1', status: 'done', deployId: 'old', lastAttempt: { ref: 'r3', status: 'failed', deployId: 'd8' } }, other: { ref: 'r9', status: 'done' } } };
+  const got = ledgerDeploys(d, ledger);
+  assert.deepEqual(got.map((x) => [x.id, x.ref, x.state]), [['old', 'r1', 'done'], ['d8', 'r3', 'failed']]);
+  const contains = (n, o) => ['r1', 'r2', 'r3'].indexOf(n) >= ['r1', 'r2', 'r3'].indexOf(o);
+  assert.equal(newerDeployedRef(d, got, contains).id, 'd8');
+  assert.deepEqual(ledgerDeploys(d, {}), []);
+});
+
+test('bug-680c10a6: the containment repo falls back to ~/virtualpytest when DEPLOY_REPO_DIR is unset', () => {
+  assert.equal(deployRepoDir({ DEPLOY_REPO_DIR: '/x' }), '/x');
+  assert.equal(deployRepoDir({ HOME: '/nonexistent-home' }), '');
+  assert.equal(deployRepoDir({}), '');
 });
