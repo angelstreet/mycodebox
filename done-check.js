@@ -13,7 +13,7 @@ import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
-import { answerOnlyTurnOf } from './goal-check.js';
+import { bareTurnOf, answersOnlyOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
@@ -195,7 +195,7 @@ export function evidenceGapMessage(g) {
   const parts = [];
   if (g.releaseNote.length) parts.push(`(1) Release note: you merged code (${g.releaseNote.join(', ')}) and no integration of yours touches the release note (docs/release_note/README.md), and your closing review names none. Add the entry now on your branch and \`integrate request\` it, or write \`docs ... release note none needed: <reason>\`.`);
   if (g.bug) parts.push(`(2) Bug record: your work fixed something (integration ${g.bug.ids.join(', ')}) but the bugs field does not say what. A bug inside your own task is never filed: write \`bugs: fixed — <what was broken>\`. A filed bug you fixed: resolve it with \`found-bug --resolve <id> --commit <integration id>\` and write \`bugs: fixed <id>\`. \`bugs: none\` is only accepted with a reason after it (for example \`bugs: none — a feature, nothing was broken\`).`);
-  return withChecklist(`Done check: your STATUS: done line is missing evidence for a change you shipped. ${parts.join(' ')} Then rewrite the done line (keep the closing review and bugs fields) and end with a STATUS line.`);
+  return (`Done check: your STATUS: done line is missing evidence for a change you shipped. ${parts.join(' ')} Then rewrite the done line (keep the closing review and bugs fields) and end with a STATUS line.`);
 }
 
 // Owner rule 2026-11-03: a session ends only when everything is finished. `STATUS: done` with leftovers, `STATUS: not fully confirmed`
@@ -304,8 +304,8 @@ export const summaryModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 export function summaryMessage() {
   return withChecklist('Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160 characters). '
     + 'The owner reads only the summary and the STATUS on the phone, and the play button reads only the summary. '
-    + 'Add `Summary:` with 1 to 10 short plain-language lines (what happened, what it means, what the owner must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged. '
-    + 'If the owner must decide something, use the lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:`.');
+    + 'Add `Summary:` with 1 to 10 short plain-language lines, bullet points are fine (what happened, what it means, what the owner must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged. '
+    + 'For an owner decision, the optional labelled lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:` give the owner answer buttons.');
 }
 
 // Pure. Owner 2026-12-06 (no ping-pong after the lane): a bare done line from a session whose request the lane merged answers that
@@ -331,6 +331,7 @@ export function createDoneCheck({
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
+  promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
@@ -357,9 +358,17 @@ export function createDoneCheck({
   }
   // (C, A, R) An answer-only turn (the goal asks for an answer and the reply cites no commit) owes no closing review,
   // no bugs field and no Summary (suggestion 1, session harness-ping, 2026-12-06): the answer is the result.
+  // Judged by the turn's own prompt when the conversation file gives it (owner 2026-12-06); a short reply to a lane / judge notice too.
   async function answerOnlyOf(s) {
     let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
-    return answerOnlyTurnOf(s.text, entry);
+    let prompt = ''; try { prompt = await promptTextOf(s.name); } catch { prompt = ''; }
+    return bareTurnOf(s.text, entry, prompt || null);
+  }
+  // (N) The same, plus one cbsession gave the synthetic answer-shaped Done-when row: it may attach a note after `none`
+  // in its closing review (suggestion 3, session harness-ping, 2026-12-06).
+  async function answersOnlyFor(s) {
+    let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
+    return answersOnlyOf(s.text, entry);
   }
 
   // Commits of a ref not on base (equivalent patches count as merged, stamps ignored). Content that reached main through
@@ -772,10 +781,11 @@ export function createDoneCheck({
       for (const n of Object.keys(st.toldOpen)) if (!live.has(n)) delete st.toldOpen[n];
       const openDone = new Set();
       for (const s of sessions) {
-        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name) });
+        const ao = await answersOnlyFor(s);   // a reply that only answers a question may attach a note after `none` (suggestion 3, 2026-12-06)
+        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name), answerOnly: ao });
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (!od) {   // open only on its face: its bugs are claimed elsewhere. Remembered, so a claim that later expires never wakes this accepted line.
-          if (doneWithOpenOf(s.text)) st.toldOpen[s.name] = { sig, handedOff: true };
+          if (doneWithOpenOf(s.text, { answerOnly: ao })) st.toldOpen[s.name] = { sig, handedOff: true };
           continue;
         }
         if (st.toldOpen[s.name]?.sig === sig && st.toldOpen[s.name].handedOff) continue;

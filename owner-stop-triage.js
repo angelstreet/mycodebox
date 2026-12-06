@@ -184,7 +184,7 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     outcome(name, st, 'sent-back');
     st.rewriteTimer = setTimeout(() => release(name, st, 'no rewritten answer in time'), rewriteMs);
     st.rewriteTimer.unref?.();
-    Promise.resolve().then(() => rewrite(name, rewriteMessage(plain.gaps)))
+    Promise.resolve().then(() => rewrite(name, rewriteMessage(plain.gaps, plain.ask)))
       .catch((e) => release(name, st, `could not send it back: ${String(e?.message || e).slice(0, 160)}`));
     return true;
   }

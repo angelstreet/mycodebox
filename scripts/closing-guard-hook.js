@@ -11,26 +11,27 @@
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
 // Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { lastStatus, isBareStatus } from '../public/status-line.js';
 import { summaryOf, summaryWhy } from '../public/reader-summary.js';
-import { answerOnlyTurnOf } from '../goal-check.js';
+import { bareTurnOf } from '../goal-check.js';
+import { lastPromptOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
 export const STATUS_REASON = 'Closing check: end the turn with one STATUS line (the STATUS table in AGENTS.md). '
   + 'Resend only your closing text plus that line; do not redo any work.';
-export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short plain lines '
-  + '(under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
+export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short lines '
+  + '(bullet points are fine; under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
   + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 
 // Owner 2026-12-06: `STATUS: waiting: integration <id>` is the last turn of the task. A clean merge wakes nobody (integration-notify.js
 // closedWaitOn), so the closing block is owed here, before the lane runs, not in a ping-pong after it.
 export const WAIT_INTEGRATION_REASON = 'Closing check: `STATUS: waiting: integration <id>` is your last turn: a clean merge does not wake you again. '
-  + 'Give the full closing block now: `Summary:` (1 to 10 short plain lines), then `Verification:` with one row per Done-when line '
+  + 'Give the full closing block now: `Summary:` (1 to 10 short lines, bullet points are fine), then `Verification:` with one row per Done-when line '
   + '(pass/fail and its evidence), then the same STATUS line. Resend only that closing block; do not redo any work.';
 export const isIntegrationWait = (st) => st?.kind === 'waiting' && /\bintegration\s+int-[\w-]+/i.test(st.text || '');
 
@@ -43,11 +44,12 @@ export function storedEntryOf(session, read = (f) => readFileSync(f, 'utf8')) {
 }
 
 // Pure. -> the block reason, or null to let the turn end.
-export function closingGap(text, entry = null) {
+export function closingGap(text, entry = null, prompt = null) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
-  if (answerOnlyTurnOf(text, entry)) return null;   // an answer-only turn ends bare: the answer and its STATUS line (suggestion 1, 2026-12-06)
+  // an answer-only turn (judged by this turn's own prompt) or a short reply to a lane / judge notice ends bare (owner 2026-12-06)
+  if (bareTurnOf(text, entry, prompt)) return null;
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
     if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
@@ -64,7 +66,7 @@ export function closingGap(text, entry = null) {
 export function tooLongReason(sm) {
   const what = summaryWhy(sm);
   return `Closing check: your \`Summary:\` block is there but too long: ${what}. Shorten only those lines, keep every label and `
-    + 'line on its own row (a line right under a bullet joins that bullet: leave a blank line or drop the bullets). '
+    + 'line on its own row (a line indented under another is joined to it). Bullet points are fine. '
     + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 }
 
@@ -91,6 +93,19 @@ export function lastAssistantText(e) {
   return '';
 }
 
+// The message that started this turn, from the newest 1 MiB of the transcript. Unreadable: null, the stored goal decides.
+export function lastPromptOfHook(e, bytes = 1024 * 1024) {
+  let fd = null;
+  try {
+    fd = openSync(e.transcript_path, 'r');
+    const size = fstatSync(fd).size, len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);   // the first line is cut
+    return lastPromptOf(s) || null;
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+}
+
 function tmuxSession() {
   if (!process.env.TMUX) return null;
   const pane = process.env.TMUX_PANE;
@@ -105,7 +120,7 @@ if (isEntry(import.meta.url, process.argv[1])) {
     const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = tmuxSession();
     if (applies(e, session)) {
-      const reason = closingGap(lastAssistantText(e), storedEntryOf(session));
+      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), lastPromptOfHook(e));
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }

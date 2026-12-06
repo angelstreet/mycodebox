@@ -273,7 +273,7 @@ test('the numbered rows of a Verification block are results, not the Done-when l
 });
 
 // 2026-12-06, session modelB: "read the handover and explain if you understood the goal" cost four closing texts for one file read.
-import { notReachedOf, answerOnlyGoal, answerOnlyTurnOf } from '../goal-check.js';
+import { notReachedOf, answerOnlyGoal, answerOnlyTurnOf, answersOnlyOf } from '../goal-check.js';
 test('verdict rows outrank a not-reached phrase in the prose: a reply that quotes its subject is accepted', () => {
   const reply = ['Goal: read the Pi 4 handover and confirm in short that I understood the goal of that work.',
     '• Part 1 — the handover was read end to end: pass, Read returned all 41 lines: ~/handovers/next-handover.md:1-41.',
@@ -306,6 +306,16 @@ test('answerOnlyTurnOf: an answer-only goal with no work evidence ends bare; a c
   assert.equal(answerOnlyTurnOf('text', { goal: 'fix the lease catch-up', parts: [] }), false, 'a work verb is work');
   assert.equal(answerOnlyTurnOf('text', null), false, 'no recorded goal: the old path');
 });
+test('answersOnlyOf: the synthetic answer-shaped Done-when line still counts as an answer (suggestion 3, 2026-12-06)', () => {
+  const goal = 'read ~/handovers/next.md and explain in short if you understood the goal';
+  const auto = 'The question is answered in the reply itself (this row passes on the answer: nothing to merge, run or measure, and no file or device changed).';
+  assert.equal(answersOnlyOf('The goal: the Pi player.\n\nSTATUS: done — explained', { goal, parts: [] }), true);
+  assert.equal(answersOnlyOf('STATUS: done — explained', { goal, parts: [auto] }), true);
+  assert.equal(answersOnlyOf('STATUS: done — explained', { goal, parts: ['a real done-when line'] }), false);
+  assert.equal(answersOnlyOf('STATUS: done — explained', { goal: 'fix the lease catch-up', parts: [] }), false);
+  assert.equal(answersOnlyOf('Merged it as int-1a24af1e1a55e8ce8.', { goal, parts: [] }), false, 'an integration id reports work');
+  assert.equal(answersOnlyOf('Fixed, commit 3fa1004ab.', { goal, parts: [auto] }), false, 'a commit reports work');
+});
 test('gate: an answer-only goal with no file changed is never questioned; with a changed file or on a Mac it is', async () => {
   const dir = tmp('goal-answer-');
   let touched = [];
@@ -319,4 +329,15 @@ test('gate: an answer-only goal with no file changed is never questioned; with a
   touched = [];
   assert.equal((await g.evaluate({ name: 'q2', text: 'Found it and fixed it, int-1a24aac2340794b44.\nSTATUS: done — fixed', cwd: '/w/q', doneAt: 1 })).kind, 'ask', 'a merged fix: asked');
   assert.equal((await g.evaluate({ name: 'mac:q', text, remote: true, doneAt: 1 })).kind, 'ask', 'no checkout to look at: asked');
+});
+
+test('answerOnlyPrompt: the owner message of one turn; a question even with "make" inside, an order never (owner 2026-12-06)', async () => {
+  const { answerOnlyPrompt, harnessNoticeOf } = await import('../goal-check.js');
+  for (const p of ['where in our harness do we enforce it and how to make it better', 'is the board up?', 'how do we deploy the host', 'what are the things we can know without retraining?'])
+    assert.equal(answerOnlyPrompt(p), true, p);
+  for (const p of ['', 'all four', 'yes', 'fix the lease', 'why is the wall red? fix it', 'explain the lane and update the doc', 'what do you think, then deploy it',
+    'when i switch account i see this error', 'is it ok?\nDone when: the page loads', '[ghosty over-cap judge (guidance)] what is left?'])
+    assert.equal(answerOnlyPrompt(p), false, p);
+  assert.equal(harnessNoticeOf('Integration int-1a24b122c29c69c0a: merged x'), true);
+  assert.equal(harnessNoticeOf('integration is slow, why?'), false);
 });

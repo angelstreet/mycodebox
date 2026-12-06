@@ -24,7 +24,6 @@ import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf, roundLineOf, declaredAnswer } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
-import { withChecklist } from './closing-checklist.js';
 
 export const BOUNCES_PER_DAY = 2;
 const DONE_KINDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
@@ -268,9 +267,51 @@ export function answerOnlyGoal(goal) {
 // reply cites no commit or integration id. Such a turn owes no Summary, no Verification and no closing review (suggestion 1,
 // session harness-ping, 2026-12-06): the answer is the result, and writing it twice costs a turn. Read by done-check.js (C, R)
 // and by the Stop hook (scripts/closing-guard-hook.js), so the three never disagree on which turns may end bare.
-export function answerOnlyTurnOf(text, entry = null) {
+// prompt (owner 2026-12-06, "for each question i ask i get polluted by summarize"): the owner's message that started THIS turn. When it is
+// known it decides, not the session's stored goal: a question asked inside a work session (a goal with Done-when parts) is still a question.
+export function answerOnlyTurnOf(text, entry = null, prompt = null) {
+  if (evidenceOf(text).some((k) => k === 'commit' || k === 'run id')) return false;   // a reply that reports work keeps the full block
+  if (typeof prompt === 'string' && prompt.trim()) return answerOnlyPrompt(prompt);
   if (entry?.parts?.length) return false;
+  return answerOnlyGoal(entry?.goal || '');
+}
+// Pure. The owner's message of one turn asks for an answer: a question (a question word at the start, a closing "?", or a clause like
+// "where in the harness do we", "how to make it better") with no order to do work: a work verb at the start, after a sentence break or
+// after "and" ("why is it red? fix it", "explain it and update the doc") makes it work. A Done-when block is work. A notice the harness
+// typed (harnessNoticeOf) is not the owner's message: never answer-only here (closingGap gives it its own short form).
+const IMPERATIVE = new RegExp(`(?:^|[.?!;:]\\s*|,\\s*(?:then\\s+|and\\s+)?|\\band\\s+|\\bthen\\s+)(?:please\\s+|now\\s+|just\\s+)?${WORK_VERB.source}`, 'i');
+const QUESTION_CLAUSE = /\b(?:where|how|why|what|which|who|when)\b(?:\s+\S+){0,5}?\s+(?:is|are|was|were|do|does|did|can|could|should|would|will|to)\b/i;
+export function answerOnlyPrompt(prompt) {
+  const t = stripAttachments(prompt).replace(/\s+/g, ' ').trim();
+  if (!t || harnessNoticeOf(t) || /\bdone when\b/i.test(t) || IMPERATIVE.test(t)) return false;
+  return ASKS.test(t) || QUESTION_CLAUSE.test(t);
+}
+// Pure. A short reply to a harness notice (a lane result, a judge's guidance) ends bare (owner 2026-12-06): the closing block was given on
+// the turn before, so a `done` line and at most 3 lines of prose answer it. A reply to a judge that cites a commit or a run id reports
+// new work and keeps the full block; a lane result's own sha does not count. Only `done`: a failed deploy or a return keeps the block.
+export const NOTICE_PROSE_LINES = 3;
+export function noticeShortReplyOf(text, prompt) {
+  if (!harnessNoticeOf(prompt)) return false;
+  const rows = String(text || '').split('\n'), at = rows.findLastIndex((l) => /^\W*STATUS:/i.test(l.trim()));
+  if (at < 0 || !/^\W*STATUS:\s*done\b/i.test(rows[at].trim())) return false;
+  if (rows.slice(0, at).filter((l) => l.trim()).length > NOTICE_PROSE_LINES) return false;
+  return !/^\s*\[ghosty\b/i.test(prompt) || !evidenceOf(rows.slice(0, at).join('\n')).some((k) => k === 'commit' || k === 'run id');
+}
+// Pure. The turn may end bare (no Summary, no Verification, no closing-review fields): an answer-only turn or a short reply to a notice.
+// The one test the Stop hook and the done check share.
+export const bareTurnOf = (text, entry = null, prompt = null) => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt);
+// Pure. A message the harness typed into the pane, not the owner's: a lane result ("Integration int-…: merged …") or a ghosty judge /
+// rules notice ("[ghosty over-cap judge (guidance)] …").
+export const harnessNoticeOf = (prompt) => /^\s*(?:\[ghosty\b|Integration\s+int-[\w-]+\s*:)/i.test(String(prompt || ''));
+// The synthetic Done-when line cbsession writes for a question or a read-and-explain prompt (scripts/cbsession): it is the
+// answer itself, not a part of work to prove.
+const ANSWER_AUTO_PART = /^The question is answered in the reply itself\b/i;
+// Pure. A reply that only answers, including one cbsession gave that synthetic Done-when row (answerOnlyTurnOf refuses any part,
+// so it is false there). Used to accept an explanatory note after `none` in the closing review (suggestion 3, session
+// harness-ping, 2026-12-06). Never used to let a work turn end bare.
+export function answersOnlyOf(text, entry = null) {
   if (!answerOnlyGoal(entry?.goal || '')) return false;
+  if ((entry?.parts || []).some((p) => !ANSWER_AUTO_PART.test(String(p).trim()))) return false;
   return !evidenceOf(text).some((k) => k === 'commit' || k === 'run id');
 }
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
@@ -305,24 +346,24 @@ export function reflectionEligible(text, { goal = '', parts = [], elsewhere = nu
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return false;
   if (tester && !tester.ok) return false;
-  if ((!tester && doneButFailedOf(text, goal)) || doneWithOpenOf(text, { elsewhere }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
+  if ((!tester && doneButFailedOf(text, goal)) || doneWithOpenOf(text, { elsewhere, answerOnly: answersOnlyOf(text, { goal, parts }) }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
   const v = tester ? null : verificationOf(text, parts);
   return !v || v.ok;
 }
 
 // ---- messages ----
 export function goalQuestion(goal, parts = []) {
-  return withChecklist(`Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
+  return (`Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
     + 'Quote the evidence for each part (file:line, test run, integration id, commit, report link, screenshot, KPI number). If not, continue the work now. '
     + 'Reply by restating the goal, one line per part with its evidence, then your STATUS line (done only when every part is reached; else failed / blocked / waiting).');
 }
 export function replyBounceMessage(goal, r) {
-  return withChecklist(`Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
+  return (`Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
     + 'Continue the work until each part is reached, then restate the goal with the evidence for each part. If it cannot be reached, end with `STATUS: failed — goal not achieved: <why> · tried: <list>`.');
 }
 export function fixFirstMessage(items) {
   const list = items.slice(0, 6).map((b) => `${b.id} (why-not-fixed: ${b.why}${b.reason ? ` — "${b.reason}"` : ''}${b.title ? `; ${b.title}` : ''})`).join('; ');
-  return withChecklist(`Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
+  return (`Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
     + 'is fixed now when it is small and you have the repro; run `found-bug --claim <id>`, fix it in your worktree, ship it with `integrate request`, then `found-bug --resolve <id> --commit <sha|integration id>`. '
     + 'Keep a bug filed only when its --why-not-fixed reason really holds (large, another host / device / credentials, owner floor, a live session\'s task): say why per bug. Then rewrite the done line. '
     + DECIDED_RULE);

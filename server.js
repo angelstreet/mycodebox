@@ -220,7 +220,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
-import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
+import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, lastPromptText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { ownLaneOf } from './public/lane-note.js';
@@ -808,6 +808,13 @@ async function transcriptReplyOf(session) {
   const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
   const file = sid ? await findSessionFile(sid).catch(() => null) : null;
   return file ? lastReplyText(file) : '';
+}
+
+// The message that started a Claude session's last turn ('' when the file is not found): the done check judges answer-only turns by it.
+async function transcriptPromptOf(session) {
+  const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
+  const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+  return file ? lastPromptText(file) : '';
 }
 
 // The agent's last reply block as plain text for a mobile reader.
@@ -2328,6 +2335,7 @@ const doneCheck = createDoneCheck({
     return out;
   },
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
+  promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // dry first: it types into sessions
   // (D) the session's own waiting ticket and its healthy free equivalents (lease service `equivalents_free`, health-filtered)
@@ -3134,7 +3142,7 @@ async function pollOnce() {
     if (!offline) {
       observe({ name: s.name, state, agent, plain, raw: screen.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
         idleSec: p.winAct ? Math.max(0, Math.round(now / 1000) - p.winAct) : null, project: meta.project ?? null, cwd: meta.cwd || null, lastSendAt: sentAt, lastSendText: lastSendText.get(s.name) ?? null, now,
-        scriptBusy,
+        scriptBusy, goalEntry: goals.get(s.name) || null,   // the manager reads a reply that only answers questions (suggestion 3, 2026-12-06)
         // a quiet reporter still holds the finished turn (turnForStop); the rest keeps the LIVE_MS window
         rep: agent === 'claude' && reporter.attached(s.name) ? { turnStart: () => (reporter.liveOf(s.name) ? reporter.activityOf(s.name)?.promptAt || null : null), turnForStop: (since) => reporter.turnForStop(s.name, since), promptSince: (since) => reporter.promptSince(s.name, since) } : null });
       t.prevObserved = state;

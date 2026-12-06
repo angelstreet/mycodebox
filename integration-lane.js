@@ -18,7 +18,7 @@ import { readRequests, createRequestWriter, compactRequests } from './integratio
 import { startDetached, waitDetached } from './lane-detached-run.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, migrationReasons, APPROVABLE, sensitivePath, CRITICAL_PATHS_FILE, parseCriticalPaths, criticalTouched } from './merge-policy.js';
+import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, isDocsIndexManifest, migrationReasons, APPROVABLE, sensitivePath, CRITICAL_PATHS_FILE, parseCriticalPaths, criticalTouched } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
@@ -1234,10 +1234,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const real = files.filter((f) => !isConvention(f, resolvable(c)));
     return real.length > 0 && real.every((f) => isDocFile(f) || TEST_FILE.test(f));
   };
-  // Docs side lane: every changed path (convention files aside) is a .md doc in isDocFile's sense (no runtime skill or prompt file).
+  // Docs side lane: every changed path (convention files aside) is a doc in isDocFile's sense: a .md file, or the generated
+  // agent docs index manifest that the docs gate regenerates with INDEX.md (no runtime skill or prompt file).
   const sidePaths = (files, c) => {
     const real = files.filter((f) => !isConvention(f, resolvable(c)));
-    return real.length > 0 && real.every((f) => f.endsWith('.md') && isDocFile(f));
+    return real.length > 0 && real.every((f) => (f.endsWith('.md') || isDocsIndexManifest(f)) && isDocFile(f));
   };
   // The returned request an approval answers: the branch's latest final request, returned for approval at a known commit.
   const heldReturn = (r) => {

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingGap, applies, lastAssistantText, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
+import { closingGap, applies, lastAssistantText, lastPromptOfHook, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
 import { SUMMARY_KINDS as DONE_CHECK_KINDS, summaryGapOf } from '../done-check.js';
 import { withStopGuard, withGuards, stopCommand, STOP_MARK } from '../scripts/install-guard-hooks.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -131,8 +131,10 @@ test('a bare done STATUS line owes no Summary; any other text above it still doe
 
 test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-  assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05\).*A follow-up after a done gets the done STATUS line alone/);
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05(?:; bullets 2026-12-06)?\).*A follow-up after a done gets the done STATUS line alone/);
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\*.*bullet points are fine/);   // owner 2026-12-06: a bulleted summary is not sent back
   assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05\)/);
+  assert.match(read('scripts/cbsession'), /bullet points are fine/);
   assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05\)/);
   // the closing block carries the reflection answer (owner 2026-12-05): the session writes it in its first closing turn, so the harness
   // asks nothing more and never sends it back
@@ -169,4 +171,43 @@ test('storedEntryOf: the session goal entry from goals.json, null when the file 
   assert.equal(storedEntryOf('other', () => readFileSync(f, 'utf8')), null);
   assert.equal(storedEntryOf('q', () => { throw new Error('missing'); }), null);
   assert.equal(storedEntryOf(null), null);
+});
+
+// Owner 2026-12-06: "for each question i ask i get polluted by summarize". The turn's own prompt decides, not the stored goal.
+test('closingGap: a question asked inside a work session (Done-when parts) ends bare; an order there still owes the block', () => {
+  const entry = { goal: 'fix the board stream', parts: ['stream works', 'docs updated'] };
+  const answer = 'The check lives in the Stop hook.\nIt reads the stored goal.\n\nSTATUS: done — explained';
+  assert.equal(closingGap(answer, entry, 'where in our harness do we enforce it and how to make it better'), null, 'a question');
+  assert.equal(closingGap(answer, entry, 'is the board up?'), null, 'a yes / no question');
+  assert.equal(closingGap(answer, entry, 'all four'), SUMMARY_REASON, 'an answer to "should I do 1-4" is work');
+  assert.equal(closingGap(answer, entry, 'why is the wall red? fix it'), SUMMARY_REASON, 'a question followed by an order');
+  assert.equal(closingGap('Fixed in commit 3fa1004ab.\n\nSTATUS: done — x', entry, 'is it fixed?'), SUMMARY_REASON, 'a commit reports work');
+  assert.equal(closingGap(answer, entry), SUMMARY_REASON, 'no prompt known: the stored goal decides (parts = work)');
+});
+
+test('closingGap: a short done reply to a lane or judge notice ends bare; a long one, a new commit for a judge or a wait does not', () => {
+  const lane = 'Integration int-1a24b122c29c69c0a: merged feat/unoq into main at e120346c1185.';
+  const judge = '[ghosty over-cap judge (guidance)] Run git status and report.';
+  assert.equal(closingGap('Merged into main at e120346c1185; nothing else pending.\n\nSTATUS: done — merged', null, lane), null);
+  assert.equal(closingGap('Tree clean, nothing uncommitted.\n\nSTATUS: done — clean', null, judge), null);
+  assert.equal(closingGap('a\nb\nc\nd\n\nSTATUS: done — x', null, lane), SUMMARY_REASON, 'more than 3 prose lines');
+  assert.equal(closingGap('Done in commit 3fa1004ab.\n\nSTATUS: done — x', null, judge), SUMMARY_REASON, 'new work for a judge');
+  assert.equal(closingGap('Deploy failed.\n\nSTATUS: failed — goal not achieved: x', null, lane), SUMMARY_REASON, 'only done ends bare');
+  assert.match(closingGap('Pushed.\n\nSTATUS: waiting: integration int-1a24b', null, lane), /last turn/, 'a new wait owes the block');
+});
+
+test('lastPromptOfHook: the newest owner text of the transcript; hook feedback (isMeta) and tool results do not count', () => {
+  const tmp = makeTmp('closing-prompt');
+  const f = join(tmp, 't.jsonl');
+  const rows = [
+    { type: 'user', message: { content: 'fix the stream' } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } },
+    { type: 'user', message: { content: [{ type: 'text', text: 'where do we enforce it?' }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', content: 'x' }] } },
+    { type: 'user', isMeta: true, message: { content: 'Stop hook feedback:\nClosing check' } },
+  ];
+  writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.equal(lastPromptOfHook({ transcript_path: f }), 'where do we enforce it?');
+  assert.equal(lastPromptOfHook({ transcript_path: join(tmp, 'missing.jsonl') }), null);
+  rmSync(tmp, { recursive: true, force: true });
 });

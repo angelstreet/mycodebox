@@ -1,7 +1,8 @@
 // What reaches the owner is in plain words (owner 2026-11-30: "it is too technical ... i dont understand so i cannot answer"). A stop that is the
 // owner's carries, in its Summary block (reader-summary.js): what happened, what to decide, each choice and what it does, the recommended one and
-// what happens if the owner does nothing. The STATUS line stays the harness's. Pure, no DOM: owner-stop-triage.js sends a failing text back,
-// owner-asks.js checks the manager's own questions with the same word list.
+// what happens if the owner does nothing. A Summary written as bullet points is an accepted form (owner 2026-12-06): it is not
+// forced into those labelled lines, only kept short and free of words the owner cannot read. The STATUS line stays the harness's. Pure, no DOM:
+// owner-stop-triage.js sends a failing text back, owner-asks.js checks the manager's own questions with the same word list.
 import { summaryOf, summaryWhy, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
 
 // Internal ids. A name the owner cannot look up is not a word.
@@ -75,6 +76,16 @@ export function plainAskOf(text) {
 export function checkPlainAsk(text) {
   const ask = plainAskOf(text);
   if (!ask.sum) return { ok: false, gaps: [summaryWhy(null)], ask };
+  // Bullet points are an accepted summary form (owner 2026-12-06): the labelled question lines are not required then, and a block
+  // written this way is not sent back for missing them. It still has to be short and free of words the owner cannot read.
+  if (ask.sum.bulleted) {
+    const lines = ask.lines, gaps = [];   // the labels split out of a pane-wrapped bullet still count on their own row
+    if (lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS)) gaps.push(`the block is too long: ${summaryWhy({ lines })}`);
+    if (/<[a-z][^<>]*>/i.test(lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
+    const jargon = jargonIn(lines.join('\n'));
+    if (jargon.length) gaps.push(`technical words the owner cannot read: ${jargon.slice(0, 8).join(', ')} (say what each thing is, in everyday words)`);
+    return { ok: !gaps.length, gaps, ask };
+  }
   const gaps = [];
   const missing = ['happened', 'decide', 'choices', 'recommend', 'nothing'].filter((k) => (k === 'choices' ? ask.choices.length < 2 : !ask[k].trim()));
   if (missing.length) gaps.push(`missing: ${missing.map((k) => WANTED[k]).join(', ')}`);
@@ -90,13 +101,22 @@ export function checkPlainAsk(text) {
   return { ok: !gaps.length, gaps, ask };
 }
 
-// What the owner is shown, from a text that passed.
-export const plainAskText = (a) => [`What happened: ${a.happened}`, `You decide: ${a.decide}`,
-  ...a.choices.map((c) => `Choice ${c.n}: ${c.text}`), `I recommend: ${a.recommend}`, `If you do nothing: ${a.nothing}`].join('\n');
+// What the owner is shown, from a text that passed: the labelled lines, or the bulleted block as it was written.
+export const plainAskText = (a) => a.sum?.bulleted ? a.sum.lines.map((l) => `• ${l}`).join('\n')
+  : [`What happened: ${a.happened}`, `You decide: ${a.decide}`,
+    ...a.choices.map((c) => `Choice ${c.n}: ${c.text}`), `I recommend: ${a.recommend}`, `If you do nothing: ${a.nothing}`].join('\n');
 
-export const rewriteMessage = (gaps) => `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
-  + 'Send your final message again with this block before the STATUS line, in everyday words, with no ids, codes, commands, file names or harness words. '
-  + `Only these labelled lines go under Summary:, one per row, each under ${SUMMARY_MAX_CHARS} characters, no bullets above them:\n`
-  + 'Summary:\nWhat happened: <one short sentence>\nYou decide: <the one question>\nChoice 1: <the answer> - <what then happens>\nChoice 2: <the answer> - <what then happens>\n'
-  + 'I recommend: choice <n>, because <reason>\nIf you do nothing: <what happens>\n'
-  + 'Then end with the same STATUS word. Change nothing else.';
+export const rewriteMessage = (gaps, ask = null) => {
+  if (ask?.sum?.bulleted) {
+    return `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
+      + 'Send your final message again with the same bullet points under `Summary:`, one per row, each under '
+      + `${SUMMARY_MAX_CHARS} characters, in everyday words, with no ids, codes, commands or file names. `
+      + 'Then end with the same STATUS word. Change nothing else.';
+  }
+  return `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
+    + 'Send your final message again with this block before the STATUS line, in everyday words, with no ids, codes, commands, file names or harness words. '
+    + `Only these labelled lines go under Summary:, one per row, each under ${SUMMARY_MAX_CHARS} characters, no bullets above them:\n`
+    + 'Summary:\nWhat happened: <one short sentence>\nYou decide: <the one question>\nChoice 1: <the answer> - <what then happens>\nChoice 2: <the answer> - <what then happens>\n'
+    + 'I recommend: choice <n>, because <reason>\nIf you do nothing: <what happens>\n'
+    + 'Then end with the same STATUS word. Change nothing else.';
+};
