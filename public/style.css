@@ -2569,9 +2569,9 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 @container (max-width:600px){ .cell .h .ag .agent-model{ display:none; } }
 
 /* indentation: sessions under a group header and rows under Parked / Notes sit to the right of it, with a guide line */
-.session-list li.grp ~ li[data-session]{ margin-left:12px; position:relative; }
-.session-list li.grp ~ li[data-session]::before{ content:''; position:absolute; left:-7px; top:-2px; bottom:-2px; border-left:1px solid var(--line-2); pointer-events:none; }   /* guide line outside the row, so the focus ring never touches it */
-.session-list li.grp + li[data-session]{ margin-top:4px; }
+.session-list li.grp ~ li[data-session], .session-list li.grp ~ li.bot-row{ margin-left:12px; position:relative; }   /* a bot row sits in its group like a session (owner 2026-12-06) */
+.session-list li.grp ~ li[data-session]::before, .session-list li.grp ~ li.bot-row::before{ content:''; position:absolute; left:-7px; top:-2px; bottom:-2px; border-left:1px solid var(--line-2); pointer-events:none; }   /* guide line outside the row, so the focus ring never touches it */
+.session-list li.grp + li[data-session], .session-list li.grp + li.bot-row{ margin-top:4px; }
 .session-list li.active, .session-list li.shown.active{ box-shadow:inset 0 0 0 1px var(--accent); }   /* no outer glow: it spilled over the group header and the guide line */
 .parkbox .prow, .parkbox .pnote, .parkbox .pnotebody{ margin-left:9px; padding-left:12px; border-left:1px solid var(--line-2); }
 .parkbox .pnotebody{ border-radius:0 7px 7px 0; }
@@ -3866,8 +3866,9 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
-.session-list li.thr{ position:relative; margin-left:22px; padding-left:8px; }
-.session-list li.thr::before{ content:""; position:absolute; left:-10px; top:0; height:50%; width:9px; border-left:1px solid var(--line-2); border-bottom:1px solid var(--line-2); }
+/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, the sessions it started carry a line in its colour before the name */
+.session-list li.bot-row:not(.bot-shared) .dot{ border-radius:2px; }
+.session-list li.thr .meta{ border-left:2px solid var(--bot, var(--hermes, #c08cf0)); padding-left:8px; }
 .session-list li.bot-new{ padding:4px 6px; }
 .session-list li.bot-new button{ width:100%; background:transparent; border:1px dashed var(--line-2); color:var(--hermes, #c08cf0); border-radius:8px; padding:7px; font:inherit; font-size:12px; cursor:pointer; }
 .bots-view.as-card{ position:absolute; inset:0; z-index:30; grid-template-columns:minmax(0,1fr); padding-top:0; }

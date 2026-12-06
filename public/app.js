@@ -294,7 +294,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<span class="bi">${icon('bot', 15)}</span><i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"></span><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
+  li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"></span><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
@@ -2591,8 +2591,10 @@ function layoutSide() {
       const row = rows.get(p.name);
       if (!row) continue;
       row.dataset.sec = p.sec; row.hidden = p.closed;
-      row.classList.toggle('thr', !!p.thread);          // a session a bot started: indented under the bot
+      row.classList.toggle('thr', !!p.thread);          // a session a bot started: a line in the bot's colour before its name
       if (p.thread) row.dataset.bot = p.thread; else delete row.dataset.bot;
+      const tc = p.thread && listBots().find((b) => b.id === p.thread)?.color;
+      if (tc) row.style.setProperty('--bot', tc); else row.style.removeProperty('--bot');
       place(row);
     }
   }
