@@ -397,16 +397,20 @@ function groupChart({ days, series, valueOf, fmt, selDay }) {
   return `<div class="uv-plot"><div class="uv-grid">${grid}</div><div class="uv-bars uv-gbars">${bars}</div></div>`;
 }
 
-const legendHtml = (series) => `<div class="uv-legend">${series.map((s) => `<span class="uv-lg"><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
 const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 const chips = (attr, opts, cur) => opts.map(([k, l]) => `<button class="uv-chip${cur === k ? ' on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('');
 
-// The panel of the selected day: what each series did that day.
-function dayPanel({ day, series, valueOf, fmt }) {
-  const vals = series.map((s) => ({ s, v: valueOf(day, s.key) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+// The table under the volume chart, in the shape of the speed one so the two read row against row: what each series
+// did on the selected day. The provider split lists the same five providers in the same order as the speed table.
+function dayLegend({ day, dim, series, valueOf, fmt }) {
+  const fixed = dim === 'provider'
+    ? [...SPEED_PROVIDERS.map(([key, label]) => ({ key, label, color: PROVIDER_COLOR[key] })), ...series.filter((s) => s.key === 'other')]
+    : series;
+  const vals = fixed.map((s) => ({ s, v: valueOf(day, s.key) }));
+  if (dim !== 'provider') vals.sort((a, b) => b.v - a.v);
   const total = vals.reduce((s, x) => s + x.v, 0);
-  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">${total ? Math.round((x.v / total) * 100) : 0}%</span><b>${esc(fmt(x.v))}</b></div>`).join('');
-  return `<div class="uv-panel"><div class="uv-ph"><b>${esc(dayLabel(day))}</b><span class="grow"></span><b>${esc(fmt(total))}</b></div>${rows || '<div class="uv-note dim">no usage that day</div>'}</div>`;
+  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span class="uv-leg-name">${esc(x.s.label)}</span><span class="grow"></span>${x.v > 0 ? `<span class="dim">${Math.round((x.v / total) * 100)}%</span><b>${esc(fmt(x.v))}</b>` : '<span class="dim">no usage</span>'}</div>`).join('');
+  return `<div class="uv-legend uv-legend-num"><div class="uv-lg-h"><span>share &middot; tokens</span><span class="grow"></span><b>${esc(dayLabel(day))} &middot; ${esc(fmt(total))}</b></div>${rows || '<div class="uv-note dim">no usage that day</div>'}</div>`;
 }
 
 // ---------- token volume over time: one bar per series per day, from the same baseline ----------
@@ -427,8 +431,7 @@ export function volumeHtml(u, tab, ui, rows) {
   return `<section class="uv-sec"><h2>Token volume <span class="dim">${esc(fmtTok(grand))} &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtTok, selDay: sel })}
-    ${legendHtml(series)}
-    ${dayPanel({ day: sel, series, valueOf, fmt: fmtTok })}</section>`;
+    ${dayLegend({ day: sel, dim, series, valueOf, fmt: fmtTok })}</section>`;
 }
 
 // ---------- token speed over time: the average tok/s of every day, per provider or model ----------

@@ -3135,8 +3135,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 /* sections */
 /* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both
    sections over time and speed side by side"); one column on a narrow screen */
-.uv-cols{ display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start; }
-@media (max-width: 900px){ .uv-cols{ grid-template-columns:1fr; } }
+.uv-cols{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; align-items:start; }
+@media (max-width: 900px){ .uv-cols{ grid-template-columns:minmax(0,1fr); } }
 .uv-sec{ margin:0 0 26px; }
 .uv-sec h2{ display:flex; align-items:baseline; gap:10px; margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-2); }
 .uv-sec h2[data-section]{ cursor:pointer; }
@@ -3207,10 +3207,9 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-lg-h .grow{ flex:1; }
 .uv-lg-h b{ color:var(--ink-2); font-size:11px; font-weight:700; letter-spacing:0; text-transform:none; }
 .uv-lg{ display:inline-flex; align-items:center; gap:5px; } .uv-lg i{ width:9px; height:9px; border-radius:2px; }
-.uv-panel{ background:var(--bg-2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-.uv-ph{ display:flex; align-items:baseline; gap:10px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--line); }
 .uv-leg{ display:flex; align-items:center; gap:8px; padding:4px 0; font-size:12px; }
-.uv-leg i{ width:9px; height:9px; border-radius:2px; } .uv-leg .grow{ flex:1; }
+.uv-leg i{ flex:none; width:9px; height:9px; border-radius:2px; } .uv-leg .grow{ flex:1; }
+.uv-leg-name{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .uv-leg-models{ flex:1; min-width:0; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .uv-leg-models b{ font-weight:600; color:var(--fg, inherit); }
 
 /* trending */
