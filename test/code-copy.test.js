@@ -61,3 +61,29 @@ test('renderMd: a fenced block gets the copy button', () => {
 test('wireCodeCopy: idempotent and safe without a DOM', () => {
   assert.doesNotThrow(() => { wireCodeCopy(); wireCodeCopy(); wireCodeCopy(); });
 });
+
+import { reviewHtml } from '../public/code-copy.js';
+import { createCodeReviewTrial } from '../code-review-trial.js';
+
+test('codeBlockHtml: a review button and an output area sit inside the block', () => {
+  const html = codeBlockHtml('x');
+  assert.match(html, /class="code-review"/);
+  assert.match(html, /<pre>x<\/pre><div class="code-review-out"[^>]* hidden>/);
+});
+
+test('reviewHtml: findings, no defects, an error; all escaped', () => {
+  assert.match(reviewHtml({ ok: true, findings: [{ sev: 'high', file: '3', text: '<b>x</b>' }] }), /high<\/b> line 3: &lt;b&gt;x/);
+  assert.match(reviewHtml({ ok: true, findings: [] }), /No defects found/);
+  assert.match(reviewHtml({ ok: false, error: 'no reply' }), /Review failed: no reply/);
+});
+
+test('reviewBlock: parses the reply, rejects empty code, caps per day, reports a model error', async () => {
+  let reply = { ok: true, text: 'FINDING high 3 null deref when x is empty' };
+  const t = createCodeReviewTrial({ stateDir: '/tmp/crb-none', cfg: () => ({ maxBlocksPerDay: 2 }), ask: async () => reply });
+  assert.equal((await t.reviewBlock('  ')).status, 400);
+  const r = await t.reviewBlock('code');
+  assert.deepEqual(r.findings, [{ sev: 'high', file: '3', text: 'null deref when x is empty' }]);
+  reply = { ok: false, error: 'down' };
+  assert.equal((await t.reviewBlock('code')).status, 502);
+  assert.equal((await t.reviewBlock('code')).status, 429);
+});
