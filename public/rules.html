@@ -54,9 +54,13 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 <nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/rules.html" selected>mycodebox</option><option value="/p/vpt-rules/">VirtualPyTest</option></select></label><a href="/p/harness-poster/">Overview</a><a href="/rules.html" aria-current=page>Rules</a></nav>
 <h1>Rules</h1>
 <p class="sub">Every check that reads a session's closing message.</p>
-<p class="sub">Tap a check to read its rules and turn it off.</p>
-<p class="sub">A change applies at once.</p>
+<p class="sub">Tap a check to read its rules. Off turns the whole check off at once.</p>
+<p class="sub">Mark a single rule Drop or Change, then copy your choices below.</p>
 <div id="list"></div>
+<h2>Your choices</h2>
+<p class="sub">Copy this text and paste it into a session.</p>
+<textarea id="out" readonly></textarea>
+<button class="copy" id="copy">Copy</button>
 </main>
 <aside id="panel" aria-live="polite"></aside>
 <script>
