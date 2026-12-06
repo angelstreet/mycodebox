@@ -51,6 +51,14 @@ with every guard of the daily run (never dirty, never a live pane / session / le
 plus before / after disk use to the journal. Same owner switch (`disk-cleanup.json`), `--dry-run` wins; writes `disk-cleanup/last-sweep.txt`.
 Install like the daily timer (`ghosty-disk-sweep.{service,timer}`); rollback: `systemctl --user disable --now ghosty-disk-sweep.timer`.
 
+**Disk agent (owner 2026-12-06).** With the manager paused nobody acted once the script had nothing left to free, so each sweep tick
+(also the "nothing to do" one) calls `scripts/disk-agent.js`: when `/` is **at or above** `policy.agent.atPct` (85 %) it starts one
+MiniMax session `diskclean-<MMDDhhmm>` through `cbsession -p minimax -N -d ~ -A`. Its brief: run the cleanup, measure, remove only
+regenerable by-products (merged clean worktrees, caches, old `/tmp`), never the `never` list or owner data, log each removal in
+`~/CODEBOX_TROUBLESHOOTING.md`, end `needs-owner` when only owner data is left. Guards: one `diskclean-*` tmux session alive at a time,
+`cooldownH` (12 h) after a successful start (a failed start retries next hour), the same live switch (`disk-cleanup.json`). Journal:
+`<state>/disk-agent/journal.jsonl`, last start `last.json`. Off: `"agent": {"enabled": false}` in the policy.
+
 | Step | Removes | Only when |
 |---|---|---|
 | a worktrees | worktree + merged local branch, through `worktree-prune.js` `plan` + `apply` (`git worktree remove`, never `--force`) | branch merged to `origin/main` (patch-equivalent counts), clean tree, nothing unpushed, no pane/process cwd, no live session, open request or lease, idle > 24 h, no non-cache ignored file (`.env`, keystores) |
