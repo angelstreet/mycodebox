@@ -3777,7 +3777,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .map-pre{ background:var(--bg-in); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11px; line-height:1.45; max-height:50vh; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 
 /* ---- the Map as a graph (map-graph.js): one cluster per area, the code in the middle, the tests around it ---- */
-.map-views{ margin-bottom:8px; }
+.map-views{ margin-bottom:0; }
+.map-top{ display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; margin-bottom:8px; }
+.map-top .map-projects{ margin-bottom:0; }
+.map-head{ margin-bottom:4px; }
 .mapg{ min-width:0; max-width:100%; }
 .mapg-stage{ height:min(62dvh,560px); border:1px solid var(--line); border-radius:10px; background:var(--bg-in); overflow:hidden; }
 .mapg-svg{ width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
