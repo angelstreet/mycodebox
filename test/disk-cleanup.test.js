@@ -102,12 +102,12 @@ test('lane merge worktrees: finished and idle are removed, open requests stay', 
   fs.mkdirSync(dir, { recursive: true });
   const lane = path.join(f.root, 'lane-clone'); sh(f.root, 'clone', '-q', path.join(f.root, 'origin.git'), lane);   // the lane's own clone, not one of the repos
   const mk = (id) => { const p = path.join(dir, id); sh(lane, 'worktree', 'add', '-q', '--detach', p, 'origin/main'); fs.utimesSync(p, OLD, OLD); return p; };
-  const done = mk('int-done'), open = mk('int-open');
-  fs.writeFileSync(path.join(f.state, 'integration', 'requests.jsonl'), `${JSON.stringify({ id: 'int-done', state: 'merged' })}\n${JSON.stringify({ id: 'int-open', state: 'merging' })}\n`);
+  const done = mk('int-done'), open = mk('int-open'), q = mk('int-done-q'), live = mk('int-rad-live'), openQ = mk('int-open-q');
+  fs.writeFileSync(path.join(f.state, 'integration', 'requests.jsonl'), [{ id: 'int-done', state: 'merged' }, { id: 'int-open', state: 'merging' }, { id: 'int-rad', state: 'returned_after_deploy' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
   const P = await planCleanup(opts(f));
-  assert.deepEqual(P.items.filter((i) => i.step === 'lane').map((i) => i.path), [done]);
+  assert.deepEqual(P.items.filter((i) => i.step === 'lane').map((i) => i.path).sort(), [done, q, live].sort(), 'suffixed trees follow their request');
   const res = await runCleanup({ live: true, ...opts(f) });
-  assert.ok(!fs.existsSync(done) && fs.existsSync(open), JSON.stringify(res.refused));
+  assert.ok(!fs.existsSync(done) && !fs.existsSync(q) && !fs.existsSync(live) && fs.existsSync(open) && fs.existsSync(openQ), JSON.stringify(res.refused));
 });
 
 test('truncateLog keeps a whole-line tail and is a no-op under the cap', () => {

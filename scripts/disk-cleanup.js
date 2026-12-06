@@ -260,8 +260,9 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   const last = new Map();
   try { for (const [id, j] of readRequests(fs.readFileSync(path.join(state, 'integration', 'requests.jsonl'), 'utf8').split('\n'))) last.set(id, j); } catch { /* none */ }
   for (const id of ids) {
-    const d = path.join(wtDir, id), st = last.get(id)?.state;
-    if (!['deployed', 'merged', 'failed', 'returned', 'cancelled', 'done', 'rejected'].includes(st)) { skipped.push({ step: 'lane', path: d, why: `request state ${st || 'unknown'}` }); continue; }
+    // the lane names its trees <id>-q / -a / -l / -live / -base too (2026-12-06: 21 of them, 5.2 GB, all finished, were skipped as "unknown")
+    const d = path.join(wtDir, id), st = (last.get(id) || last.get(id.replace(/-(q|a|l|live|base)$/, '')))?.state;
+    if (!['deployed', 'merged', 'failed', 'returned', 'returned_after_deploy', 'cancelled', 'done', 'rejected'].includes(st)) { skipped.push({ step: 'lane', path: d, why: `request state ${st || 'unknown'}` }); continue; }
     if (inUse(d, cwds)) { skipped.push({ step: 'lane', path: d, why: 'in use' }); continue; }
     let age = 0; try { age = (now - fs.statSync(d).mtimeMs) / 36e5; } catch { continue; }
     if (age < (policy.laneWorktrees?.minAgeH ?? 24)) { skipped.push({ step: 'lane', path: d, why: `changed ${age.toFixed(1)} h ago` }); continue; }
