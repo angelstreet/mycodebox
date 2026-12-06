@@ -177,3 +177,22 @@ test('ledger-write: a raw append to manager-actions.jsonl is refused with the he
   assert.equal(rawLedgerWrite("echo x >> /tmp/other.jsonl"), null);
   assert.equal(guardCommand('echo x >> a/manager-actions.jsonl', { override: 'ledger-write' }), null);
 });
+
+test('(h) a filtered `integrate request` is refused; a plain call, 2>&1, tee and other integrate verbs pass', async () => {
+  const { integratePipe } = await import('../scripts/session-guard-hook.js');
+  // the 2026-12-06 call: only the id came back, the "merged, end STATUS: done" line of a docs-only branch was cut
+  const seen = 'cd ~/ghosty-sessions && integrate request docs/gro-bot-handover 2>&1 | grep -o "int-[0-9a-f]*" | head -1';
+  const r = integratePipe(seen);
+  assert.equal(r.rule, 'integrate-pipe');
+  assert.match(r.why, /piped into `grep`/);
+  assert.match(r.why, /STATUS: done/);
+  assert.equal(guardCommand(seen, { leases: [] }).rule, 'integrate-pipe');
+  for (const c of ['integrate request feat/x --deploy frontend 2>&1 | tail -3', 'integrate request feat/x | head -5', 'integrate request feat/x |& tail -2',
+    '~/.local/bin/integrate request feat/x > /tmp/out.txt', 'git push -u origin feat/x && integrate request feat/x | cat'])
+    assert.ok(integratePipe(c), c);
+  for (const c of ['integrate request feat/x', 'integrate request feat/x --deploy server 2>&1', 'integrate request feat/x 2>&1 | tee /tmp/i.log',
+    'integrate request feat/x || echo failed', 'integrate status int-1 | head -5', 'integrate wait int-1 --timeout 20 | tail -2',
+    'integrate request feat/x; git log --oneline | head -3', "cat > n.md <<'EOF'\nintegrate request feat/x | head -1\nEOF\necho ok"])
+    assert.equal(integratePipe(c), null, c);
+  assert.equal(guardCommand(seen, { leases: [], override: 'integrate-pipe' }), null, 'the owner override');
+});
