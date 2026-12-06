@@ -258,13 +258,12 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { ...pub, resumable: !!sessionId };
   }
 
-  // Close a thread: it leaves the list, its messages stay. Refused while the bot is answering in it.
+  // Close a thread: it leaves the list, its messages stay. Allowed while the bot answers (a late reply is kept, the thread stays closed).
   function closeThread(id, threadId) {
     hermesBot(id);
     const store = threadsOf(id);
     const th = M.findThread(store, threadId);
     if (!th || th.closedAt) throw httpErr(404, 'no such thread');
-    if (stateOf(id).running?.thread === threadId || inflight.has(id)) throw httpErr(409, 'the bot is still answering in this thread; close it after the reply', { code: 'busy' });
     setThreads(id, M.closeThread(store, threadId, iso()));
     return { id: threadId, closed: true };
   }

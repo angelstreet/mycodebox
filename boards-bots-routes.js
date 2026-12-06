@@ -15,7 +15,7 @@
 //   GET    /api/bots/:id/threads          -> {ok, threads:[{id,title,lastAt,resumable}]}
 //   GET    /api/bots/:id/thread?thread=   -> {ok, messages:[{id,at,from,text,error?,ms?,usage?}], usage}  (each message's turn tokens; usage: the dock's line)
 //   POST   /api/bots/:id/thread           {thread, title} -> {ok, thread}   renames a thread (title only, no reorder)
-//   POST   /api/bots/:id/thread           {thread, closed:true} -> {ok, id, closed}   closes a thread (hidden from the list, messages kept; 409 while it is answering)
+//   POST   /api/bots/:id/thread           {thread, closed:true} -> {ok, id, closed}   closes a thread (hidden from the list, messages kept)
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
 //   GET    /api/bots/:id/memory           -> {ok, memory, user}       POST /api/bots/:id/memory/clear {confirm:<id>}

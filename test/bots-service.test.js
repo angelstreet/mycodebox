@@ -331,3 +331,12 @@ test('two-way sync: an edit made in Hermes is read back into bots.json and the n
   assert.equal(written.set.model.default, 'MiniMax-M3');
   assert.ok(base.applied);
 });
+
+test('close thread while the bot is still answering is allowed', async () => {
+  const { svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const r = svc.send('ops', { text: 'long one' });
+  assert.deepEqual(svc.closeThread('ops', r.thread), { id: r.thread, closed: true });
+  await svc.inflight.get('ops');
+  assert.equal(svc.threads('ops').length, 0);
+});
