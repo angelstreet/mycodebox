@@ -243,7 +243,7 @@ export function createMoveTransaction({
         if (rec && !TERMINAL.has(rec.state)) throw httpErr(409, `a move for ${session} is already in progress (${rec.state})`, 'move-in-progress');
         const current = currentRevision(rec);
         if (expectedRevision !== current) throw httpErr(409, `stale revision: expected ${expectedRevision}, current ${current}`, 'stale-revision');
-        if (from === to) return { ok: true, state: 'noop', noop: true, revision: current, id: rec?.id || null };
+        if (from === to && !args.model) return { ok: true, state: 'noop', noop: true, revision: current, id: rec?.id || null };
         if (dryRun) return { ok: true, dryRun: true, state: 'planned', revision: current, plan };
         rec = {
           id: recordId(), session, idempotencyKey, revision: current + 1, baseRevision: current,

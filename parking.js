@@ -278,6 +278,21 @@ export const transcriptFile = (projectsDir, cwd, sessionId) => join(projectsDir,
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
+// A local CLI menu (/model, /config) reads as "waiting" and blocked a seat move (owner 2026-12-06). It asks the agent nothing:
+// close it with Escape and look again. A question or a permission prompt has another waitingFor and is left alone.
+export async function closeLocalDialog(facts, { escape, reread, waitMs = 1500, tries = 4 }) {
+  const info = facts.claude?.info;
+  if (info?.status !== 'waiting' || info.waitingFor !== 'dialog open' || facts.reporterWaiting) return facts;
+  await escape();
+  let next = facts;
+  for (let i = 0; i < tries; i++) {
+    await new Promise((r) => setTimeout(r, waitMs));
+    next = await reread();
+    if (next.claude?.info.status === 'idle') return { ...next, state: next.state === 'waiting' ? 'idle' : next.state };   // the board lags one poll
+  }
+  return next;
+}
+
 // Same launch as the session had: ghosty's claude command (AGENT_CMDS.claude, which carries the bypass flag by default; recorded args never add one) + the model the old process had + --resume.
 // Remote Control always comes back under the session name (owner, 2026-10-15: every session has it), unless the base command already sets it.
 export function resumeCommand({ base, args, name, sessionId, model: modelOverride, effort }) {
@@ -449,7 +464,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       }
       if (facts.claude) {
         const { info, args } = facts.claude;
-        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now(), ...(facts.noHarness ? { noHarness: true } : {}) };
+        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now(), ...(facts.noHarness ? { noHarness: true } : {}), ...(facts.seat ? { seat: facts.seat } : {}) };
         data.parked[name] = rec;
         await save();                       // the id is on disk before anything is closed
         await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow /exit

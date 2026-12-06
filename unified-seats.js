@@ -312,12 +312,14 @@ export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
 }
 
 // Validate one requested move against the registry. `dryRun` only changes the returned label, never the checks.
-export function validateMove(registry, { from, to, model, effort, allowMetered = false } = {}) {
+export function validateMove(registry, { from, to, model, effort, allowMetered = false, currentModel = null } = {}) {
   const src = registry.seats.find((s) => s.id === from);
   const dst = registry.seats.find((s) => s.id === to);
   if (!src) return { ok: false, code: 'unknown-source', reason: `unknown source seat: ${from}` };
   if (!dst) return { ok: false, code: 'unknown-target', reason: `unknown target seat: ${to}` };
-  if (from === to) return { ok: true, noop: true, transition: 'noop', source: src, target: dst };
+  // The same gateway seat with another of its models is a real move (MiniMax M4 to M3, owner 2026-12-06): stop and resume.
+  const remodel = from === to && dst.mode === 'gateway' && !!model && !!currentModel && model !== currentModel;
+  if (from === to && !remodel) return { ok: true, noop: true, transition: 'noop', source: src, target: dst };
   if (!registry.featureEnabled) return { ok: false, code: 'feature-disabled', reason: 'Unified Claude Code sessions are off; enable them first.', source: src, target: dst };
   if (!dst.featureEnabled) return { ok: false, code: 'disabled', reason: `target seat ${to} is turned off in the registry`, source: src, target: dst };
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
@@ -334,7 +336,7 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   const selectedModel = model ? seatModelExact(dst, model) : null;
   if (model && !selectedModel) return { ok: false, code: 'unsupported-model', reason: `${model} is not listed for ${to}`, source: src, target: dst };
   if (effort && !dst.features.effort.includes(effort)) return { ok: false, code: 'unsupported-effort', reason: `effort ${effort} is not supported by ${to}`, source: src, target: dst };
-  const transition = transitionFor(src, dst, { gatewayRouteVerified: registry.gatewayRouteVerified });
+  const transition = remodel ? 'stop-and-resume' : transitionFor(src, dst, { gatewayRouteVerified: registry.gatewayRouteVerified });
   return {
     ok: true, transition, source: src, target: dst, selected: { model: selectedModel, effort: effort || null },
     warnings: transition === 'stop-and-resume-handover'
@@ -357,12 +359,17 @@ function usageNaming(seat) {
   return {};
 }
 
-export function moveOptions(registry, { currentSeat = null, allowMetered = false } = {}) {
+export function moveOptions(registry, { currentSeat = null, currentModel = null, allowMetered = false } = {}) {
   // Anthropic API-key seats are hidden from the switch sheet (owner 2026-12-05: we cannot switch to them); a session
   // already running on one still sees its own current row.
   const seen = registry.seats.filter((s) => s.provider !== 'anthropic-api' || s.id === currentSeat);
   return seen.map((s) => {
-    if (currentSeat && s.id === currentSeat) return { id: s.id, label: s.label, ...usageNaming(s), current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode };
+    if (currentSeat && s.id === currentSeat) {
+      const other = currentModel ? s.models.find((m) => m !== currentModel) : null;
+      const models = other && validateMove(registry, { from: s.id, to: s.id, model: other, currentModel, allowMetered }).ok && s.mode === 'gateway'
+        ? { models: s.models, defaultModel: currentModel, ...(s.modelLabels ? { modelLabels: s.modelLabels } : {}) } : {};
+      return { id: s.id, label: s.label, ...usageNaming(s), current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode, ...models };
+    }
     const v = currentSeat ? validateMove(registry, { from: currentSeat, to: s.id, allowMetered }) : { ok: false, reason: s.reason || 'no current seat' };
     return {
       id: s.id, label: s.label, ...usageNaming(s), current: false, eligible: !!v.ok,

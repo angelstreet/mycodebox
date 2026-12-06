@@ -597,9 +597,9 @@ async function openMoveSheet(name) {
       // Every eligible seat offers the same model choices as the New session dialog; its documented default is
       // preselected (native Claude sonnet, MiniMax M3[1m]). An OpenCode choice carries its proxy id as the value and
       // the New session name as the label.
-      const pick = o.eligible && Array.isArray(o.models) && o.models.length
+      const pick = (o.eligible || o.current) && Array.isArray(o.models) && o.models.length
         ? `<select class="smod" data-model aria-label="Model for ${escapeHtml(label)}">${o.models.map((m) => `<option value="${escapeHtml(m)}"${m === o.defaultModel ? ' selected' : ''}>${escapeHtml(o.modelLabels?.[m] || m)}</option>`).join('')}</select>` : '';
-      const right = o.current ? '<span class="dim">current</span>'
+      const right = o.current ? (pick ? `${pick}<button class="sbtn primary sbtn-seat" data-seat="${escapeHtml(o.id)}">Switch</button>` : '<span class="dim">current</span>')
         : (o.eligible ? `${pick}<button class="sbtn primary sbtn-seat" data-seat="${escapeHtml(o.id)}">Switch</button>` : `<span class="dim" title="${escapeHtml(o.reason || 'not available')}">disabled</span>`);
       // One line per seat (owner 2026-12-05): the name the usage table shows, then model picker and Switch; a disabled
       // seat keeps its reason on hover so the row stays a single line.
@@ -626,7 +626,7 @@ async function openMoveSheet(name) {
           close();
         }
         else if (r.status === 202) topToast(`${name} will move when its turn ends`, 9000);
-        else topToast(`Can't move ${name}: ${out.error || `HTTP ${r.status}`}`, 9000);
+        else { b.disabled = false; topToast(`Can't move ${name}: ${out.error || `HTTP ${r.status}`}`, 9000); }
       } catch (err) { b.disabled = false; topToast(`Can't move ${name}: ${err.message}`, 9000); }
     };
   });
