@@ -333,7 +333,15 @@ test('static: view icons exist, no emoji or pasted svg; the service worker preca
 
 test('docs: session rules say hand off, never merge / push the target / deploy', () => {
   const rd = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  for (const f of ['../AGENTS.md', '../scripts/cbsession']) { const t = rd(f); assert.match(t, /integrate request/); assert.match(t, /STATUS: waiting:\s+integration <id>/); }
+  // mycodebox: the agent pushes and ends `STATUS: done`, the harness files the lane request (auto ship, owner 2026-12-06)
+  const a = rd('../AGENTS.md');
+  assert.match(a, /integrate request/);
+  assert.match(a, /the harness files the lane request for you/);
+  assert.doesNotMatch(a, /STATUS: waiting:\s+integration <id>/, 'mycodebox never waits on an integration id');
+  // another repo: the agent requests and waits
+  const c = rd('../scripts/cbsession');
+  assert.match(c, /integrate request/);
+  assert.match(c, /STATUS: waiting:\s+integration <id>/);
   assert.match(rd('../docs/LEASE-RULES.md'), /integrate request <branch> --deploy/);
   assert.match(rd('../docs/REFERENCE.md'), /## Integration lane/);
 });

@@ -1,23 +1,25 @@
-// Auto ship (owner 2026-12-05): a low-risk change has no integration step for the agent; the harness files the lane request on STATUS done.
+// Auto ship (owner 2026-12-05; every mycodebox change, owner 2026-12-06, session codebox-integration-gate): the harness files the lane
+// request on STATUS done. Every change goes out; the lane's own gates (merge-policy.js) still hold the gated ones for review.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lowRiskOf, serverImportsOf, createAutoShip, autoShipModeOf } from '../auto-ship.js';
+import { cosmeticOf, gatesOf, createAutoShip, autoShipModeOf } from '../auto-ship.js';
 
-test('public/, docs and tests are low risk', () => {
-  assert.deepEqual(lowRiskOf(['public/style.css', 'public/ask-popup.js', 'test/reader-actions-pill.test.js', 'docs/X.md']), { low: true });
+test('public/, docs and tests only is a cosmetic change (owes no bug record)', () => {
+  assert.equal(cosmeticOf(['public/style.css', 'public/ask-popup.js', 'test/reader-actions-pill.test.js', 'docs/X.md']), true);
 });
 
-test('server code, agent rules, lane control and server-loaded public files are not', () => {
-  assert.equal(lowRiskOf(['public/style.css', 'server.js']).low, false);
-  assert.match(lowRiskOf(['AGENTS.md']).why, /agent rules/);
-  assert.match(lowRiskOf(['merge-policy.js']).why, /lane-control/);
-  assert.match(lowRiskOf(['public/reader-summary.js'], { serverImports: ['public/reader-summary.js'] }).why, /loaded by the server/);
-  assert.match(lowRiskOf(['public/.env']).why, /secret/);
-  assert.equal(lowRiskOf([]).low, false);
+test('server code, agent rules, lane control and secrets are not cosmetic', () => {
+  assert.equal(cosmeticOf(['public/style.css', 'server.js']), false);
+  assert.equal(cosmeticOf(['AGENTS.md']), false);
+  assert.equal(cosmeticOf(['merge-policy.js']), false);
+  assert.equal(cosmeticOf(['public/.env']), false);
+  assert.equal(cosmeticOf([]), false);
 });
 
-test('serverImportsOf reads public/ imports from git grep output', () => {
-  assert.deepEqual(serverImportsOf(`import { summaryOf } from './public/reader-summary.js';\nconst x = await import("./public/a.js");`), ['public/reader-summary.js', 'public/a.js']);
+test('gatesOf names the lane floors a change touches', () => {
+  assert.deepEqual(gatesOf(['public/style.css', 'server.js']), []);
+  assert.deepEqual(gatesOf(['public/.env']), [{ kind: 'secret', file: 'public/.env' }]);
+  assert.deepEqual(gatesOf(['auto-ship.js']), [{ kind: 'lane-control', file: 'auto-ship.js' }]);
 });
 
 test('mode switch defaults to live', () => {
@@ -37,7 +39,6 @@ function fakeGit({ branch = 'feat/x', head = 'abc123', remote = 'abc123', ahead 
     if (a === `rev-parse origin/${branch}`) return `${remote}\n`;
     if (a.startsWith('rev-list --count')) return `${ahead}\n`;
     if (a.startsWith('diff --name-only')) return files.join('\n');
-    if (a.startsWith('grep')) return "import { summaryOf } from './public/reader-summary.js';";
     throw new Error(`unexpected git ${a}`);
   };
 }
@@ -47,17 +48,31 @@ const make = (o = {}, extra = {}) => {
   return { s, filed, journal };
 };
 
-test('a pushed low-risk branch is filed once, for the session', async () => {
+test('a pushed branch is filed once, for the session', async () => {
   const { s, filed } = make();
   assert.deepEqual(await s.check({ name: 'sess', cwd: '/w' }), { filed: 'int-1' });
   assert.equal(filed[0].repo, 'mycodebox'); assert.equal(filed[0].branch, 'feat/x'); assert.equal(filed[0].session, 'sess'); assert.equal(filed[0].sha, 'abc123');
+  assert.equal(filed[0].by, 'auto-ship');
   assert.deepEqual(await s.check({ name: 'sess', cwd: '/w' }), { skipped: 'already tried' });
   assert.equal(filed.length, 1);
 });
 
-test('nothing is filed for a risky, unpushed, dirty, merged or already-queued branch', async () => {
-  assert.match((await make({ files: ['public/style.css', 'integration-lane.js'] }).s.check({ name: 's', cwd: '/w' })).skipped, /^risky: integration-lane.js/);
-  assert.match((await make({ files: ['public/reader-summary.js'] }).s.check({ name: 's', cwd: '/w' })).skipped, /loaded by the server/);
+test('a server-code change is filed too (owner 2026-12-06: every mycodebox change goes out through auto ship)', async () => {
+  const { s, filed, journal } = make({ files: ['server.js'] });
+  assert.deepEqual(await s.check({ name: 's', cwd: '/w' }), { filed: 'int-1' });
+  assert.equal(filed.length, 1);
+  assert.deepEqual(journal[0].gates, []);
+  assert.match(filed[0].note, /no gate/);
+});
+
+test('a gated change is filed with the gate named (the lane holds it for review)', async () => {
+  const { s, filed, journal } = make({ files: ['auto-ship.js'] });
+  assert.deepEqual(await s.check({ name: 's', cwd: '/w' }), { filed: 'int-1' });
+  assert.deepEqual(journal[0].gates, [{ kind: 'lane-control', file: 'auto-ship.js' }]);
+  assert.match(filed[0].note, /lane-control:auto-ship\.js/);
+});
+
+test('nothing is filed for an unpushed, dirty, merged or already-queued branch', async () => {
   assert.equal((await make({ remote: 'old' }).s.check({ name: 's', cwd: '/w' })).skipped, 'not pushed');
   assert.equal((await make({ dirty: ' M public/a.js' }).s.check({ name: 's', cwd: '/w' })).skipped, 'uncommitted tracked files');
   assert.equal((await make({ ahead: '0' }).s.check({ name: 's', cwd: '/w' })).skipped, 'already on main');

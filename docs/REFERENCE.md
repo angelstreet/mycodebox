@@ -5423,11 +5423,16 @@ stored-state cleanup (`pruneSent`) live once in `context-advisory.js`: a new fin
 ## Auto ship
 
 Owner 2026-12-05 (session cliboard-verlay: a CSS fix ran `integrate request`, ended `waiting`, then was woken four times about a restart a `public/` file never needs).
-In mycodebox, a change that only touches `public/`, `docs/` or `test/` has no integration step for the agent: commit, push, end `STATUS: done`.
+Owner 2026-12-06 (session codebox-integration-gate: the owner asked why a change with nothing to approve had to wait for the lane).
+**Every** mycodebox change now goes out through auto ship: commit, push, end `STATUS: done`. The agent runs no `integrate request` and ends no `waiting` on it.
 On that stop the harness files the lane request itself (`auto-ship.js`, journal `auto-ship.jsonl`); the lane merges and deploys in the background,
-and the session hears back only if the change comes back (conflict, red tests). Do not run `integrate request`, do not end `waiting` on it, do not
-wait for a restart (the dashboard serves `public/` from disk). Such a change owes no bug record either.
+and the session hears back only if the change comes back: a conflict, a gate, a failed deploy.
 
-Not low-risk, so `integrate request` as before: server or script code, a `public/` file the server imports, AGENTS.md / CLAUDE.md and the rule docs,
-`.claude/` and `claude-plugin/`, lane-control and guard/auth files, deploy and infra, secrets, migrations, and every other repo.
+The lane keeps its own gates, so auto ship changes no floor: a secret or credential path, a migration, a sudoers file, a systemd unit,
+a CI/deploy/infra path, a lane-control file (the merge floor, the approval, the request script), a guard/auth file or a critical path
+(`scripts/review/critical_paths.txt`) is read by the AI approver chain before it merges (the owner decides when no reviewer passes); the request note
+names the gates it hit (`gatesOf` in `auto-ship.js`). A change that touches no gate merges and deploys without anyone reading it.
+`auto-ship.js` is itself a lane-control file: the change that opens auto ship to every change is read by the chain before it merges.
+
+A cosmetic change (only `public/`, `docs/`, `test/`) owes no bug record (done-check.js). Every other repo keeps the agent's own `integrate request`.
 Switch: manager.json `autoShip` `live` (default) | `dry` | `off`; repos: `autoShipRepos` (default `["mycodebox"]`).

@@ -40,7 +40,7 @@ Mycodebox no longer runs automatic integration checks after deployment: its lane
 - For UI changes, check the affected flow on phone and desktop sizes, and review the service worker's cache/update behavior.
 - For docs, verify local links, commands, source defaults and consistency across the index, install guide and reference.
 - Stage only intended files. Read `git diff --staged` after staging and before every commit, checking for private data. Do not use blanket staging in a shared checkout.
-- Ship by [the ship rule](#after-a-change-every-session): push your own branch and run `integrate request`; never push `main` yourself. Historical handover notes grant nothing the rule text below does not.
+- Ship by [the ship rule](#after-a-change-every-session): push your own branch and let the lane take it (in this repository the harness files the request); never push `main` yourself. Historical handover notes grant nothing the rule text below does not.
 - Restart `ghosty-sessions` only through `scripts/safe-restart.sh`, outside an active deploy ([Who may do what](#who-may-do-what-one-rule-text)). The guard requires a fresh successful snapshot at its configured `GHOSTY_URL`; unknown or active deployment state blocks restart. See [updates](INSTALL.md#update-and-uninstall).
 - Report what changed, checks and results, limitations, and any actions still needed. Never claim a phone flow, live deployment or optional integration was tested unless it was.
 
@@ -59,10 +59,14 @@ Ship rule (owner, 2026-11-11), on the integration lane (round 13, owner 2026-10-
 1. Run the touched tests and typecheck yourself (here by file: `npm test -- test/<name>.test.js`; the wider changed-only run is the lane's).
 2. Read `git diff --staged`, commit by explicit path on your own branch.
 3. `git push -u origin <branch>`.
-4. `integrate request <branch> [--deploy frontend|server|host|full]`, smallest scope that covers the change.
-5. Keep working on anything that does not depend on the result; only when nothing is left end with
-   `STATUS: waiting: integration <id>`. A returned request is fixed on the branch and requested again. A new commit on the
-   same branch is requested at once: it never waits for a running request.
+4. In this repository (mycodebox), end with `STATUS: done`: the harness files the lane request itself (auto ship) and the lane
+   merges and deploys it in the background. You hear back only if the change comes back: a conflict, a gate (a secret, a
+   migration, a sudoers or systemd file, a CI/deploy/infra path, a lane-control or guard/auth file, a critical path — the AI
+   reviewer chain reads it, the owner decides when no reviewer passes) or a failed deploy. In another repository, run
+   `integrate request <branch> [--deploy frontend|server|host|full]`, smallest scope that covers the change, then keep working on
+   anything that does not depend on the result and end with `STATUS: waiting: integration <id>` when nothing is left. A returned
+   request is fixed on the branch and requested again. A new commit on the same branch is requested at once: it never waits for a
+   running request.
 
 Never ask permission for these steps and never end a turn offering one ("I can ...", "if you want", "should I", "nothing is
 committed"). Verify UI yourself with headless Playwright. Every turn ends with a STATUS line; a done line carries the
@@ -73,7 +77,7 @@ committed"). Verify UI yourself with headless Playwright. Every turn ends with a
 | Action | Who | Never |
 |---|---|---|
 | Commit, push your own branch | Any session, without asking | Commit secrets or live state (AGENTS.md "never leak") |
-| Merge into the target, push the target (`main`) | The integration lane only (`integrate request`) | A session, the CI fixer or the manager merging or pushing the target by hand; force-push |
+| Merge into the target, push the target (`main`) | The integration lane only (a request it holds: the agent's `integrate request` or the harness's auto ship) | A session, the CI fixer or the manager merging or pushing the target by hand; force-push |
 | Repo with no lane configured | The session stops on `STATUS: waiting: merge <branch>`; the manager runs the merge evaluation (`merge-policy.js`, owner 2026-10-14) and answers; on "merge" the session merges and pushes | Asking the owner for a merge or PR decision |
 | Deploy | The lane, through the deploy queue, when the request carries `--deploy` | Running the deploy script yourself, `--force`, `--skip-leased`, a deploy inside a host's trigger window |
 | Answer a merge / push / deploy / recommended-option question | The manager, evaluated and journaled; the owner corrects afterwards (owner 2026-10-14, OWNER_DECISIONS §14, §15) | Answering a hard-floor item for the owner |

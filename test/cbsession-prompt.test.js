@@ -34,7 +34,7 @@ test('the handover prompt keeps the backticked commands as literal text', () => 
   assert.doesNotMatch(r.stderr, /command substitution/, 'bash executed something in the prompt heredoc');
   const p = promptOf('cbp-h');
   assert.match(p, /run `integrate request <branch> \[--deploy <scope>\]`/);
-  assert.match(p, /run `integrate request`, then continue, or `STATUS: waiting: integration <id>` if nothing else is left/);
+  assert.match(p, /end the turn with `STATUS: waiting: integration <id>`/);
   assert.ok(p.includes('STATUS: waiting: integration <id>'), 'the STATUS line keeps the <id> placeholder');
   assert.match(p, /end the turn with `STATUS: waiting:/, 'the multi-line backtick pair is literal too');
   assert.match(p, new RegExp(`Read the handover: ${handover.replace(/[/.]/g, '\\$&')},`), 'the handover path is interpolated');
@@ -88,13 +88,13 @@ test('every prompt kind (-H, -t, -f) carries the answer-at-the-size rule (owner 
   }
 });
 
-test('the handover prompt has one merge rule: ship through integrate request, never "merge your own tested work" (2026-11-11)', () => {
+test('the handover prompt has one merge rule: ship through auto ship in mycodebox, `integrate request` in another repo, never "merge your own tested work" (2026-11-11; auto ship 2026-12-06)', () => {
   const r = run('-x', '-n', 'cbp-m', '-d', work, '-H', handover);
   assert.equal(r.status, 0, r.stderr);
   const p = promptOf('cbp-m');
   assert.doesNotMatch(p, /merge your own tested work/);
-  assert.match(p, /ship\s+your own tested work \(commit, push your branch, `integrate request`: the lane merges/);
-  assert.match(p, /never\s+merge into the target, push the target or run the deploy script yourself/);
+  assert.match(p, /ship\s+your own tested work \(commit, push your branch, then end STATUS done: the harness ships it in mycodebox/);
+  assert.match(p, /never\s+merge into the target, push the target or run the deploy script yourself/i);
   assert.match(p, /force-push or history rewrites/);
 });
 
