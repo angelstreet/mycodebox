@@ -1280,7 +1280,7 @@ async function leaseInventoryText() {
   } catch { invCache = { at: Date.now(), inv: '', held: '' }; }
   return invCache;
 }
-const foundBugs = createFoundBugs({ stateDir: STATE_DIR, proof: bugProof, commits: mainCommits, onNew: async (b) => {
+const foundBugs = createFoundBugs({ stateDir: STATE_DIR, commits: mainCommits, onNew: async (b) => {
   alert(`${b.session}:bug`, { title: `${b.session}: ${b.blocking ? 'BLOCKING bug' : 'bug'} found: ${b.title}`, body: [b.endpoint, b.error].filter(Boolean).join(' · ') || b.title,
     url: `/?s=${encodeURIComponent(b.session)}`, priority: b.blocking ? 'high' : 'low', ntfyTags: 'bug', meta: { bug: { id: b.id, title: b.title, repo: b.repo, endpoint: b.endpoint, blocking: b.blocking, why: b.why, ...(b.test ? { test: true } : {}) } } }, 0);
   // bug-67c65223: a blocking filing goes to the bug drain first (it claims and starts a worker when it can); the manager hears of it

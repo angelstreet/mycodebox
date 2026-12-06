@@ -1,3 +1,5 @@
+> **Timer removed 2026-12-06 (cut 14):** the 3-hourly timer only ran `bug-drain-tick.js` in dry mode (it started nothing; the mode file was never set to `live`), so `systemd/ghosty-bug-drain.*` is deleted. The script stays: run it by hand, or restore the unit from git history if the drain goes live.
+
 # Scheduled bug drain (owner, 2026-11-11)
 
 Owner: "any session to handle those bugs? when or how frequent do you check and drain bugs?" Before this, nothing ran on a schedule:
