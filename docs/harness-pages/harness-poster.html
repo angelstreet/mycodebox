@@ -58,8 +58,9 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 <h2>Approval</h2>
 <p class="sub">Each <code>integrate request</code> goes through these checks in order.</p>
 <p class="sub">The manager is paused. A chain of AI reviewers reads the diff.</p>
-<p class="sub">Order: Opus, Sonnet, Codex, MiniMax, DeepSeek.</p>
+<p class="sub">Integrate-approval chain: Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek.</p>
 <p class="sub">The first one that says "pass" approves that commit.</p>
+<p class="sub">A <code>needs-manager</code> stop is read by a different chain: Sonnet, then Opus, then Fable.</p>
 <div class="grid">
  <div class="card" style="--c:#c62828"><h3>Secrets</h3><ul>
   <li>When: database migrations.</li>
