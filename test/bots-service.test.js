@@ -162,6 +162,19 @@ test('rename thread: title only, no reorder; unknown thread 404, empty or too lo
   assert.throws(() => svc.renameThread('ops', r.thread, 'x'.repeat(81)), (e) => e.status === 422);
 });
 
+test('close thread: hidden from the list, messages kept, send refused, unknown 404', async () => {
+  const { svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const r = svc.send('ops', { text: 'first thread' });
+  await svc.inflight.get('ops');
+  assert.throws(() => svc.closeThread('ops', 'nope'), (e) => e.status === 404);
+  assert.deepEqual(svc.closeThread('ops', r.thread), { id: r.thread, closed: true });
+  assert.equal(svc.threads('ops').length, 0);
+  assert.ok(svc.thread('ops', r.thread).length >= 1);
+  assert.throws(() => svc.send('ops', { text: 'x', thread: r.thread }), (e) => e.status === 404);
+  assert.throws(() => svc.closeThread('ops', r.thread), (e) => e.status === 404);
+});
+
 test('a failed turn: failed + reason in the thread; ssh down and timeout', async () => {
   const { f, notes, svc } = setup();
   await svc.create({ label: 'Ops' });

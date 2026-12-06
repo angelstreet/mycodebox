@@ -258,6 +258,17 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return { ...pub, resumable: !!sessionId };
   }
 
+  // Close a thread: it leaves the list, its messages stay. Refused while the bot is answering in it.
+  function closeThread(id, threadId) {
+    hermesBot(id);
+    const store = threadsOf(id);
+    const th = M.findThread(store, threadId);
+    if (!th || th.closedAt) throw httpErr(404, 'no such thread');
+    if (stateOf(id).running?.thread === threadId || inflight.has(id)) throw httpErr(409, 'the bot is still answering in this thread; close it after the reply', { code: 'busy' });
+    setThreads(id, M.closeThread(store, threadId, iso()));
+    return { id: threadId, closed: true };
+  }
+
   async function create({ label, project = null, model = M.DEFAULT_MODEL } = {}) {
     const cfg = config();
     const id = M.slugOf(label, cfg.bots.map((b) => b.id));
@@ -313,7 +324,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     if (t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
     if (inflight.has(id) || stateOf(id).running) throw httpErr(409, `${b.label} is still answering; wait for the reply`, { code: 'busy' });
     let store = threadsOf(id), th;
-    if (threadId) { th = M.findThread(store, threadId); if (!th) throw httpErr(404, 'no such thread'); }
+    if (threadId) { th = M.findThread(store, threadId); if (!th || th.closedAt) throw httpErr(404, 'no such thread'); }
     else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: t, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
     const msg = appendMsg(id, { thread: th.id, from: 'owner', text: t });
     setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
@@ -404,7 +415,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     return soul(id);
   }
 
-  return { list, threads, thread, threadUsage, renameThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

@@ -49,7 +49,7 @@ export function chatHeadHtml(b, models, { asCard = false } = {}) {
 
 export function threadsHtml(threads, cur) {
   // the chip is its name and only the rename pencil (owner 2026-12-06: no token count on it)
-  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button><button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">${icon('pencil', 12)}</button></span>`).join('')
+  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button><button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">${icon('pencil', 12)}</button><button class="bt-th-e" data-th-close="${esc(t.id)}" aria-label="Close thread ${esc(t.title)}" title="Close thread">${icon('x', 12)}</button></span>`).join('')
     + `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
 }
 
@@ -439,6 +439,14 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
+    if (t.dataset.thClose !== undefined) {
+      try {
+        await api(`/api/bots/${v.sel}/thread`, { method: 'POST', body: { thread: t.dataset.thClose, closed: true } });
+        if (v.thread === t.dataset.thClose) { v.thread = null; v.autoPick = true; }
+        toast('thread closed', 1500); await refresh();
+      } catch (er) { toast(er.message, 4000); }
+      return;
+    }
     if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
     if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
     if (t.dataset.copyMsg !== undefined) {

@@ -103,6 +103,11 @@ export function renameThread(store, threadId, title) {
   return { threads: (store?.threads || []).map((t) => (t.id === threadId ? { ...t, title: cleanTitle(title) } : t)) };
 }
 
+// Close = hide from the list; the messages and the Hermes session stay on disk.
+export function closeThread(store, threadId, at) {
+  return { threads: (store?.threads || []).map((t) => (t.id === threadId ? { ...t, closedAt: at } : t)) };
+}
+
 export function addThread(store, { id, text, at }) {
   const threads = [...(store?.threads || [])];
   threads.unshift({ id, title: titleOf(text), sessionId: null, createdAt: at, lastAt: at });
@@ -113,7 +118,7 @@ export function touchThread(store, threadId, { at, sessionId, toolsets } = {}) {
   return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId, ...(Array.isArray(toolsets) ? { toolsets } : {}) } : {}) })) };
 }
 export const findThread = (store, threadId) => (store?.threads || []).find((t) => t.id === threadId) || null;
-export const sortedThreads = (store) => [...(store?.threads || [])].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+export const sortedThreads = (store) => [...(store?.threads || [])].filter((t) => !t.closedAt).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
 
 // ---------------------------------------------------------------------------------------------------------------
 // The Hermes bot record kept in <state>/bots.json (no secret in it).
