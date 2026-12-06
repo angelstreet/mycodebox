@@ -3167,10 +3167,12 @@ async function pollOnce() {
 
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
-    // a turn that ended `STATUS: done` on a pushed low-risk branch: the harness files the lane request (auto-ship.js), once per finished turn
+    // a turn that ended `STATUS: done` on a pushed branch: the harness files the lane request (auto-ship.js), once per finished turn.
+    // Awaited: the request must be in the lane before this poll ends, or the done check (a 5-minute tick) could read the branch as
+    // "not on main" and wake a session whose change is already on its way (owner 2026-12-06).
     if (stallNow && state === 'done' && t.autoShipAt !== t.doneAt && statusLine(closingTextOf(stallNow).split('\n'))?.kind === 'done') {
       t.autoShipAt = t.doneAt;
-      autoShip.check({ name: s.name, cwd: p.cwd || null }).catch(() => {});
+      await autoShip.check({ name: s.name, cwd: p.cwd || null }).catch(() => {});
     }
 
     const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));

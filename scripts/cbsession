@@ -185,11 +185,13 @@ H="$HOME/handovers"; [ "$NOWORKERS" = 1 ] && H=$(mktemp -d "${TMPDIR:-/tmp}/cbse
 # Rules once (TASK-239 audit 2026-11-15): when the repo's AGENTS.md already carries the harness rules (STATUS table, goal rule,
 # fix-first / found-bug, closing review) the brief points to it instead of repeating them: 734 of the 832 words of the two rule
 # blocks were verbatim in the AGENTS.md the brief tells the session to read. A repo whose AGENTS.md lacks one of the four
-# (evolai, roblox-gen, client-cockpit on 2026-11-15) or has no AGENTS.md keeps the full text.
+# (evolai, roblox-gen, client-cockpit on 2026-11-15) or has no AGENTS.md keeps the full text. The bug-rule marker is
+# `found-bug`, not the `--why-not-fixed` field: that field became optional (owner 2026-12-06) and the AGENTS.md stopped
+# carrying the string, so the detector read nothing and every mycodebox brief repeated the whole sheet again.
 RULES_IN_REPO=0; AG=
 for c in "$DIR/AGENTS.md" "${WT:-}/AGENTS.md" "${TOP:-}/AGENTS.md"; do [ -f "$c" ] && { AG=$c; break; }; done
 if [ -n "$AG" ] && grep -q 'STATUS words' "$AG" && grep -q 'Goal first, verification last' "$AG" \
-   && grep -q 'why-not-fixed' "$AG" && grep -qi 'closing review' "$AG"; then RULES_IN_REPO=1; fi
+   && grep -q 'found-bug' "$AG" && grep -qi 'closing review' "$AG"; then RULES_IN_REPO=1; fi
 # A -f brief that already IS ~/handovers/<NAME>.prompt.md: `cat "$PFILE" > "$P"` truncated it to the preamble and the
 # start died on "input file is output file" (bug-3ac8b59c). Read it from a copy instead.
 PFILE_TMP=
@@ -201,7 +203,7 @@ if [ -n "$HANDOVER" ]; then
   # which silently ran the integration commands and emptied them out of the prompt (2026-10-20).
   if [ "$RULES_IN_REPO" = 1 ]; then cat > "$P" <<EOF
 You are picking up work in a fresh session on this host. Working directory: $DIR.
-Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.
+Ship rule (owner 2026-11-11; auto ship 2026-12-06): after a change run the touched tests/typecheck yourself, commit, push your branch, then end STATUS done (mycodebox: the harness ships it, AGENTS.md Auto ship; another repo: \`integrate request <branch> [--deploy ...]\` then \`STATUS: waiting: integration <id>\`); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.
 0. First command: \`git worktree list\`; create or reuse your worktree (\`git worktree add <dir> -b <branch> origin/main\`) and
    work only there, never in a shared checkout (~/ghosty-sessions, ~/virtualpytest): a guard reports edits made there.
 1. Read the handover: $HANDOVER, then the files it links as needed.
@@ -214,21 +216,22 @@ Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck you
    On this host: claim a lease before using a shared host or device and hold it only while you control it; never wait on a
    named device while an equivalent is free: \`vpt-lease claim <env> --any <group> --wait\` (groups: \`vpt-lease inventory <env>\`,
    docs/LEASE-RULES.md). Run long jobs in the foreground of a background shell the harness tracks (never nohup, setsid, disown
-   or a trailing &): you are woken when they end. After \`integrate request\` keep working on anything that does not depend
-   on it; the lane tells you the result.
+   or a trailing &): you are woken when they end. Keep working on anything that does not depend on the ship; the lane
+   tells you the result.
 End every turn with one STATUS line (the AGENTS.md table; needs-owner only for the hard floor).
 Before \`Verification:\` and the STATUS line, write \`Summary:\` and 1 to 10 short plain-language lines for the owner (what happened, what it means, what they must do); bullet points are fine; no ids, paths or commands. A question gets only the answer and STATUS. The reader shows only that summary. Short closing (owner 2026-12-05, 12-06): a final \`done\`/\`failed\`/\`blocked\` turn carries \`Summary:\` and \`Verification:\`; a \`needs-*\` turn that only asks or confirms, or a follow-up after a done, gets the STATUS line alone. Above it: \`Suggestions:\` only if you recommend some.
 EOF
   else cat > "$P" <<EOF
 You are picking up work in a fresh session on this host. Working directory: $DIR.
-Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, \`integrate request <branch> [--deploy ...]\` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.
+Ship rule (owner 2026-11-11; auto ship 2026-12-06): after a change run the touched tests/typecheck yourself, commit, push your branch, then end STATUS done (mycodebox: the harness ships it, AGENTS.md Auto ship; another repo: \`integrate request <branch> [--deploy ...]\` then \`STATUS: waiting: integration <id>\`); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.
 0. First command: \`git worktree list\`; create or reuse your worktree (\`git worktree add <dir> -b <branch> origin/main\`) and
    work only there, never in a shared checkout (~/ghosty-sessions, ~/virtualpytest): a guard reports edits made there.
 1. Read the handover: $HANDOVER, then the files it links as needed.
 2. Write a short summary of the current state and the open items in priority order.
 3. Then do the work, most important item first, and keep going until it is done or truly blocked. Owner rule
    (2026-10-14, ship rule 2026-11-11): never stop to ask to start a plan you wrote, pick your recommended option, ship
-   your own tested work (commit, push your branch, \`integrate request\`: the lane merges, pushes the target and deploys),
+   your own tested work (commit, push your branch, then end STATUS done: the harness ships it in mycodebox, the lane merges
+   and deploys in another repo),
    or rerun a test; do it and report it. Corrections come at the end. Make a git worktree before changing code in a shared checkout, and claim a lease
    before using a shared host or device; hold it only while you actively control it, never while you wait. Never wait
    on a named host or device while an equivalent one is free: use \`vpt-lease claim <env> --any <group> --wait\` (groups:
@@ -239,11 +242,14 @@ Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck you
    are woken when they end; never nohup, setsid, disown or a trailing & (the harness cannot see those). If you must
    wait on a job anyway, name its pid, log file, run id or deploy id in the STATUS line (STATUS: waiting: run r-12,
    pid 4242, log /tmp/run.log): the manager then wakes you when it ends. Waiting on your own job is not "blocked".
-   Integration: commit on your own branch, push the branch and run \`integrate request <branch> [--deploy <scope>]\`; never
-   merge into the target, push the target or run the deploy script yourself. Then keep working on anything that does not depend on it; only when nothing else is left end the turn with \`STATUS: waiting:
-   integration <id>\`; the lane tells you the result (a returned request: fix it on your branch, request again).
+   Integration: commit on your own branch, push it, then in mycodebox end \`STATUS: done\`: the harness files the request, the
+   lane merges and deploys (you hear back only on a conflict, a gate or a failed deploy). In another repo
+   run \`integrate request <branch> [--deploy <scope>]\` and end the turn with \`STATUS: waiting: integration <id>\`; the lane
+   tells you the result (a returned request: fix it on your branch, request again).
+   Never merge into the target, push the target or run the deploy script yourself. Then keep working on anything that does
+   not depend on it.
    A new commit on the same branch: push it and request again at once, never wait for a running request first.
-   Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: run \`integrate request\`, then continue, or \`STATUS: waiting: integration <id>\` if nothing else is left.
+   Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: the lane merges and deploys your branch.
    VirtualPyTest: a new script is a virtual script or a simple test case, never a file under test_scripts/ (deprecated
    2026-10-28; the commit/push/CI guard refuses one).
    A bug you find (owner, 2026-11-25): inside your goal or task, never file it: fix it, or explain in one line why you cannot (owner floor, another host); file with \`found-bug\` only a bug unrelated to your goal or task (another area, a live session's task), and fix a small unrelated one yourself in its own worktree when you have the repro; ideas are never filed and never built unasked (list one under \`Suggestions:\` only if you recommend it); never end a turn with "I filed X so someone will fix it". (owner, 2026-11-11)
@@ -264,8 +270,8 @@ EOF
   fi
   [ "$WAIT" = 1 ] && printf '\nReview only (owner asked): after step 2, propose the next step and stop; do not start step 3.\n' >> "$P"
   [ -n "$TEXT" ] && printf '\nExtra instruction from the owner: %s\n' "$TEXT" >> "$P"
-elif [ -n "$PFILE" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.'; cat "$PFILE"; } > "$P"; BUGRULE=1
-elif [ -n "$TEXT" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck yourself, commit, push your branch, `integrate request <branch> [--deploy ...]` (mycodebox change only in public/, docs/ or test/: skip it and end STATUS done, the harness ships it: AGENTS.md Auto ship); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.'; printf '%s\n' "$TEXT"; } > "$P"; BUGRULE=1
+elif [ -n "$PFILE" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11; auto ship 2026-12-06): after a change run the touched tests/typecheck yourself, commit, push your branch, then end STATUS done (mycodebox: the harness ships it, AGENTS.md Auto ship; another repo: `integrate request <branch> [--deploy ...]` then `STATUS: waiting: integration <id>`); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.'; cat "$PFILE"; } > "$P"; BUGRULE=1
+elif [ -n "$TEXT" ]; then { printf '%s\n\n' 'Ship rule (owner 2026-11-11; auto ship 2026-12-06): after a change run the touched tests/typecheck yourself, commit, push your branch, then end STATUS done (mycodebox: the harness ships it, AGENTS.md Auto ship; another repo: `integrate request <branch> [--deploy ...]` then `STATUS: waiting: integration <id>`); never ask permission for these and never end a turn with an offer ("I can ...", "if you want", "should I", "nothing is committed") for something the rules already authorise; verify UI with headless Playwright only if you judge it useful (skill vpt-headless-verify, optional); end with a STATUS line.'; printf '%s\n' "$TEXT"; } > "$P"; BUGRULE=1
 else echo "cbsession: give -H HANDOVER, -f PROMPT_FILE or -t TEXT" >&2; exit 2; fi
 [ -n "$PFILE_TMP" ] && rm -f "$PFILE_TMP"
 
@@ -358,7 +364,7 @@ if [ -z "$TB" ] && ! grep -qiE '^[*_#> -]*time[ -]?box ?[:=]' "$P"; then
 fi
 [ -n "$TB" ] && printf '\nTime box: %s\n' "$TB" >> "$P"
 if [ "$DOCSTASK" = 1 ]; then
-  printf '\n%s\n' 'Docs-only task: no lease and no deploy are needed. Ship with `integrate request <branch>` (no `--deploy`; in mycodebox skip it: push and end STATUS done, the harness ships a docs-only branch): the lane merges a docs-only diff without waiting for CI or a deploy (mycodebox: pulled live, no restart), usually in under a minute. If the work grows into code, say so and re-estimate the time box.' >> "$P"
+  printf '\n%s\n' 'Docs-only task: no lease and no deploy are needed. In mycodebox: push and end STATUS done (the harness ships a docs-only branch: the lane merges it without waiting for CI or a deploy, usually in under a minute). In another repo: ship with `integrate request <branch>` (no `--deploy`). If the work grows into code, say so and re-estimate the time box.' >> "$P"
 fi
 if [ "$HAVE_GOAL" = 0 ] && ! grep -qiE '^[*_#> ]*goal ?:' "$P"; then
   echo "cbsession: warning: the brief has no 'Goal:' line (or -g); the goal check will use the first task line. Add 'Goal: <one line>'." >&2

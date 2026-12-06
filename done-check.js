@@ -9,7 +9,7 @@ import { claimsLive, claimMessage } from './deploy-live.js';
 import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
-import { lowRiskOf } from './auto-ship.js';
+import { cosmeticOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
@@ -173,8 +173,8 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
     if (reasoned || mine.some((i) => i.files.some((f) => RELEASE_NOTE_FILES[repo].test(f)))) continue;   // the merged diff carries an entry, or a stated reason
     releaseNote.push(repo);
   }
-  // a low-risk change (auto-ship.js: public/, docs, tests only) owes no bug record (owner 2026-12-05: a CSS nudge was woken for one)
-  const round = ofThisRound(ints, since).filter((i) => !lowRiskOf(i.files).low);
+  // a cosmetic change (auto-ship.js: public/, docs, tests only) owes no bug record (owner 2026-12-05: a CSS nudge was woken for one)
+  const round = ofThisRound(ints, since).filter((i) => !cosmeticOf(i.files));
   const fixes = round.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
   if (fixes.length || (round.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {

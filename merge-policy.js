@@ -214,7 +214,9 @@ const LANE_CONTROL_FILES = {
   // the gate on the gate (owner 2026-12-05, suggestion 1): the approver's own code is lane-control too. Without it a change to the
   // reviewer that guards the merge floor merged with no review of it at all (approvedBy: null). With it, the AI approver chain reads
   // the change before it merges, and a refusal comes to the owner.
-  'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js', 'integration-lane.js', 'ai-approver.js'],
+  // auto-ship.js joins it (owner 2026-12-06): since every mycodebox change goes out through auto ship, the file that decides what
+  // the harness ships without the agent is the gate the agent never sees.
+  'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js', 'integration-lane.js', 'ai-approver.js', 'auto-ship.js'],
   'guard-auth': ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
     'scripts/send-keys-guard.js', 'scripts/kill-search-guard.js', 'scripts/is-entry.js',
     'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'],
