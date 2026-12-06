@@ -2993,7 +2993,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .hs-ref code, .hs-kv code{ font-size:11.5px; background:var(--bg); padding:0 4px; border-radius:4px; overflow-wrap:anywhere; }
 .hs-badge{ font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; border:1px solid currentColor; border-radius:999px; padding:0 8px; white-space:nowrap; }
 .hs-badge.run{ color:var(--working); } .hs-badge.end{ color:var(--ink-2); } .hs-badge.cloud{ color:var(--accent); }
-.hs-cloud{ margin-bottom:10px; } .hs-cloud > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-cloud[open] > summary{ margin-bottom:6px; }
+.hs-cloud, .hs-log{ margin-bottom:10px; } .hs-log > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-log > summary b{ color:var(--ink); } .hs-logbody{ padding:4px 0 8px; border-bottom:1px solid var(--line); } .hs-cloud > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-cloud[open] > summary{ margin-bottom:6px; }
 .hs-cost{ color:var(--accent); font-weight:600; } .hs-cost.unk{ color:var(--ink-2); font-style:italic; font-weight:400; } .hs-cost.sub{ color:var(--a-minimax); }
 .hs-more{ display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 0 4px; color:var(--ink-2); font-size:11.5px; }
 .hs-detail{ display:flex; flex-direction:column; gap:4px; font-size:12.5px; }

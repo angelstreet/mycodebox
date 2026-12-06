@@ -72,3 +72,11 @@ test('cloud sessions: one badged group in History, filtered by where / provider 
   assert.doesNotMatch(html, /id="cloudBtn"/); assert.doesNotMatch(app, /openCloudView/);
   assert.match(app, /get\('cloud'\)\) openSessionHistory\(\{ where: 'cloud' \}\)/);
 });
+
+test('session log: a collapsed Selected session section on top of History, loaded on first open; no own More-menu entry', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="timelineBtn"/); assert.doesNotMatch(app, /openSessionLog|timelineBtn/);
+  assert.match(app, /<details class="hs-log"><summary>/); assert.doesNotMatch(app, /<details class="hs-log" open/);
+  assert.match(app, /if \(!logEl\.open \|\| logEl\.dataset\.loaded\) return;/);
+  assert.match(app, /sessionLogHtml\(sel\)/);
+});

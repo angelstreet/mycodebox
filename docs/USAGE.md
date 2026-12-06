@@ -69,7 +69,7 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
   tests around it. Drag to pan, two fingers to zoom, `fit` for the whole picture, tap a node for its relations.
 - **Rules** (`/rules.html`): each closing check's switch (on, dry run, off), per-line On / Off, and Drop / Change; `/?switches=1` opens it.
 - **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the rules page (`/rules.html`: each closing check, its rules, its file, and a switch to turn it off). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
-- **Session log**: the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
+- **Session log** (top of More > History, collapsed, owner 2026-12-06: no own menu entry): the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
 - **Usage & cost**: tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
   The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
