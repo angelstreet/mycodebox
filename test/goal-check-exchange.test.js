@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { createGoalGate } from '../goal-check.js';
+import { createGoalGate, createGoalStore } from '../goal-check.js';
 import { goalExchangeOf } from '../conversation.js';
 
 const GOAL = 'if in reader we see the goal mentioned before summary better to put it in the same enclosure';
@@ -51,4 +51,11 @@ test('gate: after a new message of the owner the question is dropped, and the ne
 test('gate: with no new message and no evidence anywhere the reply is still bounced', async () => {
   const g = await asked({ replies: [RESEND], newAsk: false });
   assert.equal((await g.evaluate({ name: 's', text: RESEND, doneAt: Date.now() + 5000 })).kind, 'reply-rejected');
+});
+
+test('a Goal inside a pasted transcript is not the task; a written Goal still is', () => {
+  const store = createGoalStore({ stateDir: tmp('goal-q-') });
+  const q = 'when is the ai check done, it seems it triggered early\n\ndont edit code, explain\n\nSTATUS: done — box moved\nGoal: hide a STATUS line shown outside the box.';
+  assert.match(store.capture('q', q).goal, /^when is the ai check done/);
+  assert.equal(store.capture('w', 'Goal: fix the reader.\nEnd with STATUS: done.').goal, 'fix the reader.');
 });
