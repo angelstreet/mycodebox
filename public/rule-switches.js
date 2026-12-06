@@ -29,6 +29,22 @@ export const RULE_SWITCHES = [
     what: 'A screen fix needs a check on the live site.' },
 ];
 
+// Single rule lines the owner may turn off inside a check that stays on (owner 2026-12-06: "disable per line ... globally or in
+// details"). manager.json rulesOff: [id...]; each check asks ruleOn(id) where it tests that line. The rules page shows them per line.
+export const RULE_LINES = {
+  'plain.summary': 'Plain words: the question has a Summary block',
+  'plain.length': 'Plain words: the block is short',
+  'plain.placeholders': 'Plain words: no <placeholders> left',
+  'plain.ids': 'Plain words: no ids or commands',
+  'donecheck.notOnMain': 'Done check: commits not yet on main',
+  'donecheck.uncommitted': 'Done check: changed files not committed',
+  'donecheck.closingReview': 'Done check: the closing review',
+  'donecheck.bugRecord': 'Done check: the bugs line after a fix',
+  'donecheck.releaseNote': 'Done check: the release note (VirtualPyTest)',
+};
+export const rulesOffOf = (cfg) => (Array.isArray(cfg?.rulesOff) ? cfg.rulesOff.filter((id) => id in RULE_LINES) : []);
+export const ruleOnIn = (cfg) => { const off = new Set(rulesOffOf(cfg)); return (id) => !off.has(id); };
+
 export const SWITCH_LABEL = { live: 'On', dry: 'Dry run', off: 'Off' };
 
 export const switchValue = (s, cfg) => (s.values.includes(cfg?.[s.key]) ? cfg[s.key] : s.def);
@@ -42,6 +58,14 @@ export function applyRuleSwitches(body, config, bad) {
     if (v === undefined) continue;
     if (!s.values.includes(v)) throw bad(`${s.key} must be one of: ${s.values.join(', ')}`);
     config[s.key] = v;
+  }
+  // { ruleOff: { id, off: true|false } }: one rule line off or back on
+  const r = body?.ruleOff;
+  if (r !== undefined) {
+    if (!r || !(r.id in RULE_LINES) || typeof r.off !== 'boolean') throw bad(`ruleOff must be { id: one of ${Object.keys(RULE_LINES).join(', ')}, off: true|false }`);
+    const off = new Set(rulesOffOf(config));
+    if (r.off) off.add(r.id); else off.delete(r.id);
+    config.rulesOff = [...off];
   }
   return config;
 }

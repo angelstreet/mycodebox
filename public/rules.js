@@ -9,8 +9,10 @@ const SW = { plain: ['plainWords'], triage: ['ownerStopTriage', 'ownerStopProcee
 const all = G.flatMap((g) => g.items);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let values = {};   // key -> live | dry | off
+let rulesOff = new Set();   // rule line ids turned off
 // The owner's marks on single rule lines (owner 2026-12-06: "for each rule on off drop"): Drop / Change, kept in this browser,
-// listed under Your choices to paste into a session. A line has no switch of its own: Off is the check's switch above.
+// listed under Your choices to paste into a session. A line with an id (third element) also has its own On / Off (manager.json
+// rulesOff, public/rule-switches.js RULE_LINES; owner 2026-12-06: "disable per line"); a line without one says so.
 const KEY = 'rules-choices';
 let marks = {}; try { marks = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { marks = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch { /* private mode: kept for this visit */ } };
@@ -18,10 +20,11 @@ const switchesOf = (it) => (SW[it.id] || []).map((k) => RULE_SWITCHES.find((s) =
 const isOff = (it) => { const s = switchesOf(it); return s.length > 0 && s.every((x) => values[x.key] === 'off'); };
 
 async function load() {
-  try { const j = await (await fetch('/api/rule-switches')).json(); values = Object.fromEntries((j.switches || []).map((s) => [s.key, s.value])); }
-  catch { values = {}; }
+  try { const j = await (await fetch('/api/rule-switches')).json(); values = Object.fromEntries((j.switches || []).map((s) => [s.key, s.value])); rulesOff = new Set(j.rulesOff || []); }
+  catch { values = {}; rulesOff = new Set(); }
 }
 const nMarks = (it) => it.rules.filter((_, i) => marks[it.id + i]?.v).length;
+const nOff = (it) => it.rules.filter((r) => r[2] && rulesOff.has(r[2])).length;
 function out() {
   const lines = [];
   for (const it of all) it.rules.forEach(([t], i) => { const m = marks[it.id + i]; if (m?.v) lines.push(`${it.name} #${i + 1} ${m.v.toUpperCase()}: ${t}${m.v === 'change' && m.note ? ` -> ${m.note}` : ''}`); });
@@ -29,7 +32,7 @@ function out() {
 }
 function list() {
   document.getElementById('list').innerHTML = G.map((g) => `<h2>${esc(g.group)}</h2>` + g.items.map((it) =>
-    `<div class="item" data-id="${it.id}" style="--c:${it.c}">${isOff(it) ? '<span class="off">Off</span>' : ''}${nMarks(it) ? `<span class="count">${nMarks(it)} marked</span>` : ''}<button class="name" aria-label="${esc(it.name)}">${esc(it.name)}</button><span>${esc(it.when)}</span></div>`).join('')).join('');
+    `<div class="item" data-id="${it.id}" style="--c:${it.c}">${isOff(it) ? '<span class="off">Off</span>' : ''}${!isOff(it) && nOff(it) ? `<span class="count">${nOff(it)} off</span>` : ''}${nMarks(it) ? `<span class="count">${nMarks(it)} marked</span>` : ''}<button class="name" aria-label="${esc(it.name)}">${esc(it.name)}</button><span>${esc(it.when)}</span></div>`).join('')).join('');
 }
 function open(id) {
   const it = all.find((x) => x.id === id), p = document.getElementById('panel'), sws = switchesOf(it);
@@ -41,7 +44,8 @@ function open(id) {
      : '<p class="always">Always on: this check has no switch.</p>'}
    <p class="meta"><button class="rf">${filesOf(it).length > 1 ? 'Read the files' : 'Read the file'}</button></p>
    ${it.msg ? `<p class="meta">What the session receives:</p><div class="msg">${it.msg.map((m) => `<p>${esc(m)}</p>`).join('')}</div>` : ''}
-   ${it.rules.map(([t, w], i) => { const k = it.id + i, m = marks[k] || {}; return `<div class="rule"><p>${i + 1}. ${esc(t)}</p><p class="why">Why: ${esc(w)}</p>
+   ${it.rules.map(([t, w, rid], i) => { const k = it.id + i, m = marks[k] || {}, off = rid && rulesOff.has(rid); return `<div class="rule${off ? ' lineoff' : ''}"><p>${i + 1}. ${esc(t)}</p><p class="why">Why: ${esc(w)}</p>
+     ${rid ? `<div class="seg line" role="group" aria-label="Rule ${i + 1}">${[false, true].map((o) => `<button data-rule="${esc(rid)}" data-off="${o}" aria-pressed="${!!off === o}">${o ? 'Off' : 'On'}</button>`).join('')}</div>` : '<p class="why">No switch of its own yet: use Drop or Change.</p>'}
      <div class="btns">${['drop', 'change'].map((v) => `<button data-mk="${k}" data-v="${v}" aria-pressed="${m.v === v}">${v === 'drop' ? 'Drop' : 'Change'}</button>`).join('')}</div>
      ${m.v === 'change' ? `<input class="note" data-mk="${k}" placeholder="What do you want instead?" value="${esc(m.note || '')}">` : ''}</div>`; }).join('')}`;
   p.classList.add('open'); p.dataset.id = id;
@@ -79,8 +83,9 @@ async function showFiles() {
 }
 async function setSwitch(b) {
   b.closest('.seg').querySelectorAll('button').forEach((x) => { x.disabled = true; });
+  const body = b.dataset.rule ? { ruleOff: { id: b.dataset.rule, off: b.dataset.off === 'true' } } : { [b.dataset.k]: b.dataset.v };
   try {
-    const r = await fetch('/api/manager', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [b.dataset.k]: b.dataset.v }) });
+    const r = await fetch('/api/manager', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
   } catch (e) { alert(`Not saved: ${e.message}`); }
   await load(); list(); out(); open(document.getElementById('panel').dataset.id);
