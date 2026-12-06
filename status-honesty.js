@@ -14,13 +14,31 @@ const PREAMBLE_RE = /^(?:you are picking up work|ship rule\b|ship rule \(|your w
 // A machine message is never a goal (2026-11-12): hook feedback, a task notification, an image marker, a continuation summary. The goal check quoted
 // "Goal as given: Stop hook feedback:" to a Mac session and accepted a done line about a side request (pause 5 deployments) while its real task was open.
 export const MACHINE_TEXT_RE = /^(?:stop hook feedback\b|<|\[image\b|\[system notification\b|\[request interrupted\b|this session is being continued\b|caveat:)/i;
+// A typed prompt is often one sentence wrapped over several lines ("read", then an indented path, then "and explain ...").
+// The first line alone is not the goal there: session modelB (2026-12-06) stored the single word "read", so the goal check
+// had nothing to compare a reply with. The goal is the first paragraph, joined, before its first sentence is taken.
+const NEW_LINE_RE = /^(?:#|[-*•]\s|\(?\d+[.)]\s)|\b(?:Done when|Time box|Read first|Owner|Context|Do in order|Goal)\s*:/i;
+const WRAP_START_RE = /^(?:[a-z(]|~\/|\/)/;
+function firstParagraphOf(lines, from) {
+  if (/^#/.test(lines[from])) return lines[from];   // a markdown heading is the whole line it is written on
+  const out = [lines[from]];
+  for (let i = from + 1; i < lines.length && out.length < 12; i++) {
+    const joined = out.join(' ');
+    if (/[.!?]$/.test(joined) || !lines[i]) break;          // a complete sentence or a blank line ends the paragraph
+    const bare = lines[i].replace(/^[#*_>\s-]+/, '');
+    if (NEW_LINE_RE.test(bare) || PREAMBLE_RE.test(bare) || MACHINE_TEXT_RE.test(lines[i])) break;
+    if (/^(?:#|[-*•]\s)/.test(lines[i]) || (joined.split(/\s+/).length >= 4 && !WRAP_START_RE.test(lines[i]))) break;   // a new sentence, not a wrap
+    out.push(lines[i]);
+  }
+  return out.join(' ');
+}
 export function goalOf(prompt) {
   const lines = String(prompt || '').split('\n').map((l) => l.trim());
   const g = lines.find((l) => /^(?:[*_#>\s]*)goal\s*:/i.test(l));
   if (g) return clip(g.replace(/^(?:[*_#>\s]*)goal\s*:\s*/i, ''), 2000);   // a written Goal is kept whole: the tester brief quotes it
-  const first = lines.find((l) => l && !PREAMBLE_RE.test(l.replace(/^[#*_>\s]+/, '')));
-  if (!first || MACHINE_TEXT_RE.test(first)) return '';
-  const t = first.replace(/^#+\s*/, '').replace(/^(?:task|job)\s*:\s*/i, '');
+  const at = lines.findIndex((l) => l && !PREAMBLE_RE.test(l.replace(/^[#*_>\s]+/, '')));
+  if (at < 0 || MACHINE_TEXT_RE.test(lines[at])) return '';
+  const t = firstParagraphOf(lines, at).replace(/^#+\s*/, '').replace(/^(?:task|job)\s*:\s*/i, '');
   return clip((/^(.{20,}?[.!?])(?=\s+[A-Z"'(\[]|$)/.exec(t) || [, t])[1]);
 }
 import { lastStatus, headlineOf, unmark } from './public/status-line.js';

@@ -273,7 +273,7 @@ test('the numbered rows of a Verification block are results, not the Done-when l
 });
 
 // 2026-12-06, session modelB: "read the handover and explain if you understood the goal" cost four closing texts for one file read.
-import { notReachedOf, answerOnlyGoal } from '../goal-check.js';
+import { notReachedOf, answerOnlyGoal, answerOnlyTurnOf } from '../goal-check.js';
 test('verdict rows outrank a not-reached phrase in the prose: a reply that quotes its subject is accepted', () => {
   const reply = ['Goal: read the Pi 4 handover and confirm in short that I understood the goal of that work.',
     '• Part 1 — the handover was read end to end: pass, Read returned all 41 lines: ~/handovers/next-handover.md:1-41.',
@@ -296,6 +296,15 @@ test('answerOnlyGoal: a question or read-and-explain is an answer; a goal with a
   for (const g of ['read', 'Is arduino uno q 4g able to support full standalone server host frontend installation', 'why 17M tokens on this session that i just started check the session logs and explain',
     'read ~/handovers/next.md and explain in short if you understood the goal', 'what are the things we can know without retraining?']) assert.equal(answerOnlyGoal(g), true, g);
   for (const g of ['', 'fix', 'why is the wall red? fix it', 'review and see how to improve harness to avoid that', 'explain the lane and update the doc', 'docs/tasks/TASK-276-decentralized-deploy.md', 'when i switch account i see this error', 'reduce height of key mute and key zero']) assert.equal(answerOnlyGoal(g), false, g);
+});
+test('answerOnlyTurnOf: an answer-only goal with no work evidence ends bare; a commit, a run id or Done-when parts do not (suggestion 1, 2026-12-06)', () => {
+  const entry = { goal: 'read ~/handovers/next.md and explain in short if you understood the goal', parts: [] };
+  assert.equal(answerOnlyTurnOf('The goal is the Pi 4 player, measured end to end.\n\nSTATUS: done — explained', entry), true);
+  assert.equal(answerOnlyTurnOf('Merged it as int-1a24af1e1a55e8ce8.\n\nSTATUS: done — x', entry), false, 'an integration id reports work');
+  assert.equal(answerOnlyTurnOf('Fixed, commit 3fa1004ab.\n\nSTATUS: done — x', entry), false, 'a commit reports work');
+  assert.equal(answerOnlyTurnOf('text', { goal: entry.goal, parts: ['a done-when line'] }), false, 'Done-when parts are work');
+  assert.equal(answerOnlyTurnOf('text', { goal: 'fix the lease catch-up', parts: [] }), false, 'a work verb is work');
+  assert.equal(answerOnlyTurnOf('text', null), false, 'no recorded goal: the old path');
 });
 test('gate: an answer-only goal with no file changed is never questioned; with a changed file or on a Mac it is', async () => {
   const dir = tmp('goal-answer-');

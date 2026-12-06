@@ -4,15 +4,19 @@
 // every classic.* plugin hook, bug-81f093be), so this is a plain settings hook. It blocks the stop ONCE (never when stop_hook_active):
 //   - no STATUS line at all;
 //   - a closing STATUS (done / failed / blocked / needs-*) without a `Summary:` block of 1 to 10 lines of at most 160 characters;
-//     a reply that is only a done STATUS line (a follow-up after the done, owner 2026-12-05) owes none;
+//     a reply that is only a done STATUS line (a follow-up after the done, owner 2026-12-05) owes none, and neither does an
+//     answer-only turn: the goal asks for an answer and the reply cites no commit (suggestion 1, session harness-ping, 2026-12-06);
 //   - `STATUS: waiting: integration <id>` without `Summary:` and `Verification:` (owner 2026-12-06: the closing turn comes before the lane).
 // Same parsers as the reader and done-check.js (public/status-line.js, public/reader-summary.js), so the two never disagree.
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
 // Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { lastStatus, isBareStatus } from '../public/status-line.js';
 import { summaryOf, summaryWhy } from '../public/reader-summary.js';
+import { answerOnlyTurnOf } from '../goal-check.js';
 import { isEntry } from './is-entry.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
@@ -30,11 +34,20 @@ export const WAIT_INTEGRATION_REASON = 'Closing check: `STATUS: waiting: integra
   + '(pass/fail and its evidence), then the same STATUS line. Resend only that closing block; do not redo any work.';
 export const isIntegrationWait = (st) => st?.kind === 'waiting' && /\bintegration\s+int-[\w-]+/i.test(st.text || '');
 
+// The stored goal entry of a tmux session (`<state>/goals.json`), read once. The answer-only check needs the goal the session
+// was given, which the pane text does not carry (suggestion 1, session harness-ping, 2026-12-06). Unreadable: null, the old path.
+export function storedEntryOf(session, read = (f) => readFileSync(f, 'utf8')) {
+  if (!session) return null;
+  const dir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+  try { return JSON.parse(read(join(dir, 'goals.json')))?.[session] || null; } catch { return null; }
+}
+
 // Pure. -> the block reason, or null to let the turn end.
-export function closingGap(text) {
+export function closingGap(text, entry = null) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
+  if (answerOnlyTurnOf(text, entry)) return null;   // an answer-only turn ends bare: the answer and its STATUS line (suggestion 1, 2026-12-06)
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
     if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
@@ -90,8 +103,9 @@ function tmuxSession() {
 if (isEntry(import.meta.url, process.argv[1])) {
   try {
     const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
-    if (applies(e, tmuxSession())) {
-      const reason = closingGap(lastAssistantText(e));
+    const session = tmuxSession();
+    if (applies(e, session)) {
+      const reason = closingGap(lastAssistantText(e), storedEntryOf(session));
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }

@@ -240,7 +240,9 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 > carry one. Missing or too long, the done-check sends it back once (link: `docs/READER-SUMMARY.md`).
 
 Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
-account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked).
+account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked). Since
+2026-12-06 an answer-only turn ends the same way: when the goal asks for an answer and the reply cites no commit or integration id
+(`answerOnlyTurnOf`), the answer and its STATUS line owe no summary, `Verification:` or closing review (suggestion 1, session harness-ping).
 
 Since 2026-12-05 the closing turn also carries the session's **own reflection**, above the done line: the suggestions it recommends under
 `Suggestions:` (`Worth doing:` / `Smaller:`, numbered, one `Recommendation:` line) with `STATUS: needs-owner: improvement suggestions above,

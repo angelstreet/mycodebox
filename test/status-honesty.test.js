@@ -405,3 +405,12 @@ test('verification rows: a label-first row reads its verdict after the label, a 
   assert.match(rows[0].text, /^Failed opener writes are logged \(suggestion 1\): Merged at c29f4b6161ab$/, 'the label stays in the evidence');
   assert.deepEqual(verificationRowsOf('Verification:\n1. failing tests were fixed\n2. pass — b').map((r) => r.n), [2], 'a row with no verdict is not read as a fail');
 });
+
+test('goalOf: a sentence wrapped over several lines is the whole first paragraph (session modelB, 2026-12-06)', () => {
+  const p = 'read \n  ~/handovers/next-pi4-2G-modelB-handover.md \nand explain in short if you underetsnad the goal of thsis rpi4-modelB';
+  assert.equal(goalOf(p), 'read ~/handovers/next-pi4-2G-modelB-handover.md and explain in short if you underetsnad the goal of thsis rpi4-modelB');
+  assert.equal(goalOf('read\nthe handover and explain it'), 'read the handover and explain it', 'a short first line takes the next');
+  assert.equal(goalOf('Fix the top bar\nIt overlaps on 390px.'), 'Fix the top bar', 'a complete first sentence is not continued');
+  assert.equal(goalOf('# Read the handover\nand explain it'), 'Read the handover', 'a heading is its own line');
+  assert.equal(goalOf('read ~/handovers/x.md\nDone when:\n1. explained'), 'read ~/handovers/x.md', 'a label ends the paragraph');
+});

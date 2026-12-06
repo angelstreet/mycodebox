@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingGap, applies, lastAssistantText, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
+import { closingGap, applies, lastAssistantText, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
 import { SUMMARY_KINDS as DONE_CHECK_KINDS, summaryGapOf } from '../done-check.js';
 import { withStopGuard, withGuards, stopCommand, STOP_MARK } from '../scripts/install-guard-hooks.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -151,4 +151,22 @@ test('a waiting: integration turn owes Summary and Verification; other waits do 
   assert.equal(closingGap('Summary:\nIt streams at 30 fps.\n\nSTATUS: waiting: integration int-1a2b3c'), WAIT_INTEGRATION_REASON, 'no Verification');
   assert.equal(closingGap('Summary:\nIt streams at 30 fps.\n\nVerification:\n1. pass — 29.9 fps over 30 s\n\nSTATUS: waiting: integration int-1a2b3c'), null);
   assert.equal(closingGap('STATUS: waiting: lease ticket 42'), null, 'a lease wait is not a closing turn');
+});
+
+test('closingGap: an answer-only turn ends bare; a work turn and a commit do not (suggestion 1, 2026-12-06)', () => {
+  const entry = { goal: 'what are the things we can know without retraining?', parts: [] };
+  assert.equal(closingGap('You can know the latency and the encoder load.\n\nSTATUS: done — answered', entry), null);
+  assert.equal(closingGap('Work.\n\nSTATUS: done — x', { goal: 'fix the lease catch-up', parts: [] }), SUMMARY_REASON, 'a work goal still owes the summary');
+  assert.equal(closingGap('Merged as int-1a24af1e1a55e8ce8.\n\nSTATUS: done — x', entry), SUMMARY_REASON, 'a cited integration id reports work');
+  assert.equal(closingGap('just text', entry), STATUS_REASON, 'a STATUS line is still owed');
+});
+
+test('storedEntryOf: the session goal entry from goals.json, null when the file or the session is absent', (t) => {
+  const dir = makeTmp('closing-guard-goals-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const f = join(dir, 'goals.json');
+  writeFileSync(f, JSON.stringify({ q: { goal: 'read x and explain', parts: [] } }));
+  assert.equal(storedEntryOf('q', () => readFileSync(f, 'utf8'))?.goal, 'read x and explain');
+  assert.equal(storedEntryOf('other', () => readFileSync(f, 'utf8')), null);
+  assert.equal(storedEntryOf('q', () => { throw new Error('missing'); }), null);
+  assert.equal(storedEntryOf(null), null);
 });
