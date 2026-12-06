@@ -104,6 +104,7 @@
 //                                 (each session also gets `usage` on /ws/status: today's split + the window's token total, for the session list's token chip)
 //   GET  /api/session-usage/<s> → { usage: context window, conversation tokens with subagents, cache } (session-usage.js)
 //   GET  /api/vm                → codebox health: cpu %, load vs cores, RAM, disks (also pushed on /ws/status)
+//   GET  /api/resources         → top 10 processes by CPU and by RAM, top 10 folders on / (resources.js; the du runs in the background)
 //   GET  /api/disk              → the disk-space policy: level, thresholds and the top consumers (also pushed on /ws/status)
 //                                 at 90 % used, starting new work is refused with 409 and the reason code `disk_low`
 //   GET  /api/dirs              → candidate working dirs (repos / worktrees / pane cwds)
@@ -201,6 +202,7 @@ import { basename, dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { sampleHealth } from './health.js';
+import { createResources } from './resources.js';
 import { createLagMonitor, threadTimes } from './event-loop-lag.js';
 import { createDiskGuard, topHomeConsumers, topLine } from './disk-guard.js';
 import { createPush, createAlerts, tierConfig, isQuietHours } from './push.js';
@@ -3016,6 +3018,7 @@ function refreshTop() {
   return topBusy;
 }
 const diskCrit = new Set();   // paths currently critical
+const resources = createResources();
 
 async function healthTick() {
   try { health = await sampleHealth(HEALTH_DISKS); }
@@ -5704,6 +5707,9 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/vm') {
     return json(res, 200, health || await sampleHealth(HEALTH_DISKS));
+  }
+  if (req.method === 'GET' && p === '/api/resources') {
+    return json(res, 200, await resources.snapshot());
   }
   // Disk-space safety policy: the banner's detail (levels, thresholds and the top consumers of the watched volumes).
   if (req.method === 'GET' && p === '/api/disk') {
