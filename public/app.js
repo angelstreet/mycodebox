@@ -5407,8 +5407,15 @@ function openSessionHistory(start = {}) {
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
     const v = { f: { ...HS_F0, ...start }, cloud: null, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, detail: null };
-    body.innerHTML = '<div class="hs-fwrap"></div><div class="hs-out"></div>';
-    const fwrap = body.querySelector('.hs-fwrap'), out = body.querySelector('.hs-out');
+    const sel = state.active;   // the selected session's log: collapsed, loaded on first open
+    body.innerHTML = (sel ? `<details class="hs-log"><summary>${icon('history', 13)} Selected session · <b>${escapeHtml(displayName(sel))}</b></summary><div class="hs-logbody"><div class="sheet-empty">loading…</div></div></details>` : '')
+      + '<div class="hs-fwrap"></div><div class="hs-out"></div>';
+    const fwrap = body.querySelector('.hs-fwrap'), out = body.querySelector('.hs-out'), logEl = body.querySelector('.hs-log');
+    if (logEl) logEl.addEventListener('toggle', () => {
+      if (!logEl.open || logEl.dataset.loaded) return;
+      logEl.dataset.loaded = '1';
+      sessionLogHtml(sel).then((h) => { logEl.querySelector('.hs-logbody').innerHTML = h; }).catch((e) => { logEl.querySelector('.hs-logbody').innerHTML = `<div class="sheet-empty">session log unavailable: ${escapeHtml(e.message)}</div>`; });
+    });
     const paintFilters = () => { fwrap.innerHTML = hv.filtersHtml(v.f, { provider: v.seen.provider, model: v.seen.model }); };
     let shownCards = '';
     const cloudItems = () => hv.cloudMatch(v.cloud?.ok === false ? [] : v.cloud?.sessions, v.f);
@@ -6926,32 +6933,25 @@ $('#mapBtn').onclick = openMap;
 $('#hermesBtn').onclick = () => { window.open(`https://${location.hostname}:9119/`, '_blank', 'noopener'); };   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
 
-// ----- Session log (⋮ menu): one session's stats, the owner's prompts, its STATUS lines and the manager's events in time order -----
-function openSessionLog(name) {
-  const n = name || state.active;
-  if (!n) { toast('pick a session first', 1600); return; }
-  openSheet(`Session log · ${displayName(n)}`, ({ body }) => {
-    body.closest('.sheet').classList.add('uv-sheet');
-    body.innerHTML = '<div class="sheet-empty">loading…</div>';
-    const st = state.status[n] || {};
-    Promise.all([
-      getJson(`/api/timeline/${encodeURIComponent(n)}`, 20000).catch(() => ({ items: [] })),
-      getJson('/api/usage', 20000).catch(() => null),
-    ]).then(([tl, us]) => {
-      const u = us && Array.isArray(us.perSession) ? us.perSession.find((x) => x.session === n) : null;
-      const facts = [
-        ['agent', agentOf(n)], ['model', [st.model, st.effort].filter(Boolean).join(' · ')], ['state', listStateOf(n)],
-        ['project', [st.repo, st.branch].filter(Boolean).join(' / ')], ['context left', st.contextLeft != null ? `${Math.round(st.contextLeft)}%` : ''],
-        ['turns', u ? u.turns : ''], ['tokens', u ? fmtTok(u.total) : ''], ['cost (API-equivalent)', u && u.cost != null ? fmtUsd(u.cost) : ''],
-      ].filter(([, v]) => v !== '' && v != null);
-      const when = (at) => { const d = new Date(at); return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toTimeString().slice(0, 5); };
-      const rows = (tl.items || []).slice().reverse().map((i) => `<div class="tl-row ${escapeHtml(i.kind)}"><time>${escapeHtml(when(i.at))}</time><b>${escapeHtml(i.manager ? `manager · ${i.kind}` : i.kind)}</b><span>${escapeHtml(i.text)}</span></div>`).join('');
-      body.innerHTML = `<div class="tl-facts">${facts.map(([k, v]) => `<div><i>${escapeHtml(k)}</i><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
-        + `<div class="tl-list">${rows || '<div class="sheet-empty">no events found for this session (only Claude sessions have a conversation file)</div>'}</div>`;
-    });
-  });
+// ----- Session log (top of History, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
+// the manager's events in time order. -> HTML, fetched when the collapsed section is first opened -----
+async function sessionLogHtml(n) {
+  const st = state.status[n] || {};
+  const [tl, us] = await Promise.all([
+    getJson(`/api/timeline/${encodeURIComponent(n)}`, 20000).catch(() => ({ items: [] })),
+    getJson('/api/usage', 20000).catch(() => null),
+  ]);
+  const u = us && Array.isArray(us.perSession) ? us.perSession.find((x) => x.session === n) : null;
+  const facts = [
+    ['agent', agentOf(n)], ['model', [st.model, st.effort].filter(Boolean).join(' · ')], ['state', listStateOf(n)],
+    ['project', [st.repo, st.branch].filter(Boolean).join(' / ')], ['context left', st.contextLeft != null ? `${Math.round(st.contextLeft)}%` : ''],
+    ['turns', u ? u.turns : ''], ['tokens', u ? fmtTok(u.total) : ''], ['cost (API-equivalent)', u && u.cost != null ? fmtUsd(u.cost) : ''],
+  ].filter(([, v]) => v !== '' && v != null);
+  const when = (at) => { const d = new Date(at); return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toTimeString().slice(0, 5); };
+  const rows = (tl.items || []).slice().reverse().map((i) => `<div class="tl-row ${escapeHtml(i.kind)}"><time>${escapeHtml(when(i.at))}</time><b>${escapeHtml(i.manager ? `manager · ${i.kind}` : i.kind)}</b><span>${escapeHtml(i.text)}</span></div>`).join('');
+  return `<div class="tl-facts">${facts.map(([k, v]) => `<div><i>${escapeHtml(k)}</i><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
+    + `<div class="tl-list">${rows || '<div class="sheet-empty">no events found for this session (only Claude sessions have a conversation file)</div>'}</div>`;
 }
-$('#timelineBtn').onclick = () => openSessionLog();
 
 function openAlerts() {
   openSheet('Alerts', ({ body, foot }) => {
