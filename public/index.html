@@ -179,6 +179,12 @@
       <div>No sessions match your filters.<br><button class="clear-f" type="button" data-clear-session-filters>Clear filters</button></div>
     </div>
     <section class="list-pane" id="listPane"></section>
+    <!-- A dashboard page (the harness overview, the rules) shown in place of the sessions, owner 2026-12-06 -->
+    <section class="page-pane hidden" id="pagePane" aria-label="Page">
+      <div class="pp-bar"><b class="pp-t" id="pageTitle"></b><a class="pp-tab" id="pageTab" target="_blank" rel="noopener">Open in a tab</a>
+        <button class="icon-btn pp-x" id="pageClose" aria-label="Close the page" title="Close">✕</button></div>
+      <iframe class="pp-frame" id="pageFrame" title="Page"></iframe>
+    </section>
   </main>
 
   <footer class="dock" id="dock">
