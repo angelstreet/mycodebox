@@ -248,6 +248,8 @@ a `codebox` connector with `target: "<user>@<codebox>"`. Rollback: remove the co
 - The gate trusts the bot id the Hermes host sends: any bot listed in `bots-gate.json` shares one key.
 - Right after a bot's tool list changes, the first turn may not see the new tools (the gateway loads them meanwhile);
   an old thread does not gain them, a new one does.
+- When only the tool script changes (same connector config), the gateway keeps the old tool list: copy the script to the
+  Hermes host, then restart its gateway user service.
 - A turn that times out can lose the spans of its last calls.
 - The bot cannot look at an image it saved on codebox (its vision tool runs on the Hermes host).
 
