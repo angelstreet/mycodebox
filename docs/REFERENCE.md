@@ -2681,8 +2681,7 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
   header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row, plus a `+ New bot` row.
 
-**Hermes Webapp (TASK-280, 2026-12-06; replaces the deprecated Web Dashboard).** The More menu's `Hermes` and the bot panel's
-`Edit in Hermes` open `https://<location.hostname>:9119/` in a new tab (the Webapp's pages are `#/` routes with no per-profile
+**Hermes Webapp (TASK-280, 2026-12-06; replaces the deprecated Web Dashboard).** The More menu's `Hermes` opens `https://<location.hostname>:9119/` in a new tab (the Webapp's pages are `#/` routes with no per-profile
 address). Chain: the gateway (`hermes-gateway-*.service`, user service on the Hermes host, `webapp.enabled`, `webapp.port: 9120`,
 `webapp.public_url` = the Serve address) <- ssh tunnel `hermes-tunnel.service` (codebox, `127.0.0.1:19119` -> host `127.0.0.1:9120`,
 restart always) <- `tailscale serve --bg --https=9119 http://127.0.0.1:19119` (tailnet only). A public URL turns Hermes sign-in on:
@@ -2690,6 +2689,12 @@ one username/password (`hermes dashboard password`, stored as a hash in the prof
 password). `hermes-dashboard.service` and `hermes-proxy.service` are disabled (`scripts/hermes/host-proxy.js` is unused now). The first
 `hermes webapp --build-only` builds the bundle. Personality, model, tools and connectors stay editable here and sync both ways with the
 profile (below); Hermes holds the bot's own skills and the agent list.
+
+**Bot panel and goals (owner 2026-12-06).** Tabs: General (one Save for name, project, model, colour and the collapsed
+personality), Goals, Memory, Skills, Tools, Connectors. A bot's own goals (`goals` in `bots.json`, at most 10 lines of 200
+characters, sent to `POST /api/bots/:id/settings`) are written into its `SOUL.md` as a marked `## Your goals` block; a bot
+with a `repo` is also told to read the project's goals there when asked (`docs/goals/README.md` or `docs/GOALS.md`, else
+via `AGENTS.md` / `docs/INDEX.md`). A pull of a Hermes-side edit drops the block (`bots-shared.js` `goalsBlock`).
 
 **Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
 (pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when

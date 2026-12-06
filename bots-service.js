@@ -222,7 +222,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
 
   function publicBot(b) {
     const s = stateOf(b.id);
-    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, color: M.colorOf(b), unread: s.unread || 0 };
+    const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, goals: b.goals || [], color: M.colorOf(b), unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
       usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
@@ -312,6 +312,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       if (b.id !== id) return b;
       const next = { ...b, ...patch };
       if ('model' in patch) next.ownAt = { ...(b.ownAt || {}), model: Date.now() };   // the merge rule compares this with the profile file's time
+      if ('goals' in patch) next.ownAt = { ...(next.ownAt || {}), soul: Date.now() };   // the goals are part of SOUL.md
       if (toolsets) delete next.toolsets;
       return next;
     }) });

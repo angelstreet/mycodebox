@@ -3918,9 +3918,8 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }
 .bt-panel{ border-left:1px solid var(--line); background:var(--bg-2); overflow-y:auto; display:flex; flex-direction:column; }
 .bt-ptabs{ display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); }
-.bt-pt{ flex:1; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 4px; font:inherit; font-size:12px; }
+.bt-pt{ flex:1 1 auto; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 2px; font:inherit; font-size:11px; }
 .bt-pt.on{ color:var(--ink); border-bottom-color:var(--accent); }
-.bt-hermes{ text-decoration:none; text-align:center; white-space:nowrap; flex:0 0 auto; padding:10px 8px; color:var(--accent); }
 .bt-pb{ padding:12px; }
 .bt-settings{ display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
 .bt-f{ display:flex; flex-direction:column; gap:4px; margin-bottom:6px; }
@@ -3949,6 +3948,8 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-base{ margin:4px 0 8px; font-size:12px; }
 .bt-base summary{ cursor:pointer; color:var(--ink-2); margin-bottom:4px; }
 .bt-base textarea{ width:100%; font-family:ui-monospace, monospace; font-size:12px; }
+.bt-own textarea{ box-sizing:border-box; font-size:11px; line-height:1.45; }
+.bots-view .bt-goals{ width:100%; box-sizing:border-box; font-size:12px; line-height:1.6; resize:vertical; }
 .bt-chip.shadowed{ text-decoration:line-through; opacity:.6; }
 .bt-warn{ color:var(--waiting); }
 .bt-shared{ max-width:720px; }

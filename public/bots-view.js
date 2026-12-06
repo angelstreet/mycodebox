@@ -1,5 +1,5 @@
 // Bots tab (TASK-280, DEV plan §6.4, mockup bots.html): a grouped bot list with status dots and unread badges, the chat
-// with thread chips, and the Settings panel (Settings, Memory, Skills, Tools). Hermes bots chat; Native and Linked rows
+// with thread chips, and the side panel (General, Goals, Memory, Skills, Tools, Connectors). Hermes bots chat; Native and Linked rows
 // show disabled until their backends are built. The pure builders are exported for tests; mountBots() owns the DOM.
 // No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
@@ -11,10 +11,6 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
 export const groupOf = (b) => (b.type === 'hermes' ? 'hermes' : b.type === 'native' ? 'native' : 'linked');
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
-// The Hermes Webapp (TASK-280; the old Web Dashboard is deprecated): the same host the page is on, https on the Serve port.
-// Its pages are fragment routes with no stable per-profile address, so the link opens the Webapp itself (a bot = the agent mcb-<id>).
-export const HERMES_PORT = 9119;
-export const hermesUrl = (loc) => `https://${loc.hostname}:${HERMES_PORT}/`;
 export const modelLabel = (models, id) => (models || []).find((m) => m.id === id)?.label || id || '';
 export const totalUnread = (bots) => (bots || []).reduce((n, b) => n + (b.disabled ? 0 : b.unread || 0), 0);
 
@@ -193,20 +189,26 @@ export function colorsHtml(colors, cur) {
   return `<div class="bt-f"><label>Colour</label><div class="bt-colors">${colors.map((c) => `<label class="bt-cs" style="--c:${esc(c)}" title="${esc(c)}"><input type="radio" name="color" value="${esc(c)}" ${c === cur ? 'checked' : ''} aria-label="Colour ${esc(c)}"><span></span></label>`).join('')}</div></div>`;
 }
 export function settingsHtml(b, models, soul, chain = null, colors = null) {
-  const fb = (chain?.fallbacks || []).map((f) => `${esc(modelLabel(models, f.model))}${f.enabled ? '' : ` <span class="bt-dim">(off${f.note ? `: ${esc(f.note)}` : ''})</span>`}`).join(' · ');
+  // only the fallbacks that are on (owner 2026-12-06: no "(off: …)" helper)
+  const fb = (chain?.fallbacks || []).filter((f) => f.enabled).map((f) => esc(modelLabel(models, f.model))).join(' · ');
+  // one form, one Save (owner 2026-12-06)
   return `<form class="bt-settings" data-settings>
     <div class="bt-f"><label>Name</label><input name="label" maxlength="60" value="${esc(b.label)}"></div>
     <div class="bt-f"><label>Project</label><input name="project" maxlength="60" value="${esc(b.project || '')}" placeholder="none"></div>
     <div class="bt-f"><label>Model ${chain ? srcTag(chain.source) : ''}</label><select name="model">${(models || []).map((m) => `<option value="${esc(m.id)}" ${m.id === b.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
     ${colorsHtml(colors, b.color)}
     ${chain ? `<div class="bt-dim bt-chain">Fallbacks ${srcTag('shared')} ${fb || 'none'}</div>` : ''}
+    ${soul?.shared ? `<details class="bt-base" data-k="base"><summary>Base personality ${srcTag('shared')}</summary><div class="bt-mem">${esc(soul.shared).replace(/\n/g, '<br>')}</div></details>` : ''}
+    <details class="bt-base bt-own" data-k="own"><summary>This bot's personality ${srcTag('own')}</summary><textarea name="soul" rows="10" maxlength="20000" aria-label="This bot's personality" placeholder="${soul == null ? 'loading…' : 'Added after the base personality'}" ${soul == null ? 'disabled' : ''}>${esc(soul?.own ?? '')}</textarea></details>
     <button class="bt-btn">Save</button></form>
-    <form class="bt-settings" data-soul>
-    ${soul?.shared ? `<details class="bt-base"><summary>Base personality ${srcTag('shared')}</summary><div class="bt-mem">${esc(soul.shared).replace(/\n/g, '<br>')}</div></details>` : ''}
-    <div class="bt-f"><label>This bot's personality ${srcTag('own')}</label><textarea name="soul" rows="6" maxlength="20000" placeholder="${soul == null ? 'loading…' : 'Added after the base personality'}" ${soul == null ? 'disabled' : ''}>${esc(soul?.own ?? '')}</textarea></div>
-    <button class="bt-btn" ${soul == null ? 'disabled' : ''}>Save personality</button></form>
-    <div class="bt-dim">Hermes profile <code>${esc(b.profile)}</code> · ${SHARED_LINK}</div>
     <button class="bt-danger" data-delete>Delete bot</button>`;
+}
+
+// The bot's own goals, one bullet per line (at most 10; the server checks).
+export function goalsHtml(b) {
+  return `<form class="bt-settings" data-goals>
+    <textarea class="bt-goals" name="goals" rows="14" aria-label="Goals, one per line, at most 10" placeholder="- one goal per line, at most 10">${esc((b.goals || []).map((g) => `- ${g}`).join('\n'))}</textarea>
+    <button class="bt-btn">Save</button></form>`;
 }
 
 // One fallback row of the shared chain: the model picker, the on switch and a remove button. A model already in the
@@ -263,7 +265,7 @@ export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } =
 const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><line x1="9" y1="17" x2="15" y2="17"/>');
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
-export const PANEL_TABS = [['settings', 'Settings'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+export const PANEL_TABS = [['settings', 'General'], ['goals', 'Goals'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
 export const SHARED_ID = 'shared';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -343,12 +345,16 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
     $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
-      + `<a class="bt-pt bt-hermes" target="_blank" rel="noopener" href="${esc(hermesUrl(location))}" title="Open the Hermes Webapp: Agents, then this bot (its skills, tools and model)">Edit in Hermes ↗</a>`
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
-    pb.innerHTML = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
+    const html = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'goals' ? goalsHtml(b) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
       : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
+    if (html === v.pbHtml) return;                       // a poll repaints only on a change: unsaved edits stay
+    v.pbHtml = html;
+    const open = [...pb.querySelectorAll('details[data-k][open]')].map((d) => d.dataset.k);
+    pb.innerHTML = html;
+    for (const k of open) pb.querySelector(`details[data-k="${k}"]`)?.setAttribute('open', '');
   }
   const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
 
@@ -429,7 +435,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.pbHtml = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -584,12 +590,16 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if ('settings' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value, ...(f.color?.value ? { color: f.color.value } : {}) } })).bot); await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint(); }
-      catch (er) { toast(er.message, 4000); }
+      const soul = v.soul && f.soul.value.trim() !== (v.soul.own || '') ? f.soul.value : null;
+      try {
+        Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { label: f.label.value, project: f.project.value, model: f.model.value, ...(f.color?.value ? { color: f.color.value } : {}) } })).bot);
+        if (soul !== null) v.soul = await api(`/api/bots/${b.id}/soul`, { method: 'PUT', body: { soul } });
+        await loadEff(b); toast('saved', 1500); document.activeElement?.blur(); paint();
+      } catch (er) { toast(er.message, 4000); }
       return;
     }
-    if ('soul' in f.dataset && b) {
-      try { v.soul = await api(`/api/bots/${b.id}/soul`, { method: 'PUT', body: { soul: f.soul.value } }); toast('personality saved', 1500); document.activeElement?.blur(); paintPanel(); }
+    if ('goals' in f.dataset && b) {
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { goals: f.goals.value.split('\n') } })).bot); toast('goals saved', 1500); document.activeElement?.blur(); v.pbHtml = null; paint(); }
       catch (er) { toast(er.message, 4000); }
     }
   });
