@@ -35,6 +35,7 @@ const VIEW_RULES = [
   [/cloud-view|cloud-note/i, 'cloud'],
   [/integration-view|integration-stats|lane-note/i, 'integration'],
   [/platforms-view|platforms\.js|deployed\.js/i, 'platforms'],
+  [/rules\.js|rules\.html|rule-switches\.js/i, 'rules'],
 ];
 const MAX_VIEWS = 4;   // the fast check is about a minute: a wide change does not open every view
 
