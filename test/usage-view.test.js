@@ -175,11 +175,11 @@ test('per-session chart: one stacked bar per session, all on a single chart, sho
   assert.doesNotMatch(sessionHistHtml(rows, ui({ open: new Set(['sesshist']) })), /uv-sec collapsed/, 'opens from ui.open');
 });
 
-test('token volume: grouped bars (never stacked), a legend, and the selected day panel', () => {
+test('token volume: grouped bars (never stacked), and the selected day table', () => {
   const h = volumeHtml(usage(), '14d', ui({ selDay: day(0) }), []);
   assert.match(h, /Token volume/);
   assert.match(h, /uv-gbars/); assert.match(h, /uv-legend/);
-  assert.match(h, /uv-panel/);
+  assert.match(h, /share &middot; tokens/);
   assert.match(h, /data-cday=/, 'each day is selectable');
   assert.match(h, /data-dim="provider"/);
   assert.doesNotMatch(h, /uv-stack/, 'the bars are not stacked');
