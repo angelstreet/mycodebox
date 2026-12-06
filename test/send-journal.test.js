@@ -364,6 +364,8 @@ test('words typed in a Claude box are a draft even when they look like a placeho
   assert.equal(typedDraft(box('\x1b[2mTry "create a util logging.py"\x1b[0m')), null);
   // other agents' placeholders are not drawn dim by every version: still read as placeholders
   assert.equal(typedDraft(box('Ask Mcode anything', '> ')), null);
+  // the usage-limit stop leaves this placeholder in the box: it is not a person's text (a seat switch was refused over it)
+  assert.equal(typedDraft(box('Resend your message to try again', '> ')), null);
 });
 
 test('Codex box (no rules): typed words are a draft in every shape; the dim placeholder, a menu and old output are not', () => {
