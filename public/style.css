@@ -4003,3 +4003,13 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .pp-frame{ flex:1; width:100%; border:0; background:var(--bg); }
 .pp-x{ font:inherit; font-size:15px; font-weight:700; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--ink-3); border-radius:8px; padding:6px 14px; cursor:pointer; }
 .pp-x:hover{ border-color:var(--accent); color:var(--accent); }
+
+/* a More-menu page hosted in the page pane: the sheet fills the pane (owner 2026-12-06) */
+.pp-t{ flex:0 1 auto; }
+.pp-sel{ margin-right:auto; }
+.pp-sel{ font:inherit; font-size:14px; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--line-2); border-radius:8px; padding:5px 8px; max-width:48vw; min-width:0; }
+.pp-host{ flex:1; min-height:0; position:relative; display:flex; }
+.pp-host.hidden, .pp-frame.hidden{ display:none; }
+.sheet-back.in-pane{ position:static; inset:auto; z-index:auto; background:transparent; padding:0; flex:1; min-width:0; display:flex; }
+.sheet-back.in-pane .sheet{ max-width:none; max-height:none; height:100%; margin:0; border:0; border-radius:0; transform:none; opacity:1; transition:none; background:var(--bg); }
+.sheet-back.in-pane .sheet-title{ display:none; }
