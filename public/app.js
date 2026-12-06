@@ -6820,7 +6820,7 @@ const PAGES = [
   { id: 'harness', label: 'Harness', url: '/p/harness-poster/' },
   { id: 'rules', label: 'Rules', url: '/rules.html' },
   { id: 'map', label: 'Map', open: () => openMap() },
-  { id: 'hermes', label: 'Hermes', url: () => `https://${location.hostname}:9119/` },
+  { id: 'hermes', label: 'Hermes', tab: () => `https://${location.hostname}:9119/` },   // not framed: it does not work inline (owner 2026-12-06)
   { id: 'history', label: 'History', open: () => openSessionHistory() },
   { id: 'leases', label: 'Leases', open: () => openLeasesView() },
   { id: 'integration', label: 'Integration', open: () => openIntegrationView() },
@@ -6837,7 +6837,7 @@ const SHEET_PAGE = { 'Map': 'map', 'History': 'history', 'Leases': 'leases', 'In
 function pageSelect(id) {
   const sel = $('#pageSel');
   if (!sel.options.length) sel.innerHTML = PAGES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('');
-  sel.value = PAGES.some((p) => p.id === id) ? id : '';
+  sel.value = PAGES.some((p) => p.id === id) ? id : ''; sel.dataset.cur = sel.value;
 }
 // the pane shows a sheet's body (no iframe) or a URL (iframe)
 function showPaneHost(title) {
@@ -6854,11 +6854,12 @@ function openPage(url) {
   const sync = () => { let u = url, t = ''; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; t = f.contentDocument.title; } catch { /* another origin */ }
     $('#pageTitle').textContent = t || 'Page'; $('#pageTab').href = u; };
   f.onload = sync; f.src = url; $('#pageTab').href = url; $('#pageTitle').textContent = '';
-  pageSelect(PAGES.find((p) => typeof p.url === 'string' ? p.url === url : (p.url && p.url() === url))?.id || '');
+  pageSelect(PAGES.find((p) => p.url === url)?.id || '');
   pane.classList.remove('hidden'); els.main.classList.add('page-open');
 }
 function openPageById(id) {
   const p = PAGES.find((x) => x.id === id); if (!p) return;
+  if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); $('#pageSel').value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? ($('#pageSel').dataset.cur || '') : ''; return; }
   if (p.open) { $('#pageTitle').textContent = p.label; p.open(); }
   else openPage(typeof p.url === 'function' ? p.url() : p.url);
 }
