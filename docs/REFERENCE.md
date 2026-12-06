@@ -2548,7 +2548,7 @@ Keep / Drop / Change marks the owner copies back to a session.
 
 | Piece | Rule |
 |---|---|
-| Pages | shared pages (`pages.js`); sources `docs/harness-pages/harness-poster.html` and `done-rules.html`. Edit the source, then `page publish <file> --slug harness-poster` (or `done-rules`) |
+| Pages | shared pages (`pages.js`), one overview and one rules page per project: mycodebox `harness-poster` and `done-rules`, VirtualPyTest `vpt-harness` and `vpt-rules`. Sources `docs/harness-pages/<slug>.html`; edit one, run `python3 docs/harness-pages/nav.py <file>` (the Project picker and the Overview / Rules links at the top), then `page publish <file> --slug <slug>` |
 | UI | `public/app.js`, the button `#harnessBtn` in `public/index.html` |
 | Old sheet | the read-only sheet of `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md` is gone from the menu; `GET /api/harness` (alias `/api/rules`) still answers |
 | In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`) |

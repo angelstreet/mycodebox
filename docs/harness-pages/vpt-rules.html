@@ -1,0 +1,176 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VirtualPyTest rules</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#454e60;--line:#d5dae3;--keep:#1b5e20;--drop:#b71c1c;--chg:#8a5a00;--sel:#e8eefc}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf1;--mute:#c3cad8;--line:#323a4a;--keep:#81c784;--drop:#ef9a9a;--chg:#ffcc80;--sel:#243150}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{padding:20px;max-width:760px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:17px;margin:24px 0 8px}
+.sub{color:var(--mute);margin:0 0 6px}
+.item{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:10px 12px;margin:0 0 8px;font:inherit;cursor:pointer}
+.item:hover,.item[aria-current=true]{background:var(--sel)}
+.item .name{display:block;background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;text-align:left}
+.item span{color:var(--mute);font-size:14px}
+.count{float:right;font-size:13px;color:var(--mute)}
+aside{position:fixed;top:0;right:0;bottom:0;width:min(620px,100%);background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:20px;transform:translateX(100%);transition:transform .2s}
+aside.open{transform:none;box-shadow:-8px 0 24px rgba(0,0,0,.18)}
+aside h2{margin:0 0 4px;font-size:20px}
+.close{float:right;font:inherit;font-size:20px;background:none;border:0;color:var(--ink);cursor:pointer}
+.meta{color:var(--mute);font-size:14px;margin:0 0 4px}
+.rule{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+.rule p{margin:0 0 4px}
+.why{color:var(--mute);font-size:14px}
+.btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.btns button{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:3px 10px;cursor:pointer}
+.btns button[aria-pressed=true][data-v=keep]{border-color:var(--keep);color:var(--keep);font-weight:600}
+.btns button[aria-pressed=true][data-v=drop]{border-color:var(--drop);color:var(--drop);font-weight:600}
+.btns button[aria-pressed=true][data-v=change]{border-color:var(--chg);color:var(--chg);font-weight:600}
+.note{width:100%;margin-top:6px;font:inherit;font-size:14px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.msg{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0 0}.msg p{margin:0 0 4px}
+code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+#out{width:100%;min-height:140px;font:13px/1.4 ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.copy{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:#1e5bd8;color:#fff;cursor:pointer;margin:8px 0}
+@media (min-width:1300px){main{margin-right:640px}}
+</style><style id="pnav-css">.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}</style></head><body>
+<main>
+<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/p/harness-poster/">mycodebox</option><option value="/p/vpt-harness/" selected>VirtualPyTest</option></select></label><a href="/p/vpt-harness/">Overview</a><a href="/p/vpt-rules/" aria-current=page>Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
+
+<h1>Rules</h1>
+<p class="sub">The rules every VirtualPyTest agent follows.</p>
+<p class="sub">Tap a check to read its rules on the right.</p>
+<p class="sub">Mark each rule Keep, Drop or Change.</p>
+<p class="sub">Then copy your choices at the bottom and paste them to me.</p>
+<div id="list"></div>
+<h2>Your choices</h2>
+<p class="sub">Copy this text and paste it into the session.</p>
+<textarea id="out" readonly></textarea>
+<button class="copy" id="copy">Copy</button>
+</main>
+<aside id="panel" aria-live="polite"></aside>
+<script>
+const G = [
+ {group:'Every turn', items:[
+  {id:'ship', c:'#1e88e5', name:'Ship rule', file:'AGENTS.md "Ship Rule"', when:'After every change.', sw:'None. A written rule.', rules:[
+   ['After a change: run its tests, commit, push, request the merge.', 'Owner 2026-11-11.'],
+   ['Never ask permission for these steps.', 'Same.'],
+   ['Never end with an offer like "should I".', 'Same.'],
+   ['Check screens yourself in a headless browser.', 'Never ask the owner to look.'],
+   ['A bug inside your task: fix it, never file it.', 'Amended 2026-11-25.'],
+   ['A playback claim links its report or frames.', 'A success flag is not proof.']]},
+  {id:'status', c:'#00897b', name:'STATUS line', file:'AGENTS.md "End Every Turn With A STATUS Line"', when:'The end of every turn.', sw:'None. A Stop hook sends a turn back once.', rules:[
+   ['Every turn ends with one STATUS line from a fixed list.', 'Read first by ghosty.'],
+   ['needs-owner only for the five owner topics.', 'Money, customers, data, credentials, physical acts.'],
+   ['Every other technical question is needs-manager.', 'Same.'],
+   ['A Summary of 1 to 10 plain lines comes first.', 'Owner 2026-11-28.'],
+   ['No ids, hashes, paths or commands in the Summary.', 'Same.'],
+   ['Do not list the checks you ran.', 'The owner finds it noise.']]},
+  {id:'goal', c:'#b8860b', name:'Goal first', file:'docs/agent/DECISIONS.md "Goal first, verification last"', when:'The first and the last turn of a task.', sw:'None.', rules:[
+   ['Open with Goal, Done when and Time box.', 'Owner 2026-11-11.'],
+   ['End with one Verification row per Done when line.', 'Same.'],
+   ['Done only when the goal is reached and nothing is open.', 'Owner 2026-11-12.'],
+   ['Failed carries its cause and its next plan.', 'Owner 2026-11-12.']]},
+  {id:'closing', c:'#43a047', name:'Closing review', file:'AGENTS.md "Closing Review Before STATUS: done"', when:'Before a done line.', sw:'None.', rules:[
+   ['Update every stale doc and skill.', 'Owner 2026-11-10.'],
+   ['Fix every leftover and verify what is unverified.', 'Same.'],
+   ['Suggestions are never built or filed unasked.', 'Same.'],
+   ['An unanswered suggestion ends the turn with needs-owner.', 'Same.']]},
+  {id:'ask', c:'#7c4dff', name:'Owner questions', file:'AGENTS.md "When to ask the owner"', when:'Any choice the agent meets.', sw:'None.', rules:[
+   ['A cheap, reversible choice inside the task: decide it yourself.', 'Owner 2026-10-18.'],
+   ['Never stop to ask "should I go with this?"', 'Same.'],
+   ['A defect in your own change is part of the task.', 'Same.'],
+   ['A question whose answer can only be yes: just do it.', 'Owner 2026-10-14.']]}]},
+ {group:'Code', items:[
+  {id:'worktree', c:'#1e88e5', name:'One worktree', file:'AGENTS.md "One Worktree Per Agent"', when:'Any code change.', sw:'Git hooks and the shared-checkout guard.', rules:[
+   ['The shared checkout is read-only for agents.', 'Several agents share one machine.'],
+   ['One agent, one worktree, one branch.', 'Same.'],
+   ['Never merge or push main, never run the update script.', 'Only the lane does.'],
+   ['Commit by explicit path.', 'Nothing else slips in.']]},
+  {id:'tests', c:'#00897b', name:'Test in proportion', file:'docs/agent/DECISIONS.md "Test in proportion to the change"', when:'Before a push.', sw:'None.', rules:[
+   ['A small change runs no tests by hand.', 'Owner 2026-10-18: "we test too much".'],
+   ['A feature runs only the tests of its own area, once.', 'Same.'],
+   ['Never the whole test suite locally; CI runs it.', 'It takes memory from other sessions.'],
+   ['A red check or red CI on your push is yours to fix.', 'Same.']]},
+  {id:'guard', c:'#546e7a', name:'Guardrails', file:'AGENTS.md "Guardrails"', when:'Any code change.', sw:'Size checks in the push gate.', rules:[
+   ['Frontend files are 600 lines at most.', 'Owner 2026-11-19.'],
+   ['Python and shell files are 800 lines at most.', 'Owner 2026-11-19.'],
+   ['Every database query filters by team.', 'Each team sees only its data.'],
+   ['Routes use executors, never device controllers.', 'One way in.'],
+   ['No backward compatibility code.', 'No legacy fallbacks.'],
+   ['Small tool outputs, few calls.', 'Owner 2026-12-04: every call resends the chat.'],
+   ['Never print a secret.', 'Owner 2026-11-26.']]},
+  {id:'critical', c:'#c62828', name:'Critical paths', file:'scripts/review/critical_paths.txt', when:'A merge that touches the list.', sw:'The list itself.', rules:[
+   ['The live stream, host update and script runs are on the list.', 'Owner 2026-12-04.'],
+   ['Only the owner approves that exact commit.', 'A bad change stops the stream or every run.'],
+   ['An AI reviewer or the manager cannot open it.', 'Same.']]},
+  {id:'uirev', c:'#8e24aa', name:'UI review', file:'docs/agent/platform/AGENTS_REFERENCE.md "UI review is automatic"', when:'A screen change.', sw:'None.', rules:[
+   ['The lane reviews every screen change before merging.', 'Owner 2026-11-25.'],
+   ['Again after deploy, and every night.', 'Same.'],
+   ['A new page needs its line in the page list.', 'So the nightly review sees it.'],
+   ['Every app uses the shared icons and colours.', 'Owner 2026-11-30: the check blocks a merge.']]}]},
+ {group:'Devices', items:[
+  {id:'control', c:'#6d4c41', name:'Take Control', file:'docs/agent/devices/DEVICE_LOCK.md', when:'Any action that drives a device.', sw:'None. The server enforces it.', rules:[
+   ['Every device action needs your own Take Control.', 'Owner 2026-11-11.'],
+   ['A device held by someone else is refused.', 'Owner 2026-11-26.'],
+   ['A run locks its device and frees it at the end.', 'Owner 2026-11-16.'],
+   ['A command from outside the server runs under the wrapper.', 'Same lock, same release.']]},
+  {id:'leases', c:'#455a64', name:'Leases', file:'docs/agent/DECISIONS.md', when:'A deploy or a device run.', sw:'None.', rules:[
+   ['Never hold a lease while you wait.', 'Owner 2026-10-14.'],
+   ['A busy lease is never polled.', 'Owner 2026-11-01.'],
+   ['Stream walls never block a deploy.', 'Owner 2026-11-29: just restart the host.']]},
+  {id:'form', c:'#e65100', name:'Cancelled form', file:'AGENTS.md "A Cancelled Form Means The Action Is Off"', when:'A box asks a person to confirm.', sw:'None.', rules:[
+   ['Only that person answers the box.', 'Manager 2026-11-28.'],
+   ['The agent may pick the test device it already named.', 'Owner 2026-11-28.'],
+   ['Cancelled or timed out: the action is off.', 'Never redo it another way.']]},
+  {id:'sign', c:'#7c4dff', name:'Signing in', file:'AGENTS.md "Signing In"', when:'A page needs a login.', sw:'None.', rules:[
+   ['The auto-sign token first.', 'Owner 2026-11-29.'],
+   ['The test account when that is refused.', 'Same.'],
+   ['Never the owner\'s account.', 'Same.']]},
+  {id:'scripts', c:'#1e88e5', name:'New scripts', file:'docs/agent/DECISIONS.md "New Scripts Are Virtual Scripts Or Test Cases"', when:'A new test.', sw:'None.', rules:[
+   ['A new test is a virtual script or test case.', 'Owner 2026-10-28.'],
+   ['A straight-line test is a Quick Test.', 'Owner 2026-11-13.'],
+   ['Atlas builds new tests first.', 'Owner 2026-11-16.'],
+   ['Screens are nodes, keys are edges.', 'Owner 2026-11-12.']]},
+  {id:'finger', c:'#b8860b', name:'Fingerprint', file:'docs/agent/DECISIONS.md', when:'A screen in a user interface.', sw:'None.', rules:[
+   ['A screen is named by its fingerprint first.', 'Owner 2026-11-14.'],
+   ['No references where the fingerprint works.', 'Owner 2026-11-23.'],
+   ['An algorithm change needs approval and a retest everywhere.', 'Owner 2026-11-22.'],
+   ['An arrival waits 5 seconds at most.', 'Owner 2026-11-16.']]}]}
+];
+const choice = {}, note = {};
+const all = G.flatMap(g => g.items);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function list(){
+  document.getElementById('list').innerHTML = G.map(g => `<h2>${esc(g.group)}</h2>` + g.items.map(it => {
+    const n = it.rules.filter((_, i) => choice[it.id+i]).length;
+    return `<div class="item" data-id="${it.id}" style="--c:${it.c}"><span class="count">${n}/${it.rules.length}</span><button class="name" aria-label="${esc(it.name)}">${esc(it.name)}</button><span>${esc(it.when)}</span></div>`;
+  }).join('')).join('');
+}
+function open(id){
+  const it = all.find(x => x.id === id), p = document.getElementById('panel');
+  document.querySelectorAll('.item').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
+  p.innerHTML = `<button class="close" aria-label="Close">✕</button><h2>${esc(it.name)}</h2>
+   <p class="meta">When: ${esc(it.when)}</p><p class="meta">File: <code>${esc(it.file)}</code></p><p class="meta">Switch: ${esc(it.sw)}</p>
+   ${it.msg ? `<p class="meta">What the session receives:</p><div class="msg">${it.msg.map(m => `<p>${esc(m)}</p>`).join('')}</div>` : ''}
+   ${it.rules.map(([t, w], i) => { const k = it.id+i; return `<div class="rule"><p>${i+1}. ${esc(t)}</p><p class="why">Why: ${esc(w)}</p>
+     <div class="btns">${['keep','drop','change'].map(v => `<button data-k="${k}" data-v="${v}" aria-pressed="${choice[k]===v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div>
+     ${choice[k]==='change' ? `<input class="note" data-k="${k}" placeholder="What do you want instead?" value="${esc(note[k]||'')}">` : ''}</div>`; }).join('')}`;
+  p.classList.add('open'); p.dataset.id = id;
+}
+function out(){
+  const lines = [];
+  for (const it of all) it.rules.forEach(([t], i) => { const k = it.id+i; if (choice[k]) lines.push(`${it.name} #${i+1} ${choice[k].toUpperCase()}: ${t}${choice[k]==='change' && note[k] ? ` -> ${note[k]}` : ''}`); });
+  document.getElementById('out').value = lines.length ? 'My choices on the VirtualPyTest rules:\n' + lines.join('\n') : '';
+}
+document.addEventListener('click', e => {
+  const item = e.target.closest('.item'); if (item) return open(item.dataset.id);
+  if (e.target.closest('.close')) return document.getElementById('panel').classList.remove('open');
+  const b = e.target.closest('.btns button');
+  if (b) { const k = b.dataset.k; choice[k] = choice[k] === b.dataset.v ? undefined : b.dataset.v; open(document.getElementById('panel').dataset.id); list(); out(); }
+  if (e.target.id === 'copy') { const t = document.getElementById('out'); t.select(); try { navigator.clipboard.writeText(t.value); } catch {} try { document.execCommand('copy'); } catch {} }
+});
+document.addEventListener('input', e => { if (e.target.classList.contains('note')) { note[e.target.dataset.k] = e.target.value; out(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('panel').classList.remove('open'); });
+list(); open('ship');
+</script></body></html>
