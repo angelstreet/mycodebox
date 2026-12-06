@@ -30,7 +30,7 @@ Goal: hear what needs you, answer by voice, keep the fleet moving without lookin
 4. **Spoken digest** (`GET /api/voice/digest?minutes=60`, or say "what happened"): open items, sessions that finished a turn, sessions started
    or ended, "Decided for you" (the manager's `decidedView`, read in-process; if that fails, a count of answers typed for you), deploys finished or
    failed, quota above 80 percent. At most 900 characters, plain sentences.
-5. **Voice mode page** (More menu > Voice mode, or `/?voice=1`): big Start/Stop, Next, Repeat, Digest and Answer buttons, a mic level bar,
+5. **Voice mode page** (`/?voice=1`; the More menu has no Voice mode entry any more, owner 2026-12-06): big Start/Stop, Next, Repeat, Digest and Answer buttons, a mic level bar,
    speed 1x / 1.25x / 1.5x and an auto-listen switch (both remembered on the phone). The loop reads an item, listens until you stop talking
    (about 1.2 seconds of quiet, 8 seconds at most), sends the answer, says what it did, moves to the next. With nothing open it says "Nothing
    needs you." and checks every 20 seconds, with a chime before a new item. Speech comes from piper, with the browser voice as fallback. The
@@ -45,7 +45,7 @@ Goal: hear what needs you, answer by voice, keep the fleet moving without lookin
 
 ## Using it
 
-**In the car (Android):** install the PWA (More menu > Install app) over the HTTPS address, open Voice mode before you drive, tap Start once
+**In the car (Android):** install the PWA (More menu > Install app) over the HTTPS address, open Voice mode (`/?voice=1`) before you drive, tap Start once
 (browsers allow audio and the mic only after a tap), mount the phone, leave the screen on, use the headset's play/pause (start/stop), next
 (skip) and previous (repeat). Say "what happened" for the digest.
 
@@ -71,7 +71,7 @@ still work: "Do recommended", "Wait", or "Speak it" when you pick the phone up.
 
 ## MANUAL checks on the phone
 
-1. Open the PWA, More menu > Voice mode. The page is full screen with big buttons; Close returns to the dashboard. `/?voice=1` opens it directly.
+1. Open the PWA at `/?voice=1` (the More menu has no Voice mode entry any more, owner 2026-12-06). The page is full screen with big buttons; Close returns to the dashboard.
 2. Tap Start with a stop open. You hear the session, the question and the options. The state line shows Reading, then Listening, with the mic bar moving.
 3. Say "option two" (or "recommended"). It sends, says "Sent ... to <session>", and the stop disappears from the dashboard. Say a nonsense word: it asks again.
 4. With a stop that touches a sensitive topic: it asks you to say "confirm"; "cancel" drops it.

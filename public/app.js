@@ -112,7 +112,6 @@ const els = {
   backBtn:     $('#backBtn'),
   notifyBtn:   $('#notifyBtn'),
   mgrBtn:      $('#mgrBtn'),
-  usageBtn:    $('#usageBtn'),
   quotaBtn:    $('#quotaBtn'),
   edgeSwipe:   $('#edgeSwipe'),
   gridSizes:   $('#gridSizes'),
@@ -5166,7 +5165,8 @@ function openUsage() {
       .catch(() => { content.innerHTML = '<div class="sheet-empty">no usage summary yet (is the ghosty-usage unit running?)</div>'; });
   });
 }
-els.usageBtn.onclick = openUsagePage;   // one entry: the full page; the compact sheet is its "classic view" button
+// The More menu has no Usage & cost entry (owner 2026-12-06): the page opens at /?usage-page=1 (alias /?usage=1).
+// The compact sheet (openUsage) is its "classic view" button.
 
 // ----- Usage & cost page (/?usage-page=1, alias /?usage=1): public/usage-view.js is loaded on first use.
 // The sheet above stays as it was; this is the readable full-width version (owner request 2026-10-21: "usage and cost is too small").
@@ -5628,14 +5628,14 @@ async function openIntegrationView(focus = null) {
   });
 }
 $('#integrationBtn').onclick = openIntegrationView;
-// ----- Voice mode (⋮ menu, or /?voice=1 from the notification's "Speak it"): voice-view.js is loaded when first opened -----
+// ----- Voice mode (/?voice=1, from the notification's "Speak it"): voice-view.js is loaded when first opened.
+// The More menu has no Voice mode entry (owner 2026-12-06); the notification button and ?voice=1 still open it. -----
 async function openVoiceMode() {
   try {
     const m = await import('/voice-view.js');
     m.openVoice({ onClose: () => { if (new URLSearchParams(location.search).get('voice')) history.replaceState(null, '', '/'); } });
   } catch (e) { toast(`voice mode unavailable: ${e.message}`); }
 }
-$('#voiceBtn').onclick = openVoiceMode;
 
 // ----- generic bottom sheet -----
 let sheetEl = null;

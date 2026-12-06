@@ -71,11 +71,15 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the rules page (`/rules.html`: each closing check, its rules, its file, and a switch to turn it off). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
 - **Session log**: the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
-- **Usage & cost**: tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
-  The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
-  report on the host: `node scripts/lane-spend-report.js` prints the lane table ([REFERENCE](REFERENCE.md#per-lane-minimax-spend-report-owner-2026-12-03-suggestion-1)).
 - **Notifications**: turns the phone / browser alert on; the bell shows the feed.
 - **Legacy & rarely used**: V2 tasks, Install app, and the older pages a new page replaced.
+
+Two views are **not** in the More menu any more (owner 2026-12-06); they open by their address:
+
+- **Usage & cost** (`/?usage-page=1`, alias `/?usage=1`): tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
+  The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
+  report on the host: `node scripts/lane-spend-report.js` prints the lane table ([REFERENCE](REFERENCE.md#per-lane-minimax-spend-report-owner-2026-12-03-suggestion-1)).
+- **Voice mode** (`/?voice=1`): the hands-free page, also opened by the notification's **Speak it** button ([VOICE](VOICE.md)).
 
 ## One project at a time (Needs you, Suggestions, Integration)
 

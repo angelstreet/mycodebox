@@ -160,12 +160,14 @@ test('itemHtml escapes; stateText', () => {
   assert.equal(stateText('listening'), 'Listening');
 });
 
-test('static: wired in the More menu and ?voice=1, precached, icons only from icons.js, no emoji', () => {
+test('static: no More menu entry (owner 2026-12-06), but ?voice=1 and the notification still open it; precached, icons only from icons.js, no emoji', () => {
   const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-  assert.match(rd('public/index.html'), /id="voiceBtn"/);
-  assert.match(rd('public/app.js'), /voiceBtn'\)\.onclick = openVoiceMode/);
+  // The More menu has no Voice mode button any more: the page is opened by ?voice=1 and by the notification's "Speak it".
+  assert.doesNotMatch(rd('public/index.html'), /id="voiceBtn"/);
+  assert.doesNotMatch(rd('public/app.js'), /voiceBtn'\)\.onclick = openVoiceMode/);
   assert.match(rd('public/app.js'), /get\('voice'\)\) openVoiceMode\(\)/);
   assert.match(rd('public/sw.js'), /'\/voice-view\.js'/);
+  assert.match(rd('public/sw.js'), /'\/\?voice=1'/);
   assert.doesNotMatch(rd('public/voice-view.js'), /\p{Extended_Pictographic}|<svg/u);
   const src = rd('public/voice-view.js');
   assert.match(src, /wakeLock\.request\('screen'\)/); assert.match(src, /visibilitychange/);
