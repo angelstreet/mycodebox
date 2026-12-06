@@ -91,7 +91,7 @@ test('server: killing a session closes its open ask, leaves the others, and tell
 
 test('server: every way the owner or the app archives a session drops its asks; an account swap does not', () => {
   const src = readFileSync(join(ROOT, 'server.js'), 'utf8');
-  assert.equal((src.match(/dropAsksOfStopped\([^)]*'archived'\)/g) || []).length, 4);   // park button, Mac row, auto-park, Mac row archived in the Claude app
+  assert.equal((src.match(/dropAsksOfStopped\([^)]*'archived'\)/g) || []).length, 5);   // park button, Mac row, auto-park, Mac row archived in the Claude app, rotation to a successor
   const swap = src.slice(src.indexOf('async function swapClaudeAccount'), src.indexOf('async function swapClaudeAccount') + 1500);
   assert.doesNotMatch(swap, /dropAsksOfStopped/);
 });

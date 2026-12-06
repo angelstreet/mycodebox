@@ -83,12 +83,12 @@ test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.agent, 'claude');
   assert.equal(r.body.seat, 'minimax:main');
-  assert.equal(r.body.model, 'MiniMax-M3');
+  assert.equal(r.body.model, 'MiniMax-M3[1m]', 'the seat lists M3 with its 1M-window tag (unified-seats.js)');
   assert.equal(r.body.claudeAccount, undefined, 'a seat start takes no Claude account');
   const got = await s.ran('claude');
   assert.ok(got, `the fake claude never ran\n${s.log()}`);
   assert.match(got, /^seat=minimax:main account= /);
-  assert.match(got, /--settings \S*unified-seat-mm\.settings\.json --model MiniMax-M3 hello seat/);
+  assert.match(got, /--settings \S*unified-seat-mm\.settings\.json --model MiniMax-M3\[1m\] hello seat/);
   assert.equal(await s.ran('minimax'), null, 'the MiniMax CLI is not started');
   const settings = path.join(s.state, 'unified-seat-mm.settings.json');
   assert.equal(fs.statSync(settings).mode & 0o777, 0o600);

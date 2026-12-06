@@ -6,9 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { decideAgent, maybeStartDiskAgent, agentBrief, AGENT_DEFAULTS, quotaPctOf } from '../scripts/disk-agent.js';
 import { loadPolicy } from '../scripts/disk-cleanup.js';
+import { tmp as tmpDir } from './helpers-tmp.js';
 
 const H = 3600e3, NOW = Date.parse('2026-12-06T09:00:00Z');
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'disk-agent-'));
+const tmp = () => tmpDir('disk-agent-');
 
 test('decide: below the limit, unknown, running, cooldown, dry, disabled, start', () => {
   assert.equal(decideAgent({ pct: 84, live: true }).start, false);
