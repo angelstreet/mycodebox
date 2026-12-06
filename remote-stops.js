@@ -91,7 +91,7 @@ export function stopText(v) {
 // manager: { observe, sessionOn, setRemoteHooks, cancelAuto, forget, stallOf, triageOf, autoOf, REMOTE_PREFIX }
 // goalGate / goals: goal-check.js createGoalGate / createGoalStore (optional). A done stop the gate questions or bounces is answered with the
 // gate's text at once (no countdown); the manager journals the stop but schedules no answer of its own for it.
-export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', laneQueueOf = () => [], finalAccepted = () => false, handedOff = () => new Set(), suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
+export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', laneQueueOf = () => [], finalAccepted = () => false, handedOff = () => new Set(), ruleOn = () => true, suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(dir, 'clients.json');
   const configFile = join(stateDir, 'remote.json');   // { waitS, checkouts: { "<project>": "/abs/path/of/the/local/checkout" } }
@@ -212,7 +212,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
     // done only with nothing open (owner 2026-11-12): a done line whose closing review lists leftovers or anything unverified is refused once per line
     // (two or more filed ids alone are left to the fix-first push of the goal check, which names each bug's reason). A reply that only answers a
     // question may attach a note after `none` (suggestion 3, session harness-ping, 2026-12-06).
-    if (!refusal && !v.stop_hook_active && checksOn(name)) {
+    if (!refusal && !v.stop_hook_active && checksOn(name) && ruleOn('donecheck.openItems')) {
       const stx = stopText(v), entry = (() => { try { return goals?.get(name) || null; } catch { return null; } })();
       const od = doneWithOpenOf(stx, { elsewhere: handedOff(name), answerOnly: answersOnlyOf(stx, entry) }), sig = createHash('sha1').update(lastStatus(stx)?.line || '').digest('hex').slice(0, 12);
       if (od && !(od.ids >= 2 && od.open.length === 1) && s.openSig !== sig) { s.openSig = sig; refusal = { kind: 'done-with-open', message: doneWithOpenMessage(od) }; }

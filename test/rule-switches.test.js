@@ -58,6 +58,7 @@ test('a single rule line turns off and back on; an unknown id or value is refuse
   assert.throws(() => applyRuleSwitches({ ruleOff: { id: 'plain.ids', off: 'yes' } }, cfg, bad), /ruleOff must be/);
   assert.deepEqual(rulesOffOf({ rulesOff: ['plain.ids', 'gone.rule'] }), ['plain.ids'], 'a removed id is ignored');
   assert.ok(Object.keys(RULE_LINES).every((id) => /^(plain|donecheck)\./.test(id)));
+  assert.ok('donecheck.openItems' in RULE_LINES, 'the done-with-open push can be turned off (owner 2026-12-06)');
 });
 
 test('Plain words obeys its line switches: ids off lets a file name through, the others still apply', () => {

@@ -762,6 +762,7 @@ export function createDoneCheck({
       const openDone = new Set();
       for (const s of sessions) {
         const ao = await answersOnlyFor(s);   // a reply that only answers a question may attach a note after `none` (suggestion 3, 2026-12-06)
+        if (!ruleOn('donecheck.openItems')) break;   // the owner turned this rule line off (2026-12-06: no manager to record accept_final)
         const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name), answerOnly: ao });
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (!od) {   // open only on its face: its bugs are claimed elsewhere. Remembered, so a claim that later expires never wakes this accepted line.

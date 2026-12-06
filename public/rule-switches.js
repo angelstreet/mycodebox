@@ -41,6 +41,7 @@ export const RULE_LINES = {
   'donecheck.closingReview': 'Done check: the closing review',
   'donecheck.bugRecord': 'Done check: the bugs line after a fix',
   'donecheck.releaseNote': 'Done check: the release note (VirtualPyTest)',
+  'donecheck.openItems': 'Done check: a done that lists open or unverified items goes back',
 };
 export const rulesOffOf = (cfg) => (Array.isArray(cfg?.rulesOff) ? cfg.rulesOff.filter((id) => id in RULE_LINES) : []);
 export const ruleOnIn = (cfg) => { const off = new Set(rulesOffOf(cfg)); return (id) => !off.has(id); };
