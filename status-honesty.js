@@ -234,7 +234,11 @@ export function doneWithoutGoalMessage(f) {
 // "none I can act on (...)"). A bracket reason that admits a check not made or work left ("only the PDF preview ... cannot be shown") holds it too,
 // unless it says the change is cosmetic: AGENTS.md needs no browser run for a cosmetic change (2026-12-05: "none (no browser run; the notice wording
 // is cosmetic)" sent a finished session to three judge calls).
+// A reply that only answers questions (answerOnly, goal-check.js answersOnlyOf) has no work to verify: a note after `none` is an
+// explanation, not an open item, and is accepted whatever it says ("none (the figures are quoted, not re-measured)"); a work line
+// keeps the strict rule above (suggestion 3, session harness-ping, 2026-12-06).
 const NOTHING_RE = /^(?:none|nothing|n\/a|-)(?:\s*\(([^()]*)\))?$/i;
+const NONE_NOTE_RE = /^(?:none|nothing|n\/a|-)(?:\s*\([^()]*\))?\.?$/i;
 const SKIPPED_RE = /\b(?:not|no|never|only|without|cannot|can'?t|couldn'?t|could not|didn'?t|did not|unable|skipped|untested|unverified|unchecked|pending|todo|later|open|left|remaining|follow-?up|next|owner|manager|blocked|waiting|tracked|partial(?:ly)?)\b/i;
 const COSMETIC_RE = /\b(?:cosmetic|wording|css|layout|spacing|docs?[- ]only|documentation only|comments? only)\b/i;
 const isNothing = (x) => {
@@ -264,7 +268,9 @@ function reviewFieldsOf(text) {
 // Pure. Does that line say bare `leftovers none`? Then what the reply says above it is explanation, not a list of open work (done-leftovers.js).
 export const saysLeftoversNone = (text) => isNothing(reviewFieldsOf(text)?.left || '');
 // Pure. -> null (not a done line, no closing review, or nothing open) | { open: ['leftovers: ...', 'unverified: ...'], ids: n }.
-export function doneWithOpenOf(text, { elsewhere = null } = {}) {
+// answerOnly: the reply only answers a question (goal-check.js answersOnlyOf): `unverified none (<note>)` is nothing even when the
+// note names a check that was not made (suggestion 3, session harness-ping, 2026-12-06). Leftovers keep the strict rule.
+export function doneWithOpenOf(text, { elsewhere = null, answerOnly = false } = {}) {
   const fields = reviewFieldsOf(text);
   if (!fields) return null;
   const { left, unv } = fields;
@@ -272,7 +278,8 @@ export function doneWithOpenOf(text, { elsewhere = null } = {}) {
   const theirs = ids.filter((id) => elsewhere?.has(id));
   const open = [];
   if (left && !isNothing(left) && !onlyHandedOff(left, theirs)) open.push(`leftovers: ${left.slice(0, 160)}`);
-  if (unv && !isNothing(unv)) open.push(`unverified: ${unv.slice(0, 160)}`);
+  // Only the unverified field: a leftovers note can still name a filed bug, which stays work even on an answer-only turn.
+  if (unv && !(answerOnly ? NONE_NOTE_RE.test(unv.replace(/\s+/g, ' ').trim()) : isNothing(unv))) open.push(`unverified: ${unv.slice(0, 160)}`);
   return open.length ? { open, ids: ids.length - theirs.length, ...(theirs.length ? { theirs } : {}) } : null;
 }
 export function doneWithOpenMessage(f, { tester = false } = {}) {

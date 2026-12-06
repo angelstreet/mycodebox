@@ -24,6 +24,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { POLICY_DEFAULTS } from './public/policy.js';
 import { classifyStall, applyJev, wouldSend, outcomeKind, setForbiddenExtra, forbiddenMatch, hardMatch, mergeMatch, pushMatch, deployMatch, topicSplit, deployHint, approvedAction, askHardOf, ownerFloorMatch, HANDOVER_STATUSES } from './stall.js';
+import { answersOnlyOf } from './goal-check.js';
 import { typedDraft } from './send-journal.js';
 import { parkGate } from './own-jobs.js';
 import { createJsonlAppendReader } from './json-file-cache.js';
@@ -1554,10 +1555,13 @@ export function observe(s) {
   const turn = s.state === 'done' && rep ? rep.turnForStop(w.stopSince) : null;
   const useReport = !!(turn && turn.text && turn.reason !== 'aborted');
   const bgWait = !!(turn && turn.backgroundWork > 0);
+  // A reply that only answers questions may attach a note to `none` in its closing review (suggestion 3, session harness-ping, 2026-12-06).
+  // Judged on the reported turn text only: the pane excerpt can miss the evidence above it.
+  const answerOnly = !!(useReport && answersOnlyOf(turn.text, s.goalEntry || null));
   // Classify only when the pane changed (or the state did, or a report arrived); a still pane gives the same answer.
-  const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}`;
+  const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}|${answerOnly}`;
   if (s.changed || !w.cls || w.clsKey !== key) {
-    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name),
+    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name), answerOnly,
       peers: [...watch.keys()].filter((n) => n !== s.name && !isManagerSession(n)),
       readDraft: (rows) => typedDraft(rows.join('\n')) });   // the reader that holds sends, so the saved draft flag and the hold agree
     w.cls.textSource = useReport ? 'reporter' : 'pane';
