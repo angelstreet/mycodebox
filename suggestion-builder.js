@@ -50,3 +50,18 @@ export function builderHint(chain = builderChain()) {
 export function onCheapBuilder({ seat, agent } = {}) {
   return /^(opencode|minimax)/i.test(String(seat || '')) || /^(opencode|minimax|mcode)$/i.test(String(agent || ''));
 }
+
+// One builder per approved item (2026-12-06): the items are claimed before the builder starts, so a second builder is refused. The sweep
+// handed map2's item 1 to two builders (map2-sug4812 and map2-sug9450), so the same suggestion was built twice.
+// ledger: the suggestions ledger (claimItem); by: the builder that takes them; live: the sessions that run (a claim whose builder is gone
+// is stale and may be taken over). -> { taken, busy } (busy: the item is held by another builder).
+export function claimItems({ ledger, session, items, by, live = null }) {
+  const taken = [], busy = [];
+  for (const it of items || []) {
+    const n = Number(it?.n);
+    if (!Number.isInteger(n) || !ledger?.claimItem) continue;
+    const r = ledger.claimItem(session, n, { by, live });
+    if (r.ok) taken.push(it); else busy.push({ ...it, claimedBy: r.by });
+  }
+  return { taken, busy };
+}

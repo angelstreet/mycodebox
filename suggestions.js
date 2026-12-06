@@ -5,7 +5,7 @@
 // Items leave only by the owner's answer: a session that drops the list, or writes `no suggestions` later, clears nothing.
 // State: <state>/suggestions.json, journal suggestions.jsonl.
 import { plainGaps } from './suggestion-plain.js';
-import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { lastStatus, markCut, CUT_MARK, verificationRowsOf } from './status-honesty.js';
@@ -298,6 +298,51 @@ const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
 // A Mac session has no pane to type into: an approval reaches it only by hand (the manager's SendMessage), so it is undelivered until that is
 // confirmed (approved suggestion, 2026-11-30: one was passed to a peer session and held, and nothing showed it never arrived).
 const isMacSession = (session) => String(session).startsWith('mac:');
+// ----- The claim on an approved item (2026-12-06) -----
+// A builder takes the item before it starts, so the sweep cannot hand the same item to a second builder: map2's item 1 was built twice
+// (map2-sug4812 and map2-sug9450), because a second triage (a deploy restarted the dashboard between the builder start and the approval)
+// started a second builder for the item the first one had taken. One file per item under <state>/suggestion-claims/, created with
+// O_EXCL: the first writer wins, even when two dashboard processes overlap. The claim is released when the builder does not start, when
+// the item is closed, or when its builder is gone: the item goes back to the backlog and the manager hears of it once more.
+const CLAIM_DIR = 'suggestion-claims';
+// A builder that just took the item is still starting: its tmux session does not exist yet, so the claim would read as stale and a
+// second triage (15 s later, the map2 case) would take the item over. A claim younger than this counts as live whatever the session list says.
+export const CLAIM_GRACE_MS = 15 * 60000;
+const claimPath = (stateDir, session, n) => join(stateDir, CLAIM_DIR,
+  `${String(session).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 40)}__${n}__${createHash('sha1').update(`${session}:${n}`).digest('hex').slice(0, 8)}.json`);
+// The claim of an item: { by, at, ms } or null (no claim).
+export function claimOf(stateDir, session, n) {
+  try { const e = JSON.parse(readFileSync(claimPath(stateDir, session, n), 'utf8')); return e?.by ? { by: String(e.by), at: e.at, ms: Number(e.ms) } : null; } catch { return null; }
+}
+// Is the claim still held? live: the sessions that run (a Set of names, or a predicate) or null (unknown: every claim counts as live).
+// A claim younger than the grace counts as live: its builder is still starting (its tmux session does not exist yet).
+export function claimAlive(claim, live, now = Date.now) {
+  if (!claim) return false;
+  const runs = (name) => !live ? true : typeof live === 'function' ? !!live(name) : typeof live.has === 'function' ? live.has(name) : true;
+  if (!runs(claim.by)) {
+    const ms = Number.isFinite(Number(claim.ms)) ? Number(claim.ms) : Date.parse(claim.at || '');
+    return Number.isFinite(ms) && now() - ms < CLAIM_GRACE_MS;
+  }
+  return true;
+}
+// Take an item for a builder. -> { ok: true, claim } | { ok: false, by } (somebody else holds it).
+// live: the sessions that run (a Set): a claim whose builder is gone is stale and may be taken over. Without it every claim counts as live.
+export function claimItem(stateDir, session, n, { by, live = null, now = Date.now } = {}) {
+  const held = claimOf(stateDir, session, n);
+  if (held && held.by !== by && claimAlive(held, live, now)) return { ok: false, by: held.by, at: held.at };
+  const ms = now();
+  const claim = { session, n, by: String(by || ''), at: new Date(ms).toISOString(), ms };
+  try { mkdirSync(join(stateDir, CLAIM_DIR), { recursive: true }); writeFileSync(claimPath(stateDir, session, n), JSON.stringify(claim), { flag: 'wx' }); }
+  catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    const again = claimOf(stateDir, session, n);   // somebody wrote it between the two reads
+    if (again && again.by !== by && claimAlive(again, live, now)) return { ok: false, by: again.by, at: again.at };
+    try { writeFileSync(claimPath(stateDir, session, n), JSON.stringify(claim)); } catch { /* the claim stays as it is */ }
+  }
+  return { ok: true, claim };
+}
+// The claim is off: the builder did not start, or the item is closed.
+export function releaseItem(stateDir, session, n) { try { rmSync(claimPath(stateDir, session, n), { force: true }); } catch { /* already gone */ } }
 // the Done-when line an approved item gets in its round (goal-check.js approvedRound)
 // one line: a line break in an item's text cut a three-item list to one (2026-11-30)
 export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/\s+/g, ' ').replace(/:/g, ' -')}`;
@@ -436,6 +481,10 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const note = (e) => { try { appendFileSync(journal, JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); } catch {} };
   const rec = (name) => (Object.hasOwn(st.s, name) ? st.s[name] : null);
   const ensure = (name) => rec(name) || (st.s[name] = { items: [] });
+  // The claim of an item (2026-12-06): a builder takes it before it starts, so the sweep hands it to nobody else.
+  const claimOfItem = (session, n) => claimOf(stateDir, session, n);
+  const takeClaim = (session, n, opts = {}) => claimItem(stateDir, session, n, { ...opts, now });
+  const dropClaim = (session, n) => releaseItem(stateDir, session, n);
   const resolved = (name, how, info) => { try { onResolved(name, how, info); } catch (e) { log.error?.('[suggestions] resolved', e.message); } };
   const seen = new Map();   // session -> sig of the last text read (the poll reads the same turn over and over)
   try { const n = reconcile(); if (n) log.log?.(`[suggestions] reconciled ${n} item(s): references and reported-built items`); } catch (e) { log.error?.('[suggestions] reconcile', e.message); }
@@ -733,10 +782,24 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // An approved item nobody builds: its session is gone (closed, or the name was taken again), or a done was accepted without proof of it
   // (`missed`, the session may still run). Each gets a builder (the manager starts one,
   // then closes it 'built') or a recorded reason ('dropped'). live(name) -> true while the session runs. -> [{ session, n, text, at, told? }]
-  function backlog(live = () => true) {
-    const fromLedger = Object.entries(st.s).flatMap(([session, r]) => { const gone = !live(session); return (r.items || []).filter((i) => unbuiltYes(i) && (gone || i.missed))
+  // An item a builder holds (its claim, 2026-12-06) is not in the backlog: the sweep must not hand it to a second builder. builderLive
+  // is the Set of the builders that run (null: unknown, so every claim counts as held); a claim whose builder is gone is free again, so
+  // the item comes back.
+  function backlog(live = () => true, builderLive = null) {
+    const held = (session, n) => { const c = claimOfItem(session, n); if (!c) return false;
+      if (claimAlive(c, builderLive, now)) return true;
+      dropClaim(session, n);   // stale (its builder is gone): the file goes, the item is free again
+      return false; };
+    const fromLedger = Object.entries(st.s).flatMap(([session, r]) => { const gone = !live(session); return (r.items || []).filter((i) => unbuiltYes(i) && (gone || i.missed) && !held(session, i.n))
       .map((i) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt, told: i.backlogTold || null, ...(gone ? {} : { missed: true }) })); });
-    return fromLedger.concat((st.backlog || []).filter((b) => !b.closed).map((b) => ({ session: b.session, n: b.n, text: b.text, by: b.by, at: b.answeredAt, told: b.told || null, gone: true })));
+    return fromLedger.concat((st.backlog || []).filter((b) => !b.closed && !held(b.session, b.n)).map((b) => ({ session: b.session, n: b.n, text: b.text, by: b.by, at: b.answeredAt, told: b.told || null, gone: true })));
+  }
+  // The claims of a session's items that still hold: [{ n, by, at }] (a builder that holds them). live: the builders that run.
+  function claimsOf(session, live = null) {
+    const out = [];
+    for (const i of rec(session)?.items || []) { const c = claimOfItem(session, i.n); if (c && claimAlive(c, live, now)) out.push({ n: i.n, by: c.by, at: c.at }); }
+    for (const b of st.backlog || []) if (b.session === session) { const c = claimOfItem(session, b.n); if (c && claimAlive(c, live, now)) out.push({ n: b.n, by: c.by, at: c.at }); }
+    return out;
   }
   // marks the listed items as told to the manager (once each)
   function backlogTold(items) {
@@ -754,9 +817,9 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim()) || String(why).length > CLOSE_WHY_MAX) return null;
     const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why) } : {}) };
     const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y));
-    if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
+    if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); dropClaim(session, i.n); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
     const b = (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);
-    if (b) { Object.assign(b, stamp, { closed: true }); note({ session, n: b.n, closed: outcome, by, why, gone: true }); save(); return b; }
+    if (b) { Object.assign(b, stamp, { closed: true }); dropClaim(session, b.n); note({ session, n: b.n, closed: outcome, by, why, gone: true }); save(); return b; }
     return null;
   }
   // ----- Approvals for a Mac session -----
@@ -863,7 +926,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, declared, proved, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, declared, proved, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, claimItem: takeClaim, releaseItem: dropClaim, claimOf: claimOfItem, claimsOf, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

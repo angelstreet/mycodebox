@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { cap, hasStatusLine, leaseReleaseArgv, shouldRequireStatus, TEXT_CAP } from './hooks/report.ts'
+import { STATUS_WORDS } from './hooks/status-line.js'
 
 const ENV = {
   TMUX: '/tmp/tmux-1000/default,1,0',
@@ -280,12 +281,15 @@ test('Stop in the manager tmux session is not blocked', async ($, on) => {
   expect(r.block).toBeUndefined()
 })
 
-test('every status value is recognised, anywhere in the last 3 lines; prose is not', () => {
+test('every STATUS word of the shared vocabulary is recognised; prose is not', () => {
+  // The words are the server's own (hooks/status-line.js, a copy of public/status-line.js): every one of them must be accepted.
+  for (const w of STATUS_WORDS) expect(hasStatusLine(`work\nSTATUS: ${w}: x\n`)).toBe(true)
   for (const l of ['STATUS: done', 'STATUS: needs-owner: ship it? [1 yes, 2 no]', 'STATUS: blocked: lease held', 'STATUS: handoff: lease -> task58-b by 14:30', 'STATUS: waiting: deploy d-12', 'STATUS: acknowledged', 'STATUS: needs-manager: merge? [1 yes]', '**STATUS: done**', 'STATUS: done — branch x pushed (abc123), tsc pass, left: 3', 'STATUS: running: pages-in-app — building', 'STATUS: failed — goal not achieved: x', 'STATUS: needs-starter: which repo?'])
     expect(hasStatusLine(`work\n${l}\n`)).toBe(true)
   expect(hasStatusLine('The status: done is fine')).toBe(false)
   expect(hasStatusLine('STATUS: maybe')).toBe(false)
-  expect(hasStatusLine('STATUS: done\na\nb\nc')).toBe(false)
+  // the server's parser reads the last STATUS line of the text, wherever it is: the plugin must read the same one
+  expect(hasStatusLine('STATUS: done\na\nb\nc')).toBe(true)
 })
 
 test('leaseReleaseArgv: only for a tmux session that really ended, with a safe name', () => {

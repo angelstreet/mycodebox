@@ -173,7 +173,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
-import { builderChain, startOnChain, builderHint, onCheapBuilder } from './suggestion-builder.js';
+import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems } from './suggestion-builder.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -280,7 +280,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerInfo, sessionModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -327,11 +327,52 @@ import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
-import { postBatch as lfPostBatch } from './usage/lf-common.js';
+import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
+import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
+// The conversation a session's pane runs, as the trace id the usage tailer gives it. A resumed session keeps its
+// conversation, so its tokens stay on the chip even when the last turn of that conversation came before the new tmux
+// session was created (owner 2026-12-06: "when i resume a session i should still see the token"). A tmux name that was
+// reused runs another conversation: it keeps nothing of the older session (owner 2026-12-04).
+// Claude names its conversation on the pane (claudeSessionId); the other agents name theirs in their own files
+// (liveConversation below), and their id is kept as long as the pane lives.
+const liveTraceIds = (v) => {
+  if (v.agent === 'claude') return v.claudeSessionId ? [traceIdOf('claude', v.claudeSessionId)] : null;
+  if (v.liveConversationId) return [traceIdOf(v.agent, v.liveConversationId)];
+  return null;
+};
+// The conversation a pane runs, per agent (live-conversation.js). Codex: its command line names the conversation when
+// the session resumed it (`codex resume <id>`), and its rollout names it the way the tailer reads it (the last
+// session_meta: session_id || id), so the chip follows the very id the tailer hashes. OpenCode: the session its command
+// line names (`opencode -s ses_xxx`), else the session of its own database. MiniMax: the pane's own session file
+// (`mcode -c` names no id: the conversation is the one whose text it shows).
+const liveConversation = createLiveConversation({
+  codex: async (name, pane, table) => {
+    const pid = codexPidsUnder(pane?.pid || 0, table)[0];
+    const named = codexIdFromArgs(pid ? table.args.get(pid) || '' : '');
+    if (named) return named;   // `codex resume <id>`: the conversation the pane runs, without reading a file
+    const c = await codexIn(name, pane, table).catch(() => null);
+    return (await rolloutConversationId(c?.file)) || c?.sessionId || null;
+  },
+  opencode: async (name, pane, table) => {
+    const pid = opencodePidsUnder(pane?.pid || 0, table)[0];
+    const args = pid ? table.args.get(pid) || '' : '';
+    const named = opencodeIdFromArgs(args);
+    if (named) return named;   // `opencode -s ses_xxx`: the session the pane runs, without reading the database
+    if (!pid || !pane?.cwd) return null;
+    return findOpencodeSession(pane.cwd, { pid, args }).catch(() => null);
+  },
+  minimax: async (name, pane, table) => {
+    const mm = minimaxOfPane(pane?.pid || 0, table, pane?.cwd || homedir());
+    if (!mm) return null;
+    const screen = plainLines(await capturePaneShared(name)).join('\n');
+    const file = await findMinimaxLog({ key: `${name}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen }).catch(() => null);
+    return minimaxIdFromFile(file);
+  },
+});
 const PORT = Number(process.env.PORT || 7777);
 // The project this server is: its own checkout (the map of the dashboard's own repo).
 const OWN_PROJECT = 'mycodebox';
@@ -1840,28 +1881,49 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
 // Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
 // A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; its approved items are the manager's backlog
 // at once (suggestionBacklog), and the manager starts a builder (OpenCode DeepSeek, else MiniMax, Sonnet last; suggestion-builder.js).
-const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
-  void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
+// An item a builder holds (its claim, 2026-12-06) starts no round: that builder builds it, the session itself does not.
+const startRound = async (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return null; }
+  const live = await runningSession();
+  // a tmux list that failed says nothing about the builders (live is null): every claim then counts, so no item is built twice
+  const held = suggestions.claimsOf(name, live).map((c) => Number(c.n));
+  const mine = (approved || []).filter((i) => !held.includes(Number(i?.n)));
+  if (!mine.length) return null;
+  void dupCheck.check(name, mine); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: mine }); };
 const suggestionBuilders = () => { try { return builderChain(readManagerConfig()?.suggestionBuilders); } catch { return builderChain(); } };
 const BIG_CONTEXT_TOKENS = Number(process.env.SUGGESTION_BIG_CONTEXT) || 80000;
 const BIG_CONTEXT_NAME = /(^|[-_])(review|design|audit)([-_]|$)/i;
 // One small new session for the approved items of a big-context session: cbsession on the main checkout of the session's repo (it makes its own worktree).
+// The items are claimed before the builder starts (2026-12-06): a second builder for the same item is refused, so the sweep cannot
+// build one suggestion twice (map2's item 1 was built twice: map2-sug4812 and map2-sug9450).
 async function startFreshForSuggestions(name, items) {
   const pane = (await listPanes().catch(() => new Map())).get(name);
   if (!pane?.cwd) return null;
   const common = (await exec('git', ['-C', pane.cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 10000 })).stdout.trim();
   const repo = common.replace(/\/\.git\/?$/, '');
   const fresh = `${String(name).replace(/-sug\d*$/, '').slice(0, 40)}-sug${String(Date.now()).slice(-4)}`;
+  const live = await runningSession();
+  const { taken, busy } = claimItems({ ledger: suggestions, session: name, items, by: fresh, live });
+  // somebody else holds the item: no second builder, and the session keeps the round away from itself
+  if (!taken.length) {
+    if (busy.length) return { name: busy[0].claimedBy, assigned: true, busy };
+    return null;   // nothing to build: the items go back to the backlog
+  }
   const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
-  const text = [`Goal: ${goal}`, `Done when:`, ...items.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
+  const text = [`Goal: ${goal}`, `Done when:`, ...taken.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
     `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
   const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
   writeFileSync(promptFile, text + '\n');
   // OpenCode DeepSeek first, then MiniMax, Sonnet only as the last resort (suggestion-builder.js, owner 2026-12-05)
   const cbsession = join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession');
-  const { builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
-    run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) });
-  logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key) });
+  let builder, tried;
+  try {
+    ({ builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
+      run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) }));
+  } catch (e) {
+    for (const it of taken) suggestions.releaseItem(name, Number(it.n));   // no builder started: the items are free again
+    throw e;
+  }
+  logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key), items: taken.map((i) => i.n) });
   return { name: fresh, builder: builder.key };
 }
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
@@ -1972,7 +2034,10 @@ async function suggestionBacklog() {
   let live;
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
   // a tester only tests (owner 2026-11-30): its approved items are the manager's at once, as a closed session's
-  return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name));
+  // an item a builder holds (its claim, 2026-12-06) is not here: the sweep must not hand it to a second builder
+  // a broken tmux list is not trusted (listOk false): every claim then counts as held, so no item is handed out twice
+  const builderLive = listOk ? (name) => live.has(name) || remote.owns(name) : null;
+  return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name), builderLive);
 }
 // A rule starts the builder for an approved suggestion nobody builds (owner 2026-12-05 builder rule; manager-rules.js
 // suggestion-orphan). One builder session per session: it gets every open item of that second session at once, like a big-context
@@ -1991,11 +2056,19 @@ async function startSuggestionBuilder(session, n) {
     const panes = await listPanes().catch(() => new Map());
     if (prev?.fresh && panes.has(prev.fresh)) { restore(); return { started: false, skip: true, why: `builder ${prev.fresh} already works on its approved items` }; }
     const items = (await suggestionBacklog()).filter((x) => x.session === session && String(x.text || '').trim());
-    if (!items.length) { restore(); return { started: false, why: `no open approved suggestion ${n} for ${session}` }; }
+    if (!items.length) {
+      // the item is already assigned to a builder that runs (its claim, 2026-12-06): nobody starts a second one
+      const live = await runningSession();
+      const held = suggestions.claimsOf(session, live);
+      if (held.length) { restore(); return { started: false, skip: true, why: `suggestion ${n} is already assigned to ${held[0].by}` }; }
+      restore(); return { started: false, why: `no open approved suggestion ${n} for ${session}` };
+    }
     if (items.some((x) => x.missed)) { restore(); return { started: false, why: `${session} still runs: check what it built before starting a builder` }; }
     if (!panes.get(session)?.cwd) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
     const r = await startFreshForSuggestions(session, items);
     if (!r) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
+    // another builder holds the item (its claim, 2026-12-06): this one starts nothing
+    if (r.assigned) { restore(); return { started: false, skip: true, why: `suggestion ${n} is already assigned to ${r.name}` }; }
     rulesBuilders.set(session, { fresh: r.name, at: Date.now() });
     return { started: true, name: r.name, builder: r.builder };
   } catch (e) { restore(); throw e; }
@@ -3270,7 +3343,23 @@ async function pollOnce() {
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
-  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k)); }   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
+  for (const [k, v] of Object.entries(status)) {
+    v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k);
+    // The conversation the pane runs (the other agents name it in their own files): it counts whole, even when its last
+    // turn came before this tmux session (a resumed session keeps its conversation).
+    const id = v.agent && v.agent !== 'claude' ? liveConversation.cached(k, { agent: v.agent, pane: panes.get(k) }) : null;
+    if (id) v.liveConversationId = id;
+    v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));
+    v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k));   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
+  }
+  // The conversation of a pane that is not known yet (or is older than the cache): the lookup reads the agent's own
+  // files, so it runs outside the tick and its result lands on the next poll.
+  for (const [k, v] of Object.entries(status)) {
+    if (!v.agent || v.agent === 'claude') continue;
+    const pane = panes.get(k);
+    if (!pane?.pid) continue;
+    liveConversation.liveConversationId(k, { agent: v.agent, pane, table }).catch(() => null);
+  }
   return { sessions, status, changedSessions };
 }
 
@@ -5451,6 +5540,10 @@ async function handleHttp(req, res) {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
+  if (req.method === 'POST' && p === '/api/code-review/block') {   // the review button on a code block (code-review-trial.js reviewBlock)
+    try { const r = await codeReviewTrial.reviewBlock((await readJsonBody(req)).code); return json(res, r.ok ? 200 : r.status, r.ok ? r : { ok: false, error: r.error }); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (req.method === 'GET' && p === '/api/code-review/rows') { const all = codeReviewTrial.read(), done = new Set(all.filter((x) => !x.pending).map((x) => x.request)); return json(res, 200, { ok: true, rows: all.filter((x) => !x.pending || !done.has(x.request)).slice(-200) }); }   // code review trial rows (code-review-trial.js)
   if (req.method === 'POST' && p === '/api/tester/defer') {   // a "Done when" line that waits on a date (tester-worker.js defer)
     try { return await deferLine(res, req, await readJsonBody(req)); }

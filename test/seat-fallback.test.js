@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmp } from './helpers-tmp.js';
 import { chooseOpencodeFallback } from '../seat-fallback.js';
 
 const NOW = 1780000000000;
@@ -31,7 +31,7 @@ test('no or stale reading never blocks a start; an expired window is open', () =
 
 test('cbsession -p opencode follows the chain from quota-windows.json', () => {
   const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'cbsession');
-  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'cbs-fb-'));
+  const h = tmp('cbs-fb-');
   const w = path.join(h, 'work'); fs.mkdirSync(w);
   const state = path.join(h, 'state'); fs.mkdirSync(state);
   const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });

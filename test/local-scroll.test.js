@@ -50,7 +50,7 @@ test('wiring: behind the setting, per card and never saved, in the settings popo
   assert.match(enter, /localScrollEnters\(\{ on: state\.smoothScroll/);
   assert.doesNotMatch(enter, /state\.reader =/, 'the global reader switch is not flipped (2026-11-20: views changed under the owner)');
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /id="smoothToggle"/, 'desktop: the text popover');
-  assert.match(html, /id="smoothBtn"/, 'phone: the More menu (the text popover is hidden there)');
+  assert.doesNotMatch(html, /id="smoothToggle"/, 'the text popover went with the Text size row (owner 2026-12-06)');
+  assert.doesNotMatch(html, /id="smoothBtn"/, 'no More menu entry (owner 2026-12-06)');
   assert.match(fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), /'\/local-scroll\.js'/);
 });

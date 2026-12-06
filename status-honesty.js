@@ -41,7 +41,7 @@ export function goalOf(prompt) {
   const t = firstParagraphOf(lines, at).replace(/^#+\s*/, '').replace(/^(?:task|job)\s*:\s*/i, '');
   return clip((/^(.{20,}?[.!?])(?=\s+[A-Z"'(\[]|$)/.exec(t) || [, t])[1]);
 }
-import { lastStatus, headlineOf, unmark } from './public/status-line.js';
+import { lastStatus, headlineOf, unmark, STATUS_WORDS, STATUS_WORD_SET, TABLE_WORDS } from './public/status-line.js';
 // A limit on wording that can reach a tester's brief says that it cut: ends on a whole word with CUT_MARK, never longer than max.
 // (2026-11-30: a suggestion stopped at "which you already have, but it'" and read as the whole line)
 export const CUT_MARK = ' … [cut]';
@@ -155,11 +155,13 @@ export function proofWithoutEvidenceMessage(f) {
 }
 
 // ---- the closed vocabulary ----
-export const VOCABULARY = ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed', 'handoff', 'acknowledged'];
+// One list, in public/status-line.js (the shared parser): the done-check, the stall classifier and the reporter plugin read the words from
+// there, so they cannot drift apart (the plugin kept its own list once and sent a valid `STATUS: running` back, session conflictharness, 2026-12-06).
+export const VOCABULARY = STATUS_WORDS;
 // The seven words of the owner's table (docs/STATUS-TABLE.md, 2026-11-11). `handoff` and `acknowledged` (and the done aliases stall.js reads: ack, noted,
 // ok, shipped, complete(d), finished) are tolerated: guard messages ask for `STATUS: acknowledged` from an idle session. Anything else is unknown.
-export const SEVEN_WORDS = ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed'];
-const TOLERATED = new Set([...SEVEN_WORDS, 'handoff', 'acknowledged', 'ack', 'noted', 'ok', 'shipped', 'complete', 'completed', 'finished', 'not', 'partial']);   // `not fully confirmed` / `partial` have their own check
+export const SEVEN_WORDS = TABLE_WORDS;
+const TOLERATED = STATUS_WORD_SET;   // `not fully confirmed` / `partial` have their own check
 // Pure. -> null, or { word } when the last STATUS line starts with a word that is not one of the seven (nor a tolerated system reply).
 export function unknownStatusWordOf(text) {
   const st = lastStatus(text);

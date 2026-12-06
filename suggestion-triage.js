@@ -155,7 +155,7 @@ export function decide(items, verdicts) {
 }
 
 // Pure. The message the session gets at once: what is approved, what is not, what went to the owner (not waited on), and how to finish.
-export function sessionMessage(decisions, { round = '', fresh = '' } = {}) {
+export function sessionMessage(decisions, { round = '', fresh = '', assigned = '' } = {}) {
   const by = (d) => decisions.filter((x) => x.decision === d);
   const yes = by('yes'), no = by('no'), owner = by('owner'), manager = by('manager');
   const row = (x) => `${x.n}. ${x.text.slice(0, 70)}${x.why ? ` (${x.why.slice(0, 80)})` : ''}`;
@@ -164,7 +164,8 @@ export function sessionMessage(decisions, { round = '', fresh = '' } = {}) {
     no.length && `NO, do not build: ${no.map(row).join(' | ')}.`,
     owner.length && `With the owner, NOT for you: ${owner.map((x) => `${x.n}. ${x.text.slice(0, 60)}${x.floor ? ` [${x.floor}]` : ''}`).join(' | ')}. Do not wait for them and do not ask again: they are recorded as open owner items.`,
     manager.length && `With the manager (a technical call), NOT for you: ${manager.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}. Do not wait for them and do not ask again.`,
-    yes.length && fresh ? `The YES items are being built by a new, small session (${fresh}) because your context is large: do NOT build them yourself. Write your done line again now, with its Verification block, closing review and bugs field.`
+    yes.length && assigned ? `The YES items are already assigned to another session (${assigned}): do NOT build them yourself. Write your done line again now, with its Verification block, closing review and bugs field.`
+    : yes.length && fresh ? `The YES items are being built by a new, small session (${fresh}) because your context is large: do NOT build them yourself. Write your done line again now, with its Verification block, closing review and bugs field.`
     : yes.length ? 'Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.'
       : 'Nothing to build: write your done line again now, with its Verification block, closing review and bugs field.',
     yes.length && !fresh && round,
@@ -262,10 +263,12 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     // Approved items of a session with a large context (or a review / design session) go to a new small session, never back into the old one
     // (owner 2026-12-03: a 160k-context review session built 4 items and cost ~$10 after its review was done).
     const yesItems = decisions.filter((d) => d.decision === 'yes' && !tester(name));
-    let freshName = '';
+    let freshName = '', assignedTo = '';
     if (yesItems.length && fresh) {
       try {
-        if (await bigContext(name)) { const f = await fresh(name, yesItems); if (f?.name) { freshName = f.name; logEvent({ type: 'suggestion-fresh-session', session: name, fresh: f.name, items: yesItems.map((d) => d.n) }); } }
+        // the claim (2026-12-06): a builder that already holds the items refuses a second one, and the session keeps the round away from itself
+        if (await bigContext(name)) { const f = await fresh(name, yesItems); if (f?.name) { freshName = f.name; if (f.assigned) assignedTo = f.name;
+          logEvent({ type: f.assigned ? 'suggestion-already-assigned' : 'suggestion-fresh-session', session: name, fresh: f.name, items: yesItems.map((d) => d.n) }); } }
       } catch (e) { log.error?.('[triage] fresh session', e.message); }
     }
     const round = roundListText(await apply(name, decisions, { skipRound: !!freshName }));
@@ -273,7 +276,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (owner.length) { try { ownerItems(name, owner.map((d) => ownerRow(name, d)), owner); } catch (e) { log.error?.('[triage] owner items', e.message); } }
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
-    try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round, fresh: freshName })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round, fresh: freshName, assigned: assignedTo })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise

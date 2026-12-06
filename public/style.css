@@ -98,7 +98,6 @@ button{ font-family:inherit; cursor:pointer; }
   flex-shrink:0;
 }
 .icon-btn:active{ background: var(--bg-2); color: var(--ink); }
-.icon-btn.install-btn{ color:var(--accent); }
 .icon-btn.on{ color:var(--working); }
 .title{
   flex:1; font-size:13px; font-weight:600; color:var(--ink);
@@ -135,21 +134,6 @@ button{ font-family:inherit; cursor:pointer; }
 }
 .mode-btn.on, .size-btn.on{ background: var(--bg-3); color:var(--accent); }
 
-.fontbox{ position:relative; display:flex; gap:2px; background:var(--bg-2); border-radius:9px; padding:2px; border:1px solid var(--line); flex-shrink:0; }
-.fontbox .size-btn{ min-width:26px; justify-content:center; }
-.fontpop{ position:absolute; right:0; top:calc(100% + 6px); z-index:60; background:var(--bg-2); border:1px solid var(--line-2); border-radius:10px; padding:8px; display:flex; flex-direction:column; gap:8px; min-width:210px; box-shadow:0 8px 24px rgba(0,0,0,.55); }
-.fontpop.hidden{ display:none; }
-.fontpop .pop-close{ align-self:flex-end; background:transparent; border:0; color:var(--ink-2); display:flex; align-items:center; gap:4px; font-size:11px; padding:2px 0; }
-.fontpop .frow{ display:flex; align-items:center; gap:8px; color:var(--ink); font-size:12px; }
-.fontpop .frow button{ background:var(--bg-3); border:1px solid var(--line); color:var(--ink); border-radius:7px; min-width:34px; height:30px; font-size:14px; }
-.fontpop .frow span{ min-width:28px; text-align:center; font-variant-numeric:tabular-nums; }
-.fontpop .frow .fr{ margin-left:auto; font-size:11px; padding:0 8px; }
-.fontpop .frow.fit{ background:transparent; border:0; width:100%; text-align:left; padding:2px 0; height:auto; font-size:12px; min-width:0; }
-.fontpop .fit i{ width:30px; height:17px; border-radius:9px; background:var(--bg-3); border:1px solid var(--line-2); position:relative; flex-shrink:0; }
-.fontpop .fit i::after{ content:''; position:absolute; left:2px; top:2px; width:11px; height:11px; border-radius:50%; background:var(--ink-3); transition:left .12s; }
-.fontpop .fit.on i{ background:rgba(110,209,192,.25); }
-.fontpop .fit.on i::after{ left:15px; background:var(--accent); }
-@media (max-width: 720px){ .fdesk{ display:none; } .fontbox{ padding:2px 1px; } }
 
 /* ------------ Health strip ------------ */
 .health{
@@ -424,10 +408,6 @@ body{ display:flex; flex-direction:column; }
 }
 /* the manager reason under a "AI review" header (was "needs manager"): two lines in a grid card, more in the full card */
 /* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
-.cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
-.cell .mwhy.starter{ color:var(--starter); }
-.card-pane .cell .mwhy{ -webkit-line-clamp:4; }
-.cell .mwhy.hidden{ display:none; }
 .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cell .ask button{
   background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2);
@@ -1148,7 +1128,7 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 .card-pane .cell.doc-on .h .td{ color:var(--accent); border-color:var(--accent); }
 .cell .docview{ display:none; }
 .cell.doc-on .docview{ display:flex; flex-direction:column; flex:1; min-height:0; background:var(--bg-term); }
-.cell.doc-on .b, .cell.doc-on .reader, .cell.doc-on .jump, .cell.doc-on .ask, .cell.doc-on .mwhy, .cell.doc-on .apill{ display:none !important; }
+.cell.doc-on .b, .cell.doc-on .reader, .cell.doc-on .jump, .cell.doc-on .ask, .cell.doc-on .apill{ display:none !important; }
 .docview .mdbar{ display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; }
 .docview .mdback{ background:var(--bg-2); color:var(--accent); border:1px solid var(--accent); border-radius:8px; padding:6px 12px; font:inherit; font-size:12px; font-weight:600; }
 .docview .mdname, .docview .mdsel{ color:var(--ink-3); font-size:11px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1317,6 +1297,26 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
   border:1px solid var(--line); border-radius:6px; cursor:pointer;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
+.mdcode > .code-review{
+  position:absolute; inset-block-start:4px; inset-inline-end:34px; z-index:2;
+  display:inline-flex; align-items:center; justify-content:center;
+  min-inline-size:24px; min-block-size:24px; padding:0;
+  background:var(--bg-in); color:var(--ink-3);
+  border:1px solid var(--line); border-radius:6px; cursor:pointer;
+}
+.mdcode > .code-review:hover,.mdcode > .code-review:active{ color:var(--accent); border-color:var(--accent); }
+.mdcode > .code-review:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.mdcode > .code-review:disabled{ opacity:.5; cursor:progress; }
+.mdbody .mdcode > .code-review{ background:var(--bg-3); border-color:var(--line-2); }
+.mdcode > .code-copy-tip{ inset-inline-end:64px; }
+.code-review-out{ margin-top:4px; padding:6px 8px; border:1px solid var(--line-2); border-radius:6px; background:var(--bg-2); color:var(--ink-2); font-size:12px; }
+.code-review-out ul{ margin:0; padding-inline-start:16px; }
+.code-review-out p{ margin:0; }
+.code-review-out .cr-high b{ color:var(--waiting); }
+.code-review-out .cr-medium b{ color:var(--accent); }
+.code-review-out .cr-ok{ color:var(--working); }
+.code-review-out .cr-err{ color:var(--waiting); }
+@media (max-width: 720px){ .mdcode > .code-review{ min-inline-size:30px; min-block-size:30px; inset-inline-end:38px; } }
 .mdcode > .code-copy:hover{ color:var(--accent); border-color:var(--accent); }
 .mdcode > .code-copy:active{ color:var(--accent); border-color:var(--accent); }
 .mdcode > .code-copy:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
@@ -1738,20 +1738,10 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 .morepop .icon-btn{ width:100%; height:40px; justify-content:flex-start; gap:12px; padding:0 10px; border-radius:8px; color:var(--ink); }
 .morepop .icon-btn.hidden{ display:none; }
 .morepop .icon-btn .ml{ font-size:13px; }
-/* Legacy pages (owner, 2026-10-18): V1 pages a V2 page replaces, folded away under one entry */
-.morepop .legacy-group{ border-top:1px solid var(--line-2); margin-top:2px; padding-top:2px; }
-.morepop .legacy-sum{ list-style:none; display:flex; align-items:center; gap:12px; height:40px; padding:0 10px; border-radius:8px; color:var(--ink-2); cursor:pointer; }
-.morepop .legacy-sum::-webkit-details-marker{ display:none; }
-.morepop .legacy-sum .ml{ font-size:13px; }
-.morepop .legacy-group[open] .legacy-sum{ color:var(--ink); }
-.morepop .legacy-group .icon-btn{ padding-left:22px; opacity:.85; }
 @media (hover:hover) and (pointer:fine){
   .morepop .icon-btn:hover{ background:var(--bg-3); }
 }
 .morepop .icon-btn:active{ background:var(--bg-3); }
-.morepop .mrow-font{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 10px; color:var(--ink); }
-.morepop .mrow-font .ml{ font-size:13px; }
-.morepop .fontbox{ background:var(--bg-3); }
 .topbar{ position:relative; }
 
 /* desktop: name and its meta share one row (name stays vertically centred); ctx % appears on hover */
@@ -1765,7 +1755,7 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 /* house rule: every popup (sheet, menu, popover) has a visible frame; every sheet footer button is bordered */
 :root{ --frame: rgba(255,255,255,.28); }
 .sheet{ border:1px solid var(--frame); }
-.morepop, .fontpop{ border-color:var(--frame); }
+.morepop{ border-color:var(--frame); }
 .sheet-foot .sbtn{ border:1px solid var(--frame); }
 .sbtn.lf{ gap:8px; }
 .sbtn.lf img{ display:block; }
@@ -2031,7 +2021,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
    Cards keep only a tiny "asks you" chip; the buttons, the AI pick (highlighted) and Jev live here. */
 #askPopup {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50;
-  width: min(400px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box;
+  width: min(520px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box;
   background: var(--bg-2); color: var(--ink);
   border: 1px solid var(--line-2); border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0,0,0,0.55); font-size: 12px;

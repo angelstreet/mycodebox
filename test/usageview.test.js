@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 
 import { join } from 'node:path';
 import { fmtTok, fmtUsd, costOrNull, usageByLabel, sessionDays, sessionRows, topEntries, dayBars, summaryFresh, sessionTokenChip } from '../public/usage.js';
@@ -273,4 +273,52 @@ test('a reused session name: the token chip counts only conversations of the cur
   assert.equal(cur.totalCost, 2);
   assert.equal(u.forSession('reused', Date.parse('2026-10-03T11:50:00Z')), null);   // nothing in this tmux session yet: no chip
   assert.equal(u.forSession('ghost', created), null);
+});
+
+test('a resumed session: the live conversation keeps its tokens, even before its next turn', async (t) => {
+  // owner 2026-12-06: "when i resume a session i should still see left panel the token". The resumed conversation's last
+  // turn is older than the new tmux session (the agent has not answered yet), but the session is the same one.
+  const dir = tmp(t);
+  const file = join(dir, 'usage-summary.json');
+  const row = (id, total, first, last, today) => ({ ...z, id, session: 'resumed', total, cost: 1, first, last, today: today ? { ...z, total, cost: 1, turns: 1 } : null });
+  writeFileSync(file, JSON.stringify({ ...summary, perSession: [
+    row('trace-live', 7_000_000, '2026-10-01T09:00:00Z', '2026-10-03T11:40:00Z', true),    // the conversation, resumed in a new tmux session
+    row('trace-old', 69_000_000, '2026-10-02T04:00:00Z', '2026-10-02T11:00:00Z', false),   // an older conversation of the same name
+  ], outliers: [] }));
+  const u = createUsage({ file, now: () => NOW });
+  await u.get();
+  const created = Date.parse('2026-10-03T11:45:00Z');   // the tmux session of the resume
+  assert.equal(u.forSession('resumed', created), null);       // without the live conversation: nothing of this tmux session yet
+  const cur = u.forSession('resumed', created, ['trace-live']);
+  assert.equal(cur.totalTokens, 7_000_000);                    // the resumed conversation counts whole
+  assert.equal(cur.todayTokens, 7_000_000);
+  assert.equal(u.forSession('resumed', created, ['trace-other']), null);   // another conversation: nothing of the older one
+  assert.equal(u.forSession('resumed', created, new Set(['trace-live'])).totalTokens, 7_000_000);
+  assert.equal(u.forSession('resumed', created, ['trace-live', 'trace-old']).totalTokens, 76_000_000);
+});
+
+test('the status payload names the live conversation of a session (the resume keeps its chip)', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /usage\.forSession\(k, tmuxCreatedMs\.get\(k\) \?\? null, liveTraceIds\(v\)\)/);
+  assert.match(server, /if \(v\.agent === 'claude'\) return v\.claudeSessionId \? \[traceIdOf\('claude', v\.claudeSessionId\)\] : null;/);
+  assert.match(server, /if \(v\.liveConversationId\) return \[traceIdOf\(v\.agent, v\.liveConversationId\)\];/);   // codex, minimax, opencode
+});
+
+test('the other agents keep their chip too: their live conversation is looked up and kept', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  // the id is read from the cache on every poll (the chip keeps the tokens of a conversation older than this session)
+  assert.match(server, /liveConversation\.cached\(k, \{ agent: v\.agent, pane: panes\.get\(k\) \}\)/);
+  assert.match(server, /if \(id\) v\.liveConversationId = id;/);
+  // and the lookup runs outside the tick: it reads the agent's own files
+  assert.match(server, /liveConversation\.liveConversationId\(k, \{ agent: v\.agent, pane, table \}\)/);
+  assert.match(server, /v\.usage = usage\.forSession\(k, tmuxCreatedMs\.get\(k\) \?\? null, liveTraceIds\(v\)\);/);
+  // the three agents: codex (the id on its command line, or its rollout), opencode (the session on its command line, or
+  // its own database), minimax (the session file of the pane: `mcode -c` names no id).
+  assert.match(server, /codex: async \(name, pane, table\) => \{/);
+  assert.match(server, /opencode: async \(name, pane, table\) => \{/);
+  assert.match(server, /minimax: async \(name, pane, table\) => \{/);
+  assert.match(server, /const named = codexIdFromArgs\(pid \? table\.args\.get\(pid\) \|\| '' : ''\);/);
+  assert.match(server, /const named = opencodeIdFromArgs\(args\);/);
+  // codex names the conversation the way the tailer reads it (the last session_meta: session_id || id)
+  assert.match(server, /await rolloutConversationId\(c\?\.file\)/);
 });

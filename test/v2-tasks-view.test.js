@@ -62,7 +62,9 @@ test('static: UI code uses only icons that exist in icons.js, no emoji or hand-p
   const used = [...files['tasks-view.js'].matchAll(/icon\(\s*(?:'([\w-]+)'|b\.ico)/g)].map((m) => m[1]).filter(Boolean);
   used.push(...[...files['tasks-view.js'].matchAll(/ico: '([\w-]+)'/g)].map((m) => m[1]));
   used.push(...[...files['index.html'].matchAll(/data-icon="([\w-]+)"/g)].map((m) => m[1]));
-  assert.ok(used.includes('tasks') && used.includes('help'));
+  // the More menu has no V2 tasks entry any more (owner 2026-12-06): the tasks icon left the UI, the catalogue keeps it
+  assert.ok(used.includes('help'), 'the unknown state has its icon');
+  assert.ok(ICONS.tasks, 'the tasks icon stays in the catalogue');
   for (const n of used) assert.ok(ICONS[n], `icon ${n} missing from icons.js`);
   assert.doesNotMatch(files['tasks-view.js'], /<svg/);
   assert.doesNotMatch(files['tasks-view.js'], /\p{Extended_Pictographic}/u);
