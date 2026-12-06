@@ -3701,7 +3701,7 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
 - **Cloud sessions** (`cloud-sessions.js`, `public/cloud-view.js`, owner 2026-11-28; runbook [CLOUD](CLOUD.md)): `scripts/cloud-start` logs each
   Claude Code cloud session to `<state>/cloud-sessions.jsonl` (`at, id, url, repo, base, label, branch, by, task`; `branch` = `claude/<label>`, the name the session is told to push). `GET /api/cloud-sessions[?limit=n]` returns
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:
-  the newest lane request whose `externalLabel` is `cloud-<label>` (`{ id, state, branch, repo, sha }`, else null). The Cloud view (More menu,
+  the newest lane request whose `externalLabel` is `cloud-<label>` (`{ id, state, branch, repo, sha }`, else null). History (More menu > History, owner 2026-12-06: no own Cloud entry) shows them as one group with a cloud badge (filter where = all | codebox | cloud;
   `/?cloud=1`) lists them, with "open" for one that has a card. `scripts/cloud-setup.sh` switches the VM to Node 24 (codebox's major) from the `node-linux-<arch>` npm package.
   `POST /api/cloud-sessions` with `agent: "codex"` starts an **OpenAI Codex Cloud task** instead (owner 2026-12-05): `scripts/codex-cloud-start` runs
   `codex cloud exec` in an environment (`-e`, then `CODEX_CLOUD_ENV`, then the first line of `~/.codex/cloud-env`, else `mycodebox`), finds the new

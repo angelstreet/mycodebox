@@ -4673,7 +4673,7 @@ async function handleHttp(req, res) {
     const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });
     return json(res, r.ok ? 200 : r.status, r);
   }
-  if (req.method === 'GET' && p === '/api/cloud-sessions') {   // the Cloud view (cloud-sessions.js; More menu > Cloud): read-only, cloud-start's log + hand-off
+  if (req.method === 'GET' && p === '/api/cloud-sessions') {   // the cloud group of More > History (cloud-sessions.js): read-only, cloud-start's log + hand-off
     let requests = []; try { requests = integrationLane.list({ limit: 500 }); } catch { /* lane down: rows show no hand-off */ }
     return json(res, 200, { ok: true, sessions: readCloudSessions(STATE_DIR, { limit: Number(url.searchParams.get('limit')) || 50, requests }) });
   }

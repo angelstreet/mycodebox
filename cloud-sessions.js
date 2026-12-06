@@ -1,6 +1,6 @@
 // Cloud sessions (docs/CLOUD.md): Claude Code sessions on Anthropic-hosted VMs are not tmux sessions, so the dashboard never sees
 // them as cards. scripts/cloud-start appends one line per start to <state>/cloud-sessions.jsonl
-// (at, id, url, repo, base, label, by, task); this reads it for the read-only Cloud view (GET /api/cloud-sessions), newest first,
+// (at, id, url, repo, base, label, by, task); this reads it for the cloud group of History (GET /api/cloud-sessions), newest first,
 // with the hand-off: the newest integration request queued as `integrate request ... --mac cloud-<label>` (externalLabel).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

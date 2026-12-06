@@ -1,4 +1,4 @@
-// Cloud view (⋮ menu > Cloud, /?cloud=1): read-only list of the Claude Code cloud sessions started with scripts/cloud-start
+// Cloud rows of History (cloud group with a cloud badge, where filter; /?cloud=1 opens History on cloud, owner 2026-12-06): read-only list of the Claude Code cloud sessions started with scripts/cloud-start
 // and the Codex Cloud tasks started with scripts/codex-cloud-start (docs/CLOUD.md). Pure HTML builders for
 // GET /api/cloud-sessions; no DOM, no fetch (unit tested). One row per session: label,
 // repo and base branch, who started it, when, the task's first line, "open" for one that has a card here (never a link to claude.ai,
