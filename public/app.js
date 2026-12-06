@@ -6811,7 +6811,19 @@ function alertsHtml() {
 
 // ----- Harness (⋮ menu): the harness poster page (owner 2026-12-06), which links to the closing rules page.
 // Both are shared pages (pages.js, `page publish`); their sources are in docs/harness-pages/.
-$('#harnessBtn').onclick = () => { window.open('/p/harness-poster/', '_blank', 'noopener'); };
+// A dashboard page shown over the session area, the full size of the app, with a Close button (owner 2026-12-06: "open in app in
+// the same container as the session ... and have a btn to close"). Its own links (Overview, Rules, Project) move inside it.
+function openPage(url) {
+  const pane = $('#pagePane'), f = $('#pageFrame');
+  const sync = () => { let u = url, t = ''; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; t = f.contentDocument.title; } catch { /* another origin */ }
+    $('#pageTitle').textContent = t || 'Page'; $('#pageTab').href = u; };
+  f.onload = sync; f.src = url; $('#pageTab').href = url; $('#pageTitle').textContent = '';
+  pane.classList.remove('hidden'); els.main.classList.add('page-open');
+}
+function closePage() { $('#pagePane').classList.add('hidden'); els.main.classList.remove('page-open'); $('#pageFrame').src = 'about:blank'; }
+$('#pageClose').onclick = closePage;
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet:not(.hidden)')) closePage(); });
+$('#harnessBtn').onclick = () => openPage('/p/harness-poster/');
 // Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
@@ -7563,7 +7575,7 @@ if ('serviceWorker' in navigator) {
   if (wanted) { state.active = wanted; state.mode = 'card'; }
   if (new URLSearchParams(location.search).get('review')) startReview();
   if (new URLSearchParams(location.search).get('decisions')) openDecisions();
-  if (new URLSearchParams(location.search).get('switches')) location.replace('/rules.html');
+  if (new URLSearchParams(location.search).get('switches') || new URLSearchParams(location.search).get('rules')) openPage('/rules.html');
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
   if (new URLSearchParams(location.search).get('cloud')) openCloudView();
