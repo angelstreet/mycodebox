@@ -7,7 +7,7 @@
 // Test-only entry shape: { "argv": ["bash", "-c", "..."] } runs locally instead of ssh (env vars VPT_DEPLOY_REF/SCOPE set).
 // Registry: ssh proxmox '~/bin/vpt-lease ...' by default; DEPLOY_REGISTRY='["python3","/path/vpt-lease"]' runs it locally.
 import { spawn, execFile } from 'node:child_process';
-import { planCatchUps, gitContains } from './catchup-supersede.js';
+import { planCatchUps, gitContains, deployRepoDir, newerDeployedRef, ledgerDeploys } from './catchup-supersede.js';
 import { recordSkipped } from './deploy-live.js';   // live truth: which hosts this deploy left on old code
 import { hostTargetsHit } from './lease-service.js';   // the registry's own overlap rule for host targets
 import { mkdir, readFile, writeFile, appendFile, stat, open } from 'node:fs/promises';
@@ -304,7 +304,7 @@ export function createDeployRunner({
   stateDir, alert = () => {}, managerItem = null, onChange = () => {}, isEnabled = () => false,
   registry = defaultRegistry(), run = defaultRun, timeoutMs = 11 * 60 * 1000, maxMs = DEFAULT_MAX_MS, holdCeilingMs = DEFAULT_HOLD_CEILING_MS, pollMs = 30000, restartWaitMs = 10 * 60 * 1000, restartPollMs = 30000,
   orphanIdleMs = DEFAULT_ORPHAN_IDLE_MS, followPollMs = 1000, catchUp = true, follow = followDetached, log = console,
-  isAncestor = gitContains(process.env.DEPLOY_REPO_DIR || ''),   // (newer, older) => true|false|null: does ref `newer` contain `older`
+  isAncestor = gitContains(deployRepoDir()),   // (newer, older) => true|false|null: does ref `newer` contain `older`
   backoffBaseMs = BACKOFF_BASE_MS,      // the per-host back-off between two catch-up tries (tests shorten it)
   rolling = process.env.GHOSTY_DEPLOY_ROLLING !== 'off',   // release each finished host of a host deploy at once (rollingTracker)
   // 'registry' is the central client every agent's `vpt-lease deploy request` arrives through (codebox -> registry host); the env replaces the list.
@@ -662,6 +662,21 @@ export function createDeployRunner({
                   continue;
                 }
                 if (ent.every((x) => x.e && x.e.until > Date.now())) continue;   // back off: wait for the host's hold to clear
+              }
+              // bug-680c10a6: a catch-up at a ref older than one already deployed here would roll its hosts back: retarget it
+              if (isCatchUp(d) && d.scope === 'host' && d.hosts?.length) {
+                const newer = newerDeployedRef(d, ledgerDeploys(d, snap.deployed), isAncestor);
+                if (newer) {
+                  const held = coveringCatchUps(deploys, env, d.hosts).filter((x) => x.id !== d.id && (x.ref === newer.ref || isAncestor(x.ref, newer.ref) === true));
+                  const c = await reg(['deploy', 'cancel', d.id]);
+                  if (c.code !== 0) { log.error?.(`[deploy] stale catch-up ${d.id}: cancel failed: ${c.stderr}`); continue; }
+                  if (held.length) { await note(d.id, `# catch-up ${d.id} at ${d.ref} cancelled: ${newer.id} already deployed the newer ${newer.ref} and ${held.map((x) => x.id).join(',')} covers ${d.hosts.join(',')}`); continue; }
+                  const q = await reg(['deploy', 'request', d.env, '--scope', 'host', '--ref', newer.ref, '--agent', RUNNER_AGENT, '--approved',
+                    '--hosts', d.hosts.join(','), '--purpose', `catch-up: ${d.id} retargeted from ${d.ref} to ${newer.ref} (deployed by ${newer.id}): ${d.hosts.join(',')}`]);
+                  if (q.code !== 0) log.error?.(`[deploy] stale catch-up ${d.id}: retarget request failed: ${q.stderr}`);
+                  else await note(d.id, `# catch-up ${d.id} at ${d.ref} cancelled: ${newer.id} already deployed the newer ${newer.ref}; retargeted as ${q.stdout.trim()}`);
+                  continue;
+                }
               }
               const r = await reg(['deploy', 'start', d.id, ...(skipsLeased(d) ? ['--skip-leased'] : [])]);
               if (r.code === 3) {
