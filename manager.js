@@ -1302,7 +1302,7 @@ async function mergeHandoff({ s, w, id, h, final, stall }) {
         await appendJournal({ kind: 'merge_handoff', id, session: name, at: at.toISOString(), repo, branch, pr: ask.pr || null, integration: q.id, position: q.position ?? null });
         logLater({ type: 'merge_handoff', id, session: name, repo, branch, integration: q.id });
       }
-      const text = `Merges are not yours or the owner's: ${open ? 'already queued as' : 'queued'} integration ${q.id}. Keep working on anything that does not depend on it; end with STATUS: waiting: integration ${q.id} only when nothing else is left.`;
+      const text = `Merges are not yours or the owner's: ${open ? 'already queued as' : 'queued'} integration ${q.id}. Keep working on anything that does not depend on it; end with STATUS: waiting: integration ${q.id} only when nothing else is left, and give the full closing block (Summary, Verification) in that turn: a clean merge does not wake you again.`;
       const sent = await tell(text);
       if (!sent) logLater({ type: 'merge_handoff_unsent', id, session: name, integration: q.id });
       // the answer joins "Decided for you" to the lane's own verdict record (lane-merge-<id>, integration-lane.js); no verdict, no item

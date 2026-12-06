@@ -77,3 +77,29 @@ test('without the owner rule (no drop, no settled) every wake is typed: older ca
   const old = createIntegrationNotify({ status: () => st(DONE), isRemote: () => false, canSend: () => true, send: async (s, text) => { plain.sent.push([s, text]); }, feed() {}, digest() {}, managerEvent: async () => {}, log: () => {} });
   assert.equal((await old(req('deployed'))).sent, true);
 });
+
+// Owner 2026-12-06: "after integration it should not have to do anything else". A session that closed on its wait for this request with
+// the full closing block is not woken by a clean merge / deploy; a bare wait, a wait on another id, or a return still wakes it.
+import { closedWaitOn, settledFor } from '../integration-notify.js';
+const CLOSED = 'Summary:\nThe Pi now gets 30 fps.\n\nVerification:\n1. pass — 29.9 fps, 0 dropped\n\nSTATUS: waiting: integration int-1';
+
+test('closedWaitOn: the wait names this id and the closing block is there', () => {
+  assert.equal(closedWaitOn(st(CLOSED), 'int-1'), true);
+  assert.equal(closedWaitOn(st(CLOSED), 'int-2'), false, 'another request');
+  assert.equal(closedWaitOn(st(CLOSED), 'int-10'), false, 'no prefix match');
+  assert.equal(closedWaitOn(st(WAITING), 'int-1'), false, 'no closing block');
+  assert.equal(settledFor(st(DONE), { id: 'int-9' }), true);
+});
+
+test('a clean merge of the awaited request is not typed into a session that closed on its wait; a return is', async () => {
+  const sent = [];
+  const notify = createIntegrationNotify({ status: () => st(CLOSED), isRemote: () => false, canSend: () => true, settled: settledFor,
+    send: async (s, text) => { sent.push([s, text]); }, feed() {}, digest() {}, managerEvent: async () => {}, log: () => {} });
+  for (const state of ['merged', 'deployed']) {
+    const r = await notify(req(state));
+    assert.equal(r.sent, false, state);
+    assert.match(r.why, /closed on its wait/);
+  }
+  assert.equal((await notify(req('returned', { outcome: 'conflict', reason: 'conflicts' }))).sent, true);
+  assert.equal((await notify(req('merged', { id: 'int-2' }))).sent, true, 'another request still wakes it');
+});

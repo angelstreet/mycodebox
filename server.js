@@ -305,7 +305,7 @@ import { createScriptRunSource } from './wait-ids.js';
 import { findUnanswered, classifyUnanswered, ownerLine, repeatLine, repeatText, reminderText, reminderTarget, mayRemind, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
-import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone } from './integration-notify.js';
+import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone, closedWaitOn, settledFor } from './integration-notify.js';
 import { createCrashResumer, findClaudeSessionId } from './crash-resume.js';
 import { createQuotaResumer } from './quota-resume.js';
 import { createClaudeRotation } from './claude-rotation.js';
@@ -1497,7 +1497,14 @@ const pendingWakes = createPendingWakes({
   // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
   // owner 2026-12-03: a lane result kept for a later stop is dropped, not typed, when the session has ended on STATUS: done by then
-  drop: async (e) => (e.by === 'integration' && saidDone((latest || lastPolled)?.status?.[e.session]) ? 'the session already ended on STATUS: done' : null),
+  // owner 2026-12-06: also when it closed on its wait for that very integration with the full closing block, and the result is routine (merged / deployed)
+  drop: async (e) => {
+    if (e.by !== 'integration') return null;
+    const st = (latest || lastPolled)?.status?.[e.session];
+    if (saidDone(st)) return 'the session already ended on STATUS: done';
+    const [, id, state] = /^integration:([^:]+):([^:]+)/.exec(e.key || '') || [];
+    return isQuietState(state) && closedWaitOn(st, id) ? 'the session closed on its wait for this integration (closing block given)' : null;
+  },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
   refresh: (e) => freshDashboardText(e.text, /^integration:([^:]+):/.exec(e.key)?.[1]),
@@ -5751,7 +5758,7 @@ const integrationNotify = createIntegrationNotify({
   isRemote: (session) => remote.owns(session),
   canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
   isManager: (session) => isManagerLabel(loadManagerSessions())(String(session)),   // merged / deployed lines are not typed into the manager's box (integration-notify.js)
-  settled: (st) => saidDone(st),   // a routine result (merged, deployed) never wakes a session that already ended on STATUS: done (owner 2026-12-03)
+  settled: (st, r) => settledFor(st, r),   // a routine result (merged, deployed) never wakes a session that ended on STATUS: done (owner 2026-12-03) or closed on its wait for this request (owner 2026-12-06)
   send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
   feed: (item) => push.record(item),
   // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed.
@@ -6164,7 +6171,7 @@ server.listen(PORT, HOST, async () => {
       // owner 2026-12-04: the wake asks for a browser check only when the change needs one. The rule is the one the done-check uses
       // (proof-risk.js): a cosmetic change, or a change with no web UI file, owes no proof, so it is not woken for one. A wake that
       // costs a browser run and a round trip for a wording change is the waste the owner named.
-      if (up && integrationLane.markLive(r.id, up) && who0 && !saidDone((latest || lastPolled)?.status?.[who0])) {
+      if (up && integrationLane.markLive(r.id, up) && who0 && !settledFor((latest || lastPolled)?.status?.[who0], r)) {
         try {
           const proof = await integrationLane.proofOf(r.id);
           // proof null: the diff is unknown, so the wake stays (today's behaviour): the session decides.
