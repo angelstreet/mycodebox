@@ -3764,6 +3764,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     if (code) { if (!line.trim()) { code.push(''); continue; } flushCode(); }
     if (!line.trim()) { flushPara(); continue; }
     // "> " lines are the owner's prompts (the conversation view): one highlighted block, like the prompt in the terminal
+    if (/^> ?<\/?pasted_content\b[^>]*>\s*$/.test(line)) { if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } continue; }   // the harness's paste wrapper is no part of the owner's words
     if (/^> ?/.test(line)) { if (closing) closeBlock(); if (!para.prompt) { flushPara(); para.prompt = true; para.raw = []; } para.raw.push(line.replace(/^> ?/, '')); para.push(inlineMd(line.replace(/^> ?/, ''))); noteMedia(line); continue; }
     if (para.prompt) flushPara();
     // the closing block's own markers (Summary / Verification / STATUS) get their frame and labels
