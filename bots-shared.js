@@ -307,6 +307,7 @@ export function profileApply(shared, bot) {
       model: { default: chain.main.model, provider: chain.main.provider },
       fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
       'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
+      'hooks.post_tool_call': [{ command: `${SHARED_BIN}/mcb_tool_log.py`, timeout: 10 }],
     },
     soul: soulOf(shared, bot),
   };

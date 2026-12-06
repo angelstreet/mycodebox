@@ -15,7 +15,7 @@ import sys
 
 from ruamel.yaml import YAML
 
-MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries'}
+MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries', 'hooks.post_tool_call'}
 
 
 def atomic(path, text):

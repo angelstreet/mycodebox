@@ -281,3 +281,51 @@ test('resume: a thread keeps its session unless a toolset of its launch is now o
   store = M.touchThread(store, 't1', { at: 'y', sessionId: 'local-9' });   // a resumed turn keeps the launch record
   assert.deepEqual(M.findThread(store, 't1').toolsets, ['todo']);
 });
+
+test('tool log: the turn hands it back, one redacted span per call under the turn (TASK-280 Phase A, step 2)', () => {
+  const cmd = M.turnCommand({ id: 'vpt', toolsets: ['todo'] });
+  assert.match(cmd, /HERMES_ACCEPT_HOOKS=1 timeout/);
+  assert.match(cmd, /rm -f \S*toollog\/'mcb-vpt\.jsonl' && /);          // emptied before the turn
+  assert.match(cmd, /echo "__MCB_TOOLS"; tail -c 200000 /);
+  const log = [
+    'cut off line"}',
+    JSON.stringify({ tool: 'todo_list', args: '{"token":"s3cret"}', argsBytes: 18, resultBytes: 171, ms: 40, status: 'ok', error: null, end: 5000 }),
+    JSON.stringify({ tool: 'run_command', args: '{}', resultBytes: 9, ms: 1, status: 'error', error: 'refused s3cret', end: 6000 }),
+  ].join('\n');
+  const p = M.parseTurn({ stdout: `hi\n\n__MCB_RC=0\n{"session_id":"abc123","failed":false}\n__MCB_TOOLS\n${log}\n` });
+  assert.equal(p.ok, true);
+  assert.equal(p.reply, 'hi');
+  assert.equal(p.usage.session_id, 'abc123');
+  assert.deepEqual(p.tools.map((c) => c.tool), ['todo_list', 'run_command']);
+  assert.deepEqual(M.parseTurn({ stdout: `hi\n__MCB_RC=0\n` }).tools, []);
+  let n = 0;
+  const ev = M.turnTraceEvents({ bot: { id: 'vpt' }, thread: 't', turnId: 'm', startMs: 1000, endMs: 7000, model: 'x', tools: p.tools },
+    { uuid: () => `u${n += 1}`, hash: (s) => Buffer.from(s).toString('hex').padEnd(64, '0'), redact: (s) => s.replaceAll('s3cret', '[redacted]') });
+  const [trace, gen, a, b] = ev;
+  assert.deepEqual([a.type, b.type], ['span-create', 'span-create']);
+  assert.deepEqual(trace.body.tags.slice(0, 2), ['agent:hermes', 'bot:vpt']);
+  assert.equal(a.body.traceId, trace.body.id);
+  assert.equal(a.body.parentObservationId, gen.body.id);
+  assert.equal(a.body.name, 'tool:todo_list');
+  assert.equal(a.body.input, '{"token":"[redacted]"}');
+  assert.deepEqual([a.body.metadata.resultBytes, a.body.metadata.durationMs, a.body.level], [171, 40, undefined]);
+  assert.equal(a.body.startTime, new Date(4960).toISOString());
+  assert.deepEqual([b.body.level, b.body.statusMessage], ['ERROR', 'refused [redacted]']);
+  assert.notEqual(a.body.id, b.body.id);
+});
+
+test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a foreign profile writes nothing', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcb-hook-'));
+  fs.mkdirSync(path.join(root, 'bin'));
+  const hook = path.join(root, 'bin', 'mcb_tool_log.py');
+  fs.copyFileSync(new URL('../scripts/hermes/mcb_tool_log.py', import.meta.url), hook);
+  const fire = (profile) => execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'todo_list', tool_input: { a: 1 }, profile, extra: { result: 'abcd', duration_ms: 7, status: 'ok' } }) });
+  fire('mcb-vpt'); fire('mcb-vpt'); fire('default'); fire('../x');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'toollog')), ['mcb-vpt.jsonl']);
+  const calls = M.parseToolLog(fs.readFileSync(path.join(root, 'toollog', 'mcb-vpt.jsonl'), 'utf8'));
+  assert.equal(calls.length, 2);
+  assert.deepEqual([calls[0].tool, calls[0].args, calls[0].resultBytes, calls[0].ms, calls[0].error], ['todo_list', '{"a": 1}', 4, 7, null]);
+  fs.rmSync(root, { recursive: true, force: true });
+});

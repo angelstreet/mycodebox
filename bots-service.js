@@ -358,6 +358,8 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     const start = now();
     let res;
     try {
+      // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
+      if (!syncedProfiles.has(b.id)) await syncBot(b);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), connectors = S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
@@ -380,7 +382,7 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     }
     if (trace) {
-      const events = M.turnTraceEvents({ bot: b, thread: th.id, turnId: msg.id, input: text, output: res.reply ? redact(res.reply) : '', usage: res.usage, error: res.ok ? null : res.reason, startMs: start, endMs: end, model: b.model || M.DEFAULT_MODEL }, { uuid: randomUUID, hash });
+      const events = M.turnTraceEvents({ bot: b, thread: th.id, turnId: msg.id, input: text, output: res.reply ? redact(res.reply) : '', usage: res.usage, error: res.ok ? null : res.reason, startMs: start, endMs: end, model: b.model || M.DEFAULT_MODEL, tools: res.tools || [] }, { uuid: randomUUID, hash, redact });
       Promise.resolve().then(() => trace(events)).catch((e) => console.error('[bots] langfuse trace:', e.message));
     }
   }
