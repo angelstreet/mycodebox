@@ -82,7 +82,7 @@ session decides only the four judgement kinds, with the event and the session's 
 | `quota-hold` | a quota `hold` or `resume` line | drop (the quota poll releases it, the owner Resume overrides it) |
 | `bug-drain`, `bug-test`, `bug-drain-dry` | a `bug` line: the drain is live / a test report / the drain is dry | drop / drop / owner notice now (one per session per 6 h) |
 | `bug-drain-cannot` | a `bug-drain-cannot:<bug id>` line: the drain could not start a worker for it | owner notice now, one per bug per 6 h (the subject is the bug id) |
-| `suggestion-orphan`, `suggestion-orphan-owner` | an approved suggestion nobody builds, with / without its session and item number | start one builder for the session's open items / owner notice |
+| `suggestion-orphan`, `suggestion-orphan-owner` | an approved suggestion nobody builds, with / without its session and item number | start one builder for the session's open items / owner notice (a builder that already holds the item starts no second one, 2026-12-06) |
 | `deploy-failed`, `deploy-covered` | a failed deploy; a host skipped for a lease or already covered by a catch-up | drop (the interrupt push already told the owner) / drop |
 | `over-cap` | a session over its context cap (`over-cap.js`) | judge (`over-cap`): waste / guidance / handover / owner |
 | `owner-ask` | a `needs-owner` question the owner-stop check sent on as technical (`ownerAsk` on the line; owner 2026-12-06) | one owner notice; no judge answers it in the owner's chat |

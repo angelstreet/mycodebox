@@ -173,7 +173,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
-import { builderChain, startOnChain, builderHint, onCheapBuilder } from './suggestion-builder.js';
+import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems } from './suggestion-builder.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1845,28 +1845,49 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
 // Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
 // A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; its approved items are the manager's backlog
 // at once (suggestionBacklog), and the manager starts a builder (OpenCode DeepSeek, else MiniMax, Sonnet last; suggestion-builder.js).
-const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
-  void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
+// An item a builder holds (its claim, 2026-12-06) starts no round: that builder builds it, the session itself does not.
+const startRound = async (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return null; }
+  const live = await runningSession();
+  // a tmux list that failed says nothing about the builders (live is null): every claim then counts, so no item is built twice
+  const held = suggestions.claimsOf(name, live).map((c) => Number(c.n));
+  const mine = (approved || []).filter((i) => !held.includes(Number(i?.n)));
+  if (!mine.length) return null;
+  void dupCheck.check(name, mine); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: mine }); };
 const suggestionBuilders = () => { try { return builderChain(readManagerConfig()?.suggestionBuilders); } catch { return builderChain(); } };
 const BIG_CONTEXT_TOKENS = Number(process.env.SUGGESTION_BIG_CONTEXT) || 80000;
 const BIG_CONTEXT_NAME = /(^|[-_])(review|design|audit)([-_]|$)/i;
 // One small new session for the approved items of a big-context session: cbsession on the main checkout of the session's repo (it makes its own worktree).
+// The items are claimed before the builder starts (2026-12-06): a second builder for the same item is refused, so the sweep cannot
+// build one suggestion twice (map2's item 1 was built twice: map2-sug4812 and map2-sug9450).
 async function startFreshForSuggestions(name, items) {
   const pane = (await listPanes().catch(() => new Map())).get(name);
   if (!pane?.cwd) return null;
   const common = (await exec('git', ['-C', pane.cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 10000 })).stdout.trim();
   const repo = common.replace(/\/\.git\/?$/, '');
   const fresh = `${String(name).replace(/-sug\d*$/, '').slice(0, 40)}-sug${String(Date.now()).slice(-4)}`;
+  const live = await runningSession();
+  const { taken, busy } = claimItems({ ledger: suggestions, session: name, items, by: fresh, live });
+  // somebody else holds the item: no second builder, and the session keeps the round away from itself
+  if (!taken.length) {
+    if (busy.length) return { name: busy[0].claimedBy, assigned: true, busy };
+    return null;   // nothing to build: the items go back to the backlog
+  }
   const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
-  const text = [`Goal: ${goal}`, `Done when:`, ...items.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
+  const text = [`Goal: ${goal}`, `Done when:`, ...taken.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
     `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
   const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
   writeFileSync(promptFile, text + '\n');
   // OpenCode DeepSeek first, then MiniMax, Sonnet only as the last resort (suggestion-builder.js, owner 2026-12-05)
   const cbsession = join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession');
-  const { builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
-    run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) });
-  logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key) });
+  let builder, tried;
+  try {
+    ({ builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
+      run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) }));
+  } catch (e) {
+    for (const it of taken) suggestions.releaseItem(name, Number(it.n));   // no builder started: the items are free again
+    throw e;
+  }
+  logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key), items: taken.map((i) => i.n) });
   return { name: fresh, builder: builder.key };
 }
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
@@ -1977,7 +1998,10 @@ async function suggestionBacklog() {
   let live;
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
   // a tester only tests (owner 2026-11-30): its approved items are the manager's at once, as a closed session's
-  return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name));
+  // an item a builder holds (its claim, 2026-12-06) is not here: the sweep must not hand it to a second builder
+  // a broken tmux list is not trusted (listOk false): every claim then counts as held, so no item is handed out twice
+  const builderLive = listOk ? (name) => live.has(name) || remote.owns(name) : null;
+  return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name), builderLive);
 }
 // A rule starts the builder for an approved suggestion nobody builds (owner 2026-12-05 builder rule; manager-rules.js
 // suggestion-orphan). One builder session per session: it gets every open item of that second session at once, like a big-context
@@ -1996,11 +2020,19 @@ async function startSuggestionBuilder(session, n) {
     const panes = await listPanes().catch(() => new Map());
     if (prev?.fresh && panes.has(prev.fresh)) { restore(); return { started: false, skip: true, why: `builder ${prev.fresh} already works on its approved items` }; }
     const items = (await suggestionBacklog()).filter((x) => x.session === session && String(x.text || '').trim());
-    if (!items.length) { restore(); return { started: false, why: `no open approved suggestion ${n} for ${session}` }; }
+    if (!items.length) {
+      // the item is already assigned to a builder that runs (its claim, 2026-12-06): nobody starts a second one
+      const live = await runningSession();
+      const held = suggestions.claimsOf(session, live);
+      if (held.length) { restore(); return { started: false, skip: true, why: `suggestion ${n} is already assigned to ${held[0].by}` }; }
+      restore(); return { started: false, why: `no open approved suggestion ${n} for ${session}` };
+    }
     if (items.some((x) => x.missed)) { restore(); return { started: false, why: `${session} still runs: check what it built before starting a builder` }; }
     if (!panes.get(session)?.cwd) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
     const r = await startFreshForSuggestions(session, items);
     if (!r) { restore(); return { started: false, why: `${session} has no pane: its repo is unknown` }; }
+    // another builder holds the item (its claim, 2026-12-06): this one starts nothing
+    if (r.assigned) { restore(); return { started: false, skip: true, why: `suggestion ${n} is already assigned to ${r.name}` }; }
     rulesBuilders.set(session, { fresh: r.name, at: Date.now() });
     return { started: true, name: r.name, builder: r.builder };
   } catch (e) { restore(); throw e; }
