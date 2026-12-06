@@ -329,3 +329,20 @@ test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a fo
   assert.deepEqual([calls[0].tool, calls[0].args, calls[0].resultBytes, calls[0].ms, calls[0].error], ['todo_list', '{"a": 1}', 4, 7, null]);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('same closing: a turn that changed something ends with a STATUS line (TASK-280 Phase A, step 4)', () => {
+  const call = (tool, args, extra = {}) => ({ tool, args: JSON.stringify(args), status: 'ok', ...extra });
+  const claim = call('mcp_codebox_lease', { action: 'claim', env: 'e' });
+  assert.deepEqual(M.changedBy([claim, call('mcp_codebox_run_command', { command: 'git add a && git commit -m x' }), call('mcp_codebox_ship_branch', {})]), ['took a lease', 'committed code', 'shipped a branch']);
+  assert.deepEqual(M.changedBy([call('mcp_codebox_lease', { action: 'list' }), call('mcp_codebox_run_command', { command: 'git log' }), call('todo_list', {}),
+    call('mcp_codebox_start_session', {}, { status: 'error' })]), []);
+  assert.equal(M.closeReply('answer', []), 'answer');
+  assert.equal(M.closeReply('ok\n\nSTATUS: done — probe ran', [claim]), 'ok\n\nSTATUS: done — probe ran');
+  assert.match(M.closeReply('ok', [claim]), /^ok\n\nSTATUS: blocked: the bot gave no status line; it took a lease\./);
+});
+
+test('a bot with the codebox tools gets a longer turn', () => {
+  assert.equal(M.turnTimeout([{ kind: 'fs' }], 300), 300);
+  assert.equal(M.turnTimeout([{ kind: 'codebox' }], 300), M.ACT_TIMEOUT_S);
+  assert.equal(M.turnTimeout([{ kind: 'codebox' }], 1200), 1200);
+});

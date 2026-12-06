@@ -4,6 +4,7 @@
 // One Hermes bot = one Hermes profile `mcb-<id>` on the Hermes host; one mycodebox thread = one Hermes session (its
 // session_id comes back in --usage-file and the next turn passes --resume <session_id>). `-z` approves every tool action
 // by itself, so the toolset allowlist (`-t`) is the only gate on what a bot may do: only names from TOOLSETS ever reach it.
+import { lastStatus } from './public/status-line.js';
 
 export const PROFILE_PREFIX = 'mcb-';
 export const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -205,6 +206,9 @@ export function resumeSessionId(thread, toolsets) {
 // `repo`: the bot's own copy of the repo (the folder the fs connector mounts). The turn starts there, so the repo's rules
 // file (AGENTS.md) loads and the bot works under the same rules as a session (TASK-280 Phase A, step 1). Without a repo
 // the turn starts in the bot's work folder, as before.
+// A turn that runs commands is longer than one that only reads (a live device probe took 400 s).
+export const ACT_TIMEOUT_S = 900;
+export const turnTimeout = (connectors = [], base) => (connectors.some((c) => c.kind === 'codebox') ? Math.max(base, ACT_TIMEOUT_S) : base);
 export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
@@ -228,6 +232,27 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
 }
 export const TOOL_LOG_MAX = 200000;
+// Same closing (Phase A step 4): a turn that changed something ends with a STATUS line. The calls that certainly do:
+// a branch shipped, a session started, a lease taken, a commit. A turn that did and says nothing gets a line that says so.
+export function changedBy(tools = []) {
+  const did = [];
+  for (const c of tools) {
+    if (c.error || (c.status && c.status !== 'ok')) continue;   // refused or failed: nothing changed
+    const args = String(c.args || '');
+    const m = /(?:^|_)(ship_branch|start_session|lease|run_command)$/.exec(c.tool || '');
+    if (!m) continue;
+    if (m[1] === 'ship_branch') did.push('shipped a branch');
+    else if (m[1] === 'start_session') did.push('started a session');
+    else if (m[1] === 'lease' && /"action":\s*"claim"/.test(args)) did.push('took a lease');
+    else if (m[1] === 'run_command' && /\bgit\b[^"]*\bcommit\b/.test(args)) did.push('committed code');
+  }
+  return [...new Set(did)];
+}
+export function closeReply(reply, tools = []) {
+  const did = changedBy(tools);
+  if (!did.length || lastStatus(reply)) return reply;
+  return `${reply}\n\nSTATUS: blocked: the bot gave no status line; it ${did.join(', ')}. Check before relying on it.`;
+}
 // The log's lines -> the calls; a line cut by the size cap, or anything that is not a call, is skipped.
 export function parseToolLog(text) {
   const out = [];
@@ -296,7 +321,7 @@ export function applyCommand(h = HERMES_DEFAULTS) {
   return `${env(h)} ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_profile_apply.py`;
 }
 // The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
-export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py'];
+export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py'];
 export function installCommand(name, h = HERMES_DEFAULTS) {
   need(HOST_SCRIPTS.includes(name), 'script');
   const s = remotePath(h.shared);

@@ -9,12 +9,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as M from './bots-model.js';
 import * as S from './bots-shared.js';
 import { validateBots } from './boards-config.js';
+import { leaseAgent } from './bot-guard.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -46,7 +47,11 @@ function writeJson(file, v) {
 }
 const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
-export function createBotsService({ stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
+const releaseBotLeases = (id) => new Promise((resolve, reject) => {
+  execFile('vpt-lease', ['release', '--agent', leaseAgent(id)], { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
+});
+
+export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
   uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'),
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
   scriptsDir = SCRIPTS_DIR } = {}) {
@@ -361,15 +366,20 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
       // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
       if (!syncedProfiles.has(b.id)) await syncBot(b);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
-      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), connectors = S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id);
+      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
-      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS, repo: b.repo?.clone || null }, hermes);
-      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (timeoutS + 30) * 1000 }));
+      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
+      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000 }));
       if (!sessionId) res.launchToolsets = all;
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
     const end = now();
     const at = new Date(end).toISOString();
+    // a lease never outlives the turn that took it
+    if (S.connectorView(sharedCfg(), b).some((c) => c.on && c.kind === 'codebox')) {
+      Promise.resolve().then(() => releaseLeases(b.id)).catch((e) => console.error(`[bots] lease release for ${b.id}:`, e.message));
+    }
     if (res.ok) {
+      res.reply = M.closeReply(res.reply, res.tools);
       appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId, toolsets: res.launchToolsets }));
       setState(b.id, { type: 'reply', at });
