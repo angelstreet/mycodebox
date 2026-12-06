@@ -115,6 +115,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { switchesView } from './public/rule-switches.js';
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
@@ -1930,7 +1931,7 @@ const ownerStopTriageMode = () => { try { return readManagerConfig().ownerStopTr
 // A minor, reversible owner ask the check reads as CONTINUE: the session goes on with its own option at once, the owner edits it afterwards
 // from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
 const ownerStopProceedMode = () => { try { return readManagerConfig().ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
-const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
+const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, plainWordsMode: () => { try { return readManagerConfig().plainWords === 'off' ? 'off' : 'live'; } catch { return 'live'; } }, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
   rewrite: (session, text) => harnessSend(session, text),   // an owner's stop not in plain words goes back first (plain-ask.js)
   canRewrite: (session) => !finalAccepted(session),   // an accepted final result is over: no message may start it again
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
@@ -2303,7 +2304,7 @@ const doneCheck = createDoneCheck({
   finalAccepted, handedOff, lastMessageAt: (n) => Math.max(lastSend.at(n) ?? 0, reporter.messageAt(n) ?? 0) || null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
-  draftNow: checkDraft, skipSession: checksSkip,
+  draftNow: checkDraft, skipSession: skipChecks,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
   goalEntryOf: (n) => goals.get(n), laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries((latest || lastPolled)?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
@@ -2670,6 +2671,7 @@ async function ensureUnifiedGatewayPane(name) {
   }
   sessionMeta.reset(name);
   sessionMeta.sync([name]);
+  if (parked.noHarness) sessionMeta.setNoHarness(name);   // a move keeps the setting too
   if (parked.priority) sessionMeta.set(name, { priority: parked.priority });
   // Match native resume: recreate the opener marker from the last recorded instance so the manager does not adopt it.
   await restoreOpener(name);
@@ -2694,8 +2696,11 @@ async function unifiedStart(name, target) {
   const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
   if (seat?.mode === 'gateway') {
     let built;
-    const resume = gatewayResumeArgs((await parking.get(name))?.sessionId);   // keep the conversation across the move
-    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand: AGENT_CMDS.claude, extraArgs: resume }); }
+    const parked = await parking.get(name);
+    const resume = gatewayResumeArgs(parked?.sessionId);   // keep the conversation across the move
+    // A session started without the harness starts without it again: same flag as its first launch.
+    const claudeCommand = parked?.noHarness ? `${AGENT_CMDS.claude} --safe-mode` : AGENT_CMDS.claude;
+    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume }); }
     catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', built.cmd]);
@@ -3482,7 +3487,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false }) {
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
@@ -3501,6 +3506,11 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   }
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
+  // The harness tick (owner 2026-12-06): unticked = Claude Code with --safe-mode (no CLAUDE.md/AGENTS.md, hooks, plugins, skills, MCP),
+  // and no automatic check types into it. Only a Claude Code start can drop it: another CLI has no such switch.
+  if (typeof harness !== 'boolean') throw httpError(400, 'harness must be a boolean');
+  const bare = harness === false;
+  if (bare && agent !== 'claude') throw httpError(400, 'a start without the harness is Claude Code only');
   if (!seat) launchArgs(agent, { model });   // refuses an invalid model before anything starts
   const acct = agent === 'claude' && !seat ? (claudeAccount || claudeAccounts.config().active) : null;
   const given = await sessionDirectory(cwd || HOME, HOME);
@@ -3526,6 +3536,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   // Claude always gets Remote Control under the session name (owner, 2026-10-15), unless an AGENT_CMD_CLAUDE override sets it.
   let cmd = agent === 'claude' && AGENT_CMDS.claude && !/--remote-control\b/.test(AGENT_CMDS.claude)
     ? `${AGENT_CMDS.claude} --remote-control '${real}' -n '${real}'` : AGENT_CMDS[agent];
+  if (bare && cmd) cmd += ' --safe-mode';
   if (acct && cmd) cmd = claudeAccounts.commandFor(cmd, acct);   // CLAUDE_CONFIG_DIR=<dir> GHOSTY_CLAUDE_ACCOUNT=<id> claude ...
   // The dialog's model and first prompt go on the command line; the prompt is read from a file so its text never meets the shell.
   let promptFile = null;
@@ -3538,7 +3549,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   if (seat) {
-    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'`,
+    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'${bare ? ' --safe-mode' : ''}`,
       extraArgs: promptFile ? ` "$(cat '${promptFile.replaceAll("'", "'\\''")}')"` : '' });
     cmd = built.cmd; chosen = built.model;
   } else {
@@ -3558,15 +3569,16 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, ...(seat ? { seat: seat.id, requested } : {}), model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
-  goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (prompt || handover) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
+  goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (!bare && (prompt || handover)) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
   sessionMeta.reset(real);
   sessionMeta.sync([real]);   // a new session starts at P2 (or the chosen priority), not paused
+  if (bare) sessionMeta.setNoHarness(real);
   if (priority) sessionMeta.set(real, { priority });
   // The dashboard create path is always owner-started: the owner clicked the button.
   try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
   latest = null;
   } finally { historyStarting.delete(real); }
-  return { ok: true, name: real, agent, ...(seat ? { seat: seat.id, model: chosen } : {}), cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
+  return { ok: true, name: real, agent, ...(seat ? { seat: seat.id, model: chosen } : {}), ...(bare ? { harness: false } : {}), cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
 }
 
 // Every delete is attributed (`by`, ip, user agent) in <state>/session-deletes.jsonl, allowed or refused (review 2026-11-11 item 1).
@@ -3692,6 +3704,7 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
 async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
+  facts.noHarness = sessionMeta.noHarness(name);   // the parked record keeps it: a resume or a rotation stays without the harness (suggestion 1)
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
   const forceClaude = force && !!facts.claude;
@@ -3719,6 +3732,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   if (refusal) throw httpError(refusal === 'no such session' ? 404 : 409, refusal);
   const st = (latest || lastPolled)?.status?.[name] || null;
   const facts = await parkFacts(name);
+  const harnessless = sessionMeta.noHarness(name);   // a rotation keeps it: the successor continues without the harness (suggestion 1)
   if (!facts.cwd) throw httpError(409, 'no working folder to start the fresh session in');
   const inst = history.instances().filter((i) => i.name === name).sort((a, b) => (b.start || 0) - (a.start || 0))[0] || null;
   // The provider the fresh session starts on. A seat-launched session records `provider: claude`, so its history alone would
@@ -3750,7 +3764,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   await writeFile(handover, `${text}\n`, { mode: 0o600 });
   try {
     const out = await createSession({ name: successor, agent: provider, cwd: facts.cwd || parked.cwd || undefined,
-      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true });
+      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && provider === 'claude' ? { harness: false } : {}) });
     logEvent({ type: 'session-rotate', session: name, successor: out.name || successor, by });
     return { ...out, ok: true, name: out.name || successor, rotatedFrom: name, parked: { sessionId: parked.sessionId || null, cwd: parked.cwd || null }, handover };
   } catch (err) {
@@ -3828,6 +3842,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       await exec(TMUX, ['send-keys', '-t', `=${n}:`, 'Enter']);
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
+      if (r.noHarness) sessionMeta.setNoHarness(n);   // parking.js adds --safe-mode to the command; the checks stay out of it too
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
       await restoreOpener(n);   // a resume keeps the opener (owner 2026-12-03)
     },
@@ -4057,7 +4072,9 @@ async function boxHasText(session) {
 async function liveDraft(session) {
   try { return !!typedDraft(await capturePane(session, 60)); } catch { return true; }
 }
+function skipChecks(name) { return checksSkip(name) || sessionMeta.noHarness(name); }   // a throwaway zz- session, or one started without the harness
 function noCheckIn(name) {
+  if (sessionMeta.noHarness(name)) throw new Error(`no automatic check types into ${name}: it was started without the harness`);
   if (checksSkip(name)) throw new Error(`no automatic check types into the throwaway session ${name} (check-guard.js)`);
 }
 // The live read of the checks (check-guard.js). A mac / cloud session has no pane here: nothing to read.
@@ -5209,6 +5226,7 @@ async function handleHttp(req, res) {
       return json(res, 200, await sendMany(payload.sessions, payload, req));
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'GET' && p === '/api/rule-switches') return json(res, 200, { ok: true, switches: switchesView((() => { try { return readManagerConfig() || {}; } catch { return {}; } })()) });   // the owner's rule switches (public/rule-switches.js); set through POST /api/manager
   if (req.method === 'GET' && p === '/api/manager') {
     return json(res, 200, { ...managerConfig(), today: await todayCounts(), aiStats: await aiSummary(), bugs: await foundBugs.counts() });
   }
@@ -5993,7 +6011,7 @@ server.listen(PORT, HOST, async () => {
       return (v.leases || []).some((x) => String(x.id) === id) ? { state: 'held' } : { state: 'released' };
     },
     idleMs: (name) => { const st = (latest || lastPolled)?.status?.[name]; const at = st?.changeAt || st?.doneAt; return at ? Date.now() - at : null; },
-    stillWaiting: stillStopped, canSend: (n) => !checksSkip(n) && canType(n), hasDraft: checkDraft,
+    stillWaiting: stillStopped, canSend: (n) => !skipChecks(n) && canType(n), hasDraft: checkDraft,
     send: async (name, text) => { await guardSendKeys(name, text, true); countSent(name); },   // a wake counts in the session's hourly cap
     // parked-session wake (docs/REFERENCE.md "Parked-session wake"): manager.json parkedWake off (default) | dry | live
     parkMode: () => { try { const m = readManagerConfig().parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },

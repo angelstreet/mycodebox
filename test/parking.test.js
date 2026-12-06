@@ -121,6 +121,18 @@ test('park: record first, /exit, kill only after claude is gone; resume recreate
   await assert.rejects(h.p.resume('S', { base: 'c', start: async () => {} }), /not parked/);
 });
 
+test('a session without the harness keeps it: the parked record carries it and resume starts --safe-mode', async () => {
+  const h = harness();
+  const facts = { ...h.facts, noHarness: true };
+  const rec = await h.p.park('S', facts, { claudeAlive: h.isAlive });
+  assert.equal(rec.noHarness, true);
+  assert.equal(JSON.parse(readFileSync(h.file, 'utf8')).parked.S.noHarness, true);
+  const started = [];
+  const out = await h.p.resume('S', { base: 'claude --dangerously-skip-permissions', start: async (n, r, cmd) => started.push(cmd) });
+  assert.equal(out.noHarness, true);
+  assert.equal(started[0], "claude --dangerously-skip-permissions --safe-mode --remote-control 'N' -n 'N' --resume sid");
+});
+
 test('park: claude that does not exit leaves the session alive and no record', async () => {
   const h = harness({ exits: false });
   await assert.rejects(h.p.park('S', h.facts, { claudeAlive: h.isAlive }), /did not exit/);

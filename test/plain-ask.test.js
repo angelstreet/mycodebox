@@ -126,6 +126,14 @@ test('a session that must not be messaged (accepted final) is never sent back to
   assert.equal(t.stateOf('zz-closed'), null);
 });
 
+test('the owner turns plain words off (manager.json plainWords off, owner 2026-12-06): nothing is sent back, the stop is shown as written', async () => {
+  const { t, sent } = triage({ plainWordsMode: () => 'off' });
+  t.check('w-off', { question: 'accept bug-0000000b?', context: 'STATUS: needs-owner: accept bug-0000000b?', direct: true });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(sent, []);
+  assert.notEqual(t.stateOf('w-off'), 'rewrite');
+});
+
 // Approved suggestion 11 (2026-12-06): two rules remain, the same question in plain words and no ids or commands. Harness and
 // technology words are ordinary English to the owner, so they pass.
 test('ids, commands and file paths are refused; harness words and technology names pass', () => {

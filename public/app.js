@@ -11,6 +11,7 @@ import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { mountBots, totalUnread } from '/bots-view.js';
 import { dockBot, botBar, botReadsFiles, botSpeech } from '/dock-target.js';
 import { sidePlan } from '/side-plan.js';
+import { switchesHtml } from '/rule-switches.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
@@ -5978,6 +5979,8 @@ function syncDock() {
 // provider · model of the send target, bottom right under the input like the Claude Code app (owner 2026-11-06)
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 function syncDockModel(n, bot = null) {
+  // a bot owns the bar while its card is open: a session repaint (reader, usage poll) must not overwrite its footer
+  if (!bot && barBot()) bot = botDockInfo();
   // a bot target: its thread's usage line, then the Hermes agent and the bot's model (the line a session shows)
   if (bot) {
     const model = bot.model || '';
@@ -6323,6 +6326,7 @@ function openNewSession(want) {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
+  let harness = true;   // harness tick (owner 2026-12-06): unticked = Claude Code in --safe-mode, no automatic checks; on again each new dialog
   let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
@@ -6331,6 +6335,7 @@ function openNewSession(want) {
     if (NEW_AGENTS.includes(draft.agent)) agent = draft.agent;
     if (draft.model) models[draft.agent || agent] = draft.model;
     cloud = draft.cloud === true;
+    harness = draft.harness !== false;
     if (draft.freeOnly !== undefined) freeOnly = draft.freeOnly === true;
   }
   openSheet('New session', ({ body, foot, close }) => {
@@ -6341,10 +6346,11 @@ function openNewSession(want) {
         </div>
       <div class="nsmodelrow"><div class="ucombo nsmodels"><button type="button" class="nsmodel" id="nsModelBtn" aria-label="Model" aria-haspopup="listbox" aria-expanded="false"><span class="ucl" id="nsModelText"></span></button>
         <div class="ucpanel hidden" id="nsModelPanel" role="listbox" aria-label="Model"></div></div>
-        <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label></div>
+        <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
+        <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
+        <label class="nscloud" id="nsHarness" title="Untick to start Claude Code without the harness: --safe-mode (no CLAUDE.md / AGENTS.md, hooks, plugins, skills, MCP) and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
-        <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
-        <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label></div>
+        <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
         <button type="button" class="icon-btn nsclip" id="nsAttach" aria-label="Attach a file" title="Attach a file">${icon('paperclip', 16)}</button>
         <input type="file" id="nsFile" accept="${UPLOAD_ACCEPT}" multiple hidden></div>
@@ -6374,7 +6380,7 @@ function openNewSession(want) {
     let uploading = 0;   // pictures still on their way: create waits, or the prompt would go without them
     let draftTimer = null;
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
-      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, freeOnly, name: nameIn.value, prompt: promptIn.value }));
+      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, harness, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
     // The field stays empty (owner 2026-12-03): a typed name is kept, and create fills one only when it is left empty
     const suggest = () => {
@@ -6433,7 +6439,7 @@ function openNewSession(want) {
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); saveDraft(); };   // emptied again: back to automatic
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
-    const cloudBox = body.querySelector('#nsCloudBox');
+    const cloudBox = body.querySelector('#nsCloudBox'), harnessBox = body.querySelector('#nsHarnessBox');
     const drawCloud = () => {   // Claude (Anthropic VM) or Codex (OpenAI's Codex Cloud); on: the first message is the task
       const can = agent === 'claude' || agent === 'codex';
       const codex = agent === 'codex';
@@ -6441,13 +6447,16 @@ function openNewSession(want) {
       body.querySelector('#nsCloud').title = codex ? "Run on OpenAI's Codex Cloud: code only, it uses the project's pushed branch" : 'Run in an Anthropic cloud VM: code only, it pushes a claude/ branch';
       const on = can && cloud;
       cloudBox.checked = on;
-      body.querySelector('.nsmodelrow').classList.toggle('hidden', codex && on);   // Codex Cloud picks its own model
+      body.querySelector('.nsmodelrow').classList.toggle('nomodel', codex && on);   // Codex Cloud picks its own model; the ticks stay
+      body.querySelector('#nsHarness').classList.toggle('hidden', agent !== 'claude' || on);   // only a local Claude Code start can drop the harness
+      harnessBox.checked = harness;
       promptIn.placeholder = on
         ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
         : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
+    harnessBox.onchange = () => { harness = harnessBox.checked; saveDraft(); };
     const freeBox = body.querySelector('#nsFreeBox');
     const drawFree = () => {   // both OpenCode and OpenRouter expose a free-only view
       body.querySelector('#nsFree').classList.toggle('hidden', !['opencode', 'openrouter'].includes(agent));
@@ -6576,7 +6585,7 @@ function openNewSession(want) {
         let r;
         try {
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
-          try { r = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}) }) }); }
+          try { r = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }) }); }
           finally { clearTimeout(timer); }
         } catch {
           go.textContent = 'checking…';
@@ -6799,6 +6808,24 @@ function alertsHtml() {
 // ----- Harness (⋮ menu): the harness poster page (owner 2026-12-06), which links to the closing rules page.
 // Both are shared pages (pages.js, `page publish`); their sources are in docs/harness-pages/.
 $('#harnessBtn').onclick = () => { window.open('/p/harness-poster/', '_blank', 'noopener'); };
+// Rule switches (owner 2026-12-06): each closing check on / dry run / off, written to manager.json through POST /api/manager.
+// The rules pages link here with ?switches=1.
+function openRuleSwitches() {
+  openSheet('Rule switches', ({ body }) => {
+    body.innerHTML = '<div class="sheet-empty">loading…</div>';
+    const load = () => getJson('/api/rule-switches', 10000)
+      .then((j) => { if (body.isConnected) body.innerHTML = switchesHtml(j.switches || [], escapeHtml); })
+      .catch(() => { body.innerHTML = '<div class="sheet-empty">rule switches unavailable</div>'; });
+    body.onclick = (e) => {
+      const b = e.target.closest('[data-rs]');
+      if (!b || b.classList.contains('on')) return;
+      b.closest('.rs-seg').querySelectorAll('button').forEach((x) => { x.disabled = true; });
+      postJson('/api/manager', { [b.dataset.rs]: b.dataset.v }).then(() => toast(`${b.closest('.rs-row').querySelector('b').textContent}: ${b.textContent}`)).catch((err) => toast(`not saved: ${err.message}`)).finally(load);
+    };
+    load();
+  });
+}
+$('#switchesBtn').onclick = openRuleSwitches;
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
 //
@@ -7549,6 +7576,7 @@ if ('serviceWorker' in navigator) {
   if (wanted) { state.active = wanted; state.mode = 'card'; }
   if (new URLSearchParams(location.search).get('review')) startReview();
   if (new URLSearchParams(location.search).get('decisions')) openDecisions();
+  if (new URLSearchParams(location.search).get('switches')) openRuleSwitches();
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
   if (new URLSearchParams(location.search).get('cloud')) openCloudView();

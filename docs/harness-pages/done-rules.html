@@ -33,9 +33,15 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 #out{width:100%;min-height:140px;font:13px/1.4 ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .copy{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:#1e5bd8;color:#fff;cursor:pointer;margin:8px 0}
 @media (min-width:1300px){main{margin-right:640px}}
-</style></head><body>
+.meta a{color:var(--ink);font-weight:600}
+.fh{margin-top:18px}
+.rf,.back{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:3px 10px;cursor:pointer;margin:2px 0}
+.fc{position:relative;padding:6px 0 6px 44px;border-top:1px solid var(--line);font-size:14px;line-height:1.45}.fc .ln{position:absolute;left:0;top:7px;color:var(--mute);font:12px ui-monospace,monospace}
+.fx summary{cursor:pointer;color:var(--mute);font-size:13px;padding:4px 0 4px 44px}.fx pre{font:12px/1.4 ui-monospace,monospace;background:var(--bg);padding:8px;border-radius:8px;overflow:auto;white-space:pre}
+</style><style id="pnav-css">.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}</style></head><body>
 <main>
-<p class="sub"><a href="/p/harness-poster/" style="color:inherit;font-weight:600;text-decoration:underline">Back to Harness</a></p>
+<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/p/harness-poster/" selected>mycodebox</option><option value="/p/vpt-harness/">VirtualPyTest</option></select></label><a href="/p/harness-poster/">Overview</a><a href="/p/done-rules/" aria-current=page>Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
+
 <h1>Rules</h1>
 <p class="sub">Every check that reads a session's closing message.</p>
 <p class="sub">Tap a check to read its rules on the right.</p>
@@ -60,7 +66,7 @@ const G = [
    ['A reply after a done needs only the STATUS line.', 'Owner 2026-12-05.'],
    ['An answer to a question needs no Summary.', 'Added 2026-12-06 (session harness-ping).'],
    ['It blocks the turn once, never twice in a row.', 'So a session never loops on it.']]},
-  {id:'plain', c:'#c62828', name:'Plain words', file:'public/plain-ask.js (sent by owner-stop-triage.js)', when:'Triage sends your stop back as too technical.', sw:'No switch of its own. Turning off ownerStopTriage also turns off the Opus triage.', msg:['It says the owner cannot answer your question as written.','It lists the missing labels and the technical words.','It asks for the same message again in everyday words.'], rules:[
+  {id:'plain', c:'#c62828', name:'Plain words', file:'public/plain-ask.js (sent by owner-stop-triage.js)', when:'Triage sends your stop back as too technical.', sw:'manager.json plainWords live or off: off shows your question as written.', msg:['It says the owner cannot answer your question as written.','It lists the missing labels and the technical words.','It asks for the same message again in everyday words.'], rules:[
    ['The Summary has a "What happened:" line.', 'Owner 2026-11-30: "it is too technical, I cannot answer".'],
    ['The Summary has a "You decide:" line with one question.', 'Same.'],
    ['It has at least two "Choice 1:" / "Choice 2:" lines.', 'Same.'],
@@ -133,6 +139,7 @@ const G = [
    ['After acceptance, no check pushes the session again.', '2026-11-26.'],
    ['Only you, the manager or its starter may accept.', 'Owner 2026-12-04.']]}]}
 ];
+const FILES = {};
 const choice = {}, note = {};
 const all = G.flatMap(g => g.items);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -146,12 +153,24 @@ function open(id){
   const it = all.find(x => x.id === id), p = document.getElementById('panel');
   document.querySelectorAll('.item').forEach(b => b.setAttribute('aria-current', b.dataset.id === id));
   p.innerHTML = `<button class="close" aria-label="Close">✕</button><h2>${esc(it.name)}</h2>
-   <p class="meta">When: ${esc(it.when)}</p><p class="meta">File: <code>${esc(it.file)}</code></p><p class="meta">Switch: ${esc(it.sw)}</p>
+   <p class="meta">When: ${esc(it.when)}</p><p class="meta">File: <code>${esc(it.file)}</code></p><p class="meta">Switch: ${esc(it.sw)}${/manager\.json/.test(it.sw) ? ' <a href="/?switches=1" target="_blank" rel="noopener">Turn it on or off</a>' : ''}</p>
+   ${filesOf(it).length ? `<p class="meta"><button class="rf">${filesOf(it).length > 1 ? 'Read the files' : 'Read the file'}</button></p>` : ''}
    ${it.msg ? `<p class="meta">What the session receives:</p><div class="msg">${it.msg.map(m => `<p>${esc(m)}</p>`).join('')}</div>` : ''}
    ${it.rules.map(([t, w], i) => { const k = it.id+i; return `<div class="rule"><p>${i+1}. ${esc(t)}</p><p class="why">Why: ${esc(w)}</p>
      <div class="btns">${['keep','drop','change'].map(v => `<button data-k="${k}" data-v="${v}" aria-pressed="${choice[k]===v}">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div>
      ${choice[k]==='change' ? `<input class="note" data-k="${k}" placeholder="What do you want instead?" value="${esc(note[k]||'')}">` : ''}</div>`; }).join('')}`;
   p.classList.add('open'); p.dataset.id = id;
+}
+const filesOf = it => (it.file.match(/[\w./-]+\.js/g) || []).filter(f => FILES[f]);
+// The file panel: the comments of the file as text (they hold each rule and why), its code folded under them.
+function showFiles(){
+  const p = document.getElementById('panel'), id = p.dataset.id, it = all.find(x => x.id === id);
+  p.innerHTML = `<button class="close" aria-label="Close">✕</button><p><button class="back" data-id="${esc(id)}">← Back to the rules</button></p><h2>${esc(it.name)}</h2>
+   <p class="meta">Text: the comments in the file. Code: tap to unfold. Numbers are line numbers.</p>
+   ${filesOf(it).map(f => `<p class="meta fh">File: <code>${esc(f)}</code></p>` + FILES[f].map(([k, n, t]) => k === 'c'
+     ? `<div class="fc"><span class="ln">${n}</span>${esc(t.trim()).replace(/\n\s*\n/g, '<br><br>').replace(/\n(?=\s*(?:[-*•]|\d+[.)] ))/g, '<br>').replace(/\n/g, ' ')}</div>`
+     : `<details class="fx"><summary>code, lines ${n} to ${n + t.split('\n').length - 1}</summary><pre>${esc(t)}</pre></details>`).join('')).join('')}`;
+  p.scrollTop = 0;
 }
 function out(){
   const lines = [];
@@ -160,6 +179,8 @@ function out(){
 }
 document.addEventListener('click', e => {
   const item = e.target.closest('.item'); if (item) return open(item.dataset.id);
+  const rf = e.target.closest('.rf'); if (rf) return showFiles();
+  const bk = e.target.closest('.back'); if (bk) return open(bk.dataset.id);
   if (e.target.closest('.close')) return document.getElementById('panel').classList.remove('open');
   const b = e.target.closest('.btns button');
   if (b) { const k = b.dataset.k; choice[k] = choice[k] === b.dataset.v ? undefined : b.dataset.v; open(document.getElementById('panel').dataset.id); list(); out(); }

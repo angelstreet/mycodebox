@@ -754,7 +754,9 @@ human-kind prompts and were counted as owner prompts until 2026-12-03. A prompt 
 `<pasted_content id="...">`, and the wrapper is stripped before the patterns run (it hid the start of the text, so the
 manager's own restart kick was never a `kick`). The list is `TRIGGERS` in `manager-wakes.js`.
 The 48 h audit of 2026-12-03 (267 wakes, $32.06, 84 % of them the manager's own waiter finishing) is
-[MANAGER-WAKE-AUDIT-2026-12-03](MANAGER-WAKE-AUDIT-2026-12-03.md).
+[MANAGER-WAKE-AUDIT-2026-12-03](MANAGER-WAKE-AUDIT-2026-12-03.md); its re-measure of 2026-12-06, after the cuts, is in the
+same file: 3.52 -> 2.14 wakes per hour at the same event volume, own-waiter wakes 2.52 -> 1.30 per hour (the manager was
+paused on 2026-12-04, so the hours after the pause prove nothing).
 
 **Wake-economy follow-up (owner, 2026-12-03).** Three changes came out of that audit. (1) `scripts/manager-wait.sh` holds
 a batch that contains an urgent line for the spacing floor too, so a burst of urgent events is one wake
@@ -2539,6 +2541,10 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
 
+## Rule switches (owner 2026-12-06)
+
+More > Rule switches (or `/?switches=1`) lists the closing checks the owner may turn on, to a dry run, or off. The list is `public/rule-switches.js`: one entry per `manager.json` key the check already reads on every use (`plainWords`, `ownerStopTriage`, `ownerStopProceed`, `uiReviewAsk`, `doneCheck`, `goalCheck`, `summaryCheck`, `reflection`, `suggestionTriage`, `leftovers`, `proofRisk`). `GET /api/rule-switches` returns them with their values; `POST /api/manager {key: value}` sets one (a value outside its list is refused). `plainWords: off` stops the Plain-words send-back: a question for the owner is shown as written. To add a switch: add the entry, make the check read the key.
+
 ## The harness page (the Harness entry of the More menu)
 
 Since 2026-12-06 (owner) the entry opens the harness poster, `/p/harness-poster/`, in a new tab: one task from
@@ -2548,7 +2554,7 @@ Keep / Drop / Change marks the owner copies back to a session.
 
 | Piece | Rule |
 |---|---|
-| Pages | shared pages (`pages.js`); sources `docs/harness-pages/harness-poster.html` and `done-rules.html`. Edit the source, then `page publish <file> --slug harness-poster` (or `done-rules`) |
+| Pages | shared pages (`pages.js`), one overview and one rules page per project: mycodebox `harness-poster` and `done-rules`, VirtualPyTest `vpt-harness` and `vpt-rules`. Sources `docs/harness-pages/<slug>.html`; edit one, run `python3 docs/harness-pages/nav.py <file>` (the Project picker and the Overview / Rules links at the top), then `page publish <file> --slug <slug>`. `done-rules` is published built: `python3 docs/harness-pages/files.py docs/harness-pages/done-rules.html /tmp/done-rules.html` puts each card's rule files in it (its Read the files panel: the comments as text, the code folded), then publish `/tmp/done-rules.html`. Each card with a `manager.json` switch links to Rule switches |
 | UI | `public/app.js`, the button `#harnessBtn` in `public/index.html` |
 | Old sheet | the read-only sheet of `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md` is gone from the menu; `GET /api/harness` (alias `/api/rules`) still answers |
 | In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`) |
@@ -4198,7 +4204,7 @@ success flags. Canonical rule text (the VirtualPyTest AGENTS.md, the `cbsession`
 | 7 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | The AI review chain (below) |
 | 8 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | The AI review chain (below) |
 
-**The AI review chain** (owner 2026-12-05 / 06): no AI manager runs. A `needs-manager`, `blocked` or `failed` stop is read by the rules engine; a judgement goes Sonnet -> Opus -> Fable, then one owner notice. A `done` whose closing review lists open items goes straight to Opus, once per closing text; only an Opus or Fable verdict accepts it. The card reads "AI review". A `needs-owner` question is never answered by a reviewer: the owner answers it in the chat ([MANAGER-RULES](MANAGER-RULES.md)). `leftovers` / `unverified` count as none when bare, `none (checked: ...)` or `none (<reason>)`, unless the reason admits a check not made or work left on a change that is not cosmetic.
+**The AI review chain** (owner 2026-12-05 / 06): no AI manager runs. A `needs-manager`, `blocked` or `failed` stop is read by the rules engine; a judgement goes Sonnet -> Opus -> Fable, then one owner notice. A `done` whose closing review lists open items goes straight to Opus, once per closing text; only an Opus or Fable verdict accepts it. The card reads "AI review". A `needs-owner` question is never answered by a reviewer: the owner answers it in the chat ([MANAGER-RULES](MANAGER-RULES.md)). `leftovers` / `unverified` count as none when bare, `none (checked: ...)` or `none (<reason>)`, unless the reason admits a check not made or work left on a change that is not cosmetic. This is the **stop-review chain**, not the Opus-first **integrate-approval** chain (`ai-approver.js`: Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek).
 
 Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `needs-starter: <the question or decision for the session that started you>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
 

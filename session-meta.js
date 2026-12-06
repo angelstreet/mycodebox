@@ -58,6 +58,10 @@ export function createSessionMeta({ file, now = Date.now } = {}) {
     setRequestedBy(name, v) {
       if (v === 'owner') { const e = entry(name); if (e.requestedBy !== v) { e.requestedBy = v; save(); } } else if (data[name]?.requestedBy !== undefined) { delete data[name].requestedBy; save(); }
     },
+    // Started without the harness (the new-session dialog's harness tick unticked): Claude Code in --safe-mode, and no automatic
+    // check (done check, goal check, wakes) types into it (check-guard.js). Set once at create; a reused name starts over (reset).
+    noHarness: (name) => data[name]?.noHarness === true,
+    setNoHarness(name) { const e = entry(name); if (e.noHarness !== true) { e.noHarness = true; save(); } },
     // Called every poll with the live names: registers new sessions and prunes long-gone ones.
     sync(liveNames) {
       const t = now();

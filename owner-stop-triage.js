@@ -121,7 +121,7 @@ export async function routeAsk({ session = '', text = '', ask, askSecond = null 
 // proceedMode() 'live'|'off' ; proceed({ session, question, go }) tells the session to go on with `go` (a CONTINUE verdict).
 const REWRITES = 2;
 export const FLICKER_MS = 10 * 60000;
-export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
+export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', plainWordsMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
   const sentBack = new Map();   // session -> { day, n }: send-backs for plain words
   const stops = new Map();   // session -> { key, question, verdict: 'pending'|'manager'|'owner', why, waiters: [fn], answered }
   // session -> { st, at }: a settled stop cleared by a new turn. The same question back within FLICKER_MS (a short "working" flicker of
@@ -164,6 +164,7 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     run(st.waiters.splice(0));
   };
   function sendBack(name, st, waiters) {
+    if (plainWordsMode() === 'off') return false;   // the owner's switch (manager.json plainWords, 2026-12-06): shown as written
     const plain = checkPlainAsk(st.context);
     // a good rewrite usually arrives as a new stop (the new turn cleared the old one): the send-back it answers is remembered by session
     if (plain.ok) {

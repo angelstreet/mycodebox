@@ -375,7 +375,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.usage = null; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();

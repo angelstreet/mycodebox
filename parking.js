@@ -436,7 +436,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       // same shape as a Claude park (so resume is unchanged: new tmux + `claude --resume <id>`) with dead:true, then
       // kill the bare-shell pane. sessionId may be null when no conversation was found; resume then refuses.
       if (facts.dead && !facts.claude && !facts.minimax && !facts.codex && !facts.opencode) {
-        const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true };
+        const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true, ...(facts.noHarness ? { noHarness: true } : {}) };
         data.parked[name] = rec;
         await save();
         await closePane(name);
@@ -449,7 +449,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       }
       if (facts.claude) {
         const { info, args } = facts.claude;
-        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now() };
+        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now(), ...(facts.noHarness ? { noHarness: true } : {}) };
         data.parked[name] = rec;
         await save();                       // the id is on disk before anything is closed
         await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow /exit
@@ -489,7 +489,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         // resumes with `codex resume <id>`); the exit keystroke, the wait, the Ctrl-C fallback and the kill are the same.
         const m = facts.codex || facts.opencode || facts.minimax;
         const agent = facts.codex ? 'codex' : facts.opencode ? 'opencode' : 'minimax';
-        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex || facts.opencode ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now() };
+        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex || facts.opencode ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now(), ...(facts.noHarness ? { noHarness: true } : {}) };
         data.parked[name] = rec;
         await save();
         await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow the quit command
@@ -522,12 +522,16 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       if (rec.priority !== undefined && rec.priority !== null && !isPriority(rec.priority)) throw err(400, 'invalid saved priority');
       await validate(rec);
       if (await tmux.exists(name)) throw err(409, 'a tmux session with that name already exists');
+      // A session started without the harness (session-meta noHarness) keeps it across park/resume: Claude Code comes back
+      // with --safe-mode, so the resumed conversation still runs without CLAUDE.md, hooks, plugins, skills or MCP.
+      let baseCmd = base;
+      if (rec.noHarness === true && !rec.agent && !/\s--safe-mode\b/.test(baseCmd)) baseCmd += ' --safe-mode';
       let cmd;
       if (rec.agent === 'minimax') cmd = `${base} -c`;
       else if (rec.agent === 'opencode') { if (!/^ses_[A-Za-z0-9]{6,60}$/.test(rec.sessionId || '')) throw err(400, 'this parked OpenCode session has no valid conversation id to resume'); cmd = `${base} -s ${rec.sessionId}`; }
       else if (rec.agent === 'codex') cmd = codexResumeCommand({ base, sessionId: rec.sessionId });
       else if (!rec.sessionId) throw err(400, 'this parked session has no conversation id to resume (the agent had already died); start a new session in its folder instead');
-      else cmd = resumeCommand({ base, args: rec.args, name: rec.claudeName, sessionId: rec.sessionId, model, effort });
+      else cmd = resumeCommand({ base: baseCmd, args: rec.args, name: rec.claudeName, sessionId: rec.sessionId, model, effort });
       await tmux.create(name, rec.cwd);
       await start(name, rec, cmd);
       delete data.parked[name];
