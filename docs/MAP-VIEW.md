@@ -9,8 +9,9 @@ would say nothing about the repo the owner is actually working in.
 
 This page explains what it is for, how it is put together, what it shows today, what is still missing and
 what is worth doing next. The code side of it lives in `brain.js` (the builder), `agent-skills.js`,
-`project-maps.js`, `map-worker.js`, `harness.js`, `public/map-view.js`, `public/project-names.js` and
-three routes in `server.js`; the code map of the repository itself is [MAP.md](MAP.md), the route reference is
+`project-maps.js`, `map-worker.js`, `harness.js`, `public/map-view.js`, `public/map-graph.js`,
+`public/project-names.js` and three routes in `server.js`; the code map of the repository itself is
+[MAP.md](MAP.md), the route reference is
 [REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link), and **the worklog of the
 whole map effort — every step we took and why — is [MAP-HISTORY.md](MAP-HISTORY.md)**.
 
@@ -150,6 +151,28 @@ Nothing is written down: the map is still read out of the tree. It is only read 
 No canvas, no animation, no d3, no new dependency, no build step: the same rules as the rest of the app.
 The line under the chips — `N nodes · N links · built <time>` — is `stats` and `generatedAt` of the answer.
 
+### `public/map-graph.js` — the same map as a picture
+
+The sheet carries a **Matrix | Graph** switch under the project chips. It is a mode, not a filter: both
+drawings show the same answer of `GET /api/map`.
+
+- **The layout is computed, never stored.** `layoutGraph(data)` places one cluster per bucket (the row of
+  the matrix), the biggest first, on shelves as wide as the square root of their area — so the picture is
+  roughly square and a phone can fill its screen with it. Inside a cluster the nodes sit on a sunflower
+  spiral ordered by kind: the code in the middle, the tests and the docs as a halo around it. The same map
+  always draws the same picture.
+- **The rules are the matrix's.** A kind chip **isolates** its kind (the others are hidden, never faded),
+  the search hides what does not match, and a selected node keeps only its neighbourhood. The relation
+  chips switch a kind of line off; an off chip is dashed and hollow, not dimmed.
+- **It reads on a phone.** One finger pans, two fingers zoom, the wheel zooms on a desktop, and `fit`
+  brings the whole picture back. A label keeps its size on screen and only a cluster big enough to hold one
+  carries it, so the picture is never a band of overlapping names. Picking a node, or a search that leaves
+  a handful of hits, brings them close enough to read.
+- **The words under the picture are the matrix's**: the selected node's relations list, with its **open**
+  button, is `relationsHtml` of `public/map-view.js`.
+
+Plain SVG again: no canvas, no animation, no d3, no new dependency.
+
 ## What it shows today
 
 The measurement lives in **one** place, the worklog:
@@ -192,6 +215,10 @@ The agent skills are read from the home folder, so their number is the number of
    knows every path in the tree, so a check that a path in `MAP.md` still exists is nearly free.
 8. **Doc edges are capped** at 60 files per document (`maxDocLinks` in `brain.js`, sorted by how often the
    document names the file), and the routes cap the file text at 200 KB.
+9. **The picture is drawn in the browser.** The layout is computed on the phone from the JSON answer and
+   every node is an SVG element. It has been drawn for this repository (about 1 500 nodes) and for
+   VirtualPyTest (4 933); nothing bigger has been tried, and a repo an order of magnitude larger would need
+   a cap or a canvas.
 
 ### B. What was already red on `main`
 
@@ -238,7 +265,7 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
 - **One home per fact.** The areas come from `MAP.md`, so no second place claims them.
 - **Nothing secret.** `.env` and `certs/` are not in the map and the file route refuses them.
 - **The icons live in `public/icons.js`**, the tests live in `test/brain.test.js`, `test/agent-skills.test.js`,
-  `test/project-maps.test.js` and `test/harness.test.js`, and the docs that own the
+  `test/project-maps.test.js`, `test/map-graph.test.js` and `test/harness.test.js`, and the docs that own the
   behaviour are [REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link) and
   [USAGE.md](USAGE.md#the-more-menu).
 - **Nothing guards these two pages.** No test reads them, so a file list, a test count or a measurement
@@ -277,6 +304,7 @@ harness.js                    the harness: its three documents, its label, its a
 project-maps.js               the per-project cache, the worker build, the warm-up
 map-worker.js                 the worker thread that draws a project
 public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale, mountMap
+public/map-graph.js           the same map as a picture: layoutGraph, graphVisible, graphSvg, mountMapGraph
 public/project-names.js       the name a project is known by (shared with the server)
 server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 public/index.html             the More menu entry (#mapBtn)
@@ -286,6 +314,7 @@ public/style.css              the .map-* styles
 test/brain.test.js            17 tests: the fixture, the real repository, the view
 test/agent-skills.test.js     the skills reader
 test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
+test/map-graph.test.js        the layout, the hiding rules and the markup of the picture
 test/harness.test.js          the harness documents and the harness node
 docs/MAP.md                   the ownership table the areas are read from
 docs/REFERENCE.md             the route and behaviour reference

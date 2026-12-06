@@ -29,6 +29,8 @@ cannot lie about the code.
 | 2026-12-05 | The dashboard and the server **name a project the same way** | the alias lived in two places and the map 404'd on the second project |
 | 2026-12-05 | The kind chips **hide** the other columns, in the map list and in the graph mockup | a dimmed column is still a column of faint text; "show me only the skills" has to mean only the skills |
 | 2026-12-05 | The server **draws the maps in the background when it starts** | a restart emptied the cache, so the first opening of the Map sheet waited for the tree to be read (0.7 s here, 6 s for a big one) and said *drawing the tree…* |
+| 2026-12-06 | The **graph joins the Map sheet** (Matrix \| Graph), drawn from the live answer | the graph had been a static page with a baked layout; the owner asked for the visual representation in the product |
+| 2026-12-06 | The live layer **names a session's project the way the cache does** | a session of an aliased project never reached that project's map |
 
 Every step went through the integration lane (branch → push → `integrate request` → the lane merges),
 was deployed, and was verified on the live box. Nothing was merged by hand.
@@ -262,6 +264,44 @@ the promise of it, and it does not build a map that is already fresh. Three test
 `test/project-maps.test.js` hold the rule: the warm-up draws the map before any request, a fresh map is
 not drawn twice, and a failed warm-up is told and drawn again once the retry window is over.
 
+## Step 11 — the graph joins the Map sheet, and the live layer names its sessions (2026-12-06)
+
+**Branch** `feat/map-graph-view` · **commits** `fa1adb71`, `56a0cfb1`
+
+*Bring the visual representation into the map.*
+
+The graph had been a **published page** (`/p/map-as-a-graph/`, step 4): a static snapshot whose layout was
+baked into its data. The owner asked for it in the product, so the Map sheet now carries a **Matrix | Graph**
+switch, and the picture is drawn from the live answer of `GET /api/map`.
+
+- `public/map-graph.js` — `layoutGraph(data)` computes the layout in the browser: one cluster per bucket
+  (the row of the matrix), the biggest first, on shelves as wide as the square root of their area, so the
+  picture is roughly square and a phone can fill its screen with it. Inside a cluster the nodes sit on a
+  sunflower spiral ordered by kind: the code in the middle, the tests and the docs as a halo. The same map
+  always draws the same picture.
+- `graphVisible(layout, …)` holds the rules of the matrix: a kind chip **isolates** its kind, the search
+  hides what does not match, a selected node keeps only its neighbourhood, and an off relation chip hides
+  its lines. Nothing is dimmed anywhere.
+- The words under the picture are `relationsHtml` of `public/map-view.js`: the same relations list, the
+  same **open** button.
+- On a phone: one finger pans, two fingers zoom, `fit` brings the whole picture back, a label keeps its
+  size on screen and only a cluster big enough to hold one carries it. Picking a node, or a search that
+  leaves a handful of hits, brings them close enough to read.
+- `test/map-graph.test.js` — 8 tests over the real repository: every node placed once, the same picture
+  twice, one cluster per bucket, the halo further out than the code, the hiding rules, the relation chips,
+  and the markup (one element per node and per link, no `dim`).
+- `public/sw.js` — `/map-graph.js` in the shell, the cache bumped.
+
+Checked in a headless browser at phone width, against a real server: the picture draws, a kind chip
+isolates, a search hides the rest and zooms to its hits, and a selected node shows its neighbourhood with
+the relations list under it.
+
+**And the live layer was naming its sessions the raw way.** `brainForProject` compared `(st.project ||
+st.repo)` with the aliased name the cache is keyed by, so the sessions of an aliased project never reached
+that project's map — the very thing step 8 was about, one layer down. `sessionProject(st)` in
+`public/project-names.js` is now the one place that answers "which project does this session work in", and
+the cache, the warm-up and the live layer all ask it. `test/project-names.test.js` holds the rule.
+
 
 ## What the map measures today
 
@@ -338,13 +378,16 @@ agent-skills.js               the skills reader (the agent home, not the checkou
 project-maps.js               the per-project cache and the worker build
 map-worker.js                 the worker thread that draws a project
 public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale
-public/project-names.js       the name a project is known by (shared with the server)
+public/map-graph.js           the same map as a picture: layoutGraph, graphVisible, graphSvg, mountMapGraph
+public/project-names.js       the name a project is known by (shared with the server), sessionProject
 server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 harness.js                    the harness: its three documents, its label, its area
 test/brain.test.js            the builder and the view
 test/agent-skills.test.js     the skills reader
 test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
+test/map-graph.test.js        the layout, the hiding rules and the markup of the picture
 test/harness.test.js          the harness documents and the harness node
+test/project-names.test.js    the name of a project, and the project of a session
 docs/MAP.md                   the ownership table the areas are read from
 docs/MAP-VIEW.md              how the map is built and what is left
 docs/MAP-HISTORY.md           this page

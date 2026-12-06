@@ -2564,6 +2564,8 @@ another, a test says which module it covers, a doc says which file it documents.
 | Route | `GET /api/map/projects` → the projects that can be mapped |
 | Route | `GET /api/map/file?path=<repo-relative>` → one file's text, read-only. `.env` and `certs/` are refused, and a path outside the checkout is refused |
 | UI | `public/map-view.js`: the matrix (the areas of `docs/MAP.md` across the kinds of thing) and the chain (the selected node, with what leads into it on the left and what it leads to on the right) |
+| The graph | `public/map-graph.js`: the same answer drawn as a picture, behind the sheet's **Matrix \| Graph** switch. `layoutGraph(data)` places one cluster per bucket (the row of the matrix) and, inside it, the code in the middle and the tests and docs as a halo; it is computed in the browser and is deterministic. The rules are the matrix's: a kind chip isolates its kind, the search hides what does not match, a selected node keeps only its neighbourhood, an off relation chip hides its lines, and nothing is dimmed. One finger pans, two zoom, `fit` brings the whole picture back; the words under it are `relationsHtml` |
+| The live layer | the sessions of a project are folded in by `sessionProject(st)` (`public/project-names.js`) — the same name the per-project cache is keyed by, so a session of an aliased project reaches that project's map |
 | The kind chips | a chip **hides** the other columns, it does not dim them: the picked kind is the only column left, a row that holds nothing of that kind is hidden too, and the same chip brings every column back (owner 2026-12-05). Search removes the rows that do not match. Nothing is faded out |
 | Caching | the page keeps the map between openings: the sheet shows the copy it already has **at once** (the drawn picture is not drawn again) and fetches a fresh one in the background once that copy is older than 60 s (`mapIsStale`, `public/map-view.js`). The Harness sheet does the same |
 | The warm-up | the server draws the maps **in the background when it starts** (`warmMaps`, `server.js`), so the first opening of the Map sheet finds a picture instead of a wait: the build reads every file of a repo (0.7 s for this one, 6 s for a big tree). It draws the server's own project and the projects the running sessions work in — not the whole home folder, which would be minutes of CPU on every restart. `GHOSTY_MAP_WARM=off` turns it off |
@@ -2571,7 +2573,7 @@ another, a test says which module it covers, a doc says which file it documents.
 | Skills | `agent-skills.js` → `readAgentSkills({home, files})`: the capability packages in the agent home (`~/.claude/skills`, `~/.minimax/skills`, `~/.codex/skills`), which the tree walk never sees. Each one is a node in the area *Agent skills*; the repo files its `SKILL.md` names become **uses** edges. The plugin directory in the checkout (`claude-plugin/…`) is a skill too, and it **ships** its files |
 | Never | the private keys, `.env`, the build trees and the test fixtures are not in the map |
 
-Tests: `test/brain.test.js`, `test/agent-skills.test.js`.
+Tests: `test/brain.test.js`, `test/agent-skills.test.js`, `test/project-maps.test.js`, `test/map-graph.test.js`, `test/harness.test.js`, `test/project-names.test.js`.
 
 ## A file an agent created is clickable (owner, 2026-12-03)
 
