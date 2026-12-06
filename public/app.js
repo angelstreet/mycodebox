@@ -45,7 +45,7 @@ import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
-import { spokenSummaryOf, closingKind } from '/reader-summary.js';
+import { spokenSummaryOf, closingKind, goalStart } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
@@ -3686,7 +3686,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   let lastStatusAt = -1;
   for (let i = 0; i < lines.length; i++) if (closingKind(lines[i]) === 'status') lastStatusAt = i;
   const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
-  const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); out.push(`<hr class="rd-sep"><div class="rd-close">${head}`); closing = true; };
+  const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); const at = goalStart(out); out.splice(at, 0, '<hr class="rd-sep"><div class="rd-close">'); out.push(head); closing = true; };
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li];
     const line = raw.replace(/\s+$/, '');

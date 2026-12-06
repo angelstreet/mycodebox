@@ -4,12 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { goalStart } from '../public/reader-summary.js';
 
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
 test('renderReply frames the closing block with a rule and an inset panel', () => {
-  assert.match(app, /import \{ spokenSummaryOf, closingKind \} from '\/reader-summary\.js';/);
+  assert.match(app, /import \{ spokenSummaryOf, closingKind, goalStart \} from '\/reader-summary\.js';/);
   assert.match(app, /<hr class="rd-sep"><div class="rd-close">/);
   assert.match(app, /<div class="rd-close-h">Summary<\/div>/);
   assert.match(app, /<p class="rd-status"><b>/);
@@ -27,4 +28,13 @@ test('only the label is bold, never the text after the colon (owner 2026-12-05)'
   assert.match(css, /\.reader \.rd-status\{ color:#fff; \}/);          // the line itself is not bold
   assert.match(css, /\.reader \.rd-status b\{ font-weight:700; \}/);
   assert.match(app, /<b>\$\{inlineMd\(\(m \? m\[1\] : t\)\.replace\(\/\[\*_\]\/g, ''\)\)\}<\/b>/);
+});
+
+test('a Goal right before the closing block opens the frame (owner 2026-12-06)', () => {
+  assert.equal(goalStart(['<p>prose</p>', '<p>Goal: compact the head.</p>']), 1);
+  assert.equal(goalStart(['<p><strong>Goal:</strong> x</p>', '<p>Done when:</p>', '<p>1. a<br>2. b</p>', '<p>Time box: 20 min</p>']), 0);
+  assert.equal(goalStart(['<p>Goal: x</p>', '<details class="rd-tools"></details>']), 2);   // work in between: left where it is
+  assert.equal(goalStart(['<p>Goal: x</p>', '<p>Removing the icon.</p>']), 2);
+  assert.equal(goalStart(['<p>1. a list with no Goal</p>']), 1);
+  assert.match(app, /const at = goalStart\(out\); out\.splice\(at, 0, '<hr class="rd-sep"><div class="rd-close">'\)/);
 });
