@@ -148,6 +148,8 @@ is_doc() {
   if printf '%s\n' "$1" | grep -q -E '^(backend_server/src/agent/skills/(definitions|templates)/|features/[^/]+/skills/|features/[^/]+/lib/knowledge\.md$).*\.md$'; then
     case "$1" in */README.md) return 0 ;; *) return 1 ;; esac
   fi
+  # the generated agent docs index manifest is a doc like INDEX.md (merge-policy.js isDocsIndexManifest)
+  [ "$1" = "docs/agent/INDEX.json" ] && return 0
   printf '%s\n' "$1" | grep -q -E -i '\.(md|markdown)$' && return 0
   printf '%s\n' "$1" | grep -q -E '(^|/)(LICENSE|CHANGELOG|NOTICE|AUTHORS|CONTRIBUTING|CODEOWNERS)(\.(md|txt))?$' && return 0
   case "$1" in docs/*) ;; *) return 1 ;; esac
