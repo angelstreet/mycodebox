@@ -322,7 +322,7 @@ import { createTokenBudget, budgetConfig } from './token-budget.js';
 import { createOverCap, capConfig } from './over-cap.js';
 import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
-import { namedRequestCounts } from './stop-state.js';
+import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
 import { postBatch as lfPostBatch } from './usage/lf-common.js';
 import { approveFromChat } from './owner-chat-approve.js';
@@ -6006,7 +6006,7 @@ server.listen(PORT, HOST, async () => {
       let bgJobs = Number(backgroundWork) || 0;
       if (!bgJobs) { try { if (await ownJobs.hasLiveChild(name, { text })) bgJobs = 1; } catch {} }
       if (!bgJobs && (reporter.activityOf(name)?.backgroundWork ?? 0)) bgJobs = Number(reporter.activityOf(name).backgroundWork) || 1;
-      let integrations = []; try { integrations = integrationLane.list({ limit: 300 }).filter((r) => r.session === name && (r.state === 'queued' || r.state === 'running')).map((r) => r.id); } catch {}
+      let integrations = []; try { integrations = integrationLane.list({ limit: 300 }).filter((r) => r.session === name && (r.state === 'queued' || r.state === 'running') && !isAutoShipRequest(r)).map((r) => r.id); } catch {}
       let tickets = []; try { const v = await leaseSource.view(false); tickets = (v?.tickets || []).filter((x) => x.state !== 'cancelled' && holderSession(x.agent, names, MACHINES) === name).map((x) => String(x.id)); } catch {}
       const workers = names.filter((n) => n !== name && sessionMeta.startedBy(n) === name && ((latest || lastPolled).status[n]?.state === 'working' || reporter.activityOf(n)?.working));
       // a lane request the line names (a Mac session has no request of its own by name): open ones count too; in a done line only its own (namedRequestCounts)

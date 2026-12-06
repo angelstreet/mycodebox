@@ -25,8 +25,12 @@ export function computeStopState({ said = '', facts = {}, now = Date.now() } = {
 // Pure: does an open lane request the STATUS line NAMES count as the stopper's wait? A done line quotes ids as evidence, so there it counts only
 // when it may be the stopper's own (2026-11-29: a session was told it waited on two requests of others that its done line quoted). Any other line
 // names what it depends on, whoever queued it. A Mac / cloud session (`mac:...`) is not stored by name on its requests: any external one may be its own.
+// Auto ship (auto-ship.js, owner 2026-12-06): a lane request the harness filed on a done stop is not the session's wait; the session hears back
+// only if it comes back. Counting it turned the done line into a `waiting` push-back, and the waiting line then drew every merge / restart line.
+export const isAutoShipRequest = (r) => r?.by === 'auto-ship';
 export function namedRequestCounts(r, name, said = '') {
   if (!r || (r.state !== 'queued' && r.state !== 'running')) return false;
+  if (isAutoShipRequest(r)) return false;
   if (String(said).toLowerCase() !== 'done') return true;
   return r.session === name || r.forSession === name || (String(name).includes(':') && r.origin === 'external');
 }
