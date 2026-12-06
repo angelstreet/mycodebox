@@ -39,9 +39,10 @@ export function listHtml(bots, sel, { creating = false, newOpen = false } = {}) 
 export function chatHeadHtml(b, models, { asCard = false } = {}) {
   if (!b) return '';
   // a bot opened from the session list is a card (TASK-280): bot icon, status dot, chips, a gear for the panel and a close
-  if (asCard) return `<span class="bt-bi" aria-hidden="true">${BOT_SVG}</span><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
-    ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
-    <span class="grow"></span><button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
+  // card head (owner 2026-12-06): no bot icon, no Hermes chip; the thread chips sit in the slot on this same row
+  if (asCard) return `<span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
+    ${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
+    <span class="bt-thslot" data-thslot></span><button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
     ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
     <span class="grow"></span><button class="bt-ghost bt-panelbtn" data-panel-toggle aria-label="Bot settings">Settings</button>`;
@@ -261,10 +262,12 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const bot = () => v.bots.find((b) => b.id === v.sel) || null;
   const isShared = () => v.sel === SHARED_ID;
 
+  // the thread box lives in the card head's slot: park it back before a head repaint wipes the slot
+  function setHead(html) { const th = $('[data-threads]'); if (th && th.parentNode.hasAttribute('data-head')) $('[data-head]').after(th); else if (th && th.parentNode.hasAttribute('data-thslot')) $('[data-head]').after(th); $('[data-head]').innerHTML = html; }
   function paintList() { if (asCard) return; $('[data-side]').innerHTML = '<div class="bt-tabs"><button class="bt-tab" data-close>Sessions</button><button class="bt-tab on">Bots</button></div>' + listHtml(v.bots, v.sel, { creating: v.creating, newOpen: v.newOpen }); }
   function paintShared() {
     root.classList.add('has-bot');
-    $('[data-head]').innerHTML = `<span class="bt-shico">${BOT_SVG}</span><b>Shared</b><span class="bt-dim">the setup every bot uses</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the shared setup">×</button>`;
+    setHead(`<span class="bt-shico">${BOT_SVG}</span><b>Shared</b><span class="bt-dim">the setup every bot uses</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the shared setup">×</button>`);
     $('[data-threads]').innerHTML = '';
     v.msgsHtml = null;
     const box = $('[data-msgs]');
@@ -280,8 +283,10 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     root.classList.toggle('has-bot', !!b);
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
-    $('[data-head]').innerHTML = b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>';
+    setHead(b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
     const thBox = $('[data-threads]');
+    const slot = asCard && b ? $('[data-thslot]') : null;
+    if (slot && thBox.parentNode !== slot) slot.appendChild(thBox);       // same node: a rename input survives the head repaint
     const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
