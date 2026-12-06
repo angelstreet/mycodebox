@@ -5226,6 +5226,13 @@ async function handleHttp(req, res) {
       return json(res, 200, await sendMany(payload.sessions, payload, req));
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'GET' && p === '/api/rule-file') {   // the rules page (public/rules.html) shows a check's file: a .js file of this checkout, read only
+    const f = String(url.searchParams.get('f') || '');
+    if (!/^[\w-]+(\/[\w.-]+)*\.js$/.test(f) || f.split('/').some((x) => x === '..' || x.startsWith('.')) || f.startsWith('node_modules/')) return json(res, 400, { ok: false, error: 'a .js path of this checkout' });
+    const root = join(PUBLIC_DIR, '..'), full = normalize(join(root, f));
+    if (!full.startsWith(root + '/')) return json(res, 400, { ok: false, error: 'outside the checkout' });
+    try { return json(res, 200, { ok: true, f, text: readFileSync(full, 'utf8') }); } catch { return json(res, 404, { ok: false, error: 'no such file' }); }
+  }
   if (req.method === 'GET' && p === '/api/rule-switches') return json(res, 200, { ok: true, switches: switchesView((() => { try { return readManagerConfig() || {}; } catch { return {}; } })()) });   // the owner's rule switches (public/rule-switches.js); set through POST /api/manager
   if (req.method === 'GET' && p === '/api/manager') {
     return json(res, 200, { ...managerConfig(), today: await todayCounts(), aiStats: await aiSummary(), bugs: await foundBugs.counts() });

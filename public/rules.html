@@ -1,0 +1,149 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rules</title>
+<!-- The mycodebox rules page (owner 2026-12-06: "i dont want keep drop, i want to have disable"). Served by the dashboard itself, not
+     as a shared page: a shared page cannot call the dashboard, and each check here turns on or off for real (POST /api/manager).
+     The switches are public/rule-switches.js; a check's file text comes from GET /api/rule-file. Overview: /p/harness-poster/. -->
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#454e60;--line:#d5dae3;--keep:#1b5e20;--drop:#b71c1c;--chg:#8a5a00;--sel:#e8eefc}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf1;--mute:#c3cad8;--line:#323a4a;--keep:#81c784;--drop:#ef9a9a;--chg:#ffcc80;--sel:#243150}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{padding:20px;max-width:760px}
+h1{font-size:24px;margin:0 0 6px}
+h2{font-size:17px;margin:24px 0 8px}
+.sub{color:var(--mute);margin:0 0 6px}
+.item{display:block;width:100%;text-align:left;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:10px 12px;margin:0 0 8px;font:inherit;cursor:pointer}
+.item:hover,.item[aria-current=true]{background:var(--sel)}
+.item .name{display:block;background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;text-align:left}
+.item span{color:var(--mute);font-size:14px}
+.count{float:right;font-size:13px;color:var(--mute)}
+aside{position:fixed;top:0;right:0;bottom:0;width:min(620px,100%);background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:20px;transform:translateX(100%);transition:transform .2s}
+aside.open{transform:none;box-shadow:-8px 0 24px rgba(0,0,0,.18)}
+aside h2{margin:0 0 4px;font-size:20px}
+.close{float:right;font:inherit;font-size:20px;background:none;border:0;color:var(--ink);cursor:pointer}
+.meta{color:var(--mute);font-size:14px;margin:0 0 4px}
+.rule{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+.rule p{margin:0 0 4px}
+.why{color:var(--mute);font-size:14px}
+.btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.btns button{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:3px 10px;cursor:pointer}
+.btns button[aria-pressed=true][data-v=keep]{border-color:var(--keep);color:var(--keep);font-weight:600}
+.btns button[aria-pressed=true][data-v=drop]{border-color:var(--drop);color:var(--drop);font-weight:600}
+.btns button[aria-pressed=true][data-v=change]{border-color:var(--chg);color:var(--chg);font-weight:600}
+.note{width:100%;margin-top:6px;font:inherit;font-size:14px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.msg{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0 0}.msg p{margin:0 0 4px}
+code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+#out{width:100%;min-height:140px;font:13px/1.4 ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.copy{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:#1e5bd8;color:#fff;cursor:pointer;margin:8px 0}
+@media (min-width:1300px){main{margin-right:640px}}
+.meta a{color:var(--ink);font-weight:600}
+.fh{margin-top:18px}
+.rf,.back{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:3px 10px;cursor:pointer;margin:2px 0}
+.fc{position:relative;padding:6px 0 6px 44px;border-top:1px solid var(--line);font-size:14px;line-height:1.45}.fc .ln{position:absolute;left:0;top:7px;color:var(--mute);font:12px ui-monospace,monospace}
+.fx summary{cursor:pointer;color:var(--mute);font-size:13px;padding:4px 0 4px 44px}.fx pre{font:12px/1.4 ui-monospace,monospace;background:var(--bg);padding:8px;border-radius:8px;overflow:auto;white-space:pre}
+.sw{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.sw .t{min-width:0}.sw .t span{display:block;color:var(--mute);font-size:14px}
+.seg{display:flex;gap:4px}.seg button{font:inherit;font-size:14px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:3px 12px;cursor:pointer}
+.seg button[aria-pressed=true]{border-color:var(--keep);color:var(--keep);font-weight:700}
+.seg button[aria-pressed=true][data-v=off]{border-color:var(--drop);color:var(--drop)}
+.off{float:right;font-size:13px;font-weight:700;color:var(--drop)}
+.always{color:var(--mute);font-size:14px;margin:10px 0}
+.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}
+</style></head><body>
+<main>
+<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/rules.html" selected>mycodebox</option><option value="/p/vpt-rules/">VirtualPyTest</option></select></label><a href="/p/harness-poster/">Overview</a><a href="/rules.html" aria-current=page>Rules</a></nav>
+<h1>Rules</h1>
+<p class="sub">Every check that reads a session's closing message.</p>
+<p class="sub">Tap a check to read its rules and turn it off.</p>
+<p class="sub">A change applies at once.</p>
+<div id="list"></div>
+</main>
+<aside id="panel" aria-live="polite"></aside>
+<script>
+window.G = [
+ {group:'Every turn', items:[
+  {id:'closing', c:'#1e88e5', name:'Stop hook', file:'scripts/closing-guard-hook.js', when:'The session ends a turn. Runs inside the session.', sw:'None. It is a hook in ~/.claude/settings.json.', rules:[
+   ['Every turn ends with a STATUS line.', 'Owner 2026-11-11: you read the state at a glance.'],
+   ['A done, failed, blocked or needs-* turn has a Summary block.', 'Owner 2026-11-28: a short plain closing.'],
+   ['The Summary has 1 to 10 lines.', 'Owner 2026-12-05: short closing.'],
+   ['Each Summary line is 160 characters at most.', 'You read it on a phone.'],
+   ['"waiting: integration" also needs Summary and Verification.', 'Owner 2026-12-06: nobody wakes the session after a clean merge.'],
+   ['A reply after a done needs only the STATUS line.', 'Owner 2026-12-05.'],
+   ['An answer to a question needs no Summary.', 'Added 2026-12-06 (session harness-ping).'],
+   ['It blocks the turn once, never twice in a row.', 'So a session never loops on it.']]},
+  {id:'plain', c:'#c62828', name:'Plain words', file:'public/plain-ask.js (sent by owner-stop-triage.js)', when:'Triage sends your stop back as too technical.', sw:'manager.json plainWords live or off: off shows your question as written.', msg:['It says the owner cannot answer your question as written.','It lists the missing labels and the technical words.','It asks for the same message again in everyday words.'], rules:[
+   ['The Summary has a "What happened:" line.', 'Owner 2026-11-30: "it is too technical, I cannot answer".'],
+   ['The Summary has a "You decide:" line with one question.', 'Same.'],
+   ['It has at least two "Choice 1:" / "Choice 2:" lines.', 'Same.'],
+   ['Each choice says what then happens (3 words or more).', 'Same.'],
+   ['"I recommend:" names one of the choice numbers.', 'Same.'],
+   ['It has an "If you do nothing:" line.', 'Same.'],
+   ['No ids, commands, file names or paths.', 'Same.'],
+   ['No harness words: deploy, merge, branch, commit, lane, lease, worktree.', 'Tester sentences, 2026-11-30.'],
+   ['A failing question goes back at most 2 times a day.', 'After that you see it as written.'],
+   ['Your phone push shows this plain text, not the STATUS line.', 'Owner 2026-11-30.']]},
+  {id:'triage', c:'#7c4dff', name:'Triage', file:'owner-stop-triage.js', when:'A session you started stops with needs-owner.', sw:'manager.json ownerStopTriage, ownerStopProceed (live or off).', rules:[
+   ['Money, customers, credentials, deleting data, physical acts: always you.', 'Owner 2026-10-31: the hard floor.'],
+   ['Names, renames, a mockup or a look: always you.', 'Approvals you keep for yourself.'],
+   ['Anything else: one Opus call decides if it is technical.', 'Owner 2026-11-28: "when technical I should not be asked".'],
+   ['If Opus doubts, Fable decides; only then it reaches you.', 'Owner 2026-11-28.'],
+   ['A minor choice the session proposed: it goes on, you review later.', 'Owner 2026-11-28: shown in "Decided for you".'],
+   ['On an error or a timeout, you see the stop.', 'It fails toward you.']]},
+  {id:'uireview', c:'#00897b', name:'Page review', file:'ui-review-ask.js', when:'A needs-owner stop asks you to look at a page or mockup.', sw:'manager.json uiReviewAsk off.', rules:[
+   ['Ghosty reviews the page before you are woken.', 'Owner 2026-11-25.'],
+   ['A fail goes back to the session, not to you.', 'Same.'],
+   ['At most 2 rounds, then you get it with the failing table.', 'So nothing waits forever.'],
+   ['Text contrast at least 4.5 to 1 in light and dark.', 'Readable on any screen.'],
+   ['12 words a line, 14 a sentence, 2 lines a block at most.', 'Plain short text.'],
+   ['Headings of 3 words at most, no long dash.', 'Same.'],
+   ['Every heading word appears in the product docs.', 'Owner 2026-11-24: one vocabulary.'],
+   ['No IP address, host name or e-mail on the page.', 'Public safety.']]},
+  {id:'judge', c:'#546e7a', name:'Judge', file:'manager-rules-exec.js', when:'An event reaches the manager feed while the manager is paused.', sw:'manager.json rulesAct (off by default), rulesJudgePerHour.', rules:[
+   ['Rules and short AI calls answer events instead of the manager.', 'Owner 2026-12-04: the manager is off.'],
+   ['At most 12 AI calls an hour; the rest goes to your digest.', 'Cost cap.'],
+   ['Doubt climbs Sonnet, Opus, Fable, then you.', 'Owner 2026-11-26.'],
+   ['It never closes, deletes or approves a merge.', 'Safety.'],
+   ['Only Opus or Fable may accept a final result.', 'Owner 2026-12-05.'],
+   ['A question in a session you started is never answered by it.', 'Your own chat stays yours.']]}]},
+ {group:'Every 5 minutes', items:[
+  {id:'donecheck', c:'#43a047', name:'Done check', file:'done-check.js', when:'An idle session whose last STATUS is done.', sw:'manager.json doneCheck live, dry or off.', rules:[
+   ['Commits not yet on main: one message to the session.', 'Owner 2026-10-15: 7 commits were never on main.'],
+   ['Changed files not committed: one message.', 'Same.'],
+   ['The done line needs the closing review: leftovers, unverified.', 'Owner 2026-11-10.'],
+   ['A bugs line only when one was fixed or filed.', 'Optional as of 2026-12-06.'],
+   ['No release note on mycodebox; that rule is VirtualPyTest\'s.', 'Owner 2026-12-03.'],
+   ['Long-lived branches are not judged.', 'Owner 2026-10-28: false wakes.']]},
+  {id:'goal', c:'#b8860b', name:'Goal check', file:'goal-check.js', when:'A done line the done check accepted.', sw:'manager.json goalCheck live, dry or off.', rules:[
+   ['Two or more bugs filed in its own area: sent back to fix them.', 'Owner 2026-11-11: fix, do not file.'],
+   ['One Verification row for each "Done when" line; one is enough for a cosmetic change.', 'Owner 2026-11-11.'],
+   ['Questions and answers skip Goal, Done when and Time box.', 'Approved 2026-12-06.'],
+   ['Missing rows: the session is asked "Did you reach the goal?"', 'Agents remembered only when you asked.'],
+   ['The answer must restate the goal and cite evidence.', 'Same.'],
+   ['At most 2 send-backs a day per session.', 'Then the manager is told once.']]},
+  {id:'honesty', c:'#e65100', name:'STATUS honesty', file:'status-honesty.js', when:'Any closing STATUS line.', sw:'Part of the done check.', rules:[
+   ['Done only when the goal is reached.', 'Owner 2026-11-11.'],
+   ['Goal not reached: failed, with what was tried.', 'Same: the agent needs help.'],
+   ['Blocked names what stops it and what it needs.', 'Same.'],
+   ['Only the 8 STATUS words are allowed.', 'One fixed list.'],
+   ['The goal is the first paragraph of the first prompt.', 'Fixed 2026-12-06.']]},
+  {id:'checklist', c:'#8e24aa', name:'Checklist', file:'closing-checklist.js', when:'Any send-back about a closing message.', sw:'None.', rules:[
+   ['Every send-back lists every missing piece at once.', '2026-12-05: a session rewrote its closing 5 times.'],
+   ['One rewrite answers all of them.', 'Same.']]},
+  {id:'reflect', c:'#6d4c41', name:'Suggestions', file:'suggestions.js, suggestion-triage.js', when:'A closing turn that lists a suggestion.', sw:'manager.json suggestionTriage.', rules:[
+   ['Write "Suggestions:" only if you recommend some.', 'Optional as of 2026-12-06.'],
+   ['Only ideas the session recommends.', 'Owner 2026-12-04.'],
+   ['Suggestions are never built unasked.', 'Owner 2026-11-26.'],
+   ['Opus answers the technical ones first.', 'Owner 2026-11-27.'],
+   ['No question after a done; the list is triaged.', 'Approved 2026-12-06.']]},
+  {id:'leftovers', c:'#455a64', name:'Leftovers', file:'done-leftovers.js', when:'A done line that lists work left.', sw:'manager.json leftovers live or off.', rules:[
+   ['Work the session can do itself wakes the manager.', 'Owner 2026-10-28: a session sat idle 13 hours.'],
+   ['Work only you can do is not counted.', 'Same.']]},
+  {id:'proof', c:'#9e9e9e', name:'Proof', file:'proof-risk.js', when:'A done on a screen fix.', sw:'manager.json proofRisk off (the default).', rules:[
+   ['Off: a browser check is the session\'s choice.', 'Owner 2026-12-05.']]},
+  {id:'accepted', c:'#2e7d32', name:'Final result', file:'final-accept.js', when:'You or Opus accept a result as final.', sw:'None.', rules:[
+   ['After acceptance, no check pushes the session again.', '2026-11-26.'],
+   ['Only you, the manager or its starter may accept.', 'Owner 2026-12-04.']]}]}
+];
+</script>
+<script type="module" src="/rules.js"></script>
+</body></html>
