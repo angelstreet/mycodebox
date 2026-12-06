@@ -2899,7 +2899,6 @@ function buildCell(s) {
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
-    <div class="mwhy hidden"></div>
     <div class="apill hidden"></div>
     <div class="reader"></div>
     <button class="rd-pin" hidden aria-label="Back to the prompt this reply answers"></button>
@@ -3139,13 +3138,6 @@ function syncAsk(cell, n) {
   // A token ask has no answer popup (owner 2026-12-04): its chip opens the card, where the owner reads the ask and answers in the dock.
   ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (st.silent) return openCard(n); if (popupApi) popupApi.showFor(n); };
 }
-// Why the card reads "AI review". The header already says who, so the line is the reason only; the whole text is in the tooltip.
-function syncManagerWhy(el, n) {
-  const why = ['manager', 'starter'].includes(listStateOf(n)) ? managerReasonOf(state.status[n]) : '';
-  el.classList.toggle('hidden', !why);
-  el.classList.toggle('starter', listStateOf(n) === 'starter');
-  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^for the AI reviewer, not for you: /, 'Not for you (AI review): '); }
-}
 function prefillDock(n, text) {
   focusSession(n);
   els.sendInput.value = text || '';
@@ -3213,7 +3205,6 @@ function syncCell(cell) {
   else stw.querySelector('.st').textContent = badgeText(n);
   paintAge(cell.querySelector('.age'), n);
   syncAsk(cell, n);
-  syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
   const pj = cell.querySelector('.proj'), ph = projHtml(n);
   if (pj.dataset.h !== ph) { pj.dataset.h = ph; pj.innerHTML = ph; }
