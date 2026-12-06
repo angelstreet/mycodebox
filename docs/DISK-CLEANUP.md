@@ -79,10 +79,17 @@ the generated `frontend/public/docs/api/specs/server-all.yaml`. Every other igno
 `--help` / `-h` prints usage; an unknown argument or a flag without its value exits 2. Neither starts a run (before 2026-11-28 `--help` ran a live cleanup).
 
 Never touched: the policy `never` list (live checkouts `~/ghosty-sessions`, `~/virtualpytest`, `~/vpt-private`, `~/vpt-backups`,
-`~/vpt-deliverables`), any path named in `parked-worktrees-review.md`, `parked-sessions.json` or `parked.json` (state dir), `.env` files,
+`~/vpt-deliverables`), any path named in `parked-worktrees-review.md` or `parked.json` (state dir), `.env` files,
 state files that are not a listed log. Each live removal is appended to `$GHOSTY_STATE_DIR/disk-cleanup.jsonl`; worktree removals also
 go to `worktree-prune.jsonl` with the tip sha (`git branch <name> <sha>` recreates a branch).
 A truncated log loses its head (the stall log is a diagnostic record, not a ledger).
+
+**A parked session's own worktree (2026-12-06).** `parked-sessions.json` named the worktree of every parked session, so the
+cleanup never touched one: 49 clean, merged worktrees (about 9.3 GB) waited there for ever. Such a worktree is now judged like
+any other one (clean, merged, idle, unused, no live session, lease or open request): when it qualifies it is removed, and the
+parked session is closed with it — the conversation file stays, so the conversation is not lost. The dashboard closes the session
+itself when it answers; when it is down, the cleanup drops the record. The review list (`parked-worktrees-review.md`) still
+protects every path it names.
 
 ### Install (host unit, normal path: backup and rollback line)
 

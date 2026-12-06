@@ -25,7 +25,7 @@ function fixture() {
   sh(repo, 'add', '.'); sh(repo, ...G, 'commit', '-qm', 'init'); sh(repo, 'push', '-q', 'origin', 'HEAD:main'); sh(repo, 'fetch', '-q');
   const wt = (name, branch) => { const p = path.join(root, name); sh(repo, 'worktree', 'add', '-q', '-b', branch, p, 'origin/main'); return p; };
   const policy = { repos: [repo], worktrees: { minAgeH: 24 }, caches: { idleDays: 3, names: ['node_modules'], maxDepth: 3 }, laneWorktrees: { minAgeH: 24 },
-    logs: [{ file: 'big.log', maxMB: 1, keepMB: 0.1 }], never: [repo], parkedFiles: ['parked.json'] };
+    logs: [{ file: 'big.log', maxMB: 1, keepMB: 0.1 }], never: [repo], parkedFiles: ['parked.json', 'parked-sessions.json', 'parked-worktrees-review.md'] };
   return { root, repo, state, wt, policy };
 }
 const opts = (f, extra = {}) => ({ policy: f.policy, state: f.state, refs: none, cwds: new Set(), noFetch: true, ...extra });
@@ -94,6 +94,52 @@ test('never touches a protected path or one named in the parked files', async ()
   const res = await runCleanup({ live: true, ...opts(f) });
   assert.ok(fs.existsSync(parked));
   assert.ok(res.plan.skipped.some((s) => s.path === parked));
+});
+
+test('a parked session whose worktree is clean and merged is closed with it', async () => {
+  const f = fixture();
+  const wt = f.wt('wt-parked-clean', 'feat/parked-clean'); age(wt);
+  const other = f.wt('wt-other', 'feat/other'); fs.writeFileSync(path.join(other, 'wip.txt'), 'wip'); age(other);
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: {
+    'parked-clean': { session: 'parked-clean', cwd: wt, sessionId: 'abc' },
+    'other-session': { session: 'other-session', cwd: other, sessionId: 'def' },
+  } }));
+  const res = await runCleanup({ live: true, ...opts(f, { fetchImpl: async () => { throw new Error('the dashboard is down'); } }) });
+  assert.ok(!fs.existsSync(wt), 'the clean merged worktree of a parked session goes');
+  assert.ok(fs.existsSync(other), 'the dirty one stays');
+  const parked = JSON.parse(fs.readFileSync(path.join(f.state, 'parked-sessions.json'), 'utf8')).parked;
+  assert.deepEqual(Object.keys(parked), ['other-session'], 'the closed session leaves the parked list, the other stays');
+  assert.ok(res.parkedClosed.some((c) => c.name === 'parked-clean' && c.closed && c.how === 'file'));
+});
+
+test('a parked session whose worktree is dirty, young or in the review list stays parked', async () => {
+  const f = fixture();
+  const dirty = f.wt('wt-parked-dirty', 'feat/parked-dirty'); fs.writeFileSync(path.join(dirty, 'wip.txt'), 'wip'); age(dirty);
+  const young = f.wt('wt-parked-young', 'feat/parked-young');
+  const reviewed = f.wt('wt-parked-reviewed', 'feat/parked-reviewed'); age(reviewed);
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: {
+    'p-dirty': { session: 'p-dirty', cwd: dirty, sessionId: 'x' },
+    'p-young': { session: 'p-young', cwd: young, sessionId: 'x' },
+    'p-reviewed': { session: 'p-reviewed', cwd: reviewed, sessionId: 'x' },
+  } }));
+  fs.writeFileSync(path.join(f.state, 'parked-worktrees-review.md'), `keep\n${reviewed}\n`);
+  const res = await runCleanup({ live: true, ...opts(f, { fetchImpl: async () => { throw new Error('the dashboard is down'); } }) });
+  for (const p of [dirty, young, reviewed]) assert.ok(fs.existsSync(p), `${p} stays`);
+  const parked = JSON.parse(fs.readFileSync(path.join(f.state, 'parked-sessions.json'), 'utf8')).parked;
+  assert.deepEqual(Object.keys(parked).sort(), ['p-dirty', 'p-reviewed', 'p-young'], 'no session is closed');
+  assert.equal(res.parkedClosed.length, 0);
+});
+
+test('the dashboard closes the parked session itself when it answers', async () => {
+  const f = fixture();
+  const wt = f.wt('wt-parked-api', 'feat/parked-api'); age(wt);
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: { 'p-api': { session: 'p-api', cwd: wt, sessionId: 'x' } } }));
+  const asked = [];
+  const res = await runCleanup({ live: true, ...opts(f, { fetchImpl: async (url, o) => { asked.push(`${o.method} ${url}`); return { status: 200, ok: true }; } }) });
+  assert.ok(!fs.existsSync(wt));
+  assert.deepEqual(asked, ['POST http://127.0.0.1:7777/api/sessions/p-api/forget-parked']);
+  assert.ok(res.parkedClosed.some((c) => c.name === 'p-api' && c.closed && c.how === 'dashboard'));
+  assert.ok(fs.existsSync(path.join(f.state, 'parked-sessions.json')), 'the dashboard owns that file');
 });
 
 test('lane merge worktrees: finished and idle are removed, open requests stay', async () => {

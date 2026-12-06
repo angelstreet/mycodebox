@@ -52,6 +52,8 @@ is cleaning. You work alone (no workers), change no code and push nothing.
    - git worktrees that are clean, have nothing unpushed (\`git log @{u}..\` empty, or branch merged to origin/main), no live tmux pane /
      process with its cwd inside (\`ls -l /proc/*/cwd 2>/dev/null | grep <path>\`), not named in ~/.local/state/ghosty/parked*.{md,json}:
      \`git worktree remove <path>\` (never --force), then \`git branch -d\`;
+   - a parked session whose worktree is clean and merged: the cleanup closes the session with the worktree (the conversation file
+     stays); by hand, drop the record from ~/.local/state/ghosty/parked-sessions.json too;
    - node_modules / .vite / .playwright / __pycache__ / build caches inside worktrees idle > 3 days; \`npm cache clean --force\`;
      \`~/.cache/ms-playwright\` versions other than the newest; pip/uv caches;
    - /tmp entries idle > 48 h that no process uses; trash entries > 14 days.
