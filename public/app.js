@@ -36,6 +36,7 @@ import { askedItems } from '/suggestion-offer.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
+import { codeBlockHtml, wireCodeCopy } from '/code-copy.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
@@ -76,6 +77,7 @@ const phoneView = matchMedia('(max-width: 720px), (hover: none) and (pointer: co
 hydrateIcons();
 startDropdowns();   // every list is a dropdown that opens downwards (public/dropdown.js)
 wireCopyPrompt();
+wireCodeCopy();
 wireReaderCopy({
   replyOf: (n) => state.replies.get(n)?.text || '',
   summaryOf: (n) => state.replies.get(n)?.summary || [],
@@ -3714,7 +3716,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   const seen = new Set();   // a picture is shown once per reply, however often its path is named
   const flushPara = () => { if (para.length) { out.push(para.prompt ? promptHtml() : `<p>${para.join('<br>')}</p>`); if (para.media) out.push(mediaRowHtml(para.media, seen, rel ? session : '')); para = []; } };
   const noteMedia = (l) => { const m = mediaPathsIn(l, { relative: rel }); if (m.length) (para.media ||= []).push(...m); };
-  const flushCode = () => { if (code) { out.push(`<pre>${escapeHtml(code.join('\n'))}</pre>`); code = null; } };
+  const flushCode = () => { if (code) { out.push(codeBlockHtml(code.join('\n'))); code = null; } };
   // The turn's closing block (Summary / Verification / STATUS, docs/READER-SUMMARY.md) is framed and set apart from the prose above
   // (owner 2026-12-05: the summary / verification / STATUS section needed a readable separator). One frame per turn, from the
   // `Summary:` line to the STATUS line; a turn cut before its STATUS line closes at the end of the reply.

@@ -1304,6 +1304,49 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 @media (max-width: 720px){
   .copy-prompt{ width:30px; height:30px; }   /* a touch larger on phones so the 14px glyph has breathing room */
 }
+
+/* Copy button on a code block (.mdcode): it sits in the block's top-right corner and
+   copies the block's exact text (public/code-copy.js). The button is a sibling of the
+   <pre>, so the copied text is the code alone — the <pre> keeps its own look. */
+.mdcode{ position:relative; }
+.mdcode > .code-copy{
+  position:absolute; inset-block-start:4px; inset-inline-end:4px; z-index:2;
+  display:inline-flex; align-items:center; justify-content:center;
+  min-inline-size:24px; min-block-size:24px; padding:0;
+  background:var(--bg-in); color:var(--ink-3);
+  border:1px solid var(--line); border-radius:6px; cursor:pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.mdcode > .code-copy:hover{ color:var(--accent); border-color:var(--accent); }
+.mdcode > .code-copy:active{ color:var(--accent); border-color:var(--accent); }
+.mdcode > .code-copy:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.mdcode > .code-copy[data-copied]{ color:var(--working); border-color:var(--working); }
+.mdcode > .code-copy[data-failed]{ color:var(--waiting); border-color:var(--waiting); }
+/* The bubble is the live region: it stays in the DOM and is hidden with opacity (never
+   display:none), so the message is announced and no stale "Copied" is left behind. */
+.mdcode > .code-copy-tip{
+  position:absolute; inset-block-start:6px; inset-inline-end:34px; z-index:2;
+  max-inline-size:60%; padding:1px 6px; border-radius:6px;
+  background:var(--bg-2); border:1px solid var(--line-2); color:var(--ink-2);
+  font-size:11px; line-height:1.4; white-space:nowrap; pointer-events:none;
+  opacity:0; transition: opacity 0.15s ease;
+}
+.mdcode > .code-copy-tip:not(:empty){ opacity:1; }
+.mdbody .mdcode > .code-copy{ background:var(--bg-3); border-color:var(--line-2); }
+/* On a pointer device the button is faint until the block is hovered or the button has
+   the focus (never hover-only: it stays in the tab order and is reachable by a screen
+   reader). On touch (no hover) it stays visible, so a tap can reach it. */
+@media (hover:hover) and (pointer:fine){
+  .mdcode > .code-copy{ opacity:.45; }
+  .mdcode:hover > .code-copy,
+  .mdcode:focus-within > .code-copy,
+  .mdcode > .code-copy:focus-visible,
+  .mdcode > .code-copy[data-copied],
+  .mdcode > .code-copy[data-failed]{ opacity:1; }
+}
+@media (max-width: 720px){
+  .mdcode > .code-copy{ min-inline-size:30px; min-block-size:30px; }   /* a touch larger on phones so the 14px glyph has breathing room */
+}
 .audio-chip > .ac-speeds > .ac-speed.on{ background:var(--accent); color:#1a0606; border-color:var(--accent); }
 .audio-chip > .ac-audio{ position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; left:-9999px; }   /* keep in layout but invisible — display:none would prevent iOS Safari from playing (chat-raised 2026-10-08: 'play audio transcript dont work on phone') */
 
