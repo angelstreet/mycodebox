@@ -11,6 +11,7 @@
 // reader is on: the owner reads a card or a task document on their phone, where 127.0.0.1 is the phone itself
 // (dash-links.js).
 import { dashboardUrl, readerOrigin } from './dash-links.js';
+import { codeBlockHtml } from './code-copy.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -34,7 +35,7 @@ export function renderMd(src, origin = readerOrigin()) {
     if (/^\s*```/.test(l)) {
       flush(); const code = []; i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
-      i++; out.push(`<pre>${esc(code.join('\n'))}</pre>`); continue;
+      i++; out.push(codeBlockHtml(code.join('\n'))); continue;
     }
     if (!l.trim()) { flush(); i++; continue; }
     const h = /^(#{1,6})\s+(.*)$/.exec(l);
