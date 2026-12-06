@@ -4,9 +4,9 @@
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#454e60;--line:#d5dae3}
 @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf1;--mute:#c3cad8;--line:#323a4a}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:20px;max-width:1300px;margin:auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:14px 20px;max-width:1300px;margin:auto}
 h1{font-size:24px;margin:0 0 16px}
-h2{font-size:19px;margin:32px 0 10px}
+h2{font-size:18px;margin:18px 0 8px}
 .sub{color:var(--mute);margin:0 0 12px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
@@ -19,11 +19,11 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 
 
 
-<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/p/harness-poster/" selected>mycodebox</option><option value="/p/vpt-harness/">VirtualPyTest</option></select></label><a href="/p/harness-poster/" aria-current=page>Overview</a><a href="/rules.html">Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
-<h1>Harness</h1>
 
-<h2>One task</h2>
-<p class="sub">A task moves left to right, then top to bottom.</p>
+
+
+<nav class="pnav" id="pnav"><label>Harness <select id="pnav-sel"><option value="/p/harness-poster/" selected>mycodebox</option><option value="/p/vpt-harness/">VirtualPyTest</option></select></label><a href="/p/harness-poster/" aria-current=page>Overview</a><a href="/rules.html">Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
+<h2>Task</h2>
 <div class="grid">
  <div class="card" style="--c:#7c4dff"><h3>Design</h3><ul>
   <li>The owner asks on the dashboard or by voice.</li>
@@ -59,11 +59,7 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 </div>
 
 <h2>Approval</h2>
-<p class="sub">Each <code>integrate request</code> goes through these checks in order.</p>
-<p class="sub">The manager is paused. A chain of AI reviewers reads the diff.</p>
-<p class="sub">Integrate-approval chain: Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek.</p>
-<p class="sub">The first one that says "pass" approves that commit.</p>
-<p class="sub">A <code>needs-manager</code> stop is read by a different chain: Sonnet, then Opus, then Fable.</p>
+<p class="sub">Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek</p>
 <div class="grid">
  <div class="card" style="--c:#c62828"><h3>Secrets</h3><ul>
   <li>When: database migrations.</li>
@@ -99,7 +95,6 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 </div>
 
 <h2>Triggers</h2>
-<p class="sub">Each card: what happens, what runs, and why.</p>
 <div class="grid">
  <div class="card" style="--c:#00897b"><h3>A command</h3><ul>
   <li>Runs: <code>session-guard-hook.js</code>.</li>
@@ -143,7 +138,6 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 </div>
 
 <h2>Routines</h2>
-<p class="sub">Timers on codebox. Times are Paris time.</p>
 <div class="grid">
  <div class="card" style="--c:#43a047"><h3>Running</h3><ul>
   <li><code>health-watch</code>, every 5 min: disk, memory, load.</li>
