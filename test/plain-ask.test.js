@@ -133,6 +133,14 @@ test('a session that must not be messaged (accepted final) is never sent back to
   assert.equal(t.stateOf('zz-closed'), null);
 });
 
+test('the owner turns plain words off (manager.json plainWords off, owner 2026-12-06): nothing is sent back, the stop is shown as written', async () => {
+  const { t, sent } = triage({ plainWordsMode: () => 'off' });
+  t.check('w-off', { question: 'accept bug-0000000b?', context: 'STATUS: needs-owner: accept bug-0000000b?', direct: true });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(sent, []);
+  assert.notEqual(t.stateOf('w-off'), 'rewrite');
+});
+
 // The independent tester's proof that line 2 was not met (2026-11-30): each of these passed.
 test('the harness words, machine names, codes and setting names in a labelled block are refused', () => {
   for (const [line, word] of [
