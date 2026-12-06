@@ -70,32 +70,39 @@ test('static: wired in the More menu, precached, icon from icons.js, no emoji', 
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   // the More-menu button opens the page pane, which hosts the History sheet
   assert.match(app, /historyBtn'\)\.onclick = \(\) => openPageById\('history'\)/);
-  assert.match(app, /\{ id: 'history', label: 'History', open: \(\) => openSessionHistory\(\) \}/);
+  assert.match(app, /\{ id: 'history', label: 'Sessions', open: \(\) => openSessionHistory\(\) \}/);
   assert.doesNotMatch(readFileSync(new URL('../public/history-view.js', import.meta.url), 'utf8'), /\p{Extended_Pictographic}/u);
 });
 
-test('cloud sessions: one badged group in History, filtered by where / provider / dates; no own More-menu entry', async () => {
-  const { cloudMatch, cloudGroupHtml } = await import('../public/history-view.js');
+test('cloud sessions: badged rows among all sessions, a badge filter at the top; no own More-menu entry', async () => {
+  const { cloudMatch } = await import('../public/history-view.js');
   const items = [{ id: 'a', url: 'https://claude.ai/code/session_A1', label: 'fix-a', kind: 'claude', repo: 'demo', at: '2026-12-01T10:00:00Z', task: 't' }, { id: 'b', label: 'cx', kind: 'codex', env: 'e', at: '2026-12-05T10:00:00Z' }];
   assert.equal(cloudMatch(items, {}).length, 2);
   assert.deepEqual(cloudMatch(items, { provider: 'codex' }).map((c) => c.id), ['b']);
   assert.deepEqual(cloudMatch(items, { from: '2026-12-03' }).map((c) => c.id), ['b']);
-  for (const f of [{ where: 'codebox' }, { model: 'm' }, { started_by: 'v2' }, { status: 'running' }]) assert.equal(cloudMatch(items, f).length, 0);
-  const g = cloudGroupHtml(items, { open: true, now: Date.parse('2026-12-06T10:00:00Z'), cardOf: () => 'cloud:fix-a' });
-  assert.match(g, /<details class="hs-cloud" open>/); assert.match(g, /Cloud sessions <span class="hs-k">2<\/span>/);
-  assert.equal((g.match(/hs-badge cloud/g) || []).length, 2); assert.match(g, /data-cv-open="cloud:fix-a"/);
-  assert.doesNotMatch(cloudGroupHtml(items), / open>/); assert.equal(cloudGroupHtml([]), '');
-  assert.match(filtersHtml({ where: 'cloud' }), /<option value="cloud" selected>/);
+  for (const f of [{ model: 'm' }, { started_by: 'v2' }, { status: 'running' }]) assert.equal(cloudMatch(items, f).length, 0);
+  const local = row({ start: Date.parse('2026-12-03T10:00:00Z') });
+  const all = listHtml([local], 1, { cloud: items, cardOf: () => 'cloud:fix-a' });
+  assert.ok(all.indexOf('data-hs-cloud="b"') < all.indexOf('data-hs-item="0"') && all.indexOf('data-hs-item="0"') < all.indexOf('data-hs-cloud="a"'));
+  assert.equal((all.match(/hs-badge cloud/g) || []).length, 2); assert.match(all, /data-cv-open="cloud:fix-a"/);
+  assert.doesNotMatch(listHtml([local], 5, { cloud: items }), /data-hs-cloud="a"/);   // older than the loaded page
+  assert.match(filtersHtml({}, {}, 2), /data-hs-cloud-chip aria-pressed="false">.*cloud <b>2<\/b>/s);
+  assert.match(filtersHtml({ where: 'cloud' }), /data-hs-cloud-chip aria-pressed="true"/);
   assert.equal(new URLSearchParams(buildQuery({ where: 'cloud' })).has('where'), false);   // client-side only
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /id="cloudBtn"/); assert.doesNotMatch(app, /openCloudView/);
   assert.match(app, /get\('cloud'\)\) openSessionHistory\(\{ where: 'cloud' \}\)/);
 });
 
-test('session log: a collapsed Selected session section on top of History, loaded on first open; no own More-menu entry', () => {
+test('session log: collapsed on top of Sessions, loaded and cached at once; one line per event, expandable', async () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /id="timelineBtn"/); assert.doesNotMatch(app, /openSessionLog|timelineBtn/);
   assert.match(app, /<details class="hs-log"><summary>/); assert.doesNotMatch(app, /<details class="hs-log" open/);
-  assert.match(app, /if \(!logEl\.open \|\| logEl\.dataset\.loaded\) return;/);
+  assert.doesNotMatch(app, /logEl\.addEventListener\('toggle'/);   // not loaded on first open any more
+  assert.match(app, /sessionLogCache\.get\(sel\)/);
+  const { logRowsHtml } = await import('../public/history-view.js');
+  const r = logRowsHtml([{ at: 1e12, kind: 'status', text: '<x>' }, { at: 1e12, kind: 'push', manager: true, text: 'p' }]);
+  assert.equal((r.match(/<details class="tl-row [a-z]+"><summary>/g) || []).length, 2);
+  assert.match(r, /manager · push/); assert.doesNotMatch(r, /<x>|<details[^>]* open/);
   assert.match(app, /sessionLogHtml\(sel\)/);
 });

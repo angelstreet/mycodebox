@@ -2975,6 +2975,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .sheet.history{ max-width:min(1200px,100%); height:min(86dvh, 780px); }
 .hs-filters{ display:flex; flex-wrap:wrap; gap:6px; align-items:flex-end; margin:2px 0 8px; }
 .hs-f{ display:flex; flex-direction:column; gap:2px; font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-2); flex:1 1 110px; min-width:0; }
+.hs-chip{ display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; font:inherit; font-size:12px; color:var(--ink-2); background:var(--bg-3); border:1px solid var(--line-2); border-radius:999px; cursor:pointer; }
+.hs-chip.on{ color:var(--accent); border-color:var(--accent); }
 .hs-f select, .hs-f input{ height:34px; min-width:0; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:0 8px; font:inherit; font-size:12px; text-transform:none; letter-spacing:0; color-scheme:dark; }
 .hs-list{ display:flex; flex-direction:column; gap:8px; }
 .hs-head{ display:none; }
@@ -3002,7 +3004,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .hs-exp .hs-dup{ display:none; }   /* the row already shows these on one line (every width) */
 .hs-k{ color:var(--ink-3); font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; }
 .hs-kv code{ font-size:11.5px; background:var(--bg); padding:0 4px; border-radius:4px; overflow-wrap:anywhere; }
-.hs-cloud, .hs-log{ margin-bottom:10px; } .hs-log > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-log > summary b{ color:var(--ink); } .hs-logbody{ padding:4px 0 8px; border-bottom:1px solid var(--line); } .hs-cloud > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-cloud[open] > summary{ margin-bottom:6px; }
+.hs-log{ margin-bottom:10px; } .hs-log > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; padding:6px 2px; font-size:12px; color:var(--ink-2); } .hs-log > summary b{ color:var(--ink); } .hs-logbody{ padding:4px 0 8px; border-bottom:1px solid var(--line); }
 .hs-cost{ color:var(--accent); font-weight:600; } .hs-cost.unk{ color:var(--ink-2); font-style:italic; font-weight:400; } .hs-cost.sub{ color:var(--a-minimax); }
 .hs-more{ display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 0 4px; color:var(--ink-2); font-size:11.5px; }
 .hs-detail{ display:flex; flex-direction:column; gap:4px; font-size:12.5px; }
@@ -3481,13 +3483,16 @@ body.fv-page{ margin:0; background:var(--bg); }
 .tl-facts div{ background:var(--bg-2, #1d1d1d); border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; min-width:0; }
 .tl-facts i{ display:block; font-style:normal; font-size:11px; color:var(--ink-3); }
 .tl-facts b{ font-weight:600; font-size:13px; overflow-wrap:anywhere; }
-.tl-row{ display:grid; grid-template-columns:96px 108px 1fr; gap:10px; padding:7px 4px; border-top:1px solid var(--line-2); font-size:13px; align-items:start; }
+.tl-row{ border-top:1px solid var(--line-2); font-size:11px; }
+.tl-row summary{ display:grid; grid-template-columns:86px 150px minmax(0,1fr); gap:8px; padding:3px 4px; list-style:none; cursor:pointer; }
+.tl-row summary::-webkit-details-marker{ display:none; }
+.tl-row summary > *{ min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tl-row[open] summary span{ white-space:pre-wrap; overflow-wrap:anywhere; }
 .tl-row time{ color:var(--ink-3); font-variant-numeric:tabular-nums; }
-.tl-row b{ font-weight:600; color:var(--ink-2); overflow-wrap:anywhere; }
+.tl-row b{ font-weight:600; color:var(--ink-2); }
 .tl-row.prompt b{ color:var(--accent); }
 .tl-row.status b{ color:var(--working); }
-.tl-row span{ overflow-wrap:anywhere; }
-@media (max-width:720px){ .tl-row{ grid-template-columns:78px 1fr; } .tl-row span{ grid-column:1 / -1; } }
+@media (max-width:720px){ .tl-row summary{ grid-template-columns:78px 84px minmax(0,1fr); gap:6px; } }
 .mdbar .sbtn.on{ border-color:var(--accent); }
 .sheet .mdbar{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
 
