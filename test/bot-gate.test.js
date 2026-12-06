@@ -79,9 +79,24 @@ test('a visible session is recorded as the bot\'s, at most two at a time', async
   const req = { bot: 'vpt', op: 'session', name: 'fix-it', brief: 'Fix the thing.', doneWhen: 'the test passes' };
   assert.equal((await G.handle(req, { cfg, run })).rc, 0);
   const [cmd, args, opts] = ran.at(-1);
-  assert.deepEqual([cmd, args[1], opts.env.CBSESSION_BY], ['cbsession', 'bot-vpt-fix-it', 'bot-vpt']);
+  assert.deepEqual([cmd, args[1], opts.env.CBSESSION_BY], ['cbsession', 'bot-vpt-fix-it', 'bot:vpt']);
+  assert.equal(args[args.indexOf('-m') + 1], 'sonnet');
+  await G.handle({ ...req, model: 'haiku' }, { cfg, run });
+  assert.equal(ran.at(-1)[1][ran.at(-1)[1].indexOf('-m') + 1], 'haiku');
+  await assert.rejects(G.handle({ ...req, model: 'fable' }, { cfg, run }), /haiku or sonnet/);
   sessions = 'bot-vpt-a\nbot-vpt-b\n';
   assert.match((await G.handle(req, { cfg, run })).err, /already have 2/);
+});
+
+test('close: only the session this bot started', async () => {
+  const ran = [];
+  const run = async (c, a) => { ran.push([c, a]); return { rc: 0, out: '{"ok":true}', err: '' }; };
+  const starter = (n) => (n === 'bot-vpt-fix-it' ? 'bot:vpt' : 'owner');
+  const r = await G.handle({ bot: 'vpt', op: 'close', name: 'fix-it' }, { cfg, run, starter });
+  assert.deepEqual([r.rc, r.out], [0, 'closed bot-vpt-fix-it']);
+  assert.match(ran[0][1].at(-1), /\/api\/sessions\/bot-vpt-fix-it\?confirm=bot-vpt-fix-it&by=bot:vpt$/);
+  assert.match((await G.handle({ bot: 'vpt', op: 'close', name: 'manager' }, { cfg, run, starter })).err, /did not start/);
+  assert.equal(ran.length, 1);
 });
 
 test('sandbox: /home is replaced, no private key, no dashboard state; ssh only to the listed hosts', () => {
@@ -117,5 +132,5 @@ print(json.dumps({'text': text, 'failed': failed, **seen, 'tools': [t['name'] fo
   assert.deepEqual(out.req, { bot: 'vpt', op: 'run', command: 'git push -f', timeout: 5 });
   assert.deepEqual([out.failed, out.argv.at(-1)], [true, 'u@h']);
   assert.match(out.text, /^REFUSED \(force-push\): nothing was run\./);
-  assert.deepEqual(out.tools, ['run_command', 'lease', 'ship_branch', 'start_session']);
+  assert.deepEqual(out.tools, ['run_command', 'lease', 'ship_branch', 'start_session', 'close_session']);
 });

@@ -239,10 +239,11 @@ export function changedBy(tools = []) {
   for (const c of tools) {
     if (c.error || (c.status && c.status !== 'ok')) continue;   // refused or failed: nothing changed
     const args = String(c.args || '');
-    const m = /(?:^|_)(ship_branch|start_session|lease|run_command)$/.exec(c.tool || '');
+    const m = /(?:^|_)(ship_branch|start_session|close_session|lease|run_command)$/.exec(c.tool || '');
     if (!m) continue;
     if (m[1] === 'ship_branch') did.push('shipped a branch');
     else if (m[1] === 'start_session') did.push('started a session');
+    else if (m[1] === 'close_session') did.push('closed a session');
     else if (m[1] === 'lease' && /"action":\s*"claim"/.test(args)) did.push('took a lease');
     else if (m[1] === 'run_command' && /\bgit\b[^"]*\bcommit\b/.test(args)) did.push('committed code');
   }

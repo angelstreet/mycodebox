@@ -219,8 +219,9 @@ key lives on the Hermes host. A turn runs inside Hermes's long-lived gateway, so
 never reaches a hook: the file name comes from the profile.
 
 **Same tools (step 3): the choice.** No terminal toolset on the Hermes VM: that host holds ssh keys to production and
-has none of our guards. Instead one connector of kind `codebox` (`scripts/hermes/mcb_codebox_mcp.py`) with four tools:
-`run_command`, `lease`, `ship_branch`, `start_session`. Each call is one ssh to codebox with a key that can only run
+has none of our guards. Instead one connector of kind `codebox` (`scripts/hermes/mcb_codebox_mcp.py`) with five tools:
+`run_command`, `lease`, `ship_branch`, `start_session` (haiku or sonnet), `close_session` (only a session that bot
+started; the gate checks the recorded starter, the dashboard records the close as `bot:<id>`). Each call is one ssh to codebox with a key that can only run
 `scripts/bot-gate.js` (`restrict,from=...,command=...` in `authorized_keys`). The gate:
 - refuses by text (`bot-guard.js`): the owner's floor (force-push, deleting data, credentials, money, customers,
   physical), pushing, merging, deploying, restarting, a device without the bot's own lease, then the session guard;

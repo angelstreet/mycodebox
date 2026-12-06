@@ -32,11 +32,13 @@ TOOLS = [
     tool('ship_branch', 'Push your committed bot/<your id>-<topic> branch and file the integration request; the lane reviews, merges and deploys it.',
          {'branch': STR, 'note': {**STR, 'description': 'what changed and how you checked it'}}, ['branch', 'note']),
     tool('start_session', 'Start a visible coding session on codebox for work too big for one chat turn. It shows on the dashboard.',
-         {'name': {**STR, 'description': 'short lower-case words with dashes'}, 'brief': STR, 'done_when': STR}, ['name', 'brief', 'done_when']),
+         {'name': {**STR, 'description': 'short lower-case words with dashes'}, 'brief': STR, 'done_when': STR,
+          'model': {**STR, 'enum': ['haiku', 'sonnet'], 'description': 'default sonnet'}}, ['name', 'brief', 'done_when']),
+    tool('close_session', 'Close a session you started yourself, once its work is done. Whoever starts a session closes it.', {'name': STR}, ['name']),
 ]
-OPS = {'run_command': 'run', 'lease': 'lease', 'ship_branch': 'ship', 'start_session': 'session'}
+OPS = {'run_command': 'run', 'lease': 'lease', 'ship_branch': 'ship', 'start_session': 'session', 'close_session': 'close'}
 FIELDS = {'command': 'command', 'timeout_s': 'timeout', 'action': 'action', 'env': 'env', 'resources': 'resources', 'group': 'group',
-          'purpose': 'purpose', 'branch': 'branch', 'note': 'note', 'name': 'name', 'brief': 'brief', 'done_when': 'doneWhen'}
+          'purpose': 'purpose', 'branch': 'branch', 'note': 'note', 'name': 'name', 'brief': 'brief', 'done_when': 'doneWhen', 'model': 'model'}
 
 
 def request(bot, name, args):
