@@ -11,6 +11,7 @@
 //   e) UI reviewer exports (<state>/integration/ui-review/reviewer/<id>) a killed review left behind, idle > 24 h
 //   f) our own /tmp entries unchanged > tmp.minAgeH that no process or recent / parked conversation uses and that hold no unsaved git work
 //   g) trash entries older than trash.maxAgeDays; h) agent task log folders idle > maxAgeDays (taskLogs)
+//   i) ESP-IDF installer archives whose extracted copy is already in the tools directory
 // Never touched: the policy's `never` paths (live checkouts, vpt-private, vpt-backups ...), the paths named in the parked-worktree
 // review file, a worktree holding non-cache ignored files (.env, keystores) or unpushed commits, state files other than the listed logs.
 // A parked session's own worktree is not a veto: when it qualifies like any other (clean, merged, idle, unused) it goes, and the
@@ -252,6 +253,38 @@ export async function closeParkedSession(name, { state = stateDir(), url = proce
   }
 }
 
+// The ESP-IDF installer downloads its toolchain archives into ~/.espressif/dist and leaves them there: the archive is the
+// by-product of the extraction, the toolchain itself lives under ~/.espressif/tools/<family>/<version>. The archive name
+// carries the tool name and the build date, the tools directory the family and the version: both have to match.
+const ESP_ARCHIVE_EXT = ['.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tgz', '.txz', '.tar', '.zip'];
+const ESP_NOISE = new Set(['esp', 'elf', 'gnu', 'linux', 'amd64', 'x86_64', 'x86', 'arm', 'none', 'toolchain', 'tools', 'dist', 'bin']);
+const espTokens = (s) => [...new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t && !ESP_NOISE.has(t) && !/^\d+$/.test(t)))];
+const espDates = (s) => [...s.matchAll(/\d{8}/g)].map((m) => m[0]);
+
+// The extracted copy of an archive (null when there is none): a version directory of the tool's family that carries the
+// build date of the archive and holds something.
+export function espArchiveCopy(base, toolsDir) {
+  const dates = [...new Set(espDates(base))];
+  if (dates.length !== 1) return { extracted: false, why: 'no build date in the archive name' };
+  const want = espTokens(base);
+  if (!want.length) return { extracted: false, why: 'no tool name in the archive name' };
+  let families = [];
+  try { families = fs.readdirSync(toolsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return { extracted: false, why: 'no tools directory' }; }
+  for (const family of families) {
+    if (!espTokens(family).some((t) => want.includes(t))) continue;
+    let versions = [];
+    try { versions = fs.readdirSync(path.join(toolsDir, family), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { continue; }
+    for (const v of versions) {
+      if (!espDates(v).includes(dates[0])) continue;
+      const dir = path.join(toolsDir, family, v);
+      let n = 0; try { n = fs.readdirSync(dir).length; } catch { n = 0; }
+      if (!n) continue;
+      return { extracted: true, dir };
+    }
+  }
+  return { extracted: false, why: 'no extracted copy in the tools directory' };
+}
+
 function findCaches(root, names, maxDepth, links) {
   const hits = [];
   (function walk(dir, d) {
@@ -348,6 +381,26 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
     if (age < (policy.reviewExports?.minAgeH ?? 24)) { skipped.push({ step: 'review', path: d, why: `changed ${age.toFixed(1)} h ago` }); continue; }
     items.push({ step: 'review', path: d, bytes: du(d), why: `left-over reviewer export, idle ${age.toFixed(0)} h` });
   }
+  // i) ESP-IDF installer archives: the by-product of the extraction (the toolchain itself is under the tools directory)
+  if (policy.espArchives) {
+    const cfg = policy.espArchives;
+    const dist = expand(cfg.dist), tools = expand(cfg.tools);
+    let names = []; try { names = fs.readdirSync(dist); } catch { names = []; }
+    for (const name of names) {
+      const file = path.join(dist, name);
+      let st; try { st = fs.statSync(file); } catch { continue; }
+      if (!st.isFile()) continue;
+      const ext = ESP_ARCHIVE_EXT.find((e) => name.toLowerCase().endsWith(e));
+      if (!ext) continue;
+      const copy = espArchiveCopy(name.slice(0, -ext.length), tools);
+      if (!copy.extracted) { skipped.push({ step: 'espdist', path: file, why: copy.why }); continue; }
+      const ageH = (now - st.mtimeMs) / 36e5;
+      if (ageH < (cfg.minAgeH ?? 24)) { skipped.push({ step: 'espdist', path: file, why: `downloaded ${ageH.toFixed(1)} h ago (< ${cfg.minAgeH ?? 24} h)` }); continue; }
+      const why = prot(file);
+      if (why) { skipped.push({ step: 'espdist', path: file, why }); continue; }
+      items.push({ step: 'espdist', path: file, bytes: st.size, why: `extracted copy: ${copy.dir}` });
+    }
+  }
   // f-h) temporary files, trash, task logs (only what the policy names)
   const add = (r) => { items.push(...r.items); skipped.push(...r.skipped); };
   if (policy.tmp) add(planTmp({ ...policy.tmp, dir: expand(policy.tmp.dir), state, home, now }));
@@ -409,6 +462,7 @@ export async function runCleanup({ live = false, ...opts } = {}) {
           fs.rmSync(i.path, { recursive: true, force: true });
         } else if (i.step === 'trash') { fs.rmSync(i.path, { recursive: true, force: true }); fs.rmSync(i.info, { force: true }); }
         else if (i.step === 'tasklogs') { for (const x of i.paths) fs.rmSync(x, { recursive: true, force: true }); }
+        else if (i.step === 'espdist') fs.rmSync(i.path, { force: true });
         else if (i.step === 'log') i.bytes = truncateLog(i.path, i.keepBytes);
         else if (i.step === 'sqlite') {
           const r = await sqliteCheckpoint(i.path);
@@ -443,7 +497,7 @@ export function report(P, res) {
   const short = (p) => p.replace(os.homedir(), '~');
   const L = [`# disk cleanup ${res.live ? 'LIVE' : 'DRY RUN (nothing is deleted)'}`];
   let total = 0;
-  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'sqlite', 'sqlite-retention']) {
+  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'espdist', 'sqlite', 'sqlite-retention']) {
     const it = P.items.filter((i) => i.step === step).sort((a, b) => b.bytes - a.bytes);
     const sum = it.reduce((n, i) => n + (i.dryRun ? 0 : i.bytes), 0); total += sum;
     L.push(`${step}: ${it.length} item(s), ${GB(sum)}${step === 'sqlite-retention' ? ' (dry run: nothing deleted)' : ''}`);

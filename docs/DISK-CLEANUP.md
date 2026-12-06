@@ -69,8 +69,9 @@ no start while the MiniMax 5 h window is at `maxQuotaPct` (90 %) or more (`/api/
 | f temporary files (2026-11-30) | our own top-level `/tmp` entries | nothing inside changed for 48 h (content or metadata), no process uses it (cwd, open or mapped file, argument, environment, socket, mount), no conversation log of the last 72 h or of a parked session names it, any git repository inside is clean with nothing unpushed and no stash (one whose config can run commands is kept unread); `claude-*`, `tmux-*`, `systemd-*`, `codex-*`, `cc-*`, `snap-*`, `ssh-*`, dot entries and other users' files are never touched. Use and age are checked again right before the delete |
 | g trash (2026-11-30) | `~/.local/share/Trash` entries | deleted more than 14 days ago and not in use |
 | h task logs (2026-11-30) | `~/.minimax/background-tasks/bg_*` (one folder per MiniMax background command, about 100,000 a month) | no file changed for 30 days and no process holds it |
+| i ESP-IDF installer archives (2026-12-06) | the toolchain archives in `~/.espressif/dist` (the by-product of the extraction, about 1 GB) | the extracted copy is under `~/.espressif/tools` (same tool name and build date) and the archive is older than 24 h |
 
-Steps f to h are in the daily run only (not the hourly sweep) and follow the same live switch.
+Steps f to i are in the daily run only (not the hourly sweep) and follow the same live switch.
 
 Ignored files that count as cache, so they do not keep a merged worktree (2026-11-28): anything under `node_modules`, `.cache`, `.vite`, `.playwright`,
 `coverage`, `dist`, `build`, `__pycache__`, `.turbo`, `.next` and the Python tool caches, any `*.tsbuildinfo` (tsc incremental cache) and

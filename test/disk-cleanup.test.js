@@ -142,6 +142,26 @@ test('the dashboard closes the parked session itself when it answers', async () 
   assert.ok(fs.existsSync(path.join(f.state, 'parked-sessions.json')), 'the dashboard owns that file');
 });
 
+test('an ESP-IDF archive goes only when its extracted copy is there and it is not fresh', async () => {
+  const f = fixture();
+  const esp = path.join(f.root, 'espressif'), dist = path.join(esp, 'dist'), tools = path.join(esp, 'tools');
+  fs.mkdirSync(dist, { recursive: true });
+  const tool = (family, version) => { const d = path.join(tools, family, version, family); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'bin'), 'x'); };
+  tool('riscv32-esp-elf', 'esp-15.2.0_20251204'); tool('riscv32-esp-elf', 'esp-14.2.0_20251107');
+  const gone = path.join(dist, 'riscv32-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.gz');
+  const young = path.join(dist, 'riscv32-esp-elf-14.2.0_20251107-x86_64-linux-gnu.tar.gz');
+  const noCopy = path.join(dist, 'esp32ulp-elf-2.38_20240113-linux-amd64.tar.gz');
+  for (const f2 of [gone, young, noCopy]) fs.writeFileSync(f2, 'x'.repeat(2000));
+  fs.utimesSync(gone, OLD, OLD); fs.utimesSync(noCopy, OLD, OLD);
+  f.policy.espArchives = { dist, tools, minAgeH: 24 };
+  const res = await runCleanup({ live: true, ...opts(f) });
+  assert.ok(!fs.existsSync(gone), 'the extracted archive goes');
+  assert.ok(fs.existsSync(young), 'a fresh download stays');
+  assert.ok(fs.existsSync(noCopy), 'an archive without its extracted copy stays');
+  assert.ok(res.plan.items.some((i) => i.step === 'espdist' && i.path === gone));
+  assert.ok(res.plan.skipped.some((s) => s.step === 'espdist' && s.path === noCopy));
+});
+
 test('lane merge worktrees: finished and idle are removed, open requests stay', async () => {
   const f = fixture();
   const dir = path.join(f.state, 'integration', 'wt');
