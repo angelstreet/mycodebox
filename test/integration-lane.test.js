@@ -58,6 +58,7 @@ test('clean merge: merged, pushed to the bare remote, every transition notified'
   const kinds = events.map((e) => e.kind);
   assert.equal(kinds[0], 'queued'); assert.ok(kinds.includes('running')); assert.equal(kinds.at(-1), 'final');
   assert.equal(events.at(-1).final, true); assert.equal(events.at(-1).state, 'merged');
+  assert.deepEqual(lane.holders(), [{ id: r.id, deployId: r.deployId, session: 's1', forSession: r.forSession, mac: r.mac }]);
 });
 
 test('a final request leaves no merge worktree behind, even one a crash left in wt/<id>', async () => {
