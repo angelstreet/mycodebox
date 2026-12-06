@@ -1,10 +1,11 @@
-// One closing checklist for every check (triage 2026-12-05, session too-ping-pong-duplicated suggestion 1): the goal check, the closing
-// check and the status check read a closing message and each used to name only its own missing piece. A session then fixed one piece,
-// was sent back for the next, and repeated its closing five times in a row (too-ping-pong-duplicated, 2026-12-05). Every send-back now
-// carries this same list and says that ONE rewrite answers all of them, so the first message a session reads is the whole checklist.
+// One closing checklist for the closing check (triage 2026-12-05, session too-ping-pong-duplicated suggestion 1; narrowed 2026-12-06,
+// owner-approved suggestion 1 of session harness): the closing review, the Summary and the leftovers push read a closing message that
+// may be missing several items, so they append this same list and say that ONE rewrite answers all of them.
+// The status, bugs and goal checks name only their own missing field instead: on 2026-12-06 a turn went through three of them in a row
+// (bug record, then goal restatement), each pasting the whole list again, and the repeated block was the noise, not the help.
 // The reflection answer is one of the items (owner 2026-12-05): the session writes its own suggestions in its first closing turn, so a
-// rewrite after any push carries it and the harness never opens a separate reflection round.
-// Dependency-free on purpose: done-check.js, goal-check.js and status-honesty.js all import it, and it imports none of them.
+// rewrite after a closing check push carries it and the harness never opens a separate reflection round.
+// Dependency-free on purpose: done-check.js imports it, and it imports none of them.
 export const CLOSING_ITEMS = [
   { key: 'status', text: 'one final `STATUS:` line with one of the eight STATUS words, the true one (done only when every Done-when line passes)' },
   { key: 'summary', text: 'a `Summary:` block just before `Verification:`: 1 to 10 short plain lines, bullet points fine, each under 160 characters (what happened, what it means, what the owner must do)' },
@@ -22,7 +23,7 @@ export function closingChecklist({ skip = [] } = {}) {
   const items = CLOSING_ITEMS.filter((i) => !out.has(i.key));
   if (!items.length) return '';
   return [
-    'Closing checklist (the goal, closing and status checks all read this same list; missing one item is not a separate round trip, so fix every item still missing in ONE rewrite of your closing block):',
+    'Closing checklist (the closing check appends this list; missing one item is not a separate round trip, so fix every item still missing in ONE rewrite of your closing block):',
     ...items.map((i, k) => `  ${k + 1}. ${i.text}`),
   ].join('\n');
 }
