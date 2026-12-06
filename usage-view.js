@@ -35,6 +35,10 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
   // tokens of yesterday's session of the same name). Given the current tmux session's creation time, a conversation
   // whose last turn came before it belongs to an earlier session of that name and is left out. A conversation that
   // goes on after it (a parked session resumed in a new tmux session) still counts whole.
+  // A resumed session keeps its conversation, and that conversation's last turn can still be older than the new tmux
+  // session (the agent has not answered yet): the live conversation of the pane is named by its trace id (`liveIds`),
+  // and it counts whole even then (owner 2026-12-06: "when i resume a session i should still see the token"). A tmux
+  // name that was reused runs another conversation, so it keeps nothing of the older one (owner 2026-12-04).
   const fields = (u) => u && ({
     todayCost: u.todayCost, todayTokens: u.todayTokens,
     todayInput: u.todayInput, todayOutput: u.todayOutput,
@@ -42,13 +46,14 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     todayFresh: u.todayFresh,
     totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
   });
-  function sinceCreated(name, createdMs) {
+  function sinceCreated(name, createdMs, liveIds) {
     const rows = rowsOf.get(name) || [];
+    const live = new Set(liveIds || []);
     const older = (r) => Number.isFinite(Date.parse(r.last)) && Date.parse(r.last) < createdMs;
     if (!rows.some(older)) return index.get(name) || null;
-    const key = `${name}|${createdMs}`;
+    const key = `${name}|${createdMs}|${[...live].sort().join(',')}`;
     if (!since.has(key)) {
-      const kept = rows.filter((r) => !older(r));
+      const kept = rows.filter((r) => !older(r) || live.has(r.id));
       since.set(key, kept.length ? usageByLabel({ ...cached, perSession: kept }, now()).get(name) || null : null);
     }
     return since.get(key);
@@ -60,8 +65,10 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     // sync, no I/O: the status payload field for one tmux session, or null. Call refresh via get() on a timer.
     // The token fields (today's split + the 14-day window total) are what the session list's token chip shows.
     // createdMs (optional): the current tmux session's creation time; conversations that ended before it are not counted.
-    forSession(name, createdMs = null) {
-      return fields(Number.isFinite(createdMs) && createdMs > 0 ? sinceCreated(name, createdMs) : index.get(name)) || null;
+    // liveIds (optional): the trace ids of the conversations running in that tmux session now. They count even when
+    // their last turn came before it: a resumed session keeps its conversation (owner 2026-12-06).
+    forSession(name, createdMs = null, liveIds = null) {
+      return fields(Number.isFinite(createdMs) && createdMs > 0 ? sinceCreated(name, createdMs, liveIds) : index.get(name)) || null;
     },
     // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file.
     // `since` is the version the caller already holds: when nothing changed (the payload is ~2 MB), the answer is

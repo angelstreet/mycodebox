@@ -17,7 +17,7 @@ test('the sidebar row and the board row carry the token chip', () => {
 test('the chip is empty but stays in the layout (space reserved) when the session has no figure to show', () => {
   assert.match(app, /const html = chip \? `<b>\$\{chip\.text\}<\/b><span class="tk-u">tok<\/span>` : '';/);
   assert.match(app, /reserving its space keeps/);   // the empty chip still occupies its layout slot
-  assert.match(app, /sessionTokenChip\(\(state\.status\[n\] \|\| \{\}\)\.usage\)/);   // the live per-session usage
+  assert.match(app, /paintTokenChip\(el, \(state\.status\[n\] \|\| \{\}\)\.usage\)/);   // the live per-session usage
 });
 
 test('the chip is styled as a dim number, and its slot keeps its width so the columns line up', () => {
