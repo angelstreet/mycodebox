@@ -337,8 +337,7 @@ export function unreportedBugOf(text) {
   return null;
 }
 
-// Send-back (owner, 2026-11-11): a bug filed with no reason or as large/other-area, with a repro and not blocking, by a live session, goes back to
-// its finder once: it knows the repro. Hard-floor topics never. Pure.
+// Send-back (owner 2026-11-11; cut 2026-12-06): only effort wording, a claimable equivalent device or an open fixing-now filing goes back to its finder. Hard-floor topics never. Pure.
 const FLOOR = /\b(?:credentials?|secrets?|tokens?|passwords?|api[- ]?keys?|sudoers?|delet(?:e|ion)s? of data|data loss|force-?push|money|payment|invoice|billing|customers?|production|prod host|migration)\b/i;
 // A tester never gets its own bug back (owner-approved 2026-11-30: its brief forbids code): server.js sends it through the bug drain, to another session.
 export const testerFiled = (b) => String(b?.session || '').startsWith(TESTER_PREFIX);
@@ -348,7 +347,7 @@ export function sendBackOf(b, { equivalent = '', now = Date.now() } = {}) {
   if (!b || b.test || testerFiled(b) || fixingNow(b, now) || FLOOR.test([b.title, b.repro, b.error, b.reason].join(' '))) return false;
   if (effortOf(b) || (b.why === 'host-or-device' && equivalent)) return true;
   if (b.blocking || !String(b.repro || '').trim()) return false;
-  return ['missing', 'large', 'other-area', 'fixing-now'].includes(b.why || 'missing');   // a report stored before the field existed has no why: missing
+  return b.why === 'fixing-now';   // owner 2026-12-06 (cut 13): a small or unexplained filing is no longer sent back; only a fix announced on the spot and left open is
 }
 export const sendBackText = (b, { equivalent = '' } = {}) => `You filed ${b.id}.${equivalent ? ` A free equivalent device exists (${equivalent}): claim it (vpt-lease claim <env> --any <group> --wait) and fix it yourself.` : effortOf(b) ? ' Effort or time is not a reason to file: do the fix.' : ''} If it is small, claim it (found-bug --claim ${b.id}), fix it now in your own worktree and resolve it (found-bug --resolve ${b.id} --commit <sha|integration id>); otherwise reply with the reason (found-bug --why-not-fixed large|other-area|host-or-device|credentials|owner-floor|live-session-task).`;
 

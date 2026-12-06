@@ -402,12 +402,18 @@ export function verificationRowsOf(text) {
 }
 // Pure. text: the closing text; parts: the stored Done-when lines. -> null (not a done line, or no stored parts), else { ok, total, passed, problems: [..] }.
 // A done line needs a Verification block with one row per stored line, same count and numbering, every row pass (a row the owner dropped counts as passed).
+// A cosmetic change (wording, CSS, layout, docs-only) or a one-line task needs one row only (approved suggestion 7, 2026-12-06): it is
+// the whole change, and forcing it into N rows of the same evidence only cost a rewrite.
 export function verificationOf(text, parts = []) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind) || !parts.length) return null;
   const rows = verificationRowsOf(text);
   const total = parts.length, problems = [];
   if (!rows) return { ok: false, total, passed: 0, problems: ['no `Verification:` block'] };
+  if (total > 1 && COSMETIC_RE.test(text)) {
+    const one = rows.find((r) => r.n === 1);
+    if (rows.length === 1 && one && (one.verdict === 'pass' || one.verdict === 'dropped')) return { ok: true, total, passed: 1, problems: [], cosmetic: true };
+  }
   const byN = new Map(rows.map((r) => [r.n, r]));
   let passed = 0;
   for (let i = 1; i <= total; i++) {

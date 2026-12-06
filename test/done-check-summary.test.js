@@ -18,13 +18,15 @@ function harness(t, { sessions, summary = 'live', listDone = async () => [], rep
   return { w, dir, sent };
 }
 
-test('summaryGapOf: only closing kinds are asked; a good summary is none', () => {
+test('summaryGapOf: only closing kinds (done, failed, blocked) are asked; a good summary is none', () => {
   assert.equal(summaryGapOf(WITH), null);
   assert.deepEqual(summaryGapOf(done('x')), { kind: 'done', missing: true, tooLong: false, lineCount: 0 });
   assert.equal(summaryGapOf('STATUS: waiting: integration int-1'), null);
   assert.equal(summaryGapOf('STATUS: running — tests'), null);
   assert.equal(summaryGapOf('no status at all'), null);
-  for (const k of ['failed', 'blocked', 'needs-manager', 'needs-owner']) assert.equal(summaryGapOf(`STATUS: ${k} — x`)?.kind, k);
+  for (const k of ['failed', 'blocked']) assert.equal(summaryGapOf(`STATUS: ${k} — x`)?.kind, k);
+  // approved suggestion 8: a needs-* turn that only asks gets the STATUS line alone, so no summary is asked there
+  for (const k of ['needs-manager', 'needs-owner', 'needs-starter']) assert.equal(summaryGapOf(`STATUS: ${k} — x`), null, k);
   assert.equal(summaryGapOf('Summary:\n' + '- a\n'.repeat(11) + 'STATUS: done — x').tooLong, true);
   assert.match(summaryMessage(), /no `Summary:` block.*1 to 10 short plain-language lines.*repeat the STATUS line unchanged/);
 });

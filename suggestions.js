@@ -512,9 +512,12 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     } else if (marked && !added.length) save();
     if (added.length) delete r.closeTold;   // a new list: not ready to close again until it is answered
     if (added.length) { note({ session: name, listed: added.map((i) => ({ n: i.n, tier: i.tier, text: i.text.slice(0, 120) })), status: ls.kind }); save(); return { added }; }
-    // the answer to the question: `no suggestions`, in a turn written after it was asked
-    if (r?.asked && !r.clear && fresh(r.asked) && !listed.length && !openOf(r).length && saysNoSuggestions(text)) {
-      r.clear = { at: now(), how: 'none' }; note({ session: name, reply: 'none', status: ls.kind }); save(); resolved(name, 'none', { done: DONE_WORDS.has(ls.kind) });
+    // The answer: `no suggestions`, written in the session's own closing turn (owner 2026-12-05; optional and unasked since
+    // 2026-12-06, approved suggestion 3). There is no question to answer first, so a record is created for it when none exists yet:
+    // the session is done and nothing waits for a question the harness will never ask.
+    if (!r?.clear && !listed.length && !openOf(r).length && DONE_WORDS.has(ls.kind) && saysNoSuggestions(text)) {
+      const rec0 = ensure(name);
+      rec0.clear = { at: now(), how: 'none' }; note({ session: name, reply: 'none', status: ls.kind }); save(); resolved(name, 'none', { done: true });
     }
     return { added };
   }
@@ -530,6 +533,16 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (missed.length) note({ session: name, missed, why: 'the accepted done has no passing Verification row for them' });
     return r;
   };
+  // An accepted done proves the approved items it carries (approved suggestion 3, 2026-12-06): the proof is not tied to a reflection
+  // question, so it runs on every accepted done. A proven item becomes built; one approved before that done and not proven by it is
+  // `missed`: it stays open and goes to the backlog, where the manager hears of it once.
+  function proved(name, text, { parts = [], doneAt = null } = {}) {
+    const r = rec(name);
+    if (!parts.length || !r?.items?.some(unbuiltYes)) return null;
+    const out = proveItems(name, text, parts, doneAt);
+    save();
+    return out;
+  }
   // The harness sent (or relayed) the reflection question after an accepted done; sig: the text of that done turn.
   // Only a proven item becomes built (provenItems). One approved before that done and not proven by it is `missed`: it stays open and
   // goes to the backlog, where the manager hears of it once.
@@ -697,7 +710,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const parked = pendingRec(r).filter((i) => i.answer === 'owner');
     if (parked.length && active() && ls && !r?.clear && !(at && at < st.since) && /^improvement suggestions\b/i.test(ls.text || '')) return { state: 'parked', open: 0, items: parked.map((i) => ({ n: i.n, tier: i.tier, text: i.text })) };
     if (!active() || !ls || !DONE_WORDS.has(ls.kind) || r?.clear || (at && at < st.since)) return null;
-    return { state: 'pending' };
+    // no 'pending' hold any more (approved suggestion 3, 2026-12-06): there is no reflection question coming, so a plain done is done.
+    return null;
   }
   // true once items were listed and none waits for its first answer (a parked one is the Suggestions tile's, not a needs-you stop)
   const allAnswered = (name) => { const r = rec(name); return !!r?.items?.length && !openOf(r).length; };
@@ -849,7 +863,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, declared, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, declared, proved, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), pendingOf: (n) => pendingRec(rec(n)).map((i) => ({ n: i.n, tier: i.tier, text: i.text })), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

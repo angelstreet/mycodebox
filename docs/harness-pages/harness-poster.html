@@ -28,6 +28,7 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
  <div class="card" style="--c:#7c4dff"><h3>Design</h3><ul>
   <li>The owner asks on the dashboard or by voice.</li>
   <li>The session writes Goal, Done when, Time box.</li>
+  <li>A question or an answer needs none of the three.</li>
   <li>One <code>TASK</code> number follows the task.</li>
   <li>For a screen, a mockup page comes first.</li></ul></div>
  <div class="card" style="--c:#1e88e5"><h3>Coding</h3><ul>
@@ -52,8 +53,8 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
   <li>Restart only with <code>safe-restart.sh</code>.</li></ul></div>
  <div class="card" style="--c:#43a047"><h3>Closing</h3><ul>
   <li>Summary, Verification, STATUS line.</li>
-  <li>Closing review: docs, leftovers.</li>
-  <li>Suggestions, or "no suggestions".</li>
+  <li>Closing review: leftovers, unverified.</li>
+  <li>Suggestions only if you have any.</li>
   <li>Who opened the session closes it.</li></ul></div>
 </div>
 
@@ -112,11 +113,12 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
  <div class="card" style="--c:#1e88e5"><h3>A turn ends</h3><ul>
   <li>Runs: <code>closing-guard-hook.js</code>.</li>
   <li>Needs a STATUS line.</li>
-  <li>Summary: 10 lines at most.</li>
+  <li>Summary when the task ends.</li>
   <li>Why: you can read it on a phone.</li></ul></div>
  <div class="card" style="--c:#43a047"><h3>STATUS: done</h3><ul>
   <li>Runs: <code>done-check.js</code>, <code>goal-check.js</code>.</li>
   <li>One Verification row per Done when line.</li>
+  <li>A cosmetic change: one row is enough.</li>
   <li>Why: done means checked.</li></ul></div>
  <div class="card" style="--c:#7c4dff"><h3>Suggestions</h3><ul>
   <li>Runs: <code>suggestion-triage.js</code>.</li>

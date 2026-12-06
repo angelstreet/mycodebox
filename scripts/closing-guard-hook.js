@@ -21,7 +21,8 @@ import { lastPromptOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
-export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
+// A final closing turn only: a needs-* turn that asks or confirms is not sent back for a missing summary (approved suggestion 8, 2026-12-06).
+export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked']);
 export const STATUS_REASON = 'Closing check: end the turn with one STATUS line (the STATUS table in AGENTS.md). '
   + 'Resend only your closing text plus that line; do not redo any work.';
 export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short lines '

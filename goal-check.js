@@ -7,10 +7,9 @@
 //   2. the owner's question, once per done: "Goal as given: <goal>. Did you reach it? Quote the evidence for each part. If not, continue."
 //      The next done turn is the reply: accepted only when it restates the goal and cites evidence (file, run id, screenshot, KPI number).
 // At most BOUNCES_PER_DAY bounces (fix-first or a reply not accepted) per session per day, then the manager is told once. Never closes a session.
-//   3. reflection (owner, 2026-11-26, reflection.js): a done accepted with the goal met (every Done-when row passes, or the reply above passed)
-//      is asked once for the task's leftovers and for improvement suggestions. The goal is not questioned again after it.
-//   4. open suggestions (owner, 2026-11-26, suggestions.js): a done turn while a suggestion has no yes / no from the owner is told to end
-//      needs-owner (needs-manager for a session the manager started); a reply that answers neither way is asked once more.
+//   3. suggestions are optional (approved suggestion 3, 2026-12-06): a session that recommends something lists it under `Suggestions:`
+//      in its closing turn and the Opus triage answers it (suggestion-triage.js); one that recommends nothing is not asked, not woken
+//      and not held. The ledger still records what a closing turn says, so a listed item is triaged.
 // The goal is captured at session start (createGoalStore; first prompt / handover line, status-honesty.js goalOf), else the task doc title.
 // Used by done-check.js (codebox panes) and remote-stops.js (the Mac Stop hook). State: <state>/goal-check.json, journal goal-check.jsonl.
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
@@ -21,8 +20,7 @@ import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFa
 import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
-import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
-import { createSuggestions, answersOf, roundLineOf, declaredAnswer } from './suggestions.js';
+import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
 
 export const BOUNCES_PER_DAY = 2;
@@ -340,7 +338,7 @@ export function goalReplyOf(text, goal = '', parts = []) {
   return { ok: !missing.length, restated, evidence, missing, partsMissing: noPart.map((p) => p.n) };
 }
 
-// Pure. Goal met, nothing in the line says otherwise: the only dones the reflection question follows. (The callers also hold back a done that
+// Pure. Goal met, nothing in the line says otherwise: a done the goal check accepts. (The callers also hold back a done that
 // any of their own checks bounced.)
 export function reflectionEligible(text, { goal = '', parts = [], elsewhere = null, tester = null } = {}) {
   const st = lastStatus(text);
@@ -369,7 +367,7 @@ export function fixFirstMessage(items) {
     + DECIDED_RULE);
 }
 
-// Suggestions were approved (by the owner, or the manager for its own session): they are a new task with its own goal and Done-when lines, so its done gets a goal check and a reflection of its own.
+// Suggestions were approved (by the owner, or the manager for its own session): they are a new task with its own goal and Done-when lines, so its done gets its own goal check.
 export async function approvedRound({ goals, gate, ledger, name, approved }) {
   if (!approved?.length) return null;
   const list = approved.slice(0, 8);
@@ -473,8 +471,7 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
 
 // ---- the gate (stateful) ----
 // session: { name, text, doneAt?, remote?, canAnswer?, verified? (every Done-when row passes: the goal question is skipped) }. goalOf(name) -> goal text; bugsOf() -> found-bug records; touchedOf(session) -> paths.
-// evaluate() -> null (nothing to say) | { kind: 'ask'|'fix-first'|'reply-rejected'|'accepted'|'reflect'|'capped', message?, reflect?, goal, ... }
-// (`reflect: true`: the message is the reflection question, alone or with the acceptance of the goal reply). It never sends:
+// evaluate() -> null (nothing to say) | { kind: 'ask'|'fix-first'|'reply-rejected'|'accepted'|'capped', message?, goal, ... }. It never sends:
 // the caller sends `message` and then calls sent(name, decision) so the state counts it (a failed send is not counted).
 // Harness v2 step 3: the message for a done line on a reopened task
 export function reopenedMessage(ro) {
@@ -483,13 +480,12 @@ export function reopenedMessage(ro) {
     + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile. ' + followUpHint(ro.task);
 }
 
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, testerDoneOf = () => null, testsOnly = () => false, now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
   const born = now();
   const ledger = ledgerGiven || createSuggestions({ stateDir, now, log, active: () => reflectMode() === 'live' && mode() === 'live' });
-  // reflectSince: a done turn older than the rollout is never asked (accepted sessions are not woken again)
   async function load() { if (st) return st; let read; try { read = JSON.parse(await readFile(stFile, 'utf8')); } catch { read = {}; } if (!st) { st = read; st.s ||= {}; st.reflectSince ||= born; } return st; }
   async function save() { try { await mkdir(stateDir, { recursive: true }); await writeFile(stFile, JSON.stringify(st)); } catch (e) { log.error?.('[goal-check] save', e.message); } }
   async function note(e) { try { await appendFile(journal, JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); } catch {} }
@@ -497,45 +493,8 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   const textSigOf = (text) => createHash('sha1').update(String(text || '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 12);
   const sigOf = (text) => createHash('sha1').update(lastStatus(text)?.line || '').digest('hex').slice(0, 12);
 
-  // The reflection decision for a done accepted with the goal met, or null (asked already, line not eligible, a turn from before the rollout).
-  async function reflection(s, e, { goal, parts, sig }) {
-    if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
-    if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
-    // The session answered in its own closing turn (owner 2026-12-05): the harness asks nothing and never sends it back with
-    // "no reflection reply was recorded". The answer is recorded, the round is settled.
-    const declared = declaredAnswer(s.text);
-    if (declared) {
-      e.reflect = { at: now(), goal: goal || '', text: textSigOf(s.text), ...(s.doneAt ? { doneAt: s.doneAt } : {}) };
-      delete e.reflectDue;
-      ledger.declared(s.name, s.text, { parts, doneAt: s.doneAt, kind: declared });
-      await note({ session: s.name, kind: 'reflect-declared', declared });
-      await save();
-      return null;
-    }
-    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: testsOnly(s.name) ? testerReflectionQuestion() : reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
-  }
-  const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn, { parts: d.parts, doneAt: d.doneAt }); };
-  // the caller could not answer (Mac loop guard): the manager relays the question, once
-  async function relayReflection(s, e, d) {
-    markReflected(s.name, e, d);
-    await record({ key: `reflection-relay:${s.name}`, title: `${s.name}: send the reflection question (Mac: SendMessage to the session name)`, body: d.message, url: '/', priority: 'default' }).catch(() => {});
-    await note({ session: s.name, kind: 'reflect', unanswerable: true }); await save();
-  }
-
-  // Open suggestions alone, ahead of every other done check (owner 2026-11-26: "if there is suggestion open we cannot be on done, otherwise it
-  // needs to be last msg of the session"): the push behind the proof / evidence / load gates reached ghosty 7 min late. -> d | null, as evaluate()
-  async function openSuggestions(s) {
-    if (mode() !== 'live' || reflectMode() !== 'live' || s.canAnswer === false) return null;
-    const ls = lastStatus(s.text);
-    if (!ls || !DONE_KINDS.has(ls.kind)) return null;
-    await load();
-    ledger.observe(s.name, s.text, { at: s.doneAt || null });
-    const unanswered = ledger.openOf(s.name);
-    if (!unanswered.length || triaging(s.name)) return null;   // Opus is answering them (suggestion-triage.js): the session hears it at once
-    const e = (st.s[s.name] ||= {}), textSig = textSigOf(s.text);
-    if (e.openTold === textSig) return null;
-    return { kind: 'suggestions-open', message: openSuggestionsMessage(unanswered, { manager: managerStarted(s.name) }), goal: '', sig: sigOf(s.text), textSig };
-  }
+  // Open suggestions no longer hold a done (approved suggestion 3, 2026-12-06): the ledger still observes every done text
+  // (evaluate below) and suggestion-triage's sweep answers a list that is present. Nothing to ask, nothing to block.
 
   async function evaluate(s) {
     if (mode() === 'off') return null;
@@ -555,20 +514,9 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     }
     let goal = ''; try { goal = String(await goalFor(s.name) || ''); } catch { goal = ''; }
     let parts = []; try { parts = ((await partsOf(s.name)) || []).map(String).slice(0, 8); } catch { parts = []; }
-    if (e.reflect && e.reflect.goal !== goal) delete e.reflect;   // another task under the same name
-    // open suggestions: no done while the owner has not answered, whatever else the line says; one push per distinct done turn
-    const unanswered = ledger.openOf(s.name);
-    if (unanswered.length) {
-      const textSig = textSigOf(s.text);
-      if (e.openTold === textSig || reflectMode() !== 'live' || mode() !== 'live' || s.canAnswer === false || triaging(s.name)) return null;
-      return { kind: 'suggestions-open', message: openSuggestionsMessage(unanswered, { manager: managerStarted(s.name) }), goal, sig: sigOf(s.text), textSig };
-    }
-    if (e.reflect) {   // asked: the goal is not questioned again. A reply that answers neither way is asked once more.
-      if (reflectMode() !== 'live' || s.canAnswer === false || textSigOf(s.text) === e.reflect.text || (s.doneAt && s.doneAt <= e.reflect.at) || !ledger.claimMissing(s.name, s.text)) return null;
-      await note({ session: s.name, kind: 'reflect-missing' });
-      return { kind: 'reflect-missing', message: missingReplyMessage({ manager: managerStarted(s.name) }), goal, sig: sigOf(s.text) };
-    }
-    // an answer, not a change: no goal question, no reply to judge, no reflection round (answerOnlyGoal). Judged again on every new
+    // an accepted done closes the goal for good: a later done of the same task (a rewritten line, a leftover fixed) is not questioned again
+    if (!s.verified && e.accepted && e.acceptedGoal === goal) return null;
+    // answer, not a change: no goal question, no reply to judge (answerOnlyGoal). Judged again on every new
     // done turn: the same session may be given work later, and then it has parts or changed files.
     if (!parts.length && s.cwd && !s.remote && answerOnlyGoal(goal)) {
       let touched = null; try { touched = await touchedOf(s); } catch { touched = null; }
@@ -584,16 +532,18 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     // the same closing text as the accepted reply is the same turn, whatever its doneAt says: the server re-stamps doneAt of a
     // finished turn (a mid-turn done guess, then a later flip), which re-asked an accepted reply every ~10 min (bug-724947cb)
     const txt = textSigOf(s.text);
-    const dry = (d) => { markReflected(s.name, e, d); return note({ dry: true, session: s.name, kind: 'reflect' }).then(save).then(() => ({ ...d, dry: true })); };
-    if (s.verified) {   // every Done-when row passes with its evidence: the goal is met, only the reflection is left
-      const r = await reflection(s, e, { goal, parts, sig });
-      if (!r) return null;
-      if (s.canAnswer === false && !s.canReflect) { await relayReflection(s, e, r); return { ...r, message: null, unanswerable: true }; }
-      return mode() === 'dry' || reflectMode() === 'dry' ? dry(r) : r;
+    // every Done-when row passes with its evidence: the goal is met and the done is accepted. No reflection question follows
+    // (approved suggestion 3, 2026-12-06): suggestions are optional, and a finished session is not woken to say "none".
+    if (s.verified) {
+      if (!(e.accepted === sig && (e.acceptedText === txt || !(s.doneAt && e.acceptedAt && s.doneAt > e.acceptedAt + 1000)))) {
+        Object.assign(e, { sig, at: now(), accepted: sig, acceptedAt: s.doneAt || now(), acceptedText: txt, acceptedGoal: goal, asked: false });
+        await note({ session: s.name, accepted: true, evidence: 'verification rows pass', goal: goal.slice(0, 160) });
+        await save();
+      }
+      ledger.proved(s.name, s.text, { parts, doneAt: s.doneAt });   // the approved items this done proves (not tied to a question)
+      return null;
     }
-    if (e.accepted === sig && (e.acceptedText === txt || !(s.doneAt && e.acceptedAt && s.doneAt > e.acceptedAt + 1000))) {
-      return e.reflectDue === sig ? reflection(s, e, { goal, parts, sig }) : null;   // accepted, its question could not be sent yet
-    }
+    if (e.accepted === sig && (e.acceptedText === txt || !(s.doneAt && e.acceptedAt && s.doneAt > e.acceptedAt + 1000))) return null;
     if (e.sig === sig && !fresh(e.at)) return null;   // already answered this done turn (asked, bounced or accepted)
     const b = e.bounces?.day === day() ? e.bounces : (e.bounces = { day: day(), n: 0, reported: false });
     // 1. fix-first
@@ -614,14 +564,11 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     } else d = { kind: 'ask', message: goalQuestion(goal, parts) };
     d.goal = goal; d.sig = sig;
     if (d.kind === 'accepted') {
-      Object.assign(e, { sig, at: now(), accepted: sig, acceptedAt: s.doneAt || now(), acceptedText: txt, asked: false, reflectDue: sig });
+      Object.assign(e, { sig, at: now(), accepted: sig, acceptedAt: s.doneAt || now(), acceptedText: txt, acceptedGoal: goal, asked: false });
       await note({ session: s.name, accepted: true, evidence: d.evidence, goal: goal.slice(0, 160) });
-      const r = await reflection(s, e, { goal, parts, sig });
-      if (!r) { delete e.reflectDue; await save(); return d; }
-      if (s.canAnswer === false && !s.canReflect) { await relayReflection(s, e, r); return d; }
-      if (mode() === 'dry' || reflectMode() === 'dry') { await dry(r); return d; }
+      ledger.proved(s.name, s.text, { parts, doneAt: s.doneAt });
       await save();
-      return { ...d, reflect: true, message: r.message, textSig: r.textSig, turn: r.turn, parts, doneAt: r.doneAt };
+      return d;
     }
     if (d.bounce && b.n >= BOUNCES_PER_DAY) {
       Object.assign(e, { sig, at: now() });
@@ -642,16 +589,14 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     if (mode() === 'dry') { Object.assign(e, { sig, at: now() }); await note({ dry: true, session: s.name, kind: d.kind }); await save(); return { ...d, dry: true }; }
     return d;
   }
-  // the caller could not type d.message. Only the missing-reply reminder is claimed before the send, so only it is given back
-  async function unsent(name, d) { if (d.kind === 'reflect-missing') ledger.releaseMissing(name); }
+  // nothing is claimed before a send any more (approved suggestion 3, 2026-12-06): kept for the done-check's call shape
+  const unsent = async () => {};
   // the caller delivered d.message to the session
   async function sent(name, d) {
     await load();
     const e = (st.s[name] ||= {});
-    if (d.kind === 'suggestions-open') { e.openTold = d.textSig; await note({ session: name, kind: d.kind }); await save(); return; }
-    if (d.kind === 'reflect-missing') return;
+    if (d.kind === 'accepted') return;   // already recorded by evaluate(); nothing is sent with it, and `accepted` must stay set
     if (d.kind === 'task-reopened') { e.reopenTold = d.reopenKey; await note({ session: name, kind: d.kind }); await save(); return; }
-    if (d.reflect) { markReflected(name, e, d); await note({ session: name, kind: 'reflect', goal: (d.goal || '').slice(0, 160) }); await save(); return; }
     Object.assign(e, { sig: d.sig, at: now(), asked: d.kind !== 'fix-first', accepted: null });   // fix-first: the next done is asked the question afresh
     if (d.bounce) { const b = e.bounces?.day === day() ? e.bounces : (e.bounces = { day: day(), n: 0, reported: false }); b.n += 1; e.total = (e.total || 0) + 1; }
     await note({ session: name, kind: d.kind, goal: (d.goal || '').slice(0, 160), ...(d.missing ? { missing: d.missing } : {}), ...(d.leftovers ? { leftovers: d.leftovers } : {}) });
@@ -674,18 +619,17 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     await load();
     const e = st.s[name];
     if (!e) return null;
-    const asked = e.reflect && e.reflect.goal === goal ? e.reflect : null;
-    const times = [asked?.doneAt, asked?.at, e.accepted ? e.acceptedAt : null].filter((t) => Number.isFinite(t) && t > 0);
+    if (goal && e.acceptedGoal && e.acceptedGoal !== goal) return null;   // another goal under the same name: this round was never closed
+    const times = [e.accepted ? e.acceptedAt : null].filter((t) => Number.isFinite(t) && t > 0);
     return times.length ? new Date(Math.min(...times)).toISOString() : null;
   }
-  // was a done of this session accepted that was given after `since` (ms)? The reflection follows only an accepted done.
+  // was a done of this session accepted that was given after `since` (ms)?
   async function acceptedAfter(name, since = 0) {
     await load();
     const e = st.s[name];
-    return !!e && [e.reflect ? e.reflect.doneAt || e.reflect.at : 0, e.accepted ? e.acceptedAt : 0].some((t) => t > since);
+    return !!e?.accepted && e.acceptedAt > since;
   }
-  // is the turn on screen a done line the checks refuse (leftovers, a failing Verification)? After the reflection is asked, evaluate() judges
-  // no later done, so an earlier acceptance says nothing about this one.
+  // is the turn on screen a done line the checks refuse (leftovers, a failing Verification)? A later done is judged on its own line.
   async function refused(name, text) {
     await load();
     if (!DONE_KINDS.has(lastStatus(text)?.kind) || st.s[name]?.acceptedText === textSigOf(text)) return false;   // the very turn it accepted passes
@@ -695,5 +639,5 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, openSuggestions, unsent, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
+  return { evaluate, unsent, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
 }

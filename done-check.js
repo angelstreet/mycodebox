@@ -82,9 +82,8 @@ export function namedRefs(text, home = '') {
 // wrapped rows is longer than the excerpt: harness-pass2-opus was told "no Verification: block" on 2026-11-12 with the block on screen.
 export const closingTextOf = (stall) => String(stall?.closing || stall?.excerpt || '').slice(-6000);
 
-// Pure. text: the closing text. -> { value } when the last STATUS is a literal done (aliases such as "acknowledged" are not
-// checked) and carries the field (value: none | fixed | reported), { missing: true } when it does not, null when the last
-// STATUS is not done. Pane-wrapped continuation lines (indented) belong to the STATUS line.
+// (2) The bugs field is optional on a done line (approved suggestion 5, 2026-12-06): it is read when a fix is shipped, and
+// evidenceGapOf asks for it then. Parsed here for that read and for tests; no check wakes a done line for its absence.
 export function bugsFieldOf(text) {
   const lines = String(text || '').split('\n');
   let at = -1;
@@ -96,18 +95,15 @@ export function bugsFieldOf(text) {
   const m = /\bbugs\s*[:=]\s*[*_`]*(none|fixed|reported)\b/i.exec(line);
   return m ? { value: m[1].toLowerCase() } : { missing: true };
 }
-export const BUGS_COOLDOWN_MS = 12 * 3600 * 1000;   // one automatic push per session per 12 h, whatever the next STATUS line looks like
-export function bugsMessage() {
-  return 'Done check: your STATUS: done line has no bugs field. Add `bugs: none | fixed <what> | reported <id>` to it (for example `STATUS: done — branch x merged; bugs: none`). If you saw anything outside your scope that errored, misbehaved or that you worked around, fix it yourself in your worktree if the fix is small and clear, otherwise run `found-bug --title ... --error ...` first. End with a STATUS line.';
-}
 
-// (C) Closing review (owner, 2026-11-10): agents wrote a clean `STATUS: done` and only the owner's "any leftover, suggestion of
-// improvement or doc to update before we close?" showed it was not done (3 sessions on 2026-11-09). A done line carries
-// `closing review: docs <updated list|none needed> · leftovers none · unverified none` (anything else holds the done line: status-honesty.js doneWithOpenOf).
+// (C) Closing review (owner, 2026-11-10; narrowed 2026-12-06, approved suggestion 5): agents wrote a clean `STATUS: done` and only the
+// owner's "any leftover before we close?" showed it was not done (3 sessions on 2026-11-09). A done line carries
+// `closing review: leftovers none · unverified none` (anything else holds the done line: status-honesty.js doneWithOpenOf). The docs
+// segment is gone: a doc nobody asked to update is not an open item, and the closing review is checked for work, not paperwork.
 // Pure. -> null when the last STATUS is not a literal done; { missing: true } without the segment (or with a part absent:
-// `parts` lists the missing ones); else { docs, leftovers, unverified, openLeftovers } where openLeftovers is the leftovers text
+// `parts` lists the missing ones); else { leftovers, unverified, openLeftovers } where openLeftovers is the leftovers text
 // when it is neither none nor filed ids (bug-/idea-/int- ids), i.e. work named but neither fixed nor filed.
-const REVIEW_PARTS = ['docs', 'leftovers', 'unverified'];
+const REVIEW_PARTS = ['leftovers', 'unverified'];
 export function closingReviewOf(text) {
   const lines = String(text || '').split('\n');
   let at = -1;
@@ -132,15 +128,13 @@ export function closingReviewOf(text) {
   out.openLeftovers = /^(?:none|nothing|n\/a|-)\b/i.test(l) || /^(?:(?:filed|reported)\s*:?\s*)?(?:[\w]+-[0-9a-f]{6,}[\s,;]*(?:and\s+)?)+$/i.test(ids) ? null : l;
   return out;
 }
-export function closingReviewMessage({ bugsMissing = false } = {}) {
-  return withChecklist('Done check: your STATUS: done line has no closing review. Before we close this session: any leftover, suggestion of improvement, or doc / skill to update? Do it now, then rewrite the done line. '
-    + '(1) Docs: list every doc your change makes stale (task doc, REFERENCE / MAP / INDEX, user guide, skill, API inventory, release note) and update it now, in the repo, not as a draft in a scratchpad. '
-    + '(2) Leftovers: finish each one now; a filed bug of your task is still a leftover until fixed. One that another live session has claimed is theirs: name it in `bugs: reported <id>`. A bug unrelated to your task is filed with `found-bug --title ... --blocking no`. ' + DECIDED_RULE + ' '
-    + '(3) Suggestions for improvement (beyond the goal) are not leftovers: build and file none now; you are asked for them once your done is accepted. '
-    + '(4) List what you did NOT verify. '
-    + '(5) One rewrite answers every later check (owner 2026-12-04: one combined checklist, not five round trips): the same reply also carries the `Summary:` block and, above the STATUS line, a `Verification:` block with one `pass | fail | not checked` row per `Done when` line, same numbers, each with its evidence; with all rows `pass` the goal question is not asked again. '
-    + 'With anything still open or unverified the status is not done. Else end with `STATUS: done — <what> · closing review: docs <updated list|none needed> · leftovers none · unverified none'
-    + (bugsMissing ? ' · bugs: none | fixed <what> | reported <id>`.' : '` (keep the bugs: field).'), { skip: bugsMissing ? [] : ['bugs'] });
+export function closingReviewMessage() {
+  return withChecklist('Done check: your STATUS: done line has no closing review. Before we close this session: any leftover, or anything you did not verify? Do it now, then rewrite the done line. '
+    + '(1) Leftovers: finish each one now; a filed bug of your task is still a leftover until fixed. One that another live session has claimed is theirs: name it in `bugs: reported <id>`. A bug unrelated to your task is filed with `found-bug --title ... --blocking no`. ' + DECIDED_RULE + ' '
+    + '(2) Suggestions for improvement (beyond the goal) are not leftovers: they are optional, and building one unasked is still forbidden. '
+    + '(3) List what you did NOT verify. '
+    + '(4) One rewrite answers every later check (owner 2026-12-04: one combined checklist, not five round trips): the same reply also carries the `Summary:` block and, above the STATUS line, a `Verification:` block with one `pass | fail | not checked` row per `Done when` line, same numbers, each with its evidence (a cosmetic change needs one row only, approved suggestion 7); with all rows `pass` the goal question is not asked again. '
+    + 'With anything still open or unverified the status is not done. Else end with `STATUS: done — <what> · closing review: leftovers none · unverified none` (no bugs field unless you fixed or filed one).', { skip: ['bugs'] });
 }
 
 // (O) Release note and bug record after a code fix (owner, 2026-11-13): a session shipped token-cap / cache / device-name fixes through 3 integrations and
@@ -168,8 +162,8 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
   const line = doneLineOf(text);
   const ints = (integrations || []).filter((i) => i && Array.isArray(i.files));
   if (!line || !ints.length) return null;
-  const docs = closingReviewOf(text)?.docs || '';
-  const reasoned = /\brelease[ -_]?notes?\s+(?:none needed|not needed|n\/a)\s*[:(\-—]\s*\S.{5,}/i.test(docs);
+  const docs = closingReviewOf(text)?.docs || '';   // older done lines still carry a docs segment: it can hold the release-note reason
+  const reasoned = /\brelease[ -_]?notes?\s+(?:none needed|not needed|n\/a)\s*[:(\-—]\s*\S.{5,}/i.test(`${text}\n${docs}`);
   const releaseNote = [];
   for (const repo of Object.keys(RELEASE_NOTE_FILES)) {
     const mine = ints.filter((i) => i.repo === repo);
@@ -285,9 +279,10 @@ export function uncommittedOf(porcelain) {
   return String(porcelain || '').split('\n').filter(Boolean).map((l) => l.slice(3).split(' -> ').pop().trim()).filter((p) => p && !IGNORED.includes(p));
 }
 
-// (R) The owner's summary (owner 2026-11-28, docs/READER-SUMMARY.md): a turn that ends done / failed / blocked / needs-manager / needs-owner carries
-// `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. The reader shows it and the play button reads it. Pure.
-export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
+// (R) The owner's summary (owner 2026-11-28, docs/READER-SUMMARY.md): a final closing turn (done / failed / blocked) carries
+// `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. A needs-* turn often only asks or confirms: it is
+// not woken for a missing summary (approved suggestion 8, 2026-12-06). The reader shows it and the play button reads it. Pure.
+export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked']);
 export const SUMMARY_PUSHES_PER_DAY = 2;
 export const MESSAGE_HOLD_MS = 2 * 60000;   // no done-check message right after another message, dashboard or not (job notice, peer): the two compete for the agent (2026-11-29/30)
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
@@ -369,6 +364,16 @@ export function createDoneCheck({
   async function answersOnlyFor(s) {
     let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
     return answersOnlyOf(s.text, entry);
+  }
+  // (2) Has the goal gate already accepted this done turn? The goal entry keeps `acceptedText` (sha1 of the closing text, as
+  // goal-check.js textSigOf) and `acceptedAt` (the done turn's time). A new done line, or a done turn after that time, is a new ask.
+  const goalTextSig = (text) => createHash('sha1').update(String(text || '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 12);
+  async function closedDoneOf(s) {
+    if (!s.doneAt || !goalEntryOf) return false;
+    let e = null; try { e = await Promise.resolve(goalEntryOf(s.name)); } catch { return false; }
+    if (!e?.accepted) return false;
+    if (e.acceptedText && e.acceptedText === goalTextSig(s.text)) return true;
+    return Number.isFinite(e.acceptedAt) && s.doneAt <= e.acceptedAt + 1000;
   }
 
   // Commits of a ref not on base (equivalent patches count as merged, stamps ignored). Content that reached main through
@@ -497,21 +502,9 @@ export function createDoneCheck({
       };
       let sessions = await listDone();
       const st = await load();
-      // (S) open improvement suggestions first: such a session is not done whatever else its line says, so it is told to end on the question
-      // before any other check (and only that, this tick). No load gate: the reply is one short line.
-      const openTold = [];
-      if (goalGate?.openSuggestions && m === 'live') {
-        let told = 0;
-        for (const s of sessions) {
-          if (s.working || s.draft || told >= MAX_ASKS_PER_TICK || (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS)) continue;
-          let d = null;
-          try { d = await goalGate.openSuggestions(s); } catch (e) { log.error?.('[done-check] open suggestions', s.name, e.message); }
-          if (!d?.message) continue;
-          try { await send(s.name, d.message); await goalGate.sent(s.name, d); told++; openTold.push(s.name); } catch (e) { sendFailed('open suggestions', s.name, e); }
-        }
-        // a session with an open suggestion is not done: no other done check reads it until the owner answers (or it ends needs-owner)
-        sessions = sessions.filter((s) => !touched.has(s.name) && !(goalGate.openCount?.(s.name) > 0));
-      }
+      // (2) a done the goal gate already accepted is closed: never poll it again (approved suggestion 2, 2026-12-06; 58% of the
+      // "Status check:" wakes restated a done line nobody disputed). A later done turn reopens it through a new doneAt / text.
+      sessions = (await Promise.all(sessions.map(async (s) => [s, await closedDoneOf(s)]))).filter(([, c]) => !c).map(([s]) => s);
       const live = new Set(sessions.map((s) => s.name));
       for (const n of Object.keys(st.told)) if (!live.has(n)) delete st.told[n];
       const findings = [];
@@ -547,10 +540,10 @@ export function createDoneCheck({
       }
       for (let i = findings.length - 1; i >= 0; i--) if (stale.has(findings[i].name)) findings.splice(i, 1);   // git agrees now: the other checks read the line
       // (C) a done STATUS without the closing review segment gets one push per session turn (one done line), while idle, no draft,
-      // host not busy; at most REVIEW_PUSHES_PER_DAY per session. It also asks for the bugs field when that is missing too.
-      st.toldBugs ||= {}; st.toldReview ||= {};
+      // host not busy; at most REVIEW_PUSHES_PER_DAY per session.
+      st.toldReview ||= {};
       for (const n of Object.keys(st.toldReview)) if (!live.has(n)) delete st.toldReview[n];
-      const missingReview = [], reviewSent = new Set();
+      const missingReview = [];
       const day = new Date(now()).toISOString().slice(0, 10);
       for (const s of sessions) {
         const cr = closingReviewOf(s.text);
@@ -566,30 +559,13 @@ export function createDoneCheck({
         if (used >= REVIEW_PUSHES_PER_DAY) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, closingReview: 'missing' }); continue; }
         if (noRoom(s.name)) continue;
-        const bugsMissing = !!bugsFieldOf(s.text)?.missing;
         const sumGap = summaryMode() === 'live' && await summaryGapFor(s);   // (R) rides on this push: one message, not two
         try {
-          await send(s.name, closingReviewMessage({ bugsMissing }) + (sumGap ? ' Also: ' + summaryMessage().replace(/^Done check: /, '') : ''));
+          await send(s.name, closingReviewMessage() + (sumGap ? ' Also: ' + summaryMessage().replace(/^Done check: /, '') : ''));
           if (sumGap) { const t0 = (st.toldSummary ||= {})[s.name]; st.toldSummary[s.name] = { sig: summarySig(s.text), day, n: (t0?.day === day ? t0.n : 0) + 1 }; }
-          st.toldReview[s.name] = { sig, day, n: used + 1 }; nudged++; reviewSent.add(s.name);
-          if (bugsMissing) st.toldBugs[s.name] = now();   // the same push asked for it
+          st.toldReview[s.name] = { sig, day, n: used + 1 }; nudged++;
           await note({ session: s.name, closingReview: 'missing', parts: cr.parts });
         } catch (e) { sendFailed('closing review', s.name, e); }
-      }
-      // (A) a done STATUS without the bugs field gets one push (while idle, host not busy)
-      for (const n of Object.keys(st.toldBugs)) if (!live.has(n)) delete st.toldBugs[n];
-      const missing = [];
-      for (const s of sessions) {
-        if (reviewSent.has(s.name) || missingReview.includes(s.name)) continue;   // the closing review push carries the bugs field
-        const b = bugsFieldOf(s.text);
-        if (!b?.missing || s.working || s.draft || findings.some((f) => f.name === s.name)) continue;
-        if (await answerOnlyOf(s)) continue;   // an answer-only turn owes no bugs field (suggestion 1, 2026-12-06)
-        if (now() - (st.toldBugs[s.name] || 0) < BUGS_COOLDOWN_MS) continue;
-        missing.push(s.name);
-        if (m === 'dry') { await note({ dry: true, session: s.name, bugsField: 'missing' }); continue; }
-        if (noRoom(s.name)) continue;
-        try { await send(s.name, bugsMessage()); st.toldBugs[s.name] = now(); nudged++; await note({ session: s.name, bugsField: 'missing' }); }
-        catch (e) { sendFailed('bugs', s.name, e); }
       }
       // (B) a done STATUS that lists leftovers / "not fully confirmed" is sent back to finish them, once per distinct list
       st.toldLeft ||= {}; st.leftCount ||= {};
@@ -889,7 +865,7 @@ export function createDoneCheck({
         }
         if (first) st.summarySince = new Date(now()).toISOString();
       }
-      const goalCheck = { asked: [], bounced: [], accepted: [], capped: [], reflected: [], suggestions: [...openTold] };
+      const goalCheck = { asked: [], bounced: [], accepted: [], capped: [] };
       const closeBox = async (name) => {
         let e = null; try { e = await goalEntryOf(name); } catch {}
         if (!e?.timeBoxMs || !e.at || st.toldBox[name]?.accepted === e.at) return;
@@ -921,7 +897,7 @@ export function createDoneCheck({
           if (d.kind === 'capped') { goalCheck.capped.push(s.name); continue; }
           if (d.message && !d.dry && d.bounce && !quiet) loadHeld.add(s.name);
           if (!d.message || d.dry || (d.bounce && !room)) continue;
-          try { await send(s.name, d.message); await goalGate.sent(s.name, d); if (d.bounce || !askRoom) nudged++; else asks++; (d.reflect ? goalCheck.reflected : d.bounce ? goalCheck.bounced : d.kind === 'ask' ? goalCheck.asked : goalCheck.suggestions).push(s.name); }
+          try { await send(s.name, d.message); await goalGate.sent(s.name, d); if (d.bounce || !askRoom) nudged++; else asks++; (d.bounce ? goalCheck.bounced : d.kind === 'ask' ? goalCheck.asked : goalCheck.accepted).push(s.name); }
           catch (e) { sendFailed('goal check', s.name, e); await goalGate.unsent?.(s.name, d); }
         }
       }
@@ -936,7 +912,7 @@ export function createDoneCheck({
       }
       await save(st);
       if (retryAt) soon(Math.max(0, retryAt - now()));
-      return (last = { at: now(), mode: m, checked: sessions.length, goalCheck, doneButFailed, proofWithoutEvidence: noEvidence, shipOffers, waitingWhileEquivalentFree: waitEq, missingBugsField: missing, missingClosingReview: missingReview, missingSummary, summaryMode: sm, findings: findings.map(({ name, text }) => ({ name, text })), held: quiet ? null : 'host busy' });
+      return (last = { at: now(), mode: m, checked: sessions.length, goalCheck, doneButFailed, proofWithoutEvidence: noEvidence, shipOffers, waitingWhileEquivalentFree: waitEq, missingClosingReview: missingReview, missingSummary, summaryMode: sm, findings: findings.map(({ name, text }) => ({ name, text })), held: quiet ? null : 'host busy' });
     } catch (e) {
       log.error?.('[done-check]', e.message);
       return (last = { ...last, at: now(), error: e.message });
