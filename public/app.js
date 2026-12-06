@@ -287,9 +287,13 @@ function openBotCard(bot = null, { panel = false } = {}) {
   syncDock();
 }
 function closeBotCard() { botsView?.close(); }
+// The session of the highlighted row and tab: none while a bot card is open, the bot's row is the selected one then.
+const markedSession = () => (botsView ? null : state.active);
 function syncBotRows() {
   for (const [id, el] of state.botRows || []) el.classList.toggle('on', !!botsView && botsView.selected() === id);
   state.sharedRow?.classList.toggle('on', !!botsView && botsView.selected() === 'shared');
+  syncSide();
+  syncTabs();
 }
 function buildBotRow(id) {
   const li = document.createElement('li');
@@ -2447,7 +2451,7 @@ function syncTabs() {
   for (const tab of els.tabs.children) {
     const n = tab.dataset.session;
     const s = listStateOf(n);
-    tab.className = `tab ${s}${n === state.active ? ' active' : ''}`;
+    tab.className = `tab ${s}${n === markedSession() ? ' active' : ''}`;
     tab.querySelector('.dot').className = `dot ${s}`;
   }
 }
@@ -2765,16 +2769,17 @@ function syncTokenChip(el, n) {
 function syncSide() {
   sidePanel?.sync();
   // which sessions are on screen right now: the focused one always; in the grid, every visible card
-  const shownNames = new Set(state.mode === 'grid' ? [...els.gridPane.children].map((c) => c.dataset.session) : state.mode === 'card' && state.active ? [state.active] : []);
+  const marked = markedSession();
+  const shownNames = new Set(botsView ? [] : state.mode === 'grid' ? [...els.gridPane.children].map((c) => c.dataset.session) : state.mode === 'card' && state.active ? [state.active] : []);
   const editing = !!els.sessionList.querySelector('li.editing');
   if (els.sessionList.dataset.sig !== sideSig() && !editing) { renderSide(); return; }
   if (!editing) layoutSide();
   for (const li of els.sessionList.children) {
     const n = li.dataset.session;
     if (!n || li.classList.contains('editing')) continue;
-    li.classList.toggle('active', n === state.active);
+    li.classList.toggle('active', n === marked);
     li.classList.toggle('pinned', state.layout.pins.includes(n));
-    li.classList.toggle('shown', n !== state.active && shownNames.has(n));
+    li.classList.toggle('shown', n !== marked && shownNames.has(n));
     const dotEl = li.querySelector('.dot');
     dotEl.className = `dot ${listStateOf(n)}`;
     dotEl.title = listStateOf(n) === 'waiting' ? 'needs you' : managerReasonOf(state.status[n]) || listStateOf(n);
