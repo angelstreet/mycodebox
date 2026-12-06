@@ -6821,6 +6821,16 @@ function openPage(url) {
 }
 function closePage() { $('#pagePane').classList.add('hidden'); els.main.classList.remove('page-open'); $('#pageFrame').src = 'about:blank'; }
 $('#pageClose').onclick = closePage;
+// "Open in a tab" opens the real browser (owner 2026-12-06). An installed app keeps every link of its own address in a small app
+// window, so there the link goes to the same server on its plain port (another address: the browser takes it).
+$('#pageTab').onclick = async (e) => {
+  if (!isStandalone()) return;   // a browser tab already
+  e.preventDefault();
+  const path = new URL($('#pageTab').href, location.href);
+  let port = '';
+  try { port = (await getJson('/api/health', 5000)).port || ''; } catch { /* unknown: the same address */ }
+  window.open(port ? `http://${location.hostname}:${port}${path.pathname}${path.search}` : path.href, '_blank', 'noopener');
+};
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet:not(.hidden)')) closePage(); });
 $('#harnessBtn').onclick = () => openPage('/p/harness-poster/');
 // Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.

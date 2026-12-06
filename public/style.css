@@ -4001,3 +4001,5 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .pp-t{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pp-tab{ color:var(--ink-3); font-size:13px; }
 .pp-frame{ flex:1; width:100%; border:0; background:var(--bg); }
+.pp-x{ font:inherit; font-size:15px; font-weight:700; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--ink-3); border-radius:8px; padding:6px 14px; cursor:pointer; }
+.pp-x:hover{ border-color:var(--accent); color:var(--accent); }
