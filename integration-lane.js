@@ -4400,6 +4400,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const open = all.filter((x) => !seen.has(x.id) && awaitsApproval(x));
       return [...head, ...open].map(view);
     },
+    // Who asked for what, newest first: the lease labels read this for every session on every poll, so it copies five
+    // fields and never calls view() (list() there took half of the server's CPU, profiled 2026-12-06).
+    holders() {
+      return Array.from(reqs.values(), ({ id, deployId, session, forSession, mac }) => ({ id, deployId, session, forSession, mac })).reverse();
+    },
     // Long-poll: resolves with the request when it is settled (final and no lane work left) or after timeoutMs.
     wait(id, timeoutMs = 30_000) {
       const r = reqs.get(id);

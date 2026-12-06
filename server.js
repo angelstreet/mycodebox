@@ -1047,7 +1047,7 @@ const deviceNames = createDeviceNameStore({ origins: [serverOrigin(process.env.J
 function labelLeases(list) {
   const ctx = { names: deviceNames.peek(), deploys: deployRunner.snapshot().deploys || [], laneRequests: [] };
   if ((list || []).some((l) => l.system || String(l.agent || '').startsWith('manager:'))) {
-    try { ctx.laneRequests = integrationLane.list({ limit: 500 }); } catch { /* lane not up: the deploy entry's agent stands in */ }
+    try { ctx.laneRequests = integrationLane.holders(); } catch { /* lane not up: the deploy entry's agent stands in */ }
   }
   return (list || []).map((l) => labelLease(l, ctx));
 }
