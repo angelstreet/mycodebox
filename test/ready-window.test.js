@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { createReadyStore, parseReadySpeech, isHardwareAsk, readyReply, MAX_MINUTES } from '../ready-window.js';
+import { createReadyStore, parseReadySpeech, isHardwareAsk, asksOwnerHands, readyReply, MAX_MINUTES } from '../ready-window.js';
 import { matchSpokenAnswer, normalizeSpeech, createVoice } from '../voice.js';
 import { decidedItems, decidedSummary } from '../decided.js';
 import { tmp } from './helpers-tmp.js';
@@ -102,6 +102,15 @@ test('isHardwareAsk: hardware steps yes, anything forbidden or unrelated no', ()
   assert.equal(a('press the pair button, then deploy to prod'), false, 'a deploy word in the ask');
   assert.equal(a('plug in the cable', '', 'done'), false, 'only owner_action / owner_decision');
   assert.match(readyReply({ until_hhmm: '15:30' }), /^The owner is at the device until 15:30: retry the step yourself; stop after 2 failures\.$/);
+});
+
+test('asksOwnerHands: a physical step in the question or the summary keeps the AI reviewer from answering (bug-1e6a2c93)', () => {
+  const h = (question, excerpt = '', kase = 'owner_decision') => asksOwnerHands({ kase, question, excerpt });
+  assert.equal(h("the Fire TV is unreachable (off or no power) and needs a physical check. Tell me once it's on (1 now / 2 later)."), true);
+  assert.equal(h('the Fire TV is still unreachable. Tell me once it is on.', 'Have you powered on the Fire TV? Choice 1: Yes'), true, 'the summary words count');
+  assert.equal(h('Will you plug in and switch on the Fire TV box yourself?'), true);
+  assert.equal(h('Which of the two report layouts do you prefer? (1 table / 2 cards)'), false);
+  assert.equal(h('needs a physical check', '', 'continue'), false, 'only owner_action / owner_decision');
 });
 
 test('manager: two hardware asks inside the window are answered, the third goes to the owner; outside the window nothing is answered', async () => {

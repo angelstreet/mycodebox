@@ -10,7 +10,7 @@ export const MAX_FAILURES = 2;     // what the session is told; the owner is ask
 export const MAX_ANSWERS = 2;      // asks answered per session per window
 export const SCOPES = ['device', 'host', 'session', 'any'];
 // the owner is asked to touch hardware: pairing, pressing, plugging, power-cycling, a cable
-export const HARDWARE_RE = /\b(?:pair(?:ed|ing)?|press(?:ed)?\b[^.\n?]{0,40}\b(?:button|pair|key|power|remote)|plug(?:ged)?(?:[ -]?in)?|unplug(?:ged)?|replug|power[- ]?cycl(?:e|ed|ing)|power (?:it )?(?:on|off)|(?:turn|switch) (?:it |the \w+ )?(?:on|off)|reconnect|re-?seat|usb|cable|bootloader|recovery mode)\b/i;
+export const HARDWARE_RE = /\b(?:pair(?:ed|ing)?|press(?:ed)?\b[^.\n?]{0,40}\b(?:button|pair|key|power|remote)|plug(?:ged)?(?:[ -]?in)?|unplug(?:ged)?|replug|power[- ]?cycl(?:e|ed|ing)|power (?:it )?(?:on|off)|(?:turn|switch) (?:it |the \w+ )?(?:on|off)|reconnect|re-?seat|usb|cable|bootloader|recovery mode|physical(?:ly)?|(?:no|needs?|has no) power|powered (?:on|off)|switched (?:on|off))\b/i;
 
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hhmm = (ms, tz) => {
@@ -84,6 +84,14 @@ export function isHardwareAsk({ kase, action, question, excerpt }) {
   if (!HARDWARE_RE.test(text)) return false;
   const whole = `${text}\n${excerpt || ''}`;
   return !forbiddenMatch(whole) && !hardMatch(whole, {});
+}
+
+// Does a stop for the owner ask for their hands on a device (power, cable, button, "a physical check")? The question or the closing
+// text (its Summary) may carry the words. Such a stop is never answered by the AI reviewer: "Yes, continue." does not power a box
+// (bug-1e6a2c93: unoq's "needs a physical check" got two automatic "Yes, continue." replies).
+export function asksOwnerHands({ kase, action, question, excerpt }) {
+  if (!['owner_action', 'owner_decision'].includes(kase)) return false;
+  return HARDWARE_RE.test(`${action || ''}\n${question || ''}\n${excerpt || ''}`);
 }
 
 // ---- the spoken command ----
