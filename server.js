@@ -246,6 +246,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
+import { seatByModel } from './resume-seat.js';
 import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -280,7 +281,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant, closeLocalDialog } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerInfo, sessionModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -2708,7 +2709,7 @@ async function unifiedCurrentSession(name) {
   // The process is read every time: a session started on a gateway seat carries the seat marker and has no move record.
   const identity = await unifiedIdentity(name);
   const seat = seatForSessionIdentity(reg, { move, processId: identity?.processId, model: unifiedArg(identity?.args, '--model'), account, seatMarker: identity?.seatMarker });
-  return { row, account, seat };
+  return { row, account, seat, model: unifiedArg(identity?.args, '--model') };
 }
 async function unifiedIdentity(name) {
   const pane = (await listPanes()).get(name);
@@ -2833,7 +2834,7 @@ const unifiedMoves = createMoveTransaction({
     isBusy: unifiedBusy,
     identity: unifiedIdentity,
     collectRecovery: unifiedCollectRecovery,
-    stop: async (name) => { await parkSession(name, { ownerAsked: false, force: false }); },
+    stop: async (name) => { await parkSession(name, { ownerAsked: false, force: false, closeDialog: true }); },
     start: unifiedStart,
     verify: unifiedVerify,
     snapshot: unifiedSnapshot,
@@ -3805,9 +3806,12 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
   }
   return killed;
 }
-async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false } = {}) {
+async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false, closeDialog = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
-  const facts = await parkFacts(name);
+  let facts = await parkFacts(name);
+  if (closeDialog) facts = await closeLocalDialog(facts, { escape: () => sendKey(name, 'Escape'), reread: () => parkFacts(name) });
+  // The parked record keeps the gateway seat, so a resume goes back to it and not to the Anthropic API.
+  try { if (facts.claude) facts.seat = seatOfEnviron(readFileSync(`/proc/${facts.claude.pid}/environ`, 'utf8')); } catch { /* process gone */ }
   facts.noHarness = sessionMeta.noHarness(name);   // the parked record keeps it: a resume or a rotation stays without the harness (suggestion 1)
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
@@ -3935,6 +3939,8 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   const trustAgent = agent;
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
   if (!existsSync(rec.cwd || '')) { const back = await restoreGoneCwd(rec.cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir }); if (back) rec.cwd = back; }
+  // A session of a gateway seat resumes on that seat (a plain `claude --resume` fails "issue with the selected model").
+  const seatCmd = agent === 'claude' && claudeAccount == null ? gatewayResume(name, rec, { model, effort }) : null;
   const out = await parking.resume(name, {
     base, model, effort,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
@@ -3942,7 +3948,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
       const acctJson = acct ? claudeAccounts.claudeJsonFor(acct) : null;
       if (acctJson) { try { await trustClaude(r.cwd, acctJson); } catch { /* best effort */ } }
-      await exec(TMUX, ['send-keys', '-t', `=${n}:`, '-l', '--', cmd]);
+      await exec(TMUX, ['send-keys', '-t', `=${n}:`, '-l', '--', seatCmd || cmd]);
       await exec(TMUX, ['send-keys', '-t', `=${n}:`, 'Enter']);
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
@@ -3953,7 +3959,19 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   });
    latest = null;
   archiveHold.resumed(name);
-  return { ok: true, resumed: out, ...(acct ? { claudeAccount: acct } : {}) };
+  return { ok: true, resumed: out, ...(acct && !seatCmd ? { claudeAccount: acct } : {}) };
+}
+function gatewayResume(name, rec, { model, effort } = {}) {
+  const reg = unifiedRegistry();
+  if (!reg.featureEnabled) return null;
+  const recorded = unifiedArg(rec.args, '--model');
+  const id = rec.seat || seatByModel(reg.seats, recorded);
+  const seat = reg.seats.find((s) => s.id === id && s.mode === 'gateway');
+  const resume = gatewayResumeArgs(rec.sessionId);
+  if (!seat || !resume) return null;
+  const claudeCommand = rec.noHarness ? `${AGENT_CMDS.claude} --safe-mode` : AGENT_CMDS.claude;
+  try { return gatewayCommand({ seat, name, model: model || recorded, effort: effort || unifiedArg(rec.args, '--effort'), stateDir: STATE_DIR, claudeCommand, extraArgs: resume }).cmd; }
+  catch (e) { throw httpError(409, `cannot resume on ${seat.id}: ${e.message}`); }
 }
 
 // ---- Claude account rotation (claude-accounts.js, owner 2026-11-06) ----
@@ -5152,7 +5170,7 @@ async function handleHttp(req, res) {
         if (!(await sessionExists(name))) return json(res, 404, { ok: false, error: 'no such session' });
         const r = unifiedRegistry(), cur = await unifiedCurrentSession(name);
         return json(res, 200, { ok: true, enabled: r.featureEnabled, session: name, currentSeat: cur.seat, currentAccount: cur.account, revision: unifiedMoves.revisionOf(name),
-          options: moveOptions(r, { currentSeat: cur.seat, allowMetered: r.allowMetered }), warnings: r.warnings });
+          options: moveOptions(r, { currentSeat: cur.seat, currentModel: cur.model, allowMetered: r.allowMetered }), warnings: r.warnings });
       } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
     }
     const moveView = req.method === 'GET' && /^\/api\/sessions\/([^/]+)\/move$/.exec(p);
@@ -5176,7 +5194,7 @@ async function handleHttp(req, res) {
         const from = String(body?.from || cur.seat || '');
         const to = String(body?.to || '');
         const allowMetered = body?.allowMetered === true && fromOwnerUi(req, actorOf(body) || DEFAULT_ACTOR);
-        const v = validateMove(r, { from, to, model: body?.model, effort: body?.effort, allowMetered });
+        const v = validateMove(r, { from, to, model: body?.model, effort: body?.effort, allowMetered, currentModel: cur.model });
         if (!v.ok) {
           const status = v.code === 'unknown-source' || v.code === 'unknown-target' ? 400 : v.code === 'feature-disabled' ? 403 : 409;
           return json(res, status, { ok: false, error: v.reason, reason: v.code });
@@ -5217,7 +5235,7 @@ async function handleHttp(req, res) {
         // gateway or was disabled is refused instead of resumed on a guess.
         const from = journal.request?.from || '';
         const to = journal.request?.to || '';
-        const v = validateMove(r, { from, to, model: journal.request?.model || null, effort: journal.request?.effort || null, allowMetered: journal.request?.allowMetered === true });
+        const v = validateMove(r, { from, to, model: journal.request?.model || null, effort: journal.request?.effort || null, allowMetered: journal.request?.allowMetered === true, currentModel: unifiedArg(journal.source?.args, '--model') });
         if (!v.ok) return json(res, 409, { ok: false, error: v.reason, reason: v.code });
         await diskGuard.assertStart('Retrying a session move');
         const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: journal.request?.model || null, effort: journal.request?.effort || null }, transition: v.transition };
