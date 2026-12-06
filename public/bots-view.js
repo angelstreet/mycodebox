@@ -3,6 +3,7 @@
 // show disabled until their backends are built. The pure builders are exported for tests; mountBots() owns the DOM.
 // No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
+import { lastStatus, isStatusWord } from './status-line.js';
 import { copyText } from './copy-prompt.js';
 import { icon } from './icons.js';
 
@@ -82,12 +83,25 @@ export function statsHtml(m, at = null, extra = '') {
   return `<div class="bt-stats">${parts.join('')}<span class="bt-end">${extra}<button class="bt-copy" data-copy-msg="${esc(m.id || '')}" title="Copy the reply" aria-label="Copy the reply">${ICON.copy}</button></span></div>`;
 }
 
+// A reply's closing STATUS line is shown apart, coloured by its word (Phase A step 4); the rest is the reply's text.
+export function splitStatus(text) {
+  const st = lastStatus(text);
+  if (!st || !isStatusWord(st.kind)) return { body: text, status: null };
+  const lines = String(text).split('\n');
+  const at = lines.map((l) => /^\W*STATUS:/i.test(l.trim())).lastIndexOf(true);
+  let end = at + 1;
+  while (end < lines.length && /^\s{2,}\S/.test(lines[end])) end += 1;
+  return { body: [...lines.slice(0, at), ...lines.slice(end)].join('\n').trim(), status: st };
+}
+const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' ')[0])}">STATUS: ${esc(st.kind)}${st.text ? ` · ${esc(st.text)}` : ''}</div>` : '');
+
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
 export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null } = {}) {
   const out = (msgs || []).map((m) => {
     if (m.from === 'owner') return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`;
     if (m.from === 'system') return `<div class="bt-m err">${esc(m.text)}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
-    return `<div class="bt-m"><div class="mdbody">${renderMd(m.text)}</div>${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
+    const { body, status } = splitStatus(m.text);
+    return `<div class="bt-m"><div class="mdbody">${renderMd(body)}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
@@ -120,7 +134,7 @@ export function authLine(c) {
 }
 export function connectorsHtml(rows) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
-  return `<p class="bt-note">Connectors are read-only (files, GitHub, API reads); a bot reaches one only while it is on here. ${SHARED_LINK}</p>`
+  return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>`
     + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
       + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');

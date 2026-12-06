@@ -3909,6 +3909,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-cs input:checked + span{ box-shadow:0 0 0 2px var(--bg-2), 0 0 0 4px var(--ink); }
 .bt-cs input:focus-visible + span{ outline:2px solid var(--accent); outline-offset:3px; }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
+.bt-status{ margin-top:8px; padding:4px 10px; border-left:3px solid var(--idle); border-radius:6px; background:var(--bg-2); font-size:0.88em; overflow-wrap:anywhere; }
+.bt-status.s-done{ border-left-color:var(--done); }
+.bt-status.s-running{ border-left-color:var(--working); }
+.bt-status.s-failed, .bt-status.s-blocked, .bt-status.s-needs-owner{ border-left-color:var(--waiting); }
 .bt-m.working{ color:var(--working); }
 .bt-meta{ margin-top:4px; font-size:11px; color:var(--ink-3); white-space:normal; }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }

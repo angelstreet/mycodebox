@@ -210,6 +210,50 @@ Done when: the VPT bot, asked to run a read-only probe on a lab device, takes th
 answers with the operator's codename wording; every command it ran is a span in Langfuse; the hard-floor guard refuses a
 force-push.
 
+### Steps 2 to 4 as built (2026-12-06)
+
+**Logging (step 2).** Hermes runs a `post_tool_call` shell hook (`scripts/hermes/mcb_tool_log.py`) that writes one line
+per tool call to a per-profile file; the turn command hands the file back over the same ssh channel and mycodebox sends
+one `span-create` per call under the turn (redacted arguments, argument and result size, duration, error). No Langfuse
+key lives on the Hermes host. A turn runs inside Hermes's long-lived gateway, so an env variable of the turn command
+never reaches a hook: the file name comes from the profile.
+
+**Same tools (step 3): the choice.** No terminal toolset on the Hermes VM: that host holds ssh keys to production and
+has none of our guards. Instead one connector of kind `codebox` (`scripts/hermes/mcb_codebox_mcp.py`) with four tools:
+`run_command`, `lease`, `ship_branch`, `start_session`. Each call is one ssh to codebox with a key that can only run
+`scripts/bot-gate.js` (`restrict,from=...,command=...` in `authorized_keys`). The gate:
+- refuses by text (`bot-guard.js`): the owner's floor (force-push, deleting data, credentials, money, customers,
+  physical), pushing, merging, deploying, restarting, a device without the bot's own lease, then the session guard;
+- runs the command in a bubblewrap sandbox: the bot's own clone, no home directory, no key file, no GitHub login, an
+  ssh agent that signs only for the listed lab hosts;
+- ships a `bot/<id>-...` branch itself (unforced) and files the integration request; the lane stays the only way in;
+- starts at most two visible sessions per bot, with the brief checked against the same floor;
+- releases the bot's leases when its turn ends (mycodebox does it).
+
+"Ask Atlas" and the repo's scripts work from `run_command`. A bot with these tools gets a 900 s turn.
+
+**Closing (step 4).** The reply's `STATUS:` line is shown as its own coloured bar. A turn that shipped, started a
+session, took a lease or committed and gave no line gets `STATUS: blocked: ...` added by mycodebox.
+
+**To switch a bot on** (state and hosts only, never in this repo): an ed25519 key at `~/hermes/shared/keys/mcb_gate`
+with codebox's host key in `keys/known_hosts` beside it; the `authorized_keys` line above on codebox; the bot listed in
+`<state>/bots-gate.json` (`{"sshHosts": ["<alias>"], "bots": {"<id>": {"checkout": "<path>", "lane": "<repo key>"}}}`);
+a `codebox` connector with `target: "<user>@<codebox>"`. Rollback: remove the connector or the `authorized_keys` line.
+
+**Limits, known.**
+- The text guard reads the command: the sandbox, the destination-limited agent and the lane are the hard half. The
+  listed lab host is a full shell guarded by text only.
+- The sandbox shares the network, so the dashboard on loopback is reachable; writing to it is refused by text only.
+- The gate trusts the bot id the Hermes host sends: any bot listed in `bots-gate.json` shares one key.
+- Right after a bot's tool list changes, the first turn may not see the new tools (the gateway loads them meanwhile);
+  an old thread does not gain them, a new one does.
+- A turn that times out can lose the spans of its last calls.
+- The bot cannot look at an image it saved on codebox (its vision tool runs on the Hermes host).
+
+**Verified live 2026-12-06:** the VPT bot took leases, probed a lab phone read-only, released them and answered with the
+codename; every call was a span; `git push --force` was refused. The set-top boxes of one lab server were out of reach:
+that server refused the auto-sign token.
+
 ## Open for the owner
 
 - Rotate the two Anthropic admin keys that a session printed by mistake on 2026-12-06 (they stayed in a session transcript, never in the repo or on the VM).

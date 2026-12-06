@@ -18,6 +18,7 @@ export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
 export const SHARED_BIN = `${SHARED_ROOT}/bin`;
 // `${HOME}` is expanded by Hermes when it starts an MCP server (a `~` in args is not).
 export const MCP_SCRIPT = '${HOME}/hermes/shared/bin/mcb_ro_mcp.py';
+export const CODEBOX_SCRIPT = '${HOME}/hermes/shared/bin/mcb_codebox_mcp.py';
 export { CLONES };   // the repo copies' folder (the one rule lives in bots-model.js, where a turn's cwd is built)
 
 // Toolsets that act on the Hermes host. A read-only setup (the shared default) strips them from every bot, whatever the
@@ -26,7 +27,10 @@ export const WRITE_TOOLSETS = TOOLSETS.filter((t) => t.risky).map((t) => t.id);
 const KNOWN = new Set(TOOLSETS.map((t) => t.id));
 
 export const CONNECTOR_ID_RE = /^[a-z][a-z0-9]{0,19}$/;
-export const KINDS = ['fs', 'gh', 'http'];
+// 'codebox' is the one connector that acts: the bot's commands, leases, branches and sessions, all through the gate on
+// codebox (scripts/bot-gate.js), which holds the guards. A bot also has to be listed there (<state>/bots-gate.json).
+export const KINDS = ['fs', 'gh', 'http', 'codebox'];
+const TARGET_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,40}@[A-Za-z0-9][A-Za-z0-9.-]{0,100}$/;
 
 // Attachments (2026-12-06): a file attached in the one message bar is copied to <work>/<id>/uploads on the Hermes host
 // before the turn (bots-model.js uploadCommand). The one fs connector a bot has on carries that folder as a read-only
@@ -47,10 +51,12 @@ export const MAX_SOUL = 20000;
 // ---------------------------------------------------------------------------------------------------------------
 // The seed of <state>/bots-shared.json (written once when the file is missing; the owner edits it from the Shared row).
 // ---------------------------------------------------------------------------------------------------------------
-export const BASE_SOUL = `You are one of the owner's mycodebox bots. You read, explain and draft; you never change anything yourself.
+export const BASE_SOUL = `You are one of the owner's mycodebox bots. You work like the owner's other sessions: you read, run, check and ship.
 
 House rules (all bots):
-- Read-only: never merge, deploy, restart or delete. A change you think is needed becomes a drafted task (title, goal, done-when lines) the owner can hand to a builder session.
+- Your codebox tools are guarded. Take a lease before you drive a device and release it as soon as you are done. Code goes on your own bot/ branch, then ship_branch: never merge, deploy, restart or delete yourself. Work too big for one reply is a visible session (start_session). Without codebox tools you only read, and a change you think is needed becomes a drafted task (title, goal, done-when lines).
+- The owner alone decides money, customers, deleting shared data, credentials, physical steps and force-push. A refusal is final: do not look for another way.
+- A turn that changed something (a lease, a commit, a branch, a session, anything written) ends with one line: "STATUS: done — <what changed>", "STATUS: failed — <why>", "STATUS: blocked: <what stops you>", "STATUS: running: <session name>" or "STATUS: needs-owner: <the question>". A turn that only read or answered has none.
 - Ground every answer in what you read: name the file and line, the commit, the issue or the endpoint you used. Say "I could not check" instead of guessing.
 - Answer at the size of the question: one to three sentences for a simple one; no restating, no closing offer.
 - English, plain words, short lines. Times for the owner in Paris time.
@@ -101,6 +107,7 @@ export function validateConnector(c, at = 'connector') {
     if (c.git !== undefined && typeof c.git !== 'boolean') e.push(`${at}.git: true or false`);
   }
   if (c.kind === 'gh' && c.repo !== '{repo}' && !REPO_RE.test(c.repo || '')) e.push(`${at}.repo: "{repo}" or owner/name`);
+  if (c.kind === 'codebox' && !TARGET_RE.test(c.target || '')) e.push(`${at}.target: user@host of the codebox, as the Hermes host reaches it`);
   if (c.kind === 'http') {
     if (!BASE_RE.test(c.base || '')) e.push(`${at}.base: an http(s) URL`);
     const paths = (l, min) => Array.isArray(l) && l.length >= min && l.length <= 30 && l.every((p) => typeof p === 'string' && ALLOW_RE.test(p) && !p.includes('..'));
@@ -215,6 +222,8 @@ export function connectorView(shared, bot = {}) {
 
 // One connector -> its Hermes mcp_servers entry, placeholders resolved with the bot's repo.
 export function mcpEntry(c, bot = {}) {
+  // a command may wait for a lease or run for minutes
+  if (c.kind === 'codebox') return { command: 'python3', args: [CODEBOX_SCRIPT, '--bot', bot.id, '--target', c.target], timeout: 300, connect_timeout: 20 };
   const fill = (s) => String(s).replace('{clone}', bot.repo?.clone || '').replace('{repo}', bot.repo?.github || '');
   let args;
   if (c.kind === 'fs') {
@@ -307,6 +316,7 @@ export function profileApply(shared, bot) {
       model: { default: chain.main.model, provider: chain.main.provider },
       fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
       'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
+      'hooks.post_tool_call': [{ command: `${SHARED_BIN}/mcb_tool_log.py`, timeout: 10 }],
     },
     soul: soulOf(shared, bot),
   };

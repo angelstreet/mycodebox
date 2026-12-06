@@ -4,6 +4,7 @@
 // One Hermes bot = one Hermes profile `mcb-<id>` on the Hermes host; one mycodebox thread = one Hermes session (its
 // session_id comes back in --usage-file and the next turn passes --resume <session_id>). `-z` approves every tool action
 // by itself, so the toolset allowlist (`-t`) is the only gate on what a bot may do: only names from TOOLSETS ever reach it.
+import { lastStatus } from './public/status-line.js';
 
 export const PROFILE_PREFIX = 'mcb-';
 export const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -205,6 +206,9 @@ export function resumeSessionId(thread, toolsets) {
 // `repo`: the bot's own copy of the repo (the folder the fs connector mounts). The turn starts there, so the repo's rules
 // file (AGENTS.md) loads and the bot works under the same rules as a session (TASK-280 Phase A, step 1). Without a repo
 // the turn starts in the bot's work folder, as before.
+// A turn that runs commands is longer than one that only reads (a live device probe took 400 s).
+export const ACT_TIMEOUT_S = 900;
+export const turnTimeout = (connectors = [], base) => (connectors.some((c) => c.kind === 'codebox') ? Math.max(base, ACT_TIMEOUT_S) : base);
 export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
@@ -223,7 +227,41 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   // is honoured by resumeSessionId(), which starts a new session instead of resuming.
   const launch = sessionId ? ['--resume', sq(sessionId)] : ['--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(','))];
   const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
-  return `U=$(mktemp) && mkdir -p ${work} && ${cwd} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
+  // The tool log (scripts/hermes/mcb_tool_log.py, a post_tool_call hook) is emptied first and handed back after the usage.
+  const log = `${remotePath(h.shared)}/toollog/${sq(`${profileOf(id)}.jsonl`)}`;
+  return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
+}
+export const TOOL_LOG_MAX = 200000;
+// Same closing (Phase A step 4): a turn that changed something ends with a STATUS line. The calls that certainly do:
+// a branch shipped, a session started, a lease taken, a commit. A turn that did and says nothing gets a line that says so.
+export function changedBy(tools = []) {
+  const did = [];
+  for (const c of tools) {
+    if (c.error || (c.status && c.status !== 'ok')) continue;   // refused or failed: nothing changed
+    const args = String(c.args || '');
+    const m = /(?:^|_)(ship_branch|start_session|lease|run_command)$/.exec(c.tool || '');
+    if (!m) continue;
+    if (m[1] === 'ship_branch') did.push('shipped a branch');
+    else if (m[1] === 'start_session') did.push('started a session');
+    else if (m[1] === 'lease' && /"action":\s*"claim"/.test(args)) did.push('took a lease');
+    else if (m[1] === 'run_command' && /\bgit\b[^"]*\bcommit\b/.test(args)) did.push('committed code');
+  }
+  return [...new Set(did)];
+}
+export function closeReply(reply, tools = []) {
+  const did = changedBy(tools);
+  if (!did.length || lastStatus(reply)) return reply;
+  return `${reply}\n\nSTATUS: blocked: the bot gave no status line; it ${did.join(', ')}. Check before relying on it.`;
+}
+// The log's lines -> the calls; a line cut by the size cap, or anything that is not a call, is skipped.
+export function parseToolLog(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let c; try { c = JSON.parse(line); } catch { continue; }
+    if (typeof c?.tool === 'string') out.push(c);
+  }
+  return out;
 }
 // Attachments (TASK-280, one message bar): the bar adds `@<path>` for a file the dashboard's upload saved on the codebox
 // (<ms>-<hex>[-stem].<ext> in the uploads folder). The Hermes host cannot read the codebox, so each one is copied into the
@@ -283,11 +321,11 @@ export function applyCommand(h = HERMES_DEFAULTS) {
   return `${env(h)} ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_profile_apply.py`;
 }
 // The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
-export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py'];
+export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py'];
 export function installCommand(name, h = HERMES_DEFAULTS) {
   need(HOST_SCRIPTS.includes(name), 'script');
   const s = remotePath(h.shared);
-  return `mkdir -p ${s}/bin ${s}/skills ${s}/docs && cat > ${s}/bin/${sq(name)}.mcb-tmp && mv ${s}/bin/${sq(name)}.mcb-tmp ${s}/bin/${sq(name)}`;
+  return `mkdir -p ${s}/bin ${s}/skills ${s}/docs && cat > ${s}/bin/${sq(name)}.mcb-tmp && mv ${s}/bin/${sq(name)}.mcb-tmp ${s}/bin/${sq(name)} && chmod 755 ${s}/bin/${sq(name)}`;
 }
 export function soulReadCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
@@ -305,6 +343,11 @@ export function soulWriteCommand(id, h = HERMES_DEFAULTS) {
 // ---------------------------------------------------------------------------------------------------------------
 // -> {ok, reply, usage, sessionId, reason?}. `sshCode` is the ssh process exit code; `timedOut` our own kill.
 export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = false }) {
+  const cut = stdout.lastIndexOf('\n__MCB_TOOLS');
+  const tools = cut >= 0 ? parseToolLog(stdout.slice(cut)) : [];
+  return { ...parseAnswer({ stdout: cut >= 0 ? stdout.slice(0, cut) : stdout, stderr, sshCode, timedOut }), tools };
+}
+function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
   if (timedOut) return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
   const m = /\n?__MCB_RC=(\d+)\s*\n?/.exec(stdout);
   if (!m) {
@@ -423,22 +466,35 @@ export function usageDetail(turns = [], { model = null } = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 // The Langfuse events of one turn (same project as the sessions: agent "hermes", the bot, its project and thread).
 // ---------------------------------------------------------------------------------------------------------------
-export function turnTraceEvents({ bot, thread, turnId, input, output, usage, error, startMs, endMs, model }, { uuid, hash }) {
+export function turnTraceEvents({ bot, thread, turnId, input, output, usage, error, startMs, endMs, model, tools = [] }, { uuid, hash, redact = (s) => s }) {
   const traceId = hash(`trace:hermes:${bot.id}:${thread}`).slice(0, 32);
   const stamp = new Date(endMs).toISOString();
   const project = bot.project || null;
   const u = usage || {};
+  const genId = hash(`gen:hermes:${turnId}`).slice(0, 32);
+  // one span per tool call, under the turn: the arguments (redacted), the sizes, the time and the error
+  const spans = tools.map((c, i) => {
+    const end = Number.isFinite(c.end) ? c.end : endMs;
+    const failed = c.error || (c.status && c.status !== 'ok');
+    return { id: uuid(), type: 'span-create', timestamp: stamp, body: {
+      id: hash(`tool:hermes:${turnId}:${i}`).slice(0, 32), traceId, parentObservationId: genId, name: `tool:${c.tool}`,
+      startTime: new Date(end - (c.ms || 0)).toISOString(), endTime: new Date(end).toISOString(),
+      input: redact(String(c.args || '')),
+      ...(failed ? { level: 'ERROR', statusMessage: redact(String(c.error || c.status)).slice(0, 500) } : {}),
+      metadata: { agent: 'hermes', bot: bot.id, tool: c.tool, argsBytes: c.argsBytes ?? null, resultBytes: c.resultBytes ?? null, durationMs: c.ms ?? null, status: c.status || null } } };
+  });
   return [
     { id: uuid(), type: 'trace-create', timestamp: stamp, body: {
       id: traceId, name: `hermes:${bot.id}`, sessionId: traceId, timestamp: new Date(startMs).toISOString(),
       tags: ['agent:hermes', `bot:${bot.id}`, ...(project ? [`project:${project}`] : []), `thread:${thread}`, `model:${u.model || model}`],
       metadata: { agent: 'hermes', bot: bot.id, project, thread, session: `bot:${bot.id}` } } },
     { id: uuid(), type: 'generation-create', timestamp: stamp, body: {
-      id: hash(`gen:hermes:${turnId}`).slice(0, 32), traceId, name: 'hermes-turn',
+      id: genId, traceId, name: 'hermes-turn',
       startTime: new Date(startMs).toISOString(), endTime: new Date(endMs).toISOString(), model: u.model || model,
       input: String(input || '').slice(0, 4000), output: String(output || '').slice(0, 8000),
       usageDetails: { input: u.input_tokens || 0, output: u.output_tokens || 0, cache_read: u.cache_read_tokens || 0, cache_creation: u.cache_write_tokens || 0 },
       ...(error ? { level: 'ERROR', statusMessage: String(error).slice(0, 500) } : {}),
-      metadata: { agent: 'hermes', bot: bot.id, project, thread, hermesSession: u.session_id || null, apiCalls: u.api_calls ?? null } } },
+      metadata: { agent: 'hermes', bot: bot.id, project, thread, hermesSession: u.session_id || null, apiCalls: u.api_calls ?? null, toolCalls: tools.length } } },
+    ...spans,
   ];
 }

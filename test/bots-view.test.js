@@ -120,3 +120,11 @@ test('hermesUrl: built from the page host and the Serve port (no host in the rep
   assert.equal(V.hermesUrl({ hostname: 'box.example' }), 'https://box.example:9119/');
   assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
 });
+
+test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phase A, step 4)', () => {
+  const h = V.messagesHtml([{ id: 'a', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'Probe ran.\n\nSTATUS: done — lease <released>' }]);
+  assert.match(h, /<div class="bt-status s-done">STATUS: done · lease &lt;released&gt;<\/div>/);
+  assert.equal(h.match(/STATUS:/g).length, 1);
+  assert.doesNotMatch(V.messagesHtml([{ id: 'b', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'STATUS: is the field name here' }]), /bt-status/);
+  assert.deepEqual(V.splitStatus('just text'), { body: 'just text', status: null });
+});
