@@ -1,4 +1,4 @@
-# TASK-261206-3e4989: disk agent from the hourly sweep
+# TASK-261211: disk agent from the hourly sweep (lane task T-261206-3e4989)
 
 Goal: when the codebox disk reaches 85 %, the hourly sweep starts one cleanup agent (MiniMax first, Claude Sonnet at 90 % when
 MiniMax is exhausted), since the paused manager no longer acts on a full disk. Rules: docs/DISK-CLEANUP.md ("Disk agent").
