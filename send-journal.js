@@ -54,7 +54,7 @@ export function liveBox(rawLines) {
     const shell = SHELL_GLYPH.test(plain[top + 1] || '');
     if (!(shell || GLYPH.test(plain[top + 1] || '')) || top + 1 >= bottom) continue;
     const text = rawLines.slice(top + 1, bottom)
-      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(shell ? SHELL_GLYPH : GLYPH, ''); })
+      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[7m[^\x1b]\x1b\[0;2m/, '\x1b[2m').replace(/\x1b\[(?:0;)?2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(shell ? SHELL_GLYPH : GLYPH, ''); })
       .map((l) => l.trim()).filter(Boolean).join('\n');
     return { text: shell ? `!${text}` : text, prompt: stripAnsi(rawLines[top + 1]), shell, bottom, far };
   }
@@ -125,7 +125,7 @@ export function promptDraft(pane) {
 // there too, the draft's other rows and the footer are indented). The footer follows a blank row; a tall draft scrolls and hides it.
 const CODEX_GLYPH = /^(?:\x1b\[[0-9;]*m)*\x1b\[1m(?:\x1b\[(?:3\d|9\d|38;[0-9;]+)m)*[›!](?=\x1b\[0?m|\s*$)/;
 const joined = (rawRows, glyph) => rawRows
-  .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return (n ? t : t.replace(glyph, '')).trim(); })
+  .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[7m[^\x1b]\x1b\[0;2m/, '\x1b[2m').replace(/\x1b\[(?:0;)?2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return (n ? t : t.replace(glyph, '')).trim(); })
   .filter(Boolean).join('\n');
 function codexBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
