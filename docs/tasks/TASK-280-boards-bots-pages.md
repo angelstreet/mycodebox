@@ -182,8 +182,8 @@ logged, either in the same mycodebox Langfuse or a dedicated project in Langfuse
 What a bot lacks today next to a session (found 2026-12-06 when the VPT bot called the operator "Swiss operator" and
 said it could not run a probe):
 - **Rules:** a turn starts in an empty work folder, so the repo's `AGENTS.md` never loads; the SOUL only names
-  `docs/INDEX.md`. The codename rule (orchtnet, btel, rougetel; never the real name) lives in the sessions' Claude
-  memory and skills, not in the repo, so the bot never sees it.
+  `docs/INDEX.md`. The codename rule (a customer is named by its codename, never by its real name) lived in the
+  sessions' Claude memory and skills, not in the repo, so the bot never saw it.
 - **Tools:** no shell, no ssh, no lease, no Atlas: `readOnly: true` strips every write toolset and the connectors are
   GET-only (`bots-shared.js`, `scripts/hermes/mcb_ro_mcp.py`).
 - **Skills and memory:** cut-down copies (`vpt-device-control` status only, deploy rules read only); none of the
@@ -192,7 +192,12 @@ said it could not run a probe):
 
 Build (recommended order):
 1. **Same rules:** each turn starts in the bot's repo checkout so `AGENTS.md` loads; the codename rule moves into the
-   repo (VPT glossary) so sessions and bots read it from one place.
+   repo (VPT glossary) so sessions and bots read it from one place. **Built 2026-12-06** (owner approved the first
+   step through the improvement list of the `botbug` session): a bot with a `repo` starts its turn in that copy
+   (`bots-model.js` `turnCommand`, `repo.clone` under `~/hermes/work/repos/`), so the repo's rules file loads; a copy
+   that is not on the host falls back to the work folder and the turn still answers. The codename rule is now a line of
+   the VPT word list (`docs/agent/platform/GLOSSARY.md` in the virtualpytest repo: an "Operator" term and an approved
+   name; the real name is never written there, the leak gate lists it). Steps 2 to 4 are still to build.
 2. **Same logging first:** every tool call of a bot turn becomes a span under the turn's trace, in the mycodebox
    Langfuse with tags `agent:hermes` and `bot:<id>` (a dedicated Langfuse project is the alternative: one env change).
    No write tool is switched on before this is live.
@@ -202,7 +207,8 @@ Build (recommended order):
 4. **Same closing:** a bot turn that changes something ends with the STATUS line and goes through the same done-check.
 
 Done when: the VPT bot, asked to run a read-only probe on a lab device, takes the lease, runs it, releases it and
-answers with orchtnet wording; every command it ran is a span in Langfuse; the hard-floor guard refuses a force-push.
+answers with the operator's codename wording; every command it ran is a span in Langfuse; the hard-floor guard refuses a
+force-push.
 
 ## Open for the owner
 
