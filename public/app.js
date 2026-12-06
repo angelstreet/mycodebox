@@ -116,7 +116,6 @@ const els = {
   edgeSwipe:   $('#edgeSwipe'),
   gridSizes:   $('#gridSizes'),
   toast:       $('#toast'),
-  installBtn:  $('#installBtn'),
   filterBtn:   $('#filterBtn'),
   filterBar:   $('#filterBar'),
 };
@@ -695,24 +694,8 @@ document.body.classList.toggle('no-cardctl', !state.cardCtl);
 const LS_SMOOTH = 'ghosty.smoothScroll';
 state.smoothScroll = lsGet(LS_SMOOTH, '0') === '1';
 state.scrollRd = new Set();   // sessions whose terminal card shows the conversation while scrolled up; per card, never saved
-function setSmoothScroll(on) {
-  state.smoothScroll = !!on;
-  lsSet(LS_SMOOTH, on ? '1' : '0');
-  if (!on) for (const n of [...state.scrollRd]) localScrollExit(n);
-  syncSmoothUi();
-}
-// two switches for one setting: the text popover (desktop) and the More menu (a phone has no text popover)
-function syncSmoothUi() {
-  $('#smoothToggle')?.classList.toggle('on', state.smoothScroll);
-  $('#smoothBtn')?.classList.toggle('on', state.smoothScroll);
-  const l = $('#smoothLbl'); if (l) l.textContent = `Smooth scroll: ${state.smoothScroll ? 'on' : 'off'}`;
-}
-function setCardCtl(on) {
-  state.cardCtl = on;
-  lsSet(LS_CTRL, on ? '1' : '0');
-  document.body.classList.toggle('no-cardctl', !on);
-  $('#ctlToggle')?.classList.toggle('on', on);
-}
+// The More menu has no switch for this setting any more (owner 2026-12-06): the text popover went with the Text size row,
+// so the saved value decides and nothing else changes it.
 document.documentElement.style.setProperty('--tf', String(state.font));
 
 function getTerm(session) {
@@ -918,14 +901,7 @@ function setFont(n) {
   lsSet(LS_FONT, String(n));
   document.documentElement.style.setProperty('--tf', String(n));
   for (const name of state.terms.keys()) relayoutTerm(name);
-  syncFontUi();
-}
-function setFit(on) {
-  state.fit = !!on;
-  lsSet(LS_FIT, on ? '1' : '0');
-  for (const e of state.terms.values()) { e.noFit = false; e.reqKey = ''; }
-  for (const name of state.terms.keys()) relayoutTerm(name);
-  syncFontUi();
+  syncSizeBtn();
 }
 // S / M / L (owner 2026-11-24): M is the default font, S and L are 2 below / above it; one button cycles M -> L -> S -> M
 const MEDIUM_FONT = matchMedia('(max-width: 720px)').matches ? 11 : 12;
@@ -934,11 +910,6 @@ function cycleSize() { const l = sizeLetter(); setFont(MEDIUM_FONT + (l === 'M' 
 function syncSizeBtn(root) {   // root: a card still being built, not in the document yet
   const l = sizeLetter(), name = { S: 'small', M: 'medium', L: 'large' }[l];
   for (const b of (root || document).querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
-}
-function syncFontUi() {
-  syncSizeBtn();
-  const sz = $('#fontSize'); if (sz) sz.textContent = String(state.font);
-  const f = $('#fitToggle'); if (f) f.classList.toggle('on', state.fit);
 }
 
 // A window drag fires a resize every frame; each one re-fitted the font, resized xterm and cleared and rewrote the whole screen (about 25 full
@@ -4825,11 +4796,10 @@ function openManager() {
   });
 }
 els.mgrBtn.onclick = () => openPageById('manager');
-$('#platBtn').onclick = () => openPageById('platforms');
 $('#hiddenBtn').onclick = openHiddenSheet;
-document.getElementById('reviewBtn').onclick = startReview;
-document.getElementById('decisionsBtn').onclick = () => openPageById('decisions');
-// top-bar "more" menu: AI manager, usage, alerts, install/APK, text size
+// top-bar "more" menu: AI manager, decisions, leases, integration, history, pages, map, harness
+// The Legacy group (V2 tasks, Install app, Platforms, Review stops, Jev decisions, Page mockups) is out of the menu
+// (owner 2026-12-06), so it has no button wiring here; the pages keep their addresses and the page pane lists them.
 {
   const mb = $('#moreBtn'), mp = $('#morePop');
   mb.onclick = (e) => { e.stopPropagation(); mp.classList.toggle('hidden'); };
@@ -5386,7 +5356,7 @@ function openTasks() {
     paint(); load().then(() => body.querySelector('button')?.focus());
   });
 }
-$('#tasksBtn').onclick = () => openPageById('tasks');
+// The More menu has no V2 tasks entry any more (owner 2026-12-06): the view opens at /?tasks=1.
 
 // ----- History view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet. Cloud sessions (GET /api/cloud-sessions,
 // read-only, docs/CLOUD.md) are one group at the top with a cloud badge; where = cloud shows only them (/?cloud=1 opens it so) -----
@@ -7246,7 +7216,6 @@ window.addEventListener('focus', loadLayout);
 applyDock();
 els.backBtn.onclick   = () => setMode(state.prevMode);
 els.refreshBtn.onclick= () => { fetchInitial(); for (const s of state.sessions) connectSession(s.name); };
-els.installBtn.onclick= () => promptInstall();
 els.filterBtn.onclick = (e) => { e.stopPropagation(); state.filterOpen = !state.filterOpen; renderFilterBar(); };
 document.addEventListener('pointerdown', (e) => { if (state.filterOpen && !e.target.closest('#filterBar, #filterBtn')) { state.filterOpen = false; renderFilterBar(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.filterOpen) { state.filterOpen = false; renderFilterBar(); } });
@@ -7433,30 +7402,16 @@ document.addEventListener('keydown', (e) => {
 }, true /* QF-07: capture phase, see comment above */);
 
 // ---------- font size / fit controls ----------
+// The More menu has no Text size row any more (owner 2026-12-06): the popover (font size, fit, move & jump, smooth scroll) went
+// with it. The keyboard shortcuts and the per-card S / M / L button still change the font size.
 function wireFontUi() {
-  const pop = $('#fontPop');
-  $('#fontDec').onclick = () => setFont(state.font - 1);
-  $('#fontInc').onclick = () => setFont(state.font + 1);
-  $('#fontDec2').onclick = () => setFont(state.font - 1);
-  $('#fontInc2').onclick = () => setFont(state.font + 1);
-  $('#fontReset').onclick = () => setFont(isPhone() ? 11 : 12);
-  $('#fitToggle').onclick = () => setFit(!state.fit);
-  $('#ctlToggle').onclick = () => setCardCtl(!state.cardCtl);
-  $('#ctlToggle').classList.toggle('on', state.cardCtl);
-  $('#smoothToggle').onclick = () => setSmoothScroll(!state.smoothScroll);
-  $('#smoothBtn').onclick = () => { setSmoothScroll(!state.smoothScroll); toast(`Smooth scroll ${state.smoothScroll ? 'on' : 'off'}`, 1400); };
-  syncSmoothUi();
-  $('#fontBtn').onclick = (e) => { e.stopPropagation(); pop.classList.toggle('hidden'); };
-  $('#fontClose').onclick = (e) => { e.stopPropagation(); pop.classList.add('hidden'); };
-  pop.onclick = (e) => e.stopPropagation();
-  document.addEventListener('click', () => pop.classList.add('hidden'));
   document.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     if (e.key === '=' || e.key === '+') { e.preventDefault(); setFont(state.font + 1); }
     else if (e.key === '-' || e.key === '_') { e.preventDefault(); setFont(state.font - 1); }
     else if (e.key === '0') { e.preventDefault(); setFont(isPhone() ? 11 : 12); }
   });
-  syncFontUi();
+  syncSizeBtn();
 }
 wireFontUi();
 wireImageViewer();
@@ -7472,8 +7427,6 @@ function handleBack() {
   if (sheetEl) { closeSheet(); return true; }
   const mp = $('#morePop');
   if (mp && !mp.classList.contains('hidden')) { mp.classList.add('hidden'); return true; }
-  const pop = $('#fontPop');
-  if (pop && !pop.classList.contains('hidden')) { pop.classList.add('hidden'); return true; }
   if (state.side && !drawerIsHome()) { closeSide(); return true; }
   const doc = document.querySelector('.cell.doc-on');
   if (doc) { doc.classList.remove('doc-on'); return true; }
@@ -7516,16 +7469,12 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   state.installPrompt = null;
-  els.installBtn.classList.add('hidden');
   toast('installed — open codebox from your home screen');
 });
 
 function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true
     || document.referrer.startsWith('android-app://');
-}
-function hideInstallIfInstalled() {
-  if (isStandalone()) els.installBtn.classList.add('hidden');
 }
 
 async function promptInstall() {
@@ -7542,7 +7491,6 @@ async function promptInstall() {
   state.installPrompt.prompt();
   const choice = await state.installPrompt.userChoice;
   state.installPrompt = null;
-  els.installBtn.classList.add('hidden');
   if (choice?.outcome === 'accepted') toast('installing…');
 }
 
@@ -7646,6 +7594,8 @@ if ('serviceWorker' in navigator) {
   if (wanted) { state.active = wanted; state.mode = 'card'; }
   if (new URLSearchParams(location.search).get('review')) startReview();
   if (new URLSearchParams(location.search).get('decisions')) openDecisions();
+  if (new URLSearchParams(location.search).get('tasks')) openTasks();   // the More menu has no V2 tasks entry any more (owner 2026-12-06)
+  if (new URLSearchParams(location.search).get('install')) promptInstall();   // same: the install button was in the Legacy group
   if (new URLSearchParams(location.search).get('switches') || new URLSearchParams(location.search).get('rules')) openPage('/rules.html');
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
@@ -7666,7 +7616,6 @@ if ('serviceWorker' in navigator) {
   const view = new URLSearchParams(location.search).get('view');
   if (['card', 'grid', 'list'].includes(view)) state.mode = view;
   setMode(state.mode);
-  hideInstallIfInstalled();
   mountPopup();    // bottom-right popup for sessions that need the owner
   mountPanel();    // the single card's right panel
   await fetchInitial();

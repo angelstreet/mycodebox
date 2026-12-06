@@ -219,8 +219,10 @@ async function main() {
         const cached = await page.evaluate(async () => { const names = await caches.keys(); const c = await caches.open(names.find((n) => n.startsWith('ghosty-shell-')) || names[0]); return { names, has: !!(await c.match('/tasks-view.js')) }; });
         check(`${label}: tasks-view.js is precached under the new cache name`, cached.has && cached.names.includes(SHELL_CACHE), JSON.stringify(cached.names));
 
-        await page.click('#moreBtn');
-        await page.click('#tasksBtn');
+        // the More menu has no V2 tasks entry any more (owner 2026-12-06): the sheet opens by its address
+        await page.goto(`${base}/?tasks=1`, { waitUntil: 'load' });
+        await page.waitForSelector('#moreBtn');
+        await page.waitForTimeout(1200);
         await page.waitForSelector('.sheet.tasks .tk-row', { timeout: 8000 });
         await page.waitForTimeout(400);
         await page.screenshot({ path: join(out, `${label}-tasks-list.png`) });

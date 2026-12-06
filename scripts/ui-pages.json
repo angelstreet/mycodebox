@@ -14,6 +14,7 @@
     { "id": "platforms", "url": "/?platforms=1", "wait": ".sheet" },
     { "id": "deploys", "url": "/?deploys=1", "wait": ".sheet" },
     { "id": "bots", "url": "/?bots=1", "wait": ".bots-view" },
+    { "id": "tasks", "url": "/?tasks=1", "wait": ".sheet.tasks" },
     { "id": "rules", "url": "/rules.html", "wait": ".item", "deep": "rules" }
   ],
   "usageTabs": ["Waste", "Trending"]
