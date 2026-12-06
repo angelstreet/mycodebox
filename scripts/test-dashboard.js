@@ -180,6 +180,7 @@ export async function start({ sessions = ['box'], account = null, model = true, 
     // a minimal environment: nothing of the caller's (state dir, tokens, topics) reaches the test server
     const env = {
       PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: home, HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmux,
+      GHOSTY_HERMES_HOST: 'hermes.invalid',   // bot actions must never reach the real bot host (2026-12-06: a test created a real profile there)
       GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TLS_KEY: join(dir, 'none.pem'), TLS_CERT: join(dir, 'none.pem'),
       CLAUDE_BIN: model ? realClaude : '/bin/false', ...(login ? { CLAUDE_CONFIG_DIR: login.configDir } : {}), ...(idleHost ? { GHOSTY_TEST_IDLE_HOST: '1' } : {}),
       ...(doneCheckSec !== null ? { GHOSTY_TEST_DONE_CHECK_SEC: String(Number(doneCheckSec)) } : {}), ...extra,
