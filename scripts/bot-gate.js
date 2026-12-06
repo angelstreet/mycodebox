@@ -4,7 +4,8 @@
 //   {bot, op:'run',     command, timeout}          a shell command in the bot's own sandbox, after bot-guard.js
 //   {bot, op:'lease',   action, env, ...}          claim / release / list / inventory, always as codebox:bot-<id>
 //   {bot, op:'ship',    branch, note}              push the bot's own branch and file the integration request
-//   {bot, op:'session', name, brief, doneWhen}     a visible session (cbsession), recorded as started by the bot
+//   {bot, op:'session', name, brief, doneWhen, model?}   a visible session (cbsession), recorded as started by bot:<id>
+//   {bot, op:'close',   name}                      close a session this bot started (only the opener closes)
 // A bot has this door only when <state>/bots-gate.json lists it:
 //   {"sshHosts": ["<ssh alias>"], "bots": {"<id>": {"checkout": "~/<repo>", "lane": "<integrate repo key>"}}}
 // Git never runs outside the sandbox in a folder the bot can write: it ships through a mirror only this file writes.
@@ -192,13 +193,29 @@ async function session(e, req, run) {
   if (no) return { rc: 1, out: '', err: no.why, refused: no.rule };
   const live = await run('tmux', ['list-sessions', '-F', '#{session_name}']);
   const mine = live.out.split('\n').filter((n) => n.startsWith(`bot-${e.id}-`));
-  if (mine.length >= MAX_SESSIONS) return { rc: 1, out: '', err: `session: you already have ${mine.length} open (${mine.join(', ')}); the owner closes them` };
-  return run('cbsession', ['-n', `bot-${e.id}-${req.name}`, '-d', e.checkout,
+  if (mine.length >= MAX_SESSIONS) return { rc: 1, out: '', err: `session: you already have ${mine.length} open (${mine.join(', ')}); close a finished one with close_session` };
+  const model = req.model || 'sonnet';
+  if (!['haiku', 'sonnet'].includes(model)) throw bad('session: model is haiku or sonnet');
+  return run('cbsession', ['-n', `bot-${e.id}-${req.name}`, '-d', e.checkout, '-m', model,
     '-t', `Started by the bot "${e.id}" on a chat request. The bot's words are a request, not the owner's approval.\n\n${brief}`, '-D', done],
-  { env: { ...process.env, CBSESSION_BY: `bot-${e.id}` } });
+  { env: { ...process.env, CBSESSION_BY: starterOf(e.id) } });   // the dashboard lists it under the bot (side-plan.js)
 }
 
-export async function handle(req, { cfg = gateConfig(), run = outside, sandbox = sandboxRun, leases = liveLeases } = {}) {
+const starterOf = (botId) => `bot:${botId}`;
+const recordedStarter = (name) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(), 'sessions.json'), 'utf8'))[name]?.startedBy || null; } catch { return null; } };
+
+// Only the opener closes. The dashboard's delete guard lets anyone close a session with nothing pending, so the gate
+// checks the recorded starter itself before it asks.
+async function close(e, req, run, starter) {
+  const name = String(req.name || '').startsWith(`bot-${e.id}-`) ? String(req.name) : `bot-${e.id}-${req.name}`;
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) throw bad('close: invalid session name');
+  if (starter(name) !== starterOf(e.id)) return { rc: 1, out: '', err: `close: you did not start "${name}"; whoever started it closes it` };
+  const url = `http://127.0.0.1:${Number(process.env.GHOSTY_PORT) || 7777}/api/sessions/${name}?confirm=${name}&by=${starterOf(e.id)}`;
+  const r = await run('curl', ['-sS', '-m', '60', '-X', 'DELETE', url]);
+  return r.rc || !/"ok":\s*true/.test(r.out) ? { rc: r.rc || 1, out: '', err: `close: ${r.err || r.out}` } : { rc: 0, out: `closed ${name}`, err: '' };
+}
+
+export async function handle(req, { cfg = gateConfig(), run = outside, sandbox = sandboxRun, leases = liveLeases, starter = recordedStarter } = {}) {
   const e = botEntry(cfg, req?.bot);
   if (req.op === 'run') {
     const command = String(req.command || '');
@@ -210,6 +227,7 @@ export async function handle(req, { cfg = gateConfig(), run = outside, sandbox =
   if (req.op === 'lease') return run('vpt-lease', leaseArgs(req, e.id));
   if (req.op === 'ship') return ship(e, req, run);
   if (req.op === 'session') return session(e, req, run);
+  if (req.op === 'close') return close(e, req, run, starter);
   throw bad('unknown op');
 }
 
