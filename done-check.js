@@ -710,6 +710,9 @@ export function createDoneCheck({
         if (isBareStatus(s.text)) { let ints = []; try { ints = await integrationsOf(s.name); } catch { ints = []; } if (laneFollowUp(s.text, ints)) { verified.add(s.name); followUps.add(s.name); continue; } }
         let entry = null; try { entry = await goalEntryOf(s.name); } catch { entry = null; }
         const td = testerDoneOf(s.name, s.text);
+        // a question asked later in a session that had a task is judged by its own prompt: an answer-only turn owes no Verification rows
+        // for the earlier task's Done-when lines (owner 2026-12-06: session firetvvega was asked 6 rows for a "how would we" question)
+        if (!td && await answerOnlyOf(s)) continue;   // skipped, not passed: the earlier task's box stays open
         const v = td ? { ok: td.ok, passed: td.ok ? 1 : 0, total: 1, problems: td.ok ? [] : [td.problem] } : verificationOf(s.text, entry?.parts || []);
         if (!v) continue;
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
@@ -789,6 +792,7 @@ export function createDoneCheck({
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
+        if (await answerOnlyOf(s)) continue;   // an answer-only turn shipped nothing: no release note for code an earlier turn merged (2026-12-06)
         let g = null;
         try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since }); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
         if (g && !ruleOn('donecheck.releaseNote')) g = { ...g, releaseNote: [] };   // the owner's per-line switches

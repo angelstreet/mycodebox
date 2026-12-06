@@ -5061,7 +5061,12 @@ status is not `done`, see "Done only with nothing open").
   refused (there are parts) and the closing check sent a plain question back for a closing review and a `Verification:` row per checklist
   item. `goal-check.js` strips the block before the list is read (`stripHarnessChecklist`) and never reads a list whose items are all
   checklist items as a Done-when list (`isChecklistParts`, `doneWhenParts`); the stored parts are narrowed the same way, so a question asked
-  without a brief ends bare. Test: `test/closing-check-not-done-when.test.js`.
+  without a brief ends bare. Test: `test/closing-check-not-done-when.test.js`. The goal store's `get` narrows an entry stored before the fix,
+  so every reader (the Verification-row check, remote stops, `partsOf`) gets the clean list.
+- **A later question in a session that had a task is judged by its own prompt** (owner 2026-12-06, session firetvvega): the
+  Verification-row check (K) and the release-note / bug-record check (O) of `done-check.js` skip an answer-only turn (`answerOnlyOf`):
+  it owes no rows for the earlier task's Done-when lines and no release note for code an earlier turn merged. Skipped, not passed: the
+  earlier task's box stays open. Test: `test/answer-only-later-question.test.js`.
 - **An answer-only turn may explain its `none`** (suggestion 3, session harness-ping, 2026-12-06): `unverified none (<note>)` holds a
   done line only when the turn did work; on an answer-only turn (`goal-check.js` `answersOnlyOf`: the goal asks for an answer and the
   turn cites no commit or run id) the note is an explanation, not an open item, and is accepted whatever it says, e.g.
