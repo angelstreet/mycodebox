@@ -39,6 +39,7 @@ import { codeBlockHtml, wireCodeCopy } from '/code-copy.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
+import { resourcesHtml } from '/resources-view.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
@@ -1871,6 +1872,28 @@ function onHealth(h) {
   el.className = `health ${worst}${el.classList.contains('inbar') ? ' inbar' : ''}`;   // keep the in-bar marker (it drives the layout)
   el.innerHTML = parts.join('');
 }
+
+// The popup of the strip: what uses the CPU, the RAM and the disk. Read every 5 s while it is open.
+function openResources() {
+  openSheet('Codebox resources', ({ body }) => {
+    body.closest('.sheet-back').classList.add('center');
+    body.closest('.sheet').classList.add('resources-sheet');
+    body.innerHTML = '<div class="sheet-empty">reading…</div>';
+    const load = async () => {
+      try {
+        const r = await fetch('/api/resources');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        if (body.isConnected) body.innerHTML = resourcesHtml(d);
+      } catch (err) {
+        if (body.isConnected) body.innerHTML = `<div class="sheet-empty">no reading: ${escapeHtml(err.message)}</div>`;
+      }
+      if (body.isConnected) setTimeout(load, 5000);
+    };
+    load();
+  });
+}
+els.health.onclick = openResources;
 
 // ---------- summary + attention ----------
 function renderSummary() {

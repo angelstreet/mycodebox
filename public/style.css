@@ -4036,3 +4036,16 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 /* card head (owner 2026-12-06): the thread chips share the header row */
 .bt-thslot{ flex:1; min-width:0; display:flex; }
 .bt-thslot .bt-threads{ flex:1; min-width:0; padding:0; border-bottom:0; }
+
+/* codebox resources popup (owner 2026-12-06): top CPU, top RAM, top folders side by side; one column on a phone */
+.health{ cursor:pointer; }
+.sheet-back.center .sheet.resources-sheet{ width:min(96dvw, 1100px); max-width:min(100%, 1100px); max-height:90dvh; }
+.rs-cols{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; }
+.rs-col h4{ margin:0 0 6px; font-size:12px; color:var(--ink-2); }
+.rs-row{ display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:2px 8px; padding:5px 0; border-top:1px solid var(--line); font-size:12px; }
+.rs-name{ overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.rs-name i{ margin-left:6px; font-style:normal; color:var(--ink-3); font-size:11px; }
+.rs-row b{ text-align:right; white-space:nowrap; }
+.rs-bar{ grid-column:1 / -1; height:3px; }
+.rs-bar span{ display:block; height:100%; background:var(--accent); border-radius:2px; }
+@media (max-width: 720px){ .rs-cols{ grid-template-columns:minmax(0, 1fr); } }
