@@ -24,6 +24,7 @@ import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
 import { mountMap, mapIsStale } from '/map-view.js';
+import { mountMapGraph } from '/map-graph.js';
 import { projectName } from '/project-names.js';
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
@@ -6830,7 +6831,9 @@ $('#harnessBtn').onclick = openHarness;
 // than the server's own cache (60 s). The drawn map lives in one node, so reopening does not draw it again.
 // A project whose map is not drawn yet says so and asks again: the server draws it in a worker thread.
 const mapData = {}, mapDataAt = {}, mapPanes = {};
+const mapGraphPanes = {};   // the same map drawn as a picture: one drawn pane per project, like the matrix
 let mapProject = '';
+let mapView = 'matrix';   // 'matrix' | 'graph': the same map, drawn as a table or as a picture
 const mapProjects = () => [...new Set(state.sessions.map((s) => projectOf(s.name)).filter(Boolean))];
 
 function openMap() {
@@ -6856,9 +6859,24 @@ function openMap() {
       };
       row.appendChild(b);
     }
+    // The two drawings of the same map. A view is a mode, not a filter: it never changes what the map holds.
+    const views = document.createElement('div');
+    views.className = 'map-kinds map-views';
+    for (const [id, label] of [['matrix', 'Matrix'], ['graph', 'Graph']]) {
+      const b = document.createElement('button');
+      b.className = `map-kind${mapView === id ? ' on' : ''}`;
+      b.textContent = label;
+      b.onclick = () => {
+        mapView = id;
+        for (const x of views.children) x.classList.toggle('on', x === b);
+        showMap(holder, mapProject);
+      };
+      views.appendChild(b);
+    }
     const holder = document.createElement('div');
     body.innerHTML = '';
     body.appendChild(row);
+    body.appendChild(views);
     body.appendChild(holder);
     loadMapFor(holder, mapProject);
   });
@@ -6868,14 +6886,18 @@ function openMap() {
 function showMap(holder, project) {
   const data = mapData[project];
   if (!data) { holder.innerHTML = '<div class="sheet-empty">drawing the tree…</div>'; return; }
-  let pane = mapPanes[project];
+  const graph = mapView === 'graph';
+  const panes = graph ? mapGraphPanes : mapPanes;
+  let pane = panes[project];
   if (!pane) {
     pane = document.createElement('div');
-    mapPanes[project] = pane;
-    mountMap(pane, data, { onOpen: (path) => openMapFile(project, path) });
+    panes[project] = pane;
+    const onOpen = (path) => openMapFile(project, path);
+    pane._map = graph ? mountMapGraph(pane, data, { onOpen }) : mountMap(pane, data, { onOpen });
   }
   holder.innerHTML = '';
   holder.appendChild(pane);
+  if (graph && pane._map) pane._map.fit();   // the picture is fitted once it has a size: a detached pane has none
 }
 
 function loadMapFor(holder, project) {
