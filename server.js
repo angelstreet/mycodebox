@@ -280,7 +280,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerInfo, sessionModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -328,7 +328,7 @@ import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
 import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
-import { createLiveConversation, codexIdFromArgs, minimaxIdFromFile } from './live-conversation.js';
+import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
@@ -337,29 +337,36 @@ const exec = promisify(execFile);
 // conversation, so its tokens stay on the chip even when the last turn of that conversation came before the new tmux
 // session was created (owner 2026-12-06: "when i resume a session i should still see the token"). A tmux name that was
 // reused runs another conversation: it keeps nothing of the older session (owner 2026-12-04).
-// Claude names its conversation on the pane (claudeSessionId); the other agents are looked up when the chip is empty
-// (liveConversation below), so their id is only known then.
+// Claude names its conversation on the pane (claudeSessionId); the other agents name theirs in their own files
+// (liveConversation below), and their id is kept as long as the pane lives.
 const liveTraceIds = (v) => {
   if (v.agent === 'claude') return v.claudeSessionId ? [traceIdOf('claude', v.claudeSessionId)] : null;
   if (v.liveConversationId) return [traceIdOf(v.agent, v.liveConversationId)];
   return null;
 };
-// The conversation a pane runs, per agent (live-conversation.js). Codex: the rollout proven to be this pane's (the
-// same lookup the panel reader and the resume use); its command line names the conversation when the session resumed
-// it (`codex resume <id>`). OpenCode: the id of the session in OpenCode's own database (`opencode -s ses_xxx`).
-// MiniMax: the pane's own session file (`mcode -c` names no id: the conversation is the one whose text it shows).
+// The conversation a pane runs, per agent (live-conversation.js). Codex: its command line names the conversation when
+// the session resumed it (`codex resume <id>`), and its rollout names it the way the tailer reads it (the last
+// session_meta: session_id || id), so the chip follows the very id the tailer hashes. OpenCode: the session its command
+// line names (`opencode -s ses_xxx`), else the session of its own database. MiniMax: the pane's own session file
+// (`mcode -c` names no id: the conversation is the one whose text it shows).
 const liveConversation = createLiveConversation({
   codex: async (name, pane, table) => {
+    const pid = codexPidsUnder(pane?.pid || 0, table)[0];
+    const named = codexIdFromArgs(pid ? table.args.get(pid) || '' : '');
+    if (named) return named;   // `codex resume <id>`: the conversation the pane runs, without reading a file
     const c = await codexIn(name, pane, table).catch(() => null);
-    return c?.sessionId || codexIdFromArgs(c?.args) || null;
+    return (await rolloutConversationId(c?.file)) || c?.sessionId || null;
   },
   opencode: async (name, pane, table) => {
-    const pid = opencodePidsUnder(pane.pid || 0, table)[0];
-    if (!pid || !pane.cwd) return null;
-    return findOpencodeSession(pane.cwd, { pid, args: table.args.get(pid) || '' }).catch(() => null);
+    const pid = opencodePidsUnder(pane?.pid || 0, table)[0];
+    const args = pid ? table.args.get(pid) || '' : '';
+    const named = opencodeIdFromArgs(args);
+    if (named) return named;   // `opencode -s ses_xxx`: the session the pane runs, without reading the database
+    if (!pid || !pane?.cwd) return null;
+    return findOpencodeSession(pane.cwd, { pid, args }).catch(() => null);
   },
   minimax: async (name, pane, table) => {
-    const mm = minimaxOfPane(pane.pid || 0, table, pane.cwd || homedir());
+    const mm = minimaxOfPane(pane?.pid || 0, table, pane?.cwd || homedir());
     if (!mm) return null;
     const screen = plainLines(await capturePaneShared(name)).join('\n');
     const file = await findMinimaxLog({ key: `${name}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen }).catch(() => null);
@@ -3338,22 +3345,20 @@ async function pollOnce() {
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
   for (const [k, v] of Object.entries(status)) {
     v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k);
+    // The conversation the pane runs (the other agents name it in their own files): it counts whole, even when its last
+    // turn came before this tmux session (a resumed session keeps its conversation).
+    const id = v.agent && v.agent !== 'claude' ? liveConversation.cached(k, { agent: v.agent, pane: panes.get(k) }) : null;
+    if (id) v.liveConversationId = id;
     v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));
     v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k));   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
   }
-  // The chip is empty: the pane's own conversation may be older than this tmux session (a resumed session keeps its
-  // conversation, and the agent has not answered yet). Its id is looked up then, and only for the agents that have
-  // one (the lookup reads their own files, so it is not free). The lookups run together: the tick waits for the
-  // slowest one, not for their sum.
-  const empty = Object.entries(status).filter(([, v]) => !v.usage && v.agent && v.agent !== 'claude');
-  if (empty.length) {
-    const ids = await Promise.all(empty.map(([k, v]) => liveConversation.liveConversationId(k, { agent: v.agent, pane: panes.get(k), table })));
-    empty.forEach(([k, v], i) => {
-      const id = ids[i];
-      if (!id) return;
-      v.liveConversationId = id;
-      v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));
-    });
+  // The conversation of a pane that is not known yet (or is older than the cache): the lookup reads the agent's own
+  // files, so it runs outside the tick and its result lands on the next poll.
+  for (const [k, v] of Object.entries(status)) {
+    if (!v.agent || v.agent === 'claude') continue;
+    const pane = panes.get(k);
+    if (!pane?.pid) continue;
+    liveConversation.liveConversationId(k, { agent: v.agent, pane, table }).catch(() => null);
   }
   return { sessions, status, changedSessions };
 }
