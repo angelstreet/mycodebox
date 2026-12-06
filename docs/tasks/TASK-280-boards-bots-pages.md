@@ -212,3 +212,6 @@ the profile, `-t` per turn), connectors and the shared base (still pushed from h
 
 ## Handover (2026-12-06, hermes-web-link session)
 Note: ~/handovers/hermes-web-link-handover.md. Open: confirm the dashboard runs ec313b12 after its pending restart; toolsets/connectors are not read back; Hermes as single source of truth is an open owner decision.
+
+## Webapp instead of the deprecated dashboard (2026-12-06)
+Owner: "lets do it" with a password. Done: gateway installed as a user service, Webapp on 127.0.0.1:9120 with `public_url` = the Serve address, one sign-in (admin + a generated password given to the owner in chat, only its hash is on the VM), tunnel now to 9120, Host-rewrite proxy and `hermes-dashboard.service` disabled. Checked headless on the tailnet URL: sign-in page, then 3 agents (default, mcb-codebox, mcb-vpt). No per-profile deep link (`#/` routes with a hashed id): the panel link opens the Webapp. Backup: `config.yaml.bak-webapp-20261206` on the VM. Undo: `hermes gateway migrate --backends --restore` or re-enable `hermes-dashboard.service`.

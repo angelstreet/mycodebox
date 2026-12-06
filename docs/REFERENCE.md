@@ -2656,23 +2656,15 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
   header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row, plus a `+ New bot` row.
 
-**Hermes web dashboard (TASK-280, 2026-12-06).** The More menu's `Hermes` opens `https://<location.hostname>:9119/` in a new tab;
-the bot panel's `Edit in Hermes` opens `/profiles?profile=mcb-<id>` (`/skills?profile=` on the Skills tab). Chain, all loopback:
-`hermes-dashboard.service` (user service on the Hermes host, `hermes dashboard --host 127.0.0.1 --port 9119`) ← ssh tunnel
-`hermes-tunnel.service` (codebox, `127.0.0.1:19119`, restart always) ← `hermes-proxy.service` (codebox, `scripts/hermes/host-proxy.js`,
-`127.0.0.1:19120`, rewrites Host/Origin to loopback because Hermes refuses any other Host and a declared public URL would switch on its
-password gate) ← `tailscale serve --bg --https=9119 http://127.0.0.1:19120` (tailnet only). The first start builds the web UI (~1 min).
-Personality, model, tools and connectors stay editable here: `mcb_profile_apply.py` rewrites `SOUL.md`, `model`, `mcp_servers`
-and `skills.external_dirs` on every sync, so an edit in Hermes would be lost. Hermes holds the bot's own skills and the profile list.
-
-**Two-way sync with Hermes (TASK-280, owner 2026-12-06).** A bot's model and personality can be edited here or in the Hermes
-dashboard. `bots.json` keeps `applied` (the model, and a hash of the personality, last written to the profile) and `ownAt` (when
-each was last saved here). Before a panel opens (`/effective`, `/soul`) and before every push, `readProfile` reads the profile back
-(`mcb_profile_apply.py` with `"read": true`) and `reconcileBot` (`bots-shared.js`, `mergeField`) decides per field: only Hermes
-changed it -> Hermes wins and `bots.json` takes it (a personality that starts with the shared base keeps the rest as the bot's own;
-any other text is stored whole with `soulFull`); only mycodebox changed it -> pushed; both changed -> the newer file/save time wins;
-no baseline yet -> mycodebox wins. So create, settings save, Shared save and any sync never overwrite a Hermes edit. Toolsets are
-not in the profile (`-t` is passed per turn), so there is nothing to read back. Tests: `bots-shared.test.js`, `bots-service.test.js`.
+**Hermes Webapp (TASK-280, 2026-12-06; replaces the deprecated Web Dashboard).** The More menu's `Hermes` and the bot panel's
+`Edit in Hermes` open `https://<location.hostname>:9119/` in a new tab (the Webapp's pages are `#/` routes with no per-profile
+address). Chain: the gateway (`hermes-gateway-*.service`, user service on the Hermes host, `webapp.enabled`, `webapp.port: 9120`,
+`webapp.public_url` = the Serve address) <- ssh tunnel `hermes-tunnel.service` (codebox, `127.0.0.1:19119` -> host `127.0.0.1:9120`,
+restart always) <- `tailscale serve --bg --https=9119 http://127.0.0.1:19119` (tailnet only). A public URL turns Hermes sign-in on:
+one username/password (`hermes dashboard password`, stored as a hash in the profile home's `config.yaml`; the owner holds the
+password). `hermes-dashboard.service` and `hermes-proxy.service` are disabled (`scripts/hermes/host-proxy.js` is unused now). The first
+`hermes webapp --build-only` builds the bundle. Personality, model, tools and connectors stay editable here and sync both ways with the
+profile (below); Hermes holds the bot's own skills and the agent list.
 
 **Shared bot setup (TASK-280 Phase S, 2026-12-06).** Code: `bots-shared.js` (pure merge), host scripts in `scripts/hermes/`
 (pushed to `~/hermes/shared/bin` on the host once per server start). Config: `<state>/bots-shared.json` (seeded when
