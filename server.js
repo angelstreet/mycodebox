@@ -210,7 +210,7 @@ import { createSessionMeta } from './session-meta.js';
 import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
 import { createGitInfo } from './git-info.js';
 import { createProjectMaps, workerBuild } from './project-maps.js';
-import { projectName } from './public/project-names.js';
+import { projectName, sessionProject } from './public/project-names.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
@@ -4169,7 +4169,7 @@ async function projectRoots() {
   const own = dirname(fileURLToPath(import.meta.url));
   out.set(OWN_PROJECT, own);
   for (const st of Object.values((latest || lastPolled)?.status || {})) {
-    const project = projectName(st?.project || st?.repo);
+    const project = sessionProject(st);
     if (!project || out.has(project)) continue;
     const root = await mainCheckoutOf(st.cwd);
     if (root) out.set(project, root);
@@ -4196,7 +4196,7 @@ async function brainForProject(project) {
   const entry = projectMaps.get(name, root, { skills: name === OWN_PROJECT });
   if (!entry.data) return { ok: true, building: true, project: name, nodes: [], links: [], areas: [], stats: {} };
   const sessions = Object.entries((latest || lastPolled)?.status || {})
-    .filter(([, st]) => (st.project || st.repo) === name)
+    .filter(([, st]) => sessionProject(st) === name)
     .map(([s, st]) => ({ name: s, agent: st.agent, cwd: st.cwd, repo: st.repo, branch: st.branch, state: st.state }));
   return { ...mergeSessions(entry.data, sessions), ok: true, project: name, refreshing: entry.refreshing, builtAt: entry.at };
 }
@@ -4208,7 +4208,7 @@ async function warmMapTargets() {
   const out = new Map();
   out.set(OWN_PROJECT, dirname(fileURLToPath(import.meta.url)));
   for (const st of Object.values((latest || lastPolled)?.status || {})) {
-    const project = projectName(st?.project || st?.repo);
+    const project = sessionProject(st);
     if (!project || out.has(project)) continue;
     const root = await mainCheckoutOf(st.cwd);
     if (root) out.set(project, root);
