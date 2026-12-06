@@ -2313,7 +2313,7 @@ retention would reclaim about 915 MB in 123k message rows, and deletes nothing u
 
 ### Usage view (UI)
 
-`/?usage-page=1` (alias `/?usage=1`) opens **Usage - API-equivalent**; the More menu has no Usage entry any more (owner 2026-12-06), and the compact sheet is its "classic view" button: tabs **Today** (UTC day)
+`/?usage-page=1` (alias `/?usage=1`) opens **Usage - API-equivalent**, as does **Usage & cost** in the More menu, and the compact sheet is its "classic view" button: tabs **Today** (UTC day)
 and **14 days**, with totals, per agent, per project (top 10), per session (top 15, outliers first; project,
 agent, model, cost, tokens, cost per active hour), per day (CSS bars, 14 days tab) and per model, tokens as
 in / out / cache r / cache w (`12.3M`). A session row opens that session's card; the footer links to Langfuse
@@ -2395,7 +2395,7 @@ between a call's start and its answer keeps the call measured.
 - **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl` gets one line per summary write
   (`{ ts, at, unit, windowDays, overall, byAgent, byModel, today }`). Bounded: above 1 MiB the file is rewritten with its
   latest 400 lines; writes are serialized per file.
-- **Shown**: the **Usage** view (`/?usage-page=1`; the More menu has no Usage entry since owner 2026-12-06): an **Output speed** section
+- **Shown**: the **Usage** view (`/?usage-page=1`, or **Usage & cost** in the More menu): an **Output speed** section
   (calls · slow · median · avg · fast per agent and per model; an agent row is the CLI that ran the session, so a
   Claude Code session running MiniMax-M3 counts under `claude`; a model row lists every agent that ran it, busiest
   first: `via claude, minimax`; the stored model entry carries `agents` and `agent` = the busiest) and an **Output speed (tok/s)** tile in the Overview

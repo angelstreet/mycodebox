@@ -112,6 +112,7 @@ const els = {
   backBtn:     $('#backBtn'),
   alertsBtn:   $('#alertsBtn'),
   mgrBtn:      $('#mgrBtn'),
+  usageBtn:    $('#usageBtn'),
   quotaBtn:    $('#quotaBtn'),
   edgeSwipe:   $('#edgeSwipe'),
   gridSizes:   $('#gridSizes'),
@@ -5133,8 +5134,7 @@ function openUsage() {
       .catch(() => { content.innerHTML = '<div class="sheet-empty">no usage summary yet (is the ghosty-usage unit running?)</div>'; });
   });
 }
-// The More menu has no Usage & cost entry (owner 2026-12-06): the page opens at /?usage-page=1 (alias /?usage=1).
-// The compact sheet (openUsage) is its "classic view" button.
+els.usageBtn.onclick = openUsagePage;   // one entry: the full page; the compact sheet is its "classic view" button
 
 // ----- Usage & cost page (/?usage-page=1, alias /?usage=1): public/usage-view.js is loaded on first use.
 // The sheet above stays as it was; this is the readable full-width version (owner request 2026-10-21: "usage and cost is too small").
