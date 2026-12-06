@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decideAgent, maybeStartDiskAgent, agentBrief, AGENT_DEFAULTS } from '../scripts/disk-agent.js';
+import { decideAgent, maybeStartDiskAgent, agentBrief, AGENT_DEFAULTS, quotaPctOf } from '../scripts/disk-agent.js';
 import { loadPolicy } from '../scripts/disk-cleanup.js';
 
 const H = 3600e3, NOW = Date.parse('2026-12-06T09:00:00Z');
@@ -52,4 +52,16 @@ test('the shipped policy turns the agent on at 85 % on minimax; brief names the 
   const p = loadPolicy();
   assert.equal(p.agent.atPct, 85); assert.equal(p.agent.provider, 'minimax'); assert.equal(p.agent.prefix, AGENT_DEFAULTS.prefix);
   assert.match(agentBrief({ pct: 88, atPct: 85, repo: '/r' }), /reached 88% \(limit 85%\)/);
+});
+
+test('quota: an exhausted MiniMax window holds the start and keeps no cooldown; unknown quota does not block', async () => {
+  assert.match(decideAgent({ pct: 88, live: true, quotaPct: 100 }).why, /minimax 5 h window at 100% .*waiting for its reset/);
+  assert.equal(decideAgent({ pct: 88, live: true, quotaPct: 40 }).start, true);
+  const state = tmp(); let n = 0;
+  const r = maybeStartDiskAgent({ pct: 88, live: true, quotaPct: 100, state, now: NOW, sessions: [], cbsession: '/fake', run: () => { n++; return { status: 0 }; } });
+  assert.equal(r.start, false); assert.equal(n, 0); assert.ok(!fs.existsSync(path.join(state, 'disk-agent', 'last.json')));
+  const quota = { plans: [{ plan: 'minimax', windows: [{ name: '5h', usedPercent: 100 }] }] };
+  assert.equal(await quotaPctOf('minimax', { url: 'http://x', fetchFn: async () => ({ ok: true, json: async () => quota }) }), 100);
+  assert.equal(await quotaPctOf('minimax', { url: 'http://x', fetchFn: async () => { throw new Error('down'); } }), null);
+  assert.equal(await quotaPctOf('codex', { url: 'http://x', fetchFn: async () => ({ ok: true, json: async () => quota }) }), null);
 });

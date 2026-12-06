@@ -32,7 +32,7 @@
       }
     }
   ],
-  "agent": { "atPct": 85, "cooldownH": 12, "provider": "minimax", "prefix": "diskclean-", "dir": "~" },
+  "agent": { "atPct": 85, "cooldownH": 12, "maxQuotaPct": 90, "provider": "minimax", "prefix": "diskclean-", "dir": "~" },
   "never": ["~/ghosty-sessions", "~/virtualpytest", "~/evolai", "~/mycodebox-v2", "~/vpt-private", "~/vpt-backups", "~/vpt-deliverables"],
   "parkedFiles": ["parked-worktrees-review.md", "parked-sessions.json", "parked.json"]
 }
