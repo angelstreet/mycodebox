@@ -2615,7 +2615,7 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 .session-list li.grp ~ li[data-session], .session-list li.grp ~ li.bot-row{ margin-left:12px; position:relative; }   /* a bot row sits in its group like a session (owner 2026-12-06) */
 .session-list li.grp ~ li[data-session]::before, .session-list li.grp ~ li.bot-row::before{ content:''; position:absolute; left:-7px; top:-2px; bottom:-2px; border-left:1px solid var(--line-2); pointer-events:none; }   /* guide line outside the row, so the focus ring never touches it */
 .session-list li.grp + li[data-session], .session-list li.grp + li.bot-row{ margin-top:4px; }
-.session-list li.active, .session-list li.shown.active{ box-shadow:inset 0 0 0 1px var(--accent); }   /* no outer glow: it spilled over the group header and the guide line */
+.session-list li.active, .session-list li.shown.active, .session-list li.bot-row.on{ box-shadow:inset 0 0 0 1px var(--accent); }   /* no outer glow: it spilled over the group header and the guide line */
 .parkbox .prow, .parkbox .pnote, .parkbox .pnotebody{ margin-left:9px; padding-left:12px; border-left:1px solid var(--line-2); }
 .parkbox .pnotebody{ border-radius:0 7px 7px 0; }
 
@@ -3972,7 +3972,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .session-list li.bot-row .sub .sst:empty{ visibility:hidden; }
 .session-list li.bot-row .bi{ color:var(--bot, var(--hermes, #c08cf0)); display:inline-flex; flex-shrink:0; }
 .session-list li.bot-row .name{ font-weight:600; }
-.session-list li.bot-row.on{ background:var(--bg-3); box-shadow:inset 3px 0 0 var(--bot, var(--hermes, #c08cf0)); }
+.session-list li.bot-row.on{ background:var(--bg-3); }
 .session-list li.bot-row .bt-badge{ min-width:18px; height:18px; border-radius:9px; background:var(--done); color:#0b1220; font-size:11px; line-height:18px; text-align:center; padding:0 5px; flex-shrink:0; }
 .session-list li.bot-row .bt-badge.hidden{ display:none; }
 /* the gear takes the pin column (13px) so the token column ends where a session's does; a pinned bot sits on top, its pin is in the hover actions */
