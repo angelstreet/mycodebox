@@ -3779,6 +3779,13 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-copy{ margin-left:auto; background:transparent; border:0; color:var(--ink-3); padding:2px; display:inline-flex; align-items:center; }
 .bt-stats .bt-end{ display:inline-flex; align-items:center; gap:2px; margin-left:auto; }
 .bt-stats .bt-end .bt-copy{ margin-left:0; }
+/* The play button reads as one more plain icon beside the copy one, not a bordered control (owner 2026-12-06). */
+.bt-stats .bt-end .audio-chip > .ac-play,
+.bt-stats .bt-end .audio-chip > .ac-download{ width:auto; height:auto; border:0; border-radius:0; background:transparent; color:var(--ink-3); padding:2px; }
+.bt-stats .bt-end .audio-chip > .ac-play:hover:not(:disabled),
+.bt-stats .bt-end .audio-chip > .ac-download:hover{ background:transparent; color:var(--accent); }
+.bt-stats .bt-end .audio-chip > .ac-play svg,
+.bt-stats .bt-end .audio-chip > .ac-download svg{ width:13px; height:13px; }
 .bt-copy:hover{ color:var(--accent); }
 .bt-copy svg{ width:13px; height:13px; }
 .bt-m.me{ align-self:flex-end; background:#c4770e; border-color:transparent; color:#fff; }
