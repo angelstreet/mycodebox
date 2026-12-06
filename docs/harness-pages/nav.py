@@ -13,7 +13,7 @@ def nav(slug):
     proj, kind = PAGES[slug]
     opts = ''.join(f'<option value="/p/{SLUG[(p, "overview")]}/"{" selected" if p == proj else ""}>{p}</option>' for p in ('mycodebox', 'VirtualPyTest'))
     links = ''.join(f'<a href="{URL(proj, k)}"{" aria-current=page" if k == kind else ""}>{k.title()}</a>' for k in ('overview', 'rules'))
-    return (f'<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel">{opts}</select></label>{links}</nav>'
+    return (f'<nav class="pnav" id="pnav"><label>Harness <select id="pnav-sel">{opts}</select></label>{links}</nav>'
             '<script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>')
 for path in sys.argv[1:]:
     slug = path.rsplit('/', 1)[-1].removesuffix('.html')

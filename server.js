@@ -5779,7 +5779,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 // start() is called below, once the hooks are assigned: a resumed request notifies / deploys at once
 // ===== END INTEGRATION BLOCK =====
 
-const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
+const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff, ruleOn: ruleOnLive,
   suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed, { interactive = false } = {}) => { if (!interactive || !isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.pendingOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
