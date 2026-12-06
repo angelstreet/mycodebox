@@ -45,7 +45,7 @@ import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
-import { spokenSummaryOf, closingKind, goalStart } from '/reader-summary.js';
+import { spokenSummaryOf, closingKind, goalStart, repeatedStatus } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
@@ -3692,7 +3692,9 @@ function renderReply(text, ai = [], openTools = null, session = '') {
   for (let i = 0; i < lines.length; i++) if (closingKind(lines[i]) === 'status') lastStatusAt = i;
   const closeBlock = () => { if (!closing) return; flushPara(); out.push('</div>'); closing = false; };
   const openBlock = (head = '') => { if (closing) closeBlock(); else flushPara(); flushCode(); const at = goalStart(out); out.splice(at, 0, '<hr class="rd-sep"><div class="rd-close">'); out.push(head); closing = true; };
+  const repeats = repeatedStatus(lines, (t) => !aiSenderOf(t, ai));
   for (let li = 0; li < lines.length; li++) {
+    if (repeats.has(li)) { flushPara(); flushCode(); li = repeats.get(li) - 1; continue; }
     const raw = lines[li];
     const line = raw.replace(/\s+$/, '');
     if (!fence && /^\s*\u250c/.test(line)) {

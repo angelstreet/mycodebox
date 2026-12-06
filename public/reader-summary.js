@@ -85,6 +85,33 @@ export function goalStart(blocks) {
   return blocks.length;
 }
 
+// A STATUS line shown outside the frame and then again, word for word, inside it is shown once: the framed one (owner 2026-12-06).
+// "Same response" = no prompt of the owner in between; isOwner(text) says whether a `> ` block is theirs (a harness check is not).
+// -> Map(first line of a copy to hide -> the line after it, its wrapped rows included).
+export function repeatedStatus(lines, isOwner = () => true) {
+  const hide = new Map();
+  let loose = [], prompt = [], boxed = false, fence = false;
+  const endPrompt = () => { if (prompt.length && isOwner(prompt.join(' '))) loose = []; prompt = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) { fence = !fence; continue; }
+    if (fence) continue;
+    if (/^> ?/.test(l)) { if (!/^> ?<\/?pasted_content\b/.test(l)) prompt.push(l.replace(/^> ?/, '')); boxed = false; continue; }
+    endPrompt();
+    const kind = /^ {4}/.test(l) ? null : closingKind(l);
+    if (kind === 'summary' || kind === 'verification') boxed = true;
+    if (kind !== 'status') continue;
+    let text = l, k = i + 1;
+    while (k < lines.length && /^\s{2,}\S/.test(lines[k]) && !closingKind(lines[k].trim())) text += ' ' + lines[k++];
+    text = text.replace(GLYPH, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+    if (!boxed) loose.push({ i, k, text });
+    else for (const s of loose) if (s.text === text) hide.set(s.i, s.k);
+    boxed = false;
+    i = k - 1;
+  }
+  return hide;
+}
+
 // What the play button reads when a summary exists: its lines as sentences, '' otherwise.
 export function spokenSummaryOf(lines) {
   if (!Array.isArray(lines) || !lines.length) return '';
