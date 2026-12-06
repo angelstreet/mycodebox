@@ -11,14 +11,14 @@
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
 import { createHash } from 'node:crypto';
-import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS } from './bots-model.js';
+import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS, CLONES } from './bots-model.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
 export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
 export const SHARED_BIN = `${SHARED_ROOT}/bin`;
 // `${HOME}` is expanded by Hermes when it starts an MCP server (a `~` in args is not).
 export const MCP_SCRIPT = '${HOME}/hermes/shared/bin/mcb_ro_mcp.py';
-export const CLONES = '~/hermes/work/repos';
+export { CLONES };   // the repo copies' folder (the one rule lives in bots-model.js, where a turn's cwd is built)
 
 // Toolsets that act on the Hermes host. A read-only setup (the shared default) strips them from every bot, whatever the
 // bot's own switches say.

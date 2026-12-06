@@ -255,6 +255,22 @@ test('shared layer: seeded, validated, a PUT re-syncs every profile; host script
   assert.equal((await svc.create({ label: 'Shared' })).id, 'shared-2');   // `shared` is the Shared row's id
 });
 
+test('a turn starts inside the bot\'s repo copy, so the repo rules load (TASK-280 Phase A, step 1)', async () => {
+  const { f, svc } = setup();
+  await svc.create({ label: 'Ops', project: 'mycodebox' });
+  // no repo yet: the turn runs in the work folder
+  svc.send('ops', { text: 'hello' });
+  await svc.inflight.get('ops');
+  assert.match(f.calls.at(-1).cmd, /&& cd "\$HOME"\/'hermes\/work'\/'ops' &&/);
+  // the bot gets a repo: the next turn starts inside its copy of the repo
+  await svc.updateSettings('ops', { repo: { github: 'acme/mycodebox', clone: '~/hermes/work/repos/mycodebox' } });
+  svc.send('ops', { text: 'read the rules' });
+  await svc.inflight.get('ops');
+  const cmd = f.calls.at(-1).cmd;
+  assert.match(cmd, /cd "\$HOME"\/'hermes\/work\/repos\/mycodebox'/);
+  assert.match(cmd, /2>\/dev\/null \|\| cd "\$HOME"\/'hermes\/work'\/'ops'/);
+});
+
 test('memory, skills, soul views; missing profile -> 404', async () => {
   const { f, svc } = setup();
   await svc.create({ label: 'Ops' });

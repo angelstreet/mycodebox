@@ -174,6 +174,11 @@ export function settingsPatch(body = {}) {
 export const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared' };
+// The folder the repo copies live in on the Hermes host (one per repo, the same one the fs connector mounts). A turn
+// starts inside the bot's own copy of the repo, so the repo's rules file (AGENTS.md) loads and the bot works under the
+// same rules as a session (TASK-280 Phase A, step 1).
+export const CLONES = '~/hermes/work/repos';
+export const CLONE_RE = new RegExp(`^${CLONES.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[A-Za-z0-9._-]{1,64}$`);
 // `~/x` -> `"$HOME"/'x'`: the home expands on the remote, the rest stays quoted.
 export function remotePath(p) {
   const s = String(p);
@@ -197,21 +202,28 @@ export function resumeSessionId(thread, toolsets) {
 // One Hermes turn. -> the remote shell string (the ssh argument). The output is: reply text, then a `__MCB_RC=<n>` line,
 // then the --usage-file JSON (absent when Hermes was killed by the timeout).
 // `connectors`: the ids of the bot's connectors that are on; each is reachable only through its `mcp-<id>` toolset here.
-export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S }, h = HERMES_DEFAULTS) {
+// `repo`: the bot's own copy of the repo (the folder the fs connector mounts). The turn starts there, so the repo's rules
+// file (AGENTS.md) loads and the bot works under the same rules as a session (TASK-280 Phase A, step 1). Without a repo
+// the turn starts in the bot's work folder, as before.
+export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
   need(PROVIDER_RE.test(provider), 'provider');
   need(sessionId === null || isSessionId(sessionId), 'session id');
   need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
   need(Array.isArray(connectors) && connectors.every((c) => CONNECTOR_RE.test(c)), 'connector ids');
+  need(repo === null || repo === undefined || CLONE_RE.test(repo), 'repo clone');
   const ts = turnToolsets(toolsets, connectors);
   const work = `${remotePath(h.work)}/${sq(id)}`;
+  // The folder the turn runs in: the repo copy when the bot has one, the work folder otherwise. A copy that is not on the
+  // host (never cloned, deleted) falls back to the work folder, so the turn still answers instead of failing.
+  const cwd = repo ? `{ cd ${remotePath(repo)} 2>/dev/null || cd ${work}; }` : `cd ${work}`;
   // Hermes freezes provider, model and toolsets at a session's launch and refuses a resume that passes any that differ
   // (exit 2, "creation overrides are unsupported on resume"): a resumed turn sends none of them. A narrowed toolset list
   // is honoured by resumeSessionId(), which starts a new session instead of resuming.
   const launch = sessionId ? ['--resume', sq(sessionId)] : ['--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(','))];
   const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
-  return `U=$(mktemp) && mkdir -p ${work} && cd ${work} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
+  return `U=$(mktemp) && mkdir -p ${work} && ${cwd} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
 }
 // Attachments (TASK-280, one message bar): the bar adds `@<path>` for a file the dashboard's upload saved on the codebox
 // (<ms>-<hex>[-stem].<ext> in the uploads folder). The Hermes host cannot read the codebox, so each one is copied into the
