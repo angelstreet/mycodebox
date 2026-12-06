@@ -109,6 +109,41 @@ VPT skills of their topic (stb-orchtnet, deploy, vpt-headless-verify ...) and to
 NotebookEdit vary by task. The skill listing could instead be cut per topic, where cbsession knows the topic.
 `--strict-mcp-config` would remove the VPT MCP that device sessions need, so it must stay manager-only.
 
+## Re-measured 2026-12-06: before and after the cuts
+
+The warning in [TOKEN-AUDIT](TOKEN-AUDIT.md) step 6 applies to this audit itself: a quieter period is not proof. The owner
+paused the manager on 2026-12-04 at 09:49:55 UTC, so the 52 h from the pause to this re-measure have **0 wakes** — that is a
+stopped manager, not the cuts working. The measurable after window is the manager's live hours once every cut was merged
+(2026-12-03 20:39 UTC) until the pause: 13.1 h, 28 wakes. The before window is the 48 h ending at the first cut commit
+(`f10682db`, 2026-12-03 13:14:49 UTC). Both columns are the same script on the same log:
+
+    scripts/manager-wake-stats --since <from> --until <to>
+
+| Measured | Before: 48 h to the cut | After: all cuts live -> pause (13.1 h) |
+|---|---|---|
+| wakes, per hour | 169, 3.52/h | 28, 2.14/h (−39 %) |
+| $ total, per hour | $18.89, $0.39/h | $2.77, $0.21/h (−46 %) |
+| its own waiter (`task_done`), per hour | 121 (72 %), 2.52/h | 17 (61 %), 1.30/h (−48 %) |
+| own-waiter gaps under 300 s | 64 of 120 (53 %) | 1 of 16 (6 %) |
+| wakes that did nothing | 83 (49 %) | 13 (46 %) |
+| context per call, median / p90 (`ctxMax`) | 94k / 143k | 63k / 83k (−33 %) |
+| tokens per wake, median | 387k | 255k (−34 %) |
+| volume: session events per hour | 22.4 | 22.9 |
+| volume: integrate updates per hour | 19.4 | 20.2 |
+
+The gaps are read from `manager-wakes.jsonl` (two consecutive `task_done` rows); the other rows are the script's output.
+
+**Reading it.** At the same event volume the manager woke about 40 % less often, and half as often on its own waiter. The
+batch floor holds: a self-waiter wake almost never lands within 300 s of the previous one any more (53 % -> 6 %). Each wake
+is also a third lighter, the context trim being live from the 21:37 UTC restart. The share of wakes that did nothing did
+not fall (~46–49 % in both): the cuts removed wakes, not the work per wake.
+
+**Limits.** 13.1 h and 28 wakes is a small sample; one account-switch restart (20:00 UTC) and the nightly restart (08:30 UTC)
+fall inside it. The audit's recorded 48 h headline (267 wakes, $32.06) is not reproduced here: its exact window bounds were
+never written down, so it cannot be matched row for row; the before column above is a fresh recompute with the same script
+as the after column. Re-run the command once the manager is resumed, over at least 48 h of live hours, and compare
+with the "before" row.
+
 ## OpenCode fallback replay (2026-12-04, `aiFallback: "opencode"`)
 
 Replay of the last 24 h of stops through the real fallback decider (`opencode/nemotron-3.5-lightning-free`, 45 s limit, fresh
