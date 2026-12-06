@@ -327,11 +327,16 @@ import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
-import { postBatch as lfPostBatch } from './usage/lf-common.js';
+import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
+// The conversation a session's pane runs, as the trace id the usage tailer gives it. A resumed session keeps its
+// conversation, so its tokens stay on the chip even when the last turn of that conversation came before the new tmux
+// session was created (owner 2026-12-06: "when i resume a session i should still see the token"). A tmux name that was
+// reused runs another conversation: it keeps nothing of the older session (owner 2026-12-04).
+const liveTraceIds = (v) => (v.agent === 'claude' && v.claudeSessionId ? [traceIdOf('claude', v.claudeSessionId)] : null);
 const PORT = Number(process.env.PORT || 7777);
 // The project this server is: its own checkout (the map of the dashboard's own repo).
 const OWN_PROJECT = 'mycodebox';
@@ -3270,7 +3275,7 @@ async function pollOnce() {
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
-  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k)); }   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
+  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v)); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k)); }   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
   return { sessions, status, changedSessions };
 }
 
