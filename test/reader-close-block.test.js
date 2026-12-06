@@ -4,13 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { goalStart } from '../public/reader-summary.js';
+import { goalStart, repeatedStatus } from '../public/reader-summary.js';
 
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
 test('renderReply frames the closing block with a rule and an inset panel', () => {
-  assert.match(app, /import \{ spokenSummaryOf, closingKind, goalStart \} from '\/reader-summary\.js';/);
+  assert.match(app, /import \{ spokenSummaryOf, closingKind, goalStart, repeatedStatus \} from '\/reader-summary\.js';/);
   assert.match(app, /<hr class="rd-sep"><div class="rd-close">/);
   assert.match(app, /<div class="rd-close-h">Summary<\/div>/);
   assert.match(app, /<p class="rd-status"><b>/);
@@ -37,4 +37,15 @@ test('a Goal right before the closing block opens the frame (owner 2026-12-06)',
   assert.equal(goalStart(['<p>Goal: x</p>', '<p>Removing the icon.</p>']), 2);
   assert.equal(goalStart(['<p>1. a list with no Goal</p>']), 1);
   assert.match(app, /const at = goalStart\(out\); out\.splice\(at, 0, '<hr class="rd-sep"><div class="rd-close">'\)/);
+});
+
+test('a STATUS line repeated inside the frame hides the loose copy (owner 2026-12-06)', () => {
+  const s = 'STATUS: done — shipped', box = ['Summary:', '- a', '', s];
+  assert.deepEqual([...repeatedStatus([s, '', ...box])], [[0, 1]]);
+  assert.deepEqual([...repeatedStatus(['● STATUS: done —', '  shipped', ...box])], [[0, 2]]);   // wrapped by a narrow pane
+  assert.equal(repeatedStatus(['STATUS: done — other', ...box]).size, 0);
+  assert.equal(repeatedStatus([s, '> and now?', ...box]).size, 0);                              // another response
+  assert.equal(repeatedStatus([s, '> Closing check: add Summary', ...box], () => false).size, 1);
+  assert.equal(repeatedStatus([...box, s]).size, 0);                                            // the framed copy is never hidden
+  assert.match(app, /if \(repeats\.has\(li\)\)/);
 });
