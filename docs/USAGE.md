@@ -52,7 +52,9 @@ The phone dashboard opens one session card at a time. Tap **Sessions** to choose
 
 Use a trusted HTTPS URL for installation, microphone and Web Push. Install from your browser's app menu when supported.
 On iOS/iPadOS, use Add to Home Screen and open the installed app before enabling notifications where required by the OS.
-Tap the bell to subscribe and use the notification test. The phone must be able to reach the tailnet endpoint when fetching notification details.
+Tap the bell to subscribe and use the notification test. The bell at the top right opens the **Alerts** sheet: its **Notifications**
+switch turns the alert on and off (the bell is green while it is on), and the feed below it is what the manager and ghosty told you.
+The phone must be able to reach the tailnet endpoint when fetching notification details.
 Voice requires the optional local transcription dependency; attaching images or text files (.md, .txt, .csv, .json, .yaml, .log) stores them in `~/.ghosty/uploads/` under their own name after a unique prefix. On a cloud session (New session > cloud, or a cloud card) a picture is shrunk to a small JPEG and sent inside the message as text (60 KB over all files); the cloud session decodes and reads it.
 Browser and OS support varies; accepting a certificate warning is not a reliable secure-context setup.
 
@@ -74,7 +76,6 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Usage & cost**: tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
   The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
   report on the host: `node scripts/lane-spend-report.js` prints the lane table ([REFERENCE](REFERENCE.md#per-lane-minimax-spend-report-owner-2026-12-03-suggestion-1)).
-- **Notifications**: turns the phone / browser alert on; the bell shows the feed.
 - **Legacy & rarely used**: V2 tasks, Install app, and the older pages a new page replaced.
 
 ## One project at a time (Needs you, Suggestions, Integration)
