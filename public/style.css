@@ -424,7 +424,7 @@ body{ display:flex; flex-direction:column; }
 }
 /* the manager reason under a "AI review" header (was "needs manager"): two lines in a grid card, more in the full card */
 /* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
-.card-pane .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cell .ask button{
   background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2);
   border-radius:6px; padding:4px 10px; font-size:11px;
