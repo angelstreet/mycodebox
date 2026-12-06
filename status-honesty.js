@@ -263,10 +263,19 @@ export const DECIDED_RULE = 'If the manager or the owner already moved or accept
 const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()]*\)/g, ' ').replace(BUG_OR_IDEA, (id) => (theirs.includes(id.toLowerCase()) ? ' ' : id))
   .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
 // Pure. The closing-review fields of the last STATUS line, if it is a done line with a review: { left, unv } ('' when absent), else null.
-function reviewFieldsOf(text) {
+// anywhere: the review may also sit in its own paragraph above the line (agents write it there); the gate reads it there too, so one
+// bounce says both "put it on the line" and "it names something open" (owner 2026-12-06). Off by default: the done-check reads the line.
+function reviewFieldsOf(text, { anywhere = false } = {}) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return null;
-  const seg = /\bclosing[ -]review\s*[:=]\s*(.*)$/i.exec(unmark(st.text));
+  let seg = /\bclosing[ -]review\s*[:=]\s*(.*)$/i.exec(unmark(st.text));
+  if (!seg && anywhere) {
+    const lines = String(text).split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const m = /^\W*closing[ -]review\s*[:=]\s*(.*)$/i.exec(unmark(lines[i]).trim());
+      if (m) { seg = m; break; }
+    }
+  }
   if (!seg) return null;
   const body = seg[1].replace(/[·;|]\s*bugs\s*[:=].*$/i, '');
   const part = (k, others) => (new RegExp(`\\b${k}\\s*:?\\s+(.+?)(?=\\s*[·;|]\\s*(?:${others}|bugs)\\b|\\s+(?:${others})\\s*:|$)`, 'i').exec(body) || [])[1]?.trim().replace(/[.,;·\s]+$/, '') || '';
@@ -277,8 +286,9 @@ export const saysLeftoversNone = (text) => isNothing(reviewFieldsOf(text)?.left 
 // Pure. -> null (not a done line, no closing review, or nothing open) | { open: ['leftovers: ...', 'unverified: ...'], ids: n }.
 // answerOnly: the reply only answers a question (goal-check.js answersOnlyOf): `unverified none (<note>)` is nothing even when the
 // note names a check that was not made (suggestion 3, session harness-ping, 2026-12-06). Leftovers keep the strict rule.
-export function doneWithOpenOf(text, { elsewhere = null, answerOnly = false } = {}) {
-  const fields = reviewFieldsOf(text);
+// anywhere: the closing review may sit in its own paragraph above the STATUS line (the gate reads it there too).
+export function doneWithOpenOf(text, { elsewhere = null, answerOnly = false, anywhere = false } = {}) {
+  const fields = reviewFieldsOf(text, { anywhere });
   if (!fields) return null;
   const { left, unv } = fields;
   const ids = [...new Set((left.match(BUG_OR_IDEA) || []).map((x) => x.toLowerCase()))];

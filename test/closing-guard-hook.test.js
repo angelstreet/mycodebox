@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingGap, applies, lastAssistantText, lastPromptOfHook, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON } from '../scripts/closing-guard-hook.js';
+import { closingGap, closingBlockGaps, applies, lastAssistantText, lastPromptOfHook, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON, REVIEW_REASON } from '../scripts/closing-guard-hook.js';
 import { SUMMARY_KINDS as DONE_CHECK_KINDS, summaryGapOf } from '../done-check.js';
 import { withStopGuard, withGuards, stopCommand, STOP_MARK } from '../scripts/install-guard-hooks.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -156,8 +156,8 @@ test('a waiting: integration turn owes Summary and Verification; other waits do 
 test('closingGap: an answer-only turn ends bare; a work turn and a commit do not (suggestion 1, 2026-12-06)', () => {
   const entry = { goal: 'what are the things we can know without retraining?', parts: [] };
   assert.equal(closingGap('You can know the latency and the encoder load.\n\nSTATUS: done — answered', entry), null);
-  assert.equal(closingGap('Work.\n\nSTATUS: done — x', { goal: 'fix the lease catch-up', parts: [] }), SUMMARY_REASON, 'a work goal still owes the summary');
-  assert.equal(closingGap('Merged as int-1a24af1e1a55e8ce8.\n\nSTATUS: done — x', entry), SUMMARY_REASON, 'a cited integration id reports work');
+  assert.match(closingGap('Work.\n\nSTATUS: done — x', { goal: 'fix the lease catch-up', parts: [] }), /add `Summary:`/, 'a work goal still owes the summary');
+  assert.match(closingGap('Merged as int-1a24af1e1a55e8ce8.\n\nSTATUS: done — x', entry), /add `Summary:`/, 'a cited integration id reports work');
   assert.equal(closingGap('just text', entry), STATUS_REASON, 'a STATUS line is still owed');
 });
 
@@ -177,10 +177,10 @@ test('closingGap: a question asked inside a work session (Done-when parts) ends 
   const answer = 'The check lives in the Stop hook.\nIt reads the stored goal.\n\nSTATUS: done — explained';
   assert.equal(closingGap(answer, entry, 'where in our harness do we enforce it and how to make it better'), null, 'a question');
   assert.equal(closingGap(answer, entry, 'is the board up?'), null, 'a yes / no question');
-  assert.equal(closingGap(answer, entry, 'all four'), SUMMARY_REASON, 'an answer to "should I do 1-4" is work');
-  assert.equal(closingGap(answer, entry, 'why is the wall red? fix it'), SUMMARY_REASON, 'a question followed by an order');
-  assert.equal(closingGap('Fixed in commit 3fa1004ab.\n\nSTATUS: done — x', entry, 'is it fixed?'), SUMMARY_REASON, 'a commit reports work');
-  assert.equal(closingGap(answer, entry), SUMMARY_REASON, 'no prompt known: the stored goal decides (parts = work)');
+  assert.match(closingGap(answer, entry, 'all four'), /add `Summary:`/, 'an answer to "should I do 1-4" is work');
+  assert.match(closingGap(answer, entry, 'why is the wall red? fix it'), /add `Summary:`/, 'a question followed by an order');
+  assert.match(closingGap('Fixed in commit 3fa1004ab.\n\nSTATUS: done — x', entry, 'is it fixed?'), /add `Summary:`/, 'a commit reports work');
+  assert.match(closingGap(answer, entry), /add `Summary:`/, 'no prompt known: the stored goal decides (parts = work)');
 });
 
 test('closingGap: a short done reply to a lane or judge notice ends bare; a long one, a new commit for a judge or a wait does not', () => {
@@ -208,4 +208,59 @@ test('lastPromptOfHook: the newest owner text of the transcript; hook feedback (
   assert.equal(lastPromptOfHook({ transcript_path: f }), 'where do we enforce it?');
   assert.equal(lastPromptOfHook({ transcript_path: join(tmp, 'missing.jsonl') }), null);
   rmSync(tmp, { recursive: true, force: true });
+});
+
+// Owner 2026-12-06: the done-check pushed "your STATUS: done line has no closing review" and then "row 1 is missing"
+// two minutes after the closing, so the reader showed the check between the agent's closing prose and its summary card.
+// The gate answers every gap of the closing block in ONE bounce, in the same turn (the gate's reason is a meta record:
+// the reader never shows it), so the late push has nothing left to say.
+test('the gate names the closing review, the open items and the Verification rows of a done line', () => {
+  const entry = { goal: 'fix the board stream', parts: ['stream works'] };
+  const block = (tail) => `Summary:\n- One line.\n\nVerification:\n1. pass — green\n\n${tail}`;
+  const none = 'STATUS: done — x · closing review: leftovers none · unverified none';
+  assert.equal(closingGap(block(none), entry), null, 'a complete closing says nothing');
+  assert.equal(closingBlockGaps(block(none), entry).length, 0);
+  assert.match(closingGap(block('STATUS: done — x'), entry), /carries no closing review/, 'no closing review on the line');
+  assert.match(closingGap(block('STATUS: done — x · closing review: leftovers none · unverified the live run'), entry),
+    /lists unverified: the live run/, 'the review names something open');
+  assert.equal(closingGap(block('STATUS: done — x · closing review: leftovers none · unverified none (checked: the live run)'), entry),
+    null, 'a checked note is nothing open');
+  // a Verification table is not the numbered rows the rule asks for: the gate says so in the same turn
+  const table = `Summary:\n- One line.\n\nVerification:\n| Done when | Result |\n|---|---|\n| stream works | pass |\n\n${none}`;
+  assert.match(closingGap(table, entry), /needs a `Verification:` block with one row per Done-when line/);
+  // the review is written in its own paragraph, not on the STATUS line: the gate asks for it on the line
+  const paragraph = `Summary:\n- One line.\n\nVerification:\n1. pass — green\n\nclosing review: leftovers none · unverified none\n\nSTATUS: done — x`;
+  assert.equal(closingGap(paragraph, entry), REVIEW_REASON);
+  // the review in a paragraph that names something open: one bounce says both (the agent does not learn the second one late)
+  const openParagraph = `Summary:\n- One line.\n\nVerification:\n1. pass — green\n\nclosing review: leftovers none · unverified the live run\n\nSTATUS: done — x`;
+  const both = closingGap(openParagraph, entry);
+  assert.match(both, /carries no closing review/);
+  assert.match(both, /lists unverified: the live run/);
+});
+
+test('one bounce names every gap at once, and a session without a stored goal owes none of it', () => {
+  const entry = { goal: 'fix the board stream', parts: ['stream works'] };
+  const r = closingGap('Work.\n\nSTATUS: done — x', entry);
+  assert.match(r, /add `Summary:`/, 'the summary gap');
+  assert.match(r, /carries no closing review/, 'the closing review gap');
+  assert.match(r, /needs a `Verification:` block/, 'the Verification gap');
+  assert.equal(r.split('\n\n').length, 3, 'one bounce, three parts');
+  // no stored goal: not a task session, the done-check stays the backup
+  assert.equal(closingGap('Work.\n\nSTATUS: done — x', null), SUMMARY_REASON, 'the summary is still owed');
+  assert.deepEqual(closingBlockGaps('Work.\n\nSTATUS: done — x', null), []);
+  assert.deepEqual(closingBlockGaps('Work.\n\nSTATUS: done — x', { goal: 'g', parts: [] }), [REVIEW_REASON], 'no Done-when line, no Verification rows');
+});
+
+test('a tester owes its verdict line and a throwaway session owes nothing', () => {
+  const entry = { goal: 'test the board stream', parts: ['stream works'] };
+  const done = 'Checked it on the device.\n\nSTATUS: done — tester verdict pass for T-1';
+  assert.deepEqual(closingBlockGaps(done, entry, 'tester-9b263f3204'), [], 'a tester is judged by its verdict');
+  assert.deepEqual(closingBlockGaps(done, entry, 'zz-e2e-resume'), [], 'a throwaway session');
+  assert.equal(closingBlockGaps(done, entry, 'board-1')[0], REVIEW_REASON, 'an ordinary session owes the review');
+});
+
+test('a done line that reports a failure is restated as failed, not reviewed', () => {
+  const entry = { goal: 'fix the board stream', parts: ['stream works'] };
+  const failed = 'The stream still drops frames.\n\nSummary:\n- One line.\n\nSTATUS: done — the goal was not achieved, the board stream still drops frames';
+  assert.deepEqual(closingBlockGaps(failed, entry, 'board-1'), [], 'the (F) check asks for another status, not a closing review');
 });

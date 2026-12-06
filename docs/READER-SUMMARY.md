@@ -153,6 +153,15 @@ with a two-line reason, and the agent fixes it before its turn ends. No message,
 manager, subagent, second pass, any error). `scripts/install-guard-hooks.js --all-accounts` puts it in every Claude config dir;
 `cbsession` runs that on each Claude launch. The done-check gate below stays as the backup (Codex, MiniMax, a missing hook).
 
+**The whole closing block, in the same bounce (owner 2026-12-06).** The gate used to answer only for the STATUS line and the
+`Summary:`. The other two checks came minutes later from the done-check, as a message typed into the session: the reader showed
+it as an "AI · check" block **between the agent's closing prose and its summary card** (owner screenshot, 2026-12-06), and the
+session rewrote its closing up to four times. The gate now judges the whole block of a task session (one with a stored goal)
+with the parsers of `done-check.js` itself — the closing review on the STATUS line, nothing open in it, and one `Verification:`
+row per stored Done-when line — and names **every** gap in **one** reason, so one rewrite answers all of them. The gate's
+reason is a meta record: the reader never shows it, the done-check's push does. A session without a stored goal, a tester (it
+owes its verdict line) and a throwaway `zz-` session owe none of it; the done-check stays their backup.
+
 ### The gate: done-check sends back a missing or too long summary
 
 A new check in `done-check.js`: a session whose final closing turn ended with a STATUS of `done`, `failed` or `blocked`,
