@@ -49,6 +49,7 @@ test('the fast path is a view of the page map, and it is bounded', () => {
   assert.deepEqual(viewsFor(['public/tasks-view.js']).sort(), ['decisions', 'home'], 'the decisions sheet owns tasks-view.js');
   assert.deepEqual(viewsFor(['public/leases-view.js']).sort(), ['home', 'leases']);
   assert.deepEqual(viewsFor(['public/usage-view.js']).sort(), ['home', 'usage']);
+  assert.deepEqual(viewsFor(['public/rules.js']).sort(), ['home', 'rules'], 'the rules page owns rules.js');
   const many = ['public/usage-view.js', 'public/decided-view.js', 'public/leases-view.js', 'public/cloud-view.js', 'public/platforms-view.js', 'public/deploys-view.js'];
   assert.ok(viewsFor(many).length <= 4, 'a wide change does not open every view');
   assert.ok(viewsFor(many).includes('home'), 'the dashboard itself is always checked');
