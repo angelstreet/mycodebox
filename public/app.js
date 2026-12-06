@@ -6796,36 +6796,9 @@ function alertsHtml() {
   }).join('') || '<div class="sheet-empty">no alerts yet</div>';
 }
 
-// ----- Harness (⋮ menu): the harness documents, read-only: AGENTS.md, the STATUS table and the contract
-// (GET /api/harness; /api/rules is the same answer under the old name) -----
-// Kept between openings like the map: the three documents rarely change, so the sheet shows what it has
-// and refreshes in the background once the copy is older than the cache window.
-let harnessData = null, harnessAt = 0;
-function openHarness() {
-  openSheet('Harness', ({ body, foot }) => {
-    body.closest('.sheet').classList.add('uv-sheet');
-    const draw = (j) => {
-      const files = j.files || [];
-      if (!files.length) { body.innerHTML = '<div class="sheet-empty">no harness files found on the server</div>'; return; }
-      const pick = (i) => {
-        body.innerHTML = `<div class="mdbar">${files.map((f, k) => `<button class="sbtn${k === i ? ' on' : ''}" data-rf="${k}">${escapeHtml(f.name)}</button>`).join('')}</div><div class="mdbody">${renderMd(files[i].text)}</div>`;
-        body.scrollTop = 0;
-      };
-      body.onclick = (e) => { const b = e.target.closest('[data-rf]'); if (b) pick(+b.dataset.rf); };
-      pick(0);
-    };
-    if (harnessData) draw(harnessData);
-    else body.innerHTML = '<div class="sheet-empty">loading…</div>';
-    if (!harnessData || mapIsStale(harnessAt)) {
-      getJson('/api/harness', 15000).then((j) => {
-        harnessData = j;
-        harnessAt = Date.now();
-        if (body.isConnected) draw(j);
-      }).catch(() => { if (!harnessData) body.innerHTML = '<div class="sheet-empty">harness unavailable</div>'; });
-    }
-  });
-}
-$('#harnessBtn').onclick = openHarness;
+// ----- Harness (⋮ menu): the harness poster page (owner 2026-12-06), which links to the closing rules page.
+// Both are shared pages (pages.js, `page publish`); their sources are in docs/harness-pages/.
+$('#harnessBtn').onclick = () => { window.open('/p/harness-poster/', '_blank', 'noopener'); };
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
 //

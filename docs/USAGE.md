@@ -67,7 +67,7 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
   The matrix rows are the areas of [MAP.md](MAP.md); pick a cell to see what links to what (`GET /api/map`).
   **Matrix | Graph** under the project chips draws the same map as a picture: one cluster per area, the code in the middle and the
   tests around it. Drag to pan, two fingers to zoom, `fit` for the whole picture, tap a node for its relations.
-- **Harness**: AGENTS.md, the STATUS table and the contract, read-only (`GET /api/harness`; the route `/api/rules` is the old name and answers the same). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
+- **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the closing rules page (`/p/done-rules/`). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
 - **Session log**: the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
 - **Usage & cost**: tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.

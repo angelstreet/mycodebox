@@ -2541,15 +2541,17 @@ See the maintained [repository map](MAP.md) for components, tests and persistent
 
 ## The harness page (the Harness entry of the More menu)
 
-The entry used to read **Rules**; it reads **Harness** now, because that is what the three documents are: the
-rules of this repository, seen as one thing. It shows them read-only, exactly as before.
+Since 2026-12-06 (owner) the entry opens the harness poster, `/p/harness-poster/`, in a new tab: one task from
+design to closing, the approval gate, the triggers, the routines and the files. Its **Rules** link opens
+`/p/done-rules/`: every closing check as a card; a click shows each rule with why, file and switch, and
+Keep / Drop / Change marks the owner copies back to a session.
 
 | Piece | Rule |
 |---|---|
-| Route | `GET /api/harness` → `{files: [{name, text}]}`: `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md`, in that order. `GET /api/rules` is the old name and answers the same, so nothing breaks |
-| UI | `public/app.js` (`openHarness`), the button `#harnessBtn` in `public/index.html`; the sheet title is "Harness" |
-| Read-only | the page never writes; the three documents are read from the checkout on every open |
-| In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`), so the chain of the harness shows what it holds together |
+| Pages | shared pages (`pages.js`); sources `docs/harness-pages/harness-poster.html` and `done-rules.html`. Edit the source, then `page publish <file> --slug harness-poster` (or `done-rules`) |
+| UI | `public/app.js`, the button `#harnessBtn` in `public/index.html` |
+| Old sheet | the read-only sheet of `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md` is gone from the menu; `GET /api/harness` (alias `/api/rules`) still answers |
+| In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`) |
 
 ## The map: files, skills, routines and how they link
 

@@ -1,6 +1,6 @@
 # TASK-261212 — Harness rules viewer
 
-Status: waiting on the owner (2026-12-06). Handover: `~/handovers/harness-review-handover.md`.
+Status: More > Harness opens the poster, which links to the rules page (2026-12-06); waiting on the owner's rule marks. Handover: `~/handovers/harness-review-handover.md`.
 
 ## Goal
 
