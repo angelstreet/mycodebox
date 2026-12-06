@@ -173,6 +173,37 @@ Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it dir
   config and its `main` agent untouched. Optional: the owner removes the two old `grokbot-user-*` machines from the tailnet.
 - No host names or tailnet addresses in this public repo.
 
+## Phase A — bots act like our sessions (design, owner 2026-12-06)
+
+Owner decision 2026-12-06: "for me they are bots that should act like our session, same everything; everything should be
+logged, either in the same mycodebox Langfuse or a dedicated project in Langfuse". This replaces "read-only at first"
+(first two bots, above): a bot is an AI that operates the system, not an advisor.
+
+What a bot lacks today next to a session (found 2026-12-06 when the VPT bot called the operator "Swiss operator" and
+said it could not run a probe):
+- **Rules:** a turn starts in an empty work folder, so the repo's `AGENTS.md` never loads; the SOUL only names
+  `docs/INDEX.md`. The codename rule (orchtnet, btel, rougetel; never the real name) lives in the sessions' Claude
+  memory and skills, not in the repo, so the bot never sees it.
+- **Tools:** no shell, no ssh, no lease, no Atlas: `readOnly: true` strips every write toolset and the connectors are
+  GET-only (`bots-shared.js`, `scripts/hermes/mcb_ro_mcp.py`).
+- **Skills and memory:** cut-down copies (`vpt-device-control` status only, deploy rules read only); none of the
+  sessions' memory.
+- **Logging:** one Langfuse trace per turn (input, reply, usage); the tool calls inside a turn are not traced.
+
+Build (recommended order):
+1. **Same rules:** each turn starts in the bot's repo checkout so `AGENTS.md` loads; the codename rule moves into the
+   repo (VPT glossary) so sessions and bots read it from one place.
+2. **Same logging first:** every tool call of a bot turn becomes a span under the turn's trace, in the mycodebox
+   Langfuse with tags `agent:hermes` and `bot:<id>` (a dedicated Langfuse project is the alternative: one env change).
+   No write tool is switched on before this is live.
+3. **Same tools:** the bot runs where the sessions run (codebox, its own worktree) with the terminal toolset, the same
+   skills and the same guard hooks: lease before a device, `integrate` lane for code, the hard floor (money,
+   customers, deleting shared data, credentials, physical steps, force-push) stays the owner's.
+4. **Same closing:** a bot turn that changes something ends with the STATUS line and goes through the same done-check.
+
+Done when: the VPT bot, asked to run a read-only probe on a lab device, takes the lease, runs it, releases it and
+answers with orchtnet wording; every command it ran is a span in Langfuse; the hard-floor guard refuses a force-push.
+
 ## Open for the owner
 
 - Rotate the two Anthropic admin keys that a session printed by mistake on 2026-12-06 (they stayed in a session transcript, never in the repo or on the VM).
