@@ -115,7 +115,9 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
-import { switchesView } from './public/rule-switches.js';
+import { switchesView, rulesOffOf, ruleOnIn } from './public/rule-switches.js';
+// the owner's per-line switches, read live on every use (manager.json rulesOff)
+const ruleOnLive = (id) => { try { return ruleOnIn(readManagerConfig() || {})(id); } catch { return true; } };
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
@@ -1931,7 +1933,7 @@ const ownerStopTriageMode = () => { try { return readManagerConfig().ownerStopTr
 // A minor, reversible owner ask the check reads as CONTINUE: the session goes on with its own option at once, the owner edits it afterwards
 // from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
 const ownerStopProceedMode = () => { try { return readManagerConfig().ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
-const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, plainWordsMode: () => { try { return readManagerConfig().plainWords === 'off' ? 'off' : 'live'; } catch { return 'live'; } }, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
+const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, plainWordsMode: () => { try { return readManagerConfig().plainWords === 'off' ? 'off' : 'live'; } catch { return 'live'; } }, ruleOn: ruleOnLive, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
   rewrite: (session, text) => harnessSend(session, text),   // an owner's stop not in plain words goes back first (plain-ask.js)
   canRewrite: (session) => !finalAccepted(session),   // an accepted final result is over: no message may start it again
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
@@ -2335,6 +2337,7 @@ const doneCheck = createDoneCheck({
     }
     return out;
   },
+  ruleOn: ruleOnLive,
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
   promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
@@ -5233,7 +5236,7 @@ async function handleHttp(req, res) {
     if (!full.startsWith(root + '/')) return json(res, 400, { ok: false, error: 'outside the checkout' });
     try { return json(res, 200, { ok: true, f, text: readFileSync(full, 'utf8') }); } catch { return json(res, 404, { ok: false, error: 'no such file' }); }
   }
-  if (req.method === 'GET' && p === '/api/rule-switches') return json(res, 200, { ok: true, switches: switchesView((() => { try { return readManagerConfig() || {}; } catch { return {}; } })()) });   // the owner's rule switches (public/rule-switches.js); set through POST /api/manager
+  if (req.method === 'GET' && p === '/api/rule-switches') { const cfg = (() => { try { return readManagerConfig() || {}; } catch { return {}; } })(); return json(res, 200, { ok: true, switches: switchesView(cfg), rulesOff: rulesOffOf(cfg) }); };   // the owner's rule switches (public/rule-switches.js); set through POST /api/manager
   if (req.method === 'GET' && p === '/api/manager') {
     return json(res, 200, { ...managerConfig(), today: await todayCounts(), aiStats: await aiSummary(), bugs: await foundBugs.counts() });
   }

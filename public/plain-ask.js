@@ -72,16 +72,17 @@ export function plainAskOf(text) {
 }
 
 // -> { ok, gaps: [plain sentences naming what is wrong], ask }
-export function checkPlainAsk(text) {
+// ruleOn(id): the owner's per-line switches (public/rule-switches.js RULE_LINES, plain.*); a line turned off is not tested.
+export function checkPlainAsk(text, { ruleOn = () => true } = {}) {
   const ask = plainAskOf(text);
-  if (!ask.sum) return { ok: false, gaps: [summaryWhy(null)], ask };
+  if (!ask.sum) return ruleOn('plain.summary') ? { ok: false, gaps: [summaryWhy(null)], ask } : { ok: true, gaps: [], ask };
   const gaps = [];
   const lines = ask.lines;
   // kept: a block the owner reads on a phone must stay short, and the send-back's own template is not an answer
-  if (lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS)) gaps.push(`the block is too long: ${summaryWhy({ lines })}`);
-  if (/<[a-z][^<>]*>/i.test(lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
+  if (ruleOn('plain.length') && (lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS))) gaps.push(`the block is too long: ${summaryWhy({ lines })}`);
+  if (ruleOn('plain.placeholders') && /<[a-z][^<>]*>/i.test(lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
   const bad = found(lines.join('\n'), [...IDS, ...COMMANDS]);
-  if (bad.length) gaps.push(`ids or commands the owner cannot look up: ${bad.slice(0, 8).join(', ')} (say the same thing in everyday words)`);
+  if (ruleOn('plain.ids') && bad.length) gaps.push(`ids or commands the owner cannot look up: ${bad.slice(0, 8).join(', ')} (say the same thing in everyday words)`);
   return { ok: !gaps.length, gaps, ask };
 }
 

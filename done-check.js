@@ -51,8 +51,10 @@ const IGNORED = ['VERSION.txt'];   // build stamps a hook rewrites on every comm
 
 // Pure. facts: one checkout's { branch, notOnMain: [{sha, subject}], uncommitted: [path], where? }, or a list of them
 // (the session's folder plus the branches / worktrees it names) -> a finding, or null when git agrees with "done".
-export function finding(facts) {
-  const list = (Array.isArray(facts) ? facts : [facts]).filter(Boolean);
+// ruleOn(id): the owner's per-line switches (public/rule-switches.js RULE_LINES): donecheck.notOnMain / donecheck.uncommitted off = not judged.
+export function finding(facts, ruleOn = () => true) {
+  const list = (Array.isArray(facts) ? facts : [facts]).filter(Boolean)
+    .map((f) => ({ ...f, notOnMain: ruleOn('donecheck.notOnMain') ? f.notOnMain || [] : [], uncommitted: ruleOn('donecheck.uncommitted') ? f.uncommitted || [] : [] }));
   const parts = [];
   for (const f of list) {
     const at = f.where ? ` in ${f.where}` : '';
@@ -325,6 +327,7 @@ export function createDoneCheck({
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
+  ruleOn = () => true,   // the owner's per-line switches (manager.json rulesOff, public/rule-switches.js RULE_LINES)
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
   promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
@@ -509,7 +512,7 @@ export function createDoneCheck({
       for (const n of Object.keys(st.told)) if (!live.has(n)) delete st.told[n];
       const findings = [];
       for (const s of sessions) {
-        const f = finding(await factsFor(s));
+        const f = finding(await factsFor(s), ruleOn);
         if (f) findings.push({ name: s.name, working: s.working, draft: s.draft, ...f });
       }
       const stale = new Set();
@@ -527,7 +530,7 @@ export function createDoneCheck({
         // Re-read main right before sending (2026-11-28: the lane merged 814bc38 38 s after the check said "not on main"; the check had read an
         // origin/main fetched up to 30 min earlier, while that branch's lane request was running). No message unless a fresh fetch still disagrees.
         const s0 = sessions.find((s) => s.name === f.name);
-        const fresh = finding(await factsFor(s0, { fresh: true }));
+        const fresh = finding(await factsFor(s0, { fresh: true }), ruleOn);
         if (!fresh) { stale.add(f.name); await note({ session: f.name, finding: f.text, stale: 'agrees after a fresh fetch of main' }); continue; }
         Object.assign(f, fresh);
         if (st.told[f.name] === f.sig) continue;
@@ -548,6 +551,7 @@ export function createDoneCheck({
       for (const s of sessions) {
         const cr = closingReviewOf(s.text);
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // a done turn from before the rule: not reopened
+        if (!ruleOn('donecheck.closingReview')) break;   // the owner turned this rule line off
         if (!cr?.missing || s.working || s.draft || findings.some((f) => f.name === s.name) || leftoverItemsOf(s.text).length) continue;
         if (await answerOnlyOf(s)) continue;   // an answer-only turn owes no closing review (suggestion 1, 2026-12-06)
         if (failedDone(s)) continue;   // (F) asks it to restate the line as failed / blocked first: a closing review of a failed goal is noise
@@ -786,6 +790,9 @@ export function createDoneCheck({
         if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
         let g = null;
         try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since }); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
+        if (g && !ruleOn('donecheck.releaseNote')) g = { ...g, releaseNote: [] };   // the owner's per-line switches
+        if (g && !ruleOn('donecheck.bugRecord')) g = { ...g, bug: null };
+        if (g && !g.releaseNote.length && !g.bug) g = null;
         if (!g) continue;
         evidenceOpen.add(s.name);
         const sig = createHash('sha1').update(JSON.stringify(g)).digest('hex').slice(0, 12);   // once per gap, not per rewritten line
