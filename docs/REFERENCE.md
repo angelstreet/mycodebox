@@ -4241,6 +4241,23 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 - Both run in `doneCheck` mode (`dry` journals `doneButFailed` / `proofWithoutEvidence` rows in `done-check.jsonl`), at most one push per
   session per tick, idle and no draft only, done turns younger than 6 h.
 
+### An answer is not questioned, and verdict rows outrank a phrase (2026-12-06)
+
+Why: session `modelB` was asked "read the handover and explain in short if you understood the goal". One file read cost four closing
+texts: the goal question, then two rejected replies, because the reply quoted its subject ("the goal is NOT reached" in the handover,
+"an on-screen proof is still missing" on the device) and the goal check read those words as the session's own result. In the week
+before, 20 of 122 goal questions and 10 of 44 rejected replies were on goals that only asked for an answer.
+
+- **An answer-only goal is not questioned** (`goal-check.js`, `answerOnlyGoal`, in `evaluate`): the goal is a question or a
+  "read / explain / summarise" ask with no work verb, it has no Done-when parts, the session's checkout shows no changed file
+  (`touchedOf`), and the reply cites no commit or integration id (a merged branch also shows no changed file). The done is let
+  through with no goal question and no reflection round; the journal row is `answer-only`. It is judged again on each new done turn,
+  so a session given work later is asked as before. A Mac session has no checkout to look at and is asked as before.
+- **Verdict rows outrank a phrase** (`notReachedOf`): when the reply gives `pass | fail | not checked` rows, they are its claim. All
+  `pass`: a "not reached / still missing" phrase elsewhere describes the subject and rejects nothing. A `fail` or `not checked` row
+  rejects, and is named. Without rows the phrase check is as before, and the send-back quotes the whole line, so the session rewords
+  one line and not its whole reply.
+
 ### Reflection after an accepted done (owner, 2026-11-26)
 
 **Reflection after an accepted done** (owner 2026-11-26): suggestions for improvement (anything beyond the task's goal) are not leftovers: do not build or file them unasked, do not list them in the closing review. A session with a suggestion awaiting its first verdict is never done: any turn that lists one, in any words, asked or not, ends `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>?`, workers too. When a done is accepted with the goal met, the harness asks once: (a) leftovers of this task: fix them now; (b) suggestions under `Suggestions:`, split `Worth doing` / `Smaller`, with one `Recommendation:` line naming the ones the session recommends (owner 2026-12-04: only the recommended ones are proposed and shown, and an idea the session does not recommend is not written down at all), or the single line `no suggestions` only when there truly were none. **The answer is in the closing turn** (owner 2026-12-05): the session writes its own reflection in the first closing turn, above the done line — the suggestions it recommends under `Suggestions:` (`Worth doing:` / `Smaller:`, numbered, one `Recommendation:` line) with the `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>?` line, or the single line `no suggestions` — so the harness asks nothing more: a done that carries that answer is never sent back with 'no reflection reply was recorded'. A recorded list answers the reflection: after triage, repeat the done line without claiming `no suggestions` if no work remains for this session. Opus triages first (yes = build, no = drop; doubts and owner-only items are parked and do not hold this session). If triage fails, the owner answers yes or no per item (`yes 1 3, no 2`, `no all`); a manager or peer cannot answer for them. A session the manager started ends `needs-manager`, never `needs-owner`; if triage fails, its manager answers. Approved items are a new task with their own `Done when` lines; when handed to a fresh builder, the original session does not build them.

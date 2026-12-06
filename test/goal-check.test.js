@@ -271,3 +271,43 @@ test('the numbered rows of a Verification block are results, not the Done-when l
   // a list that follows a Verification block, with a real list after it, uses the real one
   assert.deepEqual(taskPartsOf('Verification:\n1. pass — a result\n2. pass — another result\n\n1. the real item\n2. the other real item\n'), ['the real item', 'the other real item']);
 });
+
+// 2026-12-06, session modelB: "read the handover and explain if you understood the goal" cost four closing texts for one file read.
+import { notReachedOf, answerOnlyGoal } from '../goal-check.js';
+test('verdict rows outrank a not-reached phrase in the prose: a reply that quotes its subject is accepted', () => {
+  const reply = ['Goal: read the Pi 4 handover and confirm in short that I understood the goal of that work.',
+    '• Part 1 — the handover was read end to end: pass, Read returned all 41 lines: ~/handovers/next-handover.md:1-41.',
+    '• Part 2 — the goal was restated: pass, steps A–F are only the base and the goal is not reached: handover.md:3',
+    'Summary:', 'The HDMI screen is detached, so an on-screen proof is still missing.',
+    'STATUS: done — read the handover · closing review: docs none needed · leftovers none · unverified none · bugs: none'].join('\n');
+  assert.equal(notReachedOf(reply), null);
+  assert.equal(goalReplyOf(reply, 'read').ok, true);
+  const failing = notReachedOf(reply.replace('restated: pass,', 'restated: fail,'));
+  assert.equal(failing.phrase, 'fail');
+  assert.match(failing.line, /^• Part 2/);
+  assert.equal(notReachedOf('1. pass — a.js:1\n2. not checked — no device').phrase, 'not checked');
+});
+test('without verdict rows the phrase still rejects, and the message names the line', () => {
+  const r = goalReplyOf('Goal: fix the lease catch-up.\nThe second host is still failing, lease-service.js:412 changed.\nSTATUS: done — x', 'fix the lease catch-up');
+  assert.equal(r.ok, false);
+  assert.match(r.missing.join(' '), /says "still failing" in the line "The second host is still failing, lease-service\.js:412 changed\."/);
+});
+test('answerOnlyGoal: a question or read-and-explain is an answer; a goal with a work verb never is', () => {
+  for (const g of ['read', 'Is arduino uno q 4g able to support full standalone server host frontend installation', 'why 17M tokens on this session that i just started check the session logs and explain',
+    'read ~/handovers/next.md and explain in short if you understood the goal', 'what are the things we can know without retraining?']) assert.equal(answerOnlyGoal(g), true, g);
+  for (const g of ['', 'fix', 'why is the wall red? fix it', 'review and see how to improve harness to avoid that', 'explain the lane and update the doc', 'docs/tasks/TASK-276-decentralized-deploy.md', 'when i switch account i see this error', 'reduce height of key mute and key zero']) assert.equal(answerOnlyGoal(g), false, g);
+});
+test('gate: an answer-only goal with no file changed is never questioned; with a changed file or on a Mac it is', async () => {
+  const dir = tmp('goal-answer-');
+  let touched = [];
+  const g = createGoalGate({ stateDir: dir, goalOf: async () => 'why 17M tokens on this session, check the logs and explain', touchedOf: async () => touched, mode: () => 'live', reflectMode: () => 'live' });
+  const text = 'The session re-sent a 400 KB context 40 times.\nSTATUS: done — explained';
+  assert.equal(await g.evaluate({ name: 'q', text, cwd: '/w/q', doneAt: 1 }), null, 'no question, no reflection');
+  assert.equal(await g.evaluate({ name: 'q', text: text + ' again', cwd: '/w/q', doneAt: 2 }), null);
+  assert.match(readFileSync(join(dir, 'goal-check.jsonl'), 'utf8'), /"kind":"answer-only"/);
+  touched = ['server.js'];
+  assert.equal((await g.evaluate({ name: 'q', text: text + ' v3', cwd: '/w/q', doneAt: 3 })).kind, 'ask', 'a changed file: asked');
+  touched = [];
+  assert.equal((await g.evaluate({ name: 'q2', text: 'Found it and fixed it, int-1a24aac2340794b44.\nSTATUS: done — fixed', cwd: '/w/q', doneAt: 1 })).kind, 'ask', 'a merged fix: asked');
+  assert.equal((await g.evaluate({ name: 'mac:q', text, remote: true, doneAt: 1 })).kind, 'ask', 'no checkout to look at: asked');
+});
