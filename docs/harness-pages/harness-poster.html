@@ -1,0 +1,216 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harness</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#454e60;--line:#d5dae3}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf1;--mute:#c3cad8;--line:#323a4a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:20px;max-width:1300px;margin:auto}
+h1{font-size:24px;margin:0 0 16px}
+h2{font-size:19px;margin:32px 0 10px}
+.sub{color:var(--mute);margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:10px;padding:12px 14px}
+.card h3{margin:0 0 6px;font-size:16px}
+.card ul{margin:0;padding-left:18px}
+.card li{margin:4px 0}
+code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+</style></head><body>
+<h1>Harness</h1>
+<p class="sub"><a href="/p/done-rules/" style="color:inherit;font-weight:600;text-decoration:underline">Rules: read and mark each closing rule</a></p>
+
+<h2>One task</h2>
+<p class="sub">A task moves left to right, then top to bottom.</p>
+<div class="grid">
+ <div class="card" style="--c:#7c4dff"><h3>Design</h3><ul>
+  <li>The owner asks on the dashboard or by voice.</li>
+  <li>The session writes Goal, Done when, Time box.</li>
+  <li>One <code>TASK</code> number follows the task.</li>
+  <li>For a screen, a mockup page comes first.</li></ul></div>
+ <div class="card" style="--c:#1e88e5"><h3>Coding</h3><ul>
+  <li>Own worktree and branch.</li>
+  <li>The session does the work itself.</li>
+  <li>A bug in its own task: fix it.</li>
+  <li>Run only the tests it touched.</li></ul></div>
+ <div class="card" style="--c:#00897b"><h3>Review</h3><ul>
+  <li>The session reads its own diff.</li>
+  <li>It checks the diff for secrets.</li>
+  <li>In doubt it asks Opus, then Fable.</li>
+  <li>Risky files get an AI review.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Integration</h3><ul>
+  <li>Commit, push the branch.</li>
+  <li>Then <code>integrate request</code>.</li>
+  <li>The lane merges it into main.</li>
+  <li>Docs, tests or <code>public/</code> only: no request.</li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>Deployment</h3><ul>
+  <li>The lane deploys, never the session.</li>
+  <li>The live version must match the merge.</li>
+  <li>A mismatch reopens the task.</li>
+  <li>Restart only with <code>safe-restart.sh</code>.</li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>Closing</h3><ul>
+  <li>Summary, Verification, STATUS line.</li>
+  <li>Closing review: docs, leftovers.</li>
+  <li>Suggestions, or "no suggestions".</li>
+  <li>Who opened the session closes it.</li></ul></div>
+</div>
+
+<h2>Approval</h2>
+<p class="sub">Each <code>integrate request</code> goes through these checks in order.</p>
+<p class="sub">The manager is paused. A chain of AI reviewers reads the diff.</p>
+<p class="sub">Order: Opus, Sonnet, Codex, MiniMax, DeepSeek.</p>
+<p class="sub">The first one that says "pass" approves that commit.</p>
+<div class="grid">
+ <div class="card" style="--c:#c62828"><h3>Secrets</h3><ul>
+  <li>When: database migrations.</li>
+  <li>When: secrets, keys, <code>.env</code> files.</li>
+  <li>When: sudoers or the dashboard's own service.</li>
+  <li>Why: lost data or a leak.</li>
+  <li>A migration that deletes data: owner only.</li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>Critical paths</h3><ul>
+  <li>When: a file listed in <code>critical_paths.txt</code>.</li>
+  <li>Examples: the live stream, script runs.</li>
+  <li>Why: those must keep working.</li>
+  <li>The AI chain reads it first.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Infrastructure</h3><ul>
+  <li>When: CI, deploy or infra files.</li>
+  <li>When: the lane's own code.</li>
+  <li>When: the guards that block agents.</li>
+  <li>Why: a session must not change its own gate.</li></ul></div>
+ <div class="card" style="--c:#6d4c41"><h3>No pass</h3><ul>
+  <li>Every reviewer says no: you decide.</li>
+  <li>Diff too big: split the branch.</li>
+  <li>No reviewer could run: the lane tries again.</li>
+  <li>Held over 30 min: you get it.</li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>Everything else</h3><ul>
+  <li>They merge with no hold.</li>
+  <li>Each AI pass is written to a journal.</li>
+  <li>Undo with <code>integrate revert</code>.</li>
+  <li>Settings: <code>manager.json</code>.</li></ul></div>
+ <div class="card" style="--c:#546e7a"><h3>Owner</h3><ul>
+  <li>Money and customers.</li>
+  <li>Deleting shared data.</li>
+  <li>A password only you have.</li>
+  <li>A physical action, a force-push.</li></ul></div>
+</div>
+
+<h2>Triggers</h2>
+<p class="sub">Each card: what happens, what runs, and why.</p>
+<div class="grid">
+ <div class="card" style="--c:#00897b"><h3>A command</h3><ul>
+  <li>Runs: <code>session-guard-hook.js</code>.</li>
+  <li>Blocks a kill of every process.</li>
+  <li>Blocks typing into another session.</li>
+  <li>Why: one agent must not break the others.</li></ul></div>
+ <div class="card" style="--c:#00897b"><h3>An edit</h3><ul>
+  <li>Runs: <code>worktree-guard.py</code>.</li>
+  <li>Blocks writes in the live checkout.</li>
+  <li>Why: the running dashboard stays clean.</li></ul></div>
+ <div class="card" style="--c:#1e88e5"><h3>A turn ends</h3><ul>
+  <li>Runs: <code>closing-guard-hook.js</code>.</li>
+  <li>Needs a STATUS line.</li>
+  <li>Summary: 10 lines at most.</li>
+  <li>Why: you can read it on a phone.</li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>STATUS: done</h3><ul>
+  <li>Runs: <code>done-check.js</code>, <code>goal-check.js</code>.</li>
+  <li>One Verification row per Done when line.</li>
+  <li>Why: done means checked.</li></ul></div>
+ <div class="card" style="--c:#7c4dff"><h3>Suggestions</h3><ul>
+  <li>Runs: <code>suggestion-triage.js</code>.</li>
+  <li>Opus answers the technical ones.</li>
+  <li>New features come to you.</li></ul></div>
+ <div class="card" style="--c:#c62828"><h3>STATUS: needs-owner</h3><ul>
+  <li>Runs: <code>owner-stop-triage.js</code>.</li>
+  <li>Only an owner item reaches you.</li>
+  <li>A page you must look at is reviewed first.</li></ul></div>
+ <div class="card" style="--c:#546e7a"><h3>STATUS: needs-manager</h3><ul>
+  <li>Runs: <code>ask-opus.js</code>.</li>
+  <li>Sonnet, then Opus, then Fable, then you.</li>
+  <li>Why: no AI manager is running.</li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>After a deploy</h3><ul>
+  <li>Runs: <code>live-version.js</code>.</li>
+  <li>Wrong version: the task opens again.</li>
+  <li>For VirtualPyTest, a tester checks it.</li></ul></div>
+ <div class="card" style="--c:#6d4c41"><h3>A found bug</h3><ul>
+  <li>Runs: <code>found-bug</code>.</li>
+  <li>Needs proof and a reason not to fix it.</li>
+  <li>A small bug goes back to the finder.</li></ul></div>
+</div>
+
+<h2>Routines</h2>
+<p class="sub">Timers on codebox. Times are Paris time.</p>
+<div class="grid">
+ <div class="card" style="--c:#43a047"><h3>Running</h3><ul>
+  <li><code>health-watch</code>, every 5 min: disk, memory, load.</li>
+  <li><code>daily-checks</code>, 07:00: CI results, leaks.</li>
+  <li><code>checkout-sync</code>, every 30 min: update main.</li>
+  <li><code>disk-sweep</code>, hourly, only over 85 %.</li>
+  <li><code>skills-sync</code>, every 30 min.</li>
+  <li><code>lease-without-control</code>, every 15 min.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Dry run</h3><ul>
+  <li><code>bug-drain</code>, 5 times a day.</li>
+  <li>It logs, it starts nothing.</li>
+  <li><code>disk-cleanup</code>, 04:30.</li>
+  <li>It logs until you switch it on.</li></ul></div>
+ <div class="card" style="--c:#546e7a"><h3>Paused</h3><ul>
+  <li><code>manager-fresh</code>, 03:30.</li>
+  <li><code>manager-watch</code>, every 5 min.</li>
+  <li>The dashboard server has its own short checks.</li>
+  <li><code>skills-audit</code>, once a month.</li></ul></div>
+</div>
+
+<h2>Files</h2>
+<div class="grid">
+ <div class="card" style="--c:#7c4dff"><h3>Rules</h3><ul>
+  <li><code>AGENTS.md</code></li>
+  <li><code>docs/REFERENCE.md</code></li>
+  <li><code>docs/CONTRACT.md</code></li>
+  <li><code>docs/STATUS-TABLE.md</code></li>
+  <li><code>docs/GOAL-RULE.md</code></li>
+  <li><code>docs/HARNESS.md</code></li></ul></div>
+ <div class="card" style="--c:#1e88e5"><h3>Sessions</h3><ul>
+  <li><code>scripts/cbsession</code></li>
+  <li><code>scripts/task</code></li>
+  <li><code>tasks.js</code></li>
+  <li><code>scripts/page</code></li>
+  <li><code>scripts/test-run.js</code></li></ul></div>
+ <div class="card" style="--c:#00897b"><h3>Guards</h3><ul>
+  <li><code>~/.claude/settings.json</code></li>
+  <li><code>scripts/session-guard-hook.js</code></li>
+  <li><code>scripts/closing-guard-hook.js</code></li>
+  <li><code>~/.claude/hooks/kill-guard.py</code></li>
+  <li><code>~/.claude/hooks/worktree-guard.py</code></li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Lane</h3><ul>
+  <li><code>scripts/integrate</code></li>
+  <li><code>integration-lane.js</code></li>
+  <li><code>merge-policy.js</code></li>
+  <li><code>ai-approver.js</code></li>
+  <li><code>integration.json</code></li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>Deploy</h3><ul>
+  <li><code>deploy-runner.js</code></li>
+  <li><code>live-version.js</code></li>
+  <li><code>scripts/safe-restart.sh</code></li>
+  <li><code>tester-worker.js</code></li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>Closing</h3><ul>
+  <li><code>done-check.js</code></li>
+  <li><code>goal-check.js</code></li>
+  <li><code>suggestion-triage.js</code></li>
+  <li><code>owner-stop-triage.js</code></li>
+  <li><code>found-bugs.js</code></li></ul></div>
+ <div class="card" style="--c:#546e7a"><h3>Manager</h3><ul>
+  <li><code>manager.js</code></li>
+  <li><code>scripts/manager-fresh.sh</code></li>
+  <li><code>scripts/manager-watch.sh</code></li>
+  <li><code>scripts/health-watch.js</code></li>
+  <li><code>scripts/daily-checks.js</code></li></ul></div>
+ <div class="card" style="--c:#6d4c41"><h3>Timers</h3><ul>
+  <li><code>scripts/bug-drain-tick.js</code></li>
+  <li><code>scripts/disk-cleanup.js</code></li>
+  <li><code>scripts/checkout-sync.sh</code></li>
+  <li><code>ghosty-*.timer</code> units</li></ul></div>
+ <div class="card" style="--c:#8e24aa"><h3>Records</h3><ul>
+  <li><code>tasks.jsonl</code></li>
+  <li><code>merge-decisions.jsonl</code></li>
+  <li><code>manager-decisions.jsonl</code></li>
+  <li><code>done-check.json</code></li></ul></div>
+</div>
+</body></html>
