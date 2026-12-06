@@ -300,7 +300,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"></span><span class="tok"></span></div></div><span class="bt-badge hidden"></span>
+  li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"><span class="bt-badge hidden"></span></span><span class="tok"></span></div></div>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);

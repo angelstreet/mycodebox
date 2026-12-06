@@ -18,3 +18,7 @@ test('an open bot card takes the highlight off the sessions, and closing it give
 test('the selected bot row wears the same frame as a focused session row', () => {
   assert.match(css, /li\.shown\.active, \.session-list li\.bot-row\.on\{ box-shadow:inset 0 0 0 1px var\(--accent\)/);
 });
+
+test('the unread count sits in the age slot, so it moves no column of the bot row', () => {
+  assert.match(app, /<span class="sst"><span class="bt-badge hidden"><\/span><\/span><span class="tok"><\/span>/);
+});
