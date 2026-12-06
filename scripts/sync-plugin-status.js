@@ -9,10 +9,13 @@
 //   node scripts/sync-plugin-status.js          refresh the copy after a change of public/status-line.js
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isEntry } from './is-entry.js';
 
 export const SERVER_STATUS_FILE = 'public/status-line.js';
 export const PLUGIN_STATUS_FILE = 'claude-plugin/ghosty-reporter/hooks/status-line.js';
+// The repo root, from the script's own place (the script may be run from anywhere).
+export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const BANNER = [
   '// GENERATED FILE: a copy of ' + SERVER_STATUS_FILE + " (the server's STATUS parser and vocabulary).",
@@ -28,7 +31,6 @@ export const pluginStatusSource = (serverSource) => BANNER + '\n' + String(serve
 export const pluginStatusOf = (root) => pluginStatusSource(readFileSync(join(root, SERVER_STATUS_FILE), 'utf8'));
 
 if (isEntry(import.meta.url, process.argv[1])) {
-  const root = process.cwd();
-  writeFileSync(join(root, PLUGIN_STATUS_FILE), pluginStatusOf(root));
+  writeFileSync(join(ROOT, PLUGIN_STATUS_FILE), pluginStatusOf(ROOT));
   process.stdout.write(PLUGIN_STATUS_FILE + ' refreshed from ' + SERVER_STATUS_FILE + '\n');
 }
