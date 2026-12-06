@@ -87,9 +87,13 @@ test('parked wake: held over a live draft, sent once when it is gone', async () 
 
 test('server.js wires both rules to the checks, and leaves ordinary sends alone', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(src, /draftNow: checkDraft, skipSession: checksSkip,/);
-  assert.match(src, /canSend: \(n\) => !checksSkip\(n\) && canType\(n\), hasDraft: checkDraft,/);
-  assert.equal(src.match(/checksSkip\(/g).length, 2);   // harnessSend and the own-job canSend: not the API send, queue or lane notes
+  // skipChecks = a zz- session or one started without the harness (the new-session harness tick, owner 2026-12-06)
+  assert.match(src, /function skipChecks\(name\) \{ return checksSkip\(name\) \|\| sessionMeta\.noHarness\(name\); \}/);
+  assert.match(src, /draftNow: checkDraft, skipSession: skipChecks,/);
+  assert.match(src, /canSend: \(n\) => !skipChecks\(n\) && canType\(n\), hasDraft: checkDraft,/);
+  assert.match(src, /function noCheckIn\(name\) \{\n  if \(sessionMeta\.noHarness\(name\)\) throw/);
+  assert.equal(src.match(/checksSkip\(/g).length, 2);   // skipChecks and harnessSend's noCheckIn: not the API send, queue or lane notes
+  assert.equal(src.match(/skipChecks\(/g).length, 2);   // the done check's skipSession is passed by name, plus the own-job canSend
 });
 
 test('a notice about a zz- session is not pushed, queued or listed; every other notice still is', async () => {

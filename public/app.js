@@ -6323,6 +6323,7 @@ function openNewSession(want) {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
+  let harness = true;   // harness tick (owner 2026-12-06): unticked = Claude Code in --safe-mode, no automatic checks; on again each new dialog
   let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
@@ -6331,6 +6332,7 @@ function openNewSession(want) {
     if (NEW_AGENTS.includes(draft.agent)) agent = draft.agent;
     if (draft.model) models[draft.agent || agent] = draft.model;
     cloud = draft.cloud === true;
+    harness = draft.harness !== false;
     if (draft.freeOnly !== undefined) freeOnly = draft.freeOnly === true;
   }
   openSheet('New session', ({ body, foot, close }) => {
@@ -6341,10 +6343,11 @@ function openNewSession(want) {
         </div>
       <div class="nsmodelrow"><div class="ucombo nsmodels"><button type="button" class="nsmodel" id="nsModelBtn" aria-label="Model" aria-haspopup="listbox" aria-expanded="false"><span class="ucl" id="nsModelText"></span></button>
         <div class="ucpanel hidden" id="nsModelPanel" role="listbox" aria-label="Model"></div></div>
-        <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label></div>
+        <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
+        <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
+        <label class="nscloud" id="nsHarness" title="Untick to start Claude Code without the harness: --safe-mode (no CLAUDE.md / AGENTS.md, hooks, plugins, skills, MCP) and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
-        <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
-        <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label></div>
+        <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
         <button type="button" class="icon-btn nsclip" id="nsAttach" aria-label="Attach a file" title="Attach a file">${icon('paperclip', 16)}</button>
         <input type="file" id="nsFile" accept="${UPLOAD_ACCEPT}" multiple hidden></div>
@@ -6374,7 +6377,7 @@ function openNewSession(want) {
     let uploading = 0;   // pictures still on their way: create waits, or the prompt would go without them
     let draftTimer = null;
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
-      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, freeOnly, name: nameIn.value, prompt: promptIn.value }));
+      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, harness, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
     // The field stays empty (owner 2026-12-03): a typed name is kept, and create fills one only when it is left empty
     const suggest = () => {
@@ -6433,7 +6436,7 @@ function openNewSession(want) {
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); saveDraft(); };   // emptied again: back to automatic
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
-    const cloudBox = body.querySelector('#nsCloudBox');
+    const cloudBox = body.querySelector('#nsCloudBox'), harnessBox = body.querySelector('#nsHarnessBox');
     const drawCloud = () => {   // Claude (Anthropic VM) or Codex (OpenAI's Codex Cloud); on: the first message is the task
       const can = agent === 'claude' || agent === 'codex';
       const codex = agent === 'codex';
@@ -6441,13 +6444,16 @@ function openNewSession(want) {
       body.querySelector('#nsCloud').title = codex ? "Run on OpenAI's Codex Cloud: code only, it uses the project's pushed branch" : 'Run in an Anthropic cloud VM: code only, it pushes a claude/ branch';
       const on = can && cloud;
       cloudBox.checked = on;
-      body.querySelector('.nsmodelrow').classList.toggle('hidden', codex && on);   // Codex Cloud picks its own model
+      body.querySelector('.nsmodelrow').classList.toggle('nomodel', codex && on);   // Codex Cloud picks its own model; the ticks stay
+      body.querySelector('#nsHarness').classList.toggle('hidden', agent !== 'claude' || on);   // only a local Claude Code start can drop the harness
+      harnessBox.checked = harness;
       promptIn.placeholder = on
         ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
         : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
+    harnessBox.onchange = () => { harness = harnessBox.checked; saveDraft(); };
     const freeBox = body.querySelector('#nsFreeBox');
     const drawFree = () => {   // both OpenCode and OpenRouter expose a free-only view
       body.querySelector('#nsFree').classList.toggle('hidden', !['opencode', 'openrouter'].includes(agent));
@@ -6576,7 +6582,7 @@ function openNewSession(want) {
         let r;
         try {
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
-          try { r = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}) }) }); }
+          try { r = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }) }); }
           finally { clearTimeout(timer); }
         } catch {
           go.textContent = 'checking…';

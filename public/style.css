@@ -2383,6 +2383,8 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess #nsAgent button.on.openrouter{ color:var(--accent); border-color:var(--accent); background:rgba(232,154,74,.14); }
 .newsess .nsmodelrow{ display:flex; align-items:center; gap:8px; }
 .newsess .nsmodelrow .nsmodels{ flex:1 1 auto; min-width:0; }
+.newsess .nsmodelrow.nomodel .nsmodels{ display:none; }
+.newsess .nsmodelrow.nomodel{ justify-content:flex-end; }
 .newsess .nsprojectrow{ display:flex; align-items:center; gap:8px; }
 .newsess .nsprojectrow .nsproj{ flex:1 1 auto; min-width:0; }
 .newsess .nsprio{ flex:0 0 44px; height:42px; border-radius:10px; font-size:12.5px; font-weight:600; color:var(--accent); border:1px solid var(--accent); background:rgba(232,154,74,.14); }
@@ -3635,6 +3637,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .newsess .nscloud input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
 .newsess .nscloud input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
 .newsess .nscloud.hidden{ display:none; }
+.newsess .nsmodelrow .nscloud{ align-self:center; flex:0 0 auto; }
 /* a cloud card has no terminal, rename, priority or pause (cloud-remote.js); a cloud or Mac session cannot be rotated (no pane here) */
 .cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio, .cell.cloudcell .rot,
 [data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz, [data-session^="cloud:"] .rot,
