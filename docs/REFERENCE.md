@@ -3298,8 +3298,8 @@ guesses it from message text: "accepted as final" written in a message or in a S
 **The starter may record it too** (owner 2026-12-04; `mayAcceptFinal` in `final-accept.js`). With the manager paused, a session started by
 another session parked forever on "needs-manager: record the accepted final result". The session's own live starter (`starterOf`,
 manager-owned.js: the agent session that spawned it) may record or reopen the acceptance of the sessions it started, with every call
-below and `"by": "<starter>"`; the record reads "accepted as final by the session that started it (<starter>)" and the session is told
-once, like a manager acceptance. Any other session gets 403, and the starter gets 403 for a session it did not start. The sender is
+below and `"by": "<starter>"`; the record reads "accepted as final by the session that started it (<starter>)". Nothing is typed to the
+session for any acceptance (owner 2026-12-06): its done and the done-check reply are the one ping-pong; the card shows the record. Any other session gets 403, and the starter gets 403 for a session it did not start. The sender is
 verified (`sender-verify.js`): a pane that claims another session's name is recorded as itself. Tests: `test/final-accept.test.js`,
 `test/accept-final-starter-wire.test.js`.
 

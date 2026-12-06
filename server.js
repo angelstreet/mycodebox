@@ -174,7 +174,7 @@ import { builderChain, startOnChain, builderHint, onCheapBuilder } from './sugge
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted, OPUS_APPROVER } from './final-accept.js';
+import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, OPUS_APPROVER } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -1167,11 +1167,8 @@ const rulesExec = createRulesExecutor({
     if (await managerAvailableNow().catch(() => true)) throw new Error('a manager can answer: it records the acceptance');
     if (finalAccept.has(session)) return finalAccept.get(session);
     const rec = acceptFinal(session, OPUS_APPROVER, note, starterOf(session), { approver: true });
+    // nothing is typed to the session (owner 2026-12-06): its done and the done-check reply are the one ping-pong; the card shows the record
     afterSend(session, () => noteReadyToClose(session));
-    try {
-      const remoteSession = remote.owns(session) || String(session).startsWith('mac:');
-      if (!remoteSession && !(await boxHasText(session))) await sendKeys(session, acceptNoticeOf(rec), true, { by: RULES_SENDER });
-    } catch (e) { console.error('[rules-exec] accept notice not typed:', e.message); }
     return rec;
   },
   // an approved suggestion nobody builds (manager-rules.js suggestion-orphan): the tester's pane names the repo; a gone session has none
@@ -5283,17 +5280,13 @@ async function handleHttp(req, res) {
       const body = await readJsonBody(req);
       if (typeof body.by !== 'string') throw httpError(400, 'by is required: "manager-agent", "owner" or the session that started this one');
       if (!remote.owns(session) && !(await sessionExists(session))) throw httpError(404, 'no such session');
-      const { by: acceptBy } = await whoSends(req, body), already = finalAccept.has(session);
+      const { by: acceptBy } = await whoSends(req, body);
       // owner 2026-12-05 ("since manager is paused we should allow"): with no manager able to answer, the rules judge tells a session to record its
       // own accepted done, and the session may (its verified name, this route only: a send never self-accepts, a reopen stays the owner's or manager's)
       const self = acceptBy === session && !(await managerAvailableNow().catch(() => true));
       const accepted = acceptFinal(session, acceptBy, body.note, starter, { self });
+      // nothing is typed to the session (owner 2026-12-06): an accepted done needs no reply, so no notice asks for one; the card shows the record
       afterSend(session, () => noteReadyToClose(session));
-      // the session sees an answer to its request, not only a record it cannot read (final-accept.js acceptNoticeOf)
-      try {
-        const remoteSession = remote.owns(session) || String(session).startsWith('mac:');
-        if (shouldTellAccepted({ by: acceptBy, starter, already, remote: remoteSession, draft: remoteSession ? false : await boxHasText(session), notify: body.notify })) await sendKeys(session, acceptNoticeOf(accepted), true, { by: acceptBy });
-      } catch (e) { console.error('[accept-final] notice not typed:', e.message); }
       return json(res, 200, { ok: true, session, accepted });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
