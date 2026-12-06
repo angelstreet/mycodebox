@@ -2670,6 +2670,7 @@ async function ensureUnifiedGatewayPane(name) {
   }
   sessionMeta.reset(name);
   sessionMeta.sync([name]);
+  if (parked.noHarness) sessionMeta.setNoHarness(name);   // a move keeps the setting too
   if (parked.priority) sessionMeta.set(name, { priority: parked.priority });
   // Match native resume: recreate the opener marker from the last recorded instance so the manager does not adopt it.
   await restoreOpener(name);
@@ -2694,8 +2695,11 @@ async function unifiedStart(name, target) {
   const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
   if (seat?.mode === 'gateway') {
     let built;
-    const resume = gatewayResumeArgs((await parking.get(name))?.sessionId);   // keep the conversation across the move
-    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand: AGENT_CMDS.claude, extraArgs: resume }); }
+    const parked = await parking.get(name);
+    const resume = gatewayResumeArgs(parked?.sessionId);   // keep the conversation across the move
+    // A session started without the harness starts without it again: same flag as its first launch.
+    const claudeCommand = parked?.noHarness ? `${AGENT_CMDS.claude} --safe-mode` : AGENT_CMDS.claude;
+    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume }); }
     catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', built.cmd]);
@@ -3699,6 +3703,7 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
 async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
+  facts.noHarness = sessionMeta.noHarness(name);   // the parked record keeps it: a resume or a rotation stays without the harness (suggestion 1)
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
   const forceClaude = force && !!facts.claude;
@@ -3726,6 +3731,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   if (refusal) throw httpError(refusal === 'no such session' ? 404 : 409, refusal);
   const st = (latest || lastPolled)?.status?.[name] || null;
   const facts = await parkFacts(name);
+  const harnessless = sessionMeta.noHarness(name);   // a rotation keeps it: the successor continues without the harness (suggestion 1)
   if (!facts.cwd) throw httpError(409, 'no working folder to start the fresh session in');
   const inst = history.instances().filter((i) => i.name === name).sort((a, b) => (b.start || 0) - (a.start || 0))[0] || null;
   // The provider the fresh session starts on. A seat-launched session records `provider: claude`, so its history alone would
@@ -3757,7 +3763,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   await writeFile(handover, `${text}\n`, { mode: 0o600 });
   try {
     const out = await createSession({ name: successor, agent: provider, cwd: facts.cwd || parked.cwd || undefined,
-      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true });
+      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && provider === 'claude' ? { harness: false } : {}) });
     logEvent({ type: 'session-rotate', session: name, successor: out.name || successor, by });
     return { ...out, ok: true, name: out.name || successor, rotatedFrom: name, parked: { sessionId: parked.sessionId || null, cwd: parked.cwd || null }, handover };
   } catch (err) {
@@ -3835,6 +3841,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       await exec(TMUX, ['send-keys', '-t', `=${n}:`, 'Enter']);
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
+      if (r.noHarness) sessionMeta.setNoHarness(n);   // parking.js adds --safe-mode to the command; the checks stay out of it too
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
       await restoreOpener(n);   // a resume keeps the opener (owner 2026-12-03)
     },
