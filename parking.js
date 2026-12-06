@@ -288,7 +288,7 @@ export async function closeLocalDialog(facts, { escape, reread, waitMs = 1500, t
   for (let i = 0; i < tries; i++) {
     await new Promise((r) => setTimeout(r, waitMs));
     next = await reread();
-    if (next.claude?.info.status === 'idle') return { ...next, state: next.state === 'waiting' ? 'idle' : next.state };   // the board lags one poll
+    if (next.claude?.info.status === 'idle') return { ...next, state: ['waiting', 'working'].includes(next.state) ? 'idle' : next.state };   // the board lags: Claude's own idle wins
   }
   return next;
 }

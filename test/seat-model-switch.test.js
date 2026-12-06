@@ -36,6 +36,9 @@ test('an open /model menu is closed before the stop; a permission prompt is not 
   const opts = { escape: async () => { escapes += 1; }, reread: async () => facts('idle', undefined, 'waiting'), waitMs: 1 };
   assert.equal((await closeLocalDialog(facts('waiting', 'dialog open', 'waiting'), opts)).state, 'idle');
   assert.equal(escapes, 1);
+  const lagging = { ...opts, reread: async () => facts('idle', undefined, 'working') };
+  assert.equal((await closeLocalDialog(facts('waiting', 'dialog open', 'working'), lagging)).state, 'idle');   // seen live 2026-12-06
+  escapes = 1;
   const prompt = facts('waiting', 'permission prompt', 'waiting');
   assert.equal(await closeLocalDialog(prompt, opts), prompt);
   assert.equal(escapes, 1);
