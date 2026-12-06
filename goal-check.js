@@ -446,7 +446,9 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
   const load = () => structuredClone(peek());
   return {
     file,
-    get: (name) => { const e = peek()[name]; return e ? structuredClone(e) : null; },
+    // every reader (the Verification-row check, remote stops, partsOf) gets the Done-when list without the harness's own checklist:
+    // an entry stored before the fix kept the checklist as its parts and still asked a plain question for 6 rows (2026-12-06, agents_md)
+    get: (name) => { const e = peek()[name]; if (!e) return null; const c = structuredClone(e); if (isChecklistParts(c.parts || [])) { c.parts = []; c.lines = []; } return c; },
     // prompt: the first prompt / handover text. -> the stored entry or null.
     // goalOnly: no Done-when parts from it (a prompt typed mid-session is not a brief: its numbered lines must not demand a Verification block)
     capture(name, prompt, source = 'prompt', { goalOnly = false, since = null } = {}) {

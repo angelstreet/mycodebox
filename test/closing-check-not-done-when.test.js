@@ -58,3 +58,11 @@ test('the goal check asks no question for such a turn', async () => {
   const d = await gate.evaluate({ name: 'q', text: ANSWER, cwd: '/w/q', doneAt: 1 });
   assert.equal(d, null, 'no goal question: the answer is the result');
 });
+
+test('a goal entry stored with the checklist as its parts is read back with no Done-when parts (every reader)', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-'));
+  fs.writeFileSync(path.join(dir, 'goals.json'), JSON.stringify({ a: { goal: 'is it clear enough ?', parts: STORED_PARTS, lines: STORED_PARTS } }));
+  const store = createGoalStore({ stateDir: dir });
+  assert.deepEqual([store.get('a').parts, store.get('a').lines, store.get('a').goal], [[], [], 'is it clear enough ?']);
+});
