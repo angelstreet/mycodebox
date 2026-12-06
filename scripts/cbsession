@@ -12,7 +12,7 @@
 #       launch as the dashboard, scripts/unified-launch.js); CBSESSION_LEGACY_PROVIDER=1 keeps the provider's own CLI.
 #   -S  start Claude Code on this unified seat (e.g. minimax:main, anthropic-api:seat-a); exit 2 with the reason when it is not ready
 #   -m  model: claude haiku|sonnet|opus|fable|<id> (default sonnet, owner 2026-11-28); codex <model>; minimax MiniMax-M3 (default; the only MiniMax model, owner decision 2026-10-14);
-#       opencode <provider/model>
+#       opencode <provider/model>. -p opencode falls back at start (owner 2026-12-06, seat-fallback.js): OpenCode window full -> MiniMax M3.1-Flash -> Sonnet; CBSESSION_NO_FALLBACK=1 skips
 #   -b  claude billing: sub (default, the Max plan login) or NAME = the API key in ~/.config/anthropic/NAME.key
 #       (one line, chmod 600; read at launch by apiKeyHelper, never copied). NAME.workspace, if present, holds the
 #       workspace id a user key (sk-ant-usr) needs. ANTHROPIC_API_KEY from the environment is always dropped.
@@ -59,6 +59,15 @@ while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOFxWhB" o; do case $o in
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
+# Fallback (owner 2026-12-06, seat-fallback.js): OpenCode full -> MiniMax M3.1-Flash seat -> Sonnet. Only for -p opencode without -S; CBSESSION_NO_FALLBACK=1 skips.
+if [ -z "$SEAT" ] && [ "$PROV" = opencode ] && [ "${CBSESSION_NO_FALLBACK:-}" != 1 ] && FB=$(node "$(dirname "$(readlink -f "$0")")/seat-fallback.js" 2>/dev/null); then
+  eval "$FB"
+  if [ "$FB_SEAT" != opencode-go:main ]; then
+    echo "cbsession: $FB_REASON" >&2
+    MODEL=$FB_MODEL   # the asked OpenCode model does not exist on the fallback
+    SEAT=$FB_SEAT; [ -z "$SEAT" ] && PROV=claude   # no seat = plain Claude Code (Sonnet)
+  fi
+fi
 # Every new session starts on Claude Code (owner 2026-12-03): another provider becomes Claude Code on its unified seat.
 if [ -z "$SEAT" ] && [ "${CBSESSION_LEGACY_PROVIDER:-}" != 1 ]; then
   case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; esac
