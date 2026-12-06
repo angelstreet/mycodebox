@@ -329,6 +329,13 @@ if [ -z "$DWOUT" ] && [ "$INPROMPT" = 0 ]; then
     echo "cbsession: refused: the brief has no checkable 'Done when:' line (1 to 5 numbered lines, each checkable by something other than the session: a fact the harness holds, a command or URL with pass / fail, an artefact). Add them to the handover / prompt file, or pass -D \"<line>\" (repeatable). -A accepts an automation prompt with an auto line." >&2; exit 2
   fi
   DWOUT="1. The goal is reached, and the result carries evidence another party can open (a merged commit or integration id, a run id, a report link, a frame)."$'\n'
+  # A question or a read-and-explain one-liner (same test as goal-check.js answerOnlyGoal: asks, and no work verb) has nothing to
+  # merge or run: "the goal is reached" was read as the goal of the text it was asked to explain, and the session could never
+  # close (2026-12-06, goalcheck-answer-test: row "not checked", STATUS waiting on the owner). Its line is the answer itself.
+  if [ -n "$TEXT" ] && printf '%s' "$TEXT" | grep -qiE '^(is|are|was|were|can|could|does|do|did|why|what|how|which|who|where|should|would|will|has|have)\b|\?[[:space:]]*$|\b(explain|summari[sz]e|describe|tell me|did you understand|what do you think)\b' \
+     && ! printf '%s' "$TEXT" | grep -qiE '\b(fix|implement|build|add|create|change|update|deploy|ship|remove|delete|make|write|refactor|install|migrate|restyle|rename|move|merge|commit|push|improve|redo|set ?up|configure|publish|run|test|debug|repair|replace|clean|tackle|continue|finish|resume)\b'; then
+    DWOUT="1. The question is answered in the reply itself (this row passes on the answer: nothing to merge, run or measure, and no file or device changed)."$'\n'
+  fi
 fi
 [ -n "$DWOUT" ] && printf '\nDone when:\n%s' "$DWOUT" >> "$P"
 # the Time box: -T, else the brief's `Time box:` line, else 30 min for docs-only work (docs* name or docs/ branch, owner

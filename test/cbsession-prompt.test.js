@@ -271,3 +271,14 @@ test('cbsession -R keeps a reopened task id: the new session gets it and its tes
   tasks.record(id, 'tested', { verdict: 'pass', request: 'int-2' });
   assert.equal(tasks.openReopen(id), null);
 });
+
+// 2026-12-06 (goalcheck-answer-test): a read-and-explain one-liner could never close under "the goal is reached".
+test('cbsession: a -t question or read-and-explain one-liner gets an answer-shaped auto Done-when line; a work one-liner keeps the usual one', () => {
+  let r = run('-x', '-n', 'cbq-1', '-d', work, '-t', 'read ~/handovers/next.md and explain in short if you understood the goal');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(promptOf('cbq-1'), /\nDone when:\n1\. The question is answered in the reply itself/);
+  assert.doesNotMatch(promptOf('cbq-1'), /The goal is reached, and the result carries/);
+  r = run('-x', '-n', 'cbq-2', '-d', work, '-t', 'why is the wall red? fix it and explain');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(promptOf('cbq-2'), /1\. The goal is reached, and the result carries evidence another party can open/);
+});
