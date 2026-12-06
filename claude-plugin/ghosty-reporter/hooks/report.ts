@@ -68,17 +68,21 @@ export function notesOf(body: string | null): Note[] {
 // not something the owner typed: they are reported, marked, and ghosty never reads them as the owner's reply.
 export const isSynthetic = (text: string): boolean => /^\s*<(?:task-notification|system-reminder|local-command|command-name|command-message)\b/.test(text)
 
-// The last-line verdict a session ends its turn with: "STATUS: done | needs-owner: ... | needs-manager: ... | blocked: ... | handoff: ... | waiting: ...",
-// or `acknowledged`, which older sessions still end on (bug-19f86c8c: the hook used to send it back).
+// The last-line verdict a session ends its turn with: one of the STATUS table words, `handoff`, or `acknowledged`
+// (older sessions still end on it, bug-19f86c8c: the hook used to send it back).
 // Same shape ghosty's stall.js reads. Looked for in the last 3 non-empty lines.
-export const STATUS_RE = /^\s*[*_`]*STATUS:[*_`]*\s*(?:done|needs-owner|needs-manager|blocked|handoff|waiting|acknowledged)\b/i
+// All eight words of the STATUS table (docs/STATUS-TABLE.md) plus handoff / acknowledged. `running`, `failed` and `needs-starter` were
+// missing: the done-check (stop-state.js) told a session with a live worker to write `running`, and this hook sent that line back
+// (2026-12-06, session harness-review), so the session ended on a made-up `handoff` to satisfy both.
+export const STATUS_RE = /^\s*[*_`]*STATUS:[*_`]*\s*(?:done|running|waiting|needs-manager|needs-starter|needs-owner|blocked|failed|handoff|acknowledged)\b/i
 export const hasStatusLine = (text: unknown): boolean =>
   typeof text === 'string' && text.split('\n').filter(l => l.trim()).slice(-3).some(l => STATUS_RE.test(l))
 
 export const STATUS_REASON =
   'End the turn with a final line in this format (one of): `STATUS: done — <useful info: commits/branch, what is tested, what is left>` | ' +
-  '`STATUS: needs-owner: <one-line question> [options]` | `STATUS: blocked: <what>` | `STATUS: handoff: <resource> -> <session> by <HH:MM>` | ' +
-  '`STATUS: waiting: deploy <id>`. Example: `STATUS: done — branch x pushed (abc123), tsc+lint pass, browser not checked, left: 23 tables`. ' +
+  '`STATUS: running: <job id / worker names> — <what is left>` | `STATUS: waiting: <integration / deploy id, lease ticket, time>` | ' +
+  '`STATUS: needs-manager: <what to approve>` | `STATUS: needs-starter: <question>` | `STATUS: needs-owner: <one-line question> [options]` | ' +
+  '`STATUS: blocked: <what>` | `STATUS: failed — <why>` | `STATUS: handoff: <resource> -> <session> by <HH:MM>`. Example: `STATUS: done — branch x pushed (abc123), tsc+lint pass, browser not checked, left: 23 tables`. ' +
   'Ghosty measures and adds the tokens and elapsed time itself: do not write them. ' +
   'Reply with the same closing text plus that line; do not redo any work.'
 
