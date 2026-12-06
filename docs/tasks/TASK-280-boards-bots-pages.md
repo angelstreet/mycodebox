@@ -175,9 +175,12 @@ Owner: put it on the tailnet so the Mac, phone, codebox and Proxmox reach it dir
 
 ## Open for the owner
 
-- First two bots: yes to an Anthropic key on the VM for fallback 2, or another fallback.
+- Rotate the two Anthropic admin keys that a session printed by mistake on 2026-12-06 (they stayed in a session transcript, never in the repo or on the VM).
+- Claude Code logins for Hermes: the owner signs in from Connections in the Hermes Webapp (a sign-in, not a key to copy).
 - Phase T: a Tailscale sign-in for the OpenClaw VM (login link or one-use auth key).
 - Optional: remove the two old Grok Bot machines from the tailnet.
+- Done 2026-12-06: provider keys on the VM (owner: "prepare all the keys even if it stays on MiniMax"): MiniMax, OpenRouter,
+  Opencode Go and one Anthropic API key (the AngelStreet one; Hermes reads a single Anthropic key). The bots still run on MiniMax.
 
 ## Handover
 
@@ -212,3 +215,17 @@ the profile, `-t` per turn), connectors and the shared base (still pushed from h
 
 ## Handover (2026-12-06, hermes-web-link session)
 Note: ~/handovers/hermes-web-link-handover.md. Open: confirm the dashboard runs ec313b12 after its pending restart; toolsets/connectors are not read back; Hermes as single source of truth is an open owner decision.
+
+## Progress and handover (2026-12-06, gro-bot-review)
+Next session reads this, then `~/handovers/gro-bot-review-handover.md` on codebox.
+- On main: bots in the session list (bot icon = filter, Pinned bots apart, bot-started sessions as threads); one message bar for
+  bots and sessions; the Codebox and VPT bots with the shared layer (Phase S); the Hermes link in the More menu and "Edit in Hermes";
+  the two-way sync of model and personality; login removed.
+- Hermes moved from the deprecated Web Dashboard to the gateway Webapp (owner 2026-12-06, one password set by the owner's session,
+  only its hash on the VM). The link change (branch `feat/hermes-web-link`) did not auto ship (REFERENCE counts as agent rules), so it
+  went through the lane on 2026-12-06; check it merged and that the More menu opens the Webapp. The Webapp has no per-bot address:
+  "Edit in Hermes" opens the Webapp, then Agents, then the bot.
+- Model chain: MiniMax M3, then M3.1 Flash; Claude Sonnet 5.5 as fallback 2 can now be turned on, since an Anthropic key is on the VM.
+- Not read back by the sync: toolsets, connectors, the shared base (pushed from mycodebox).
+- Langfuse: bot turns go to the same project as the sessions, tagged `agent:hermes` (owner asked 2026-12-06; kept).
+- Open owner items: see "Open for the owner" above. Session `hermes-web-link` is idle waiting on them; the owner archives it.
