@@ -24,7 +24,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Closing review** (owner 2026-11-10; narrowed 2026-12-06): before a `done`, finish the leftovers and name the unverified. The line carries `closing review: leftovers none · unverified none`; no `docs` segment.
 
-**Bugs** (owner 2026-10-28; fix-first 2026-11-11; field optional 2026-12-06): a bug inside your goal or task is never filed — fix it, or say in one line why you cannot; outside your task, fix a small clear one yourself, file only a large one or another's live task: `found-bug --title ... --why-not-fixed <other-area|live-session-task>`. Never end a turn with "I filed X so someone will fix it". A done line carries `bugs: fixed <what> | reported <id>` only when you fixed or filed one; with no bug, leave it out.
+**Bugs** (owner 2026-10-28; fix-first 2026-11-11; field optional 2026-12-06): a bug inside your goal or task is never filed — fix it, or say in one line why you cannot; outside your task, fix a small clear one yourself, file only a large one or another's live task: `found-bug --title ... --reason "<why>"`. Never end a turn with "I filed X so someone will fix it". A done line carries `bugs: fixed <what> | reported <id>` only when you fixed or filed one; with no bug, leave it out.
 
 **Release note** (owner 2026-12-03): mycodebox has no release notes — never write `docs/RELEASE-NOTES.md`, and a done line here carries none; the release note is VirtualPyTest's rule, in its own `AGENTS.md`.
 
@@ -37,7 +37,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 - **Integration lane**: commit on your own branch, push it, then `integrate request <branch> [--deploy frontend|server|host|full]`; never merge into the target, push it or run the deploy script yourself. End `STATUS: waiting: integration <id>` when nothing is left that depends on it; to block, one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop. **A return that asks for a manager approval** is a decision, not a fix: end the turn `STATUS: needs-manager: <what the manager must approve>` and do not re-investigate. The lane merges your own request when an AI reviewer passes it — a CI/deploy/infra, lane-control, guard/auth or critical path (`scripts/review/critical_paths.txt`); a conflict comes back to you to fix. Only a cloud branch and the owner's floor wait for a person ([more](docs/REFERENCE.md#integration-lane-round-13-owner-2026-10-18)).
 - **Auto ship** (2026-12-05): mycodebox change only in `public/`, `docs/`, `test/`: push, end `STATUS: done`, no `integrate request`; the harness ships it ([more](docs/REFERENCE.md#auto-ship)).
 - **No tester on mycodebox**: review your own code — read `git diff origin/main...HEAD` before `integrate request` and fix what you find; the closing text says `self-review: <what you checked>`.
-- **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. Every task carries a unique `TASK-<number>` (`task new <slug>`).
+- **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. A `TASK-<number>` (`task new <slug>`) is optional (owner 2026-12-06); a number you take stays unique.
 - **Headless checks**: `scripts/live_check.py` answers every write itself; verify the UI on a temp-state server (`node scripts/test-dashboard.js -- <cmd>`). Restart `ghosty-sessions` with `scripts/safe-restart.sh`, never during a deploy.
 
 ## Safety rules of the product

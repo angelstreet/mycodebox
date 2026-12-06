@@ -170,7 +170,7 @@ test('why/reason are stored; a record without why is marked missing; send-back h
   assert.equal(a.why, 'large'); assert.equal(a.reason, 'big');
   const o = (await b.add({ title: 'old client', session: 's1', repro: 'x' })).bug;
   assert.equal(o.why, 'missing');
-  assert.equal(sendBackOf(o), true);
+  assert.equal(sendBackOf(o), false, 'cut 13 (2026-12-06): a small or unexplained filing is not sent back');
   assert.equal(sendBackOf({ ...o, blocking: true }), false);
   assert.equal(sendBackOf({ ...o, repro: '' }), false);
   assert.equal(sendBackOf({ ...o, why: 'credentials' }), false);
@@ -208,7 +208,9 @@ test('claim: one holder at a time, renewable by the holder, expires after 2 h, d
 test('sweepGroups: one message per live filer, only small-looking open reports', () => {
   const mk = (id, session, over = {}) => ({ id, session, title: 't ' + id, repro: 'r', why: 'missing', blocking: false, ...over });
   const g = sweepGroups([mk('bug-1', 'a'), mk('bug-2', 'a'), mk('bug-3', 'b', { blocking: true }), mk('bug-4', 'c'), mk('bug-5', 'a', { resolved: true })], ['a', 'b']);
-  assert.equal(g.length, 1); assert.equal(g[0].session, 'a'); assert.equal(g[0].count, 2); assert.match(g[0].text, /bug-1.*bug-2/);
+  assert.equal(g.length, 0, 'cut 13: a small filing is no longer swept back to its finder');
+  const f = sweepGroups([mk('bug-1', 'a', { why: 'fixing-now' }), mk('bug-2', 'a', { why: 'fixing-now' })], ['a']);
+  assert.equal(f.length, 1); assert.equal(f[0].count, 2); assert.match(f[0].text, /bug-1.*bug-2/);
 });
 
 test('manager block shows the weekly bugs row only when the scorecard carries bugs', async () => {
@@ -221,7 +223,7 @@ test('manager block shows the weekly bugs row only when the scorecard carries bu
 });
 
 test('a report stored before the why field existed counts as missing (send-back, sweep, weekly number)', async () => {
-  assert.equal(sendBackOf({ id: 'bug-1', session: 'a', title: 't', repro: 'r' }), true);
+  assert.equal(sendBackOf({ id: 'bug-1', session: 'a', title: 't', repro: 'r' }), false);
   const dir = tmp('fb-legacy-'); const fs = await import('node:fs');
   fs.writeFileSync(join(dir, 'found-bugs.jsonl'), JSON.stringify({ id: 'bug-aaaaaaaa', session: 'a', title: 'old', at: new Date().toISOString(), repro: 'r', blocking: false }) + '\n');
   assert.equal((await createFoundBugs({ stateDir: dir }).week(7)).whyMissing, 1);
