@@ -4833,11 +4833,11 @@ function openManager() {
     draw();
   });
 }
-els.mgrBtn.onclick = openManager;
-$('#platBtn').onclick = () => openPlatforms();
+els.mgrBtn.onclick = () => openPageById('manager');
+$('#platBtn').onclick = () => openPageById('platforms');
 $('#hiddenBtn').onclick = openHiddenSheet;
 document.getElementById('reviewBtn').onclick = startReview;
-document.getElementById('decisionsBtn').onclick = openDecisions;
+document.getElementById('decisionsBtn').onclick = () => openPageById('decisions');
 // top-bar "more" menu: AI manager, usage, alerts, install/APK, text size
 {
   const mb = $('#moreBtn'), mp = $('#morePop');
@@ -5395,7 +5395,7 @@ function openTasks() {
     paint(); load().then(() => body.querySelector('button')?.focus());
   });
 }
-$('#tasksBtn').onclick = openTasks;
+$('#tasksBtn').onclick = () => openPageById('tasks');
 
 // ----- History view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet. Cloud sessions (GET /api/cloud-sessions,
 // read-only, docs/CLOUD.md) are one group at the top with a cloud badge; where = cloud shows only them (/?cloud=1 opens it so) -----
@@ -5464,7 +5464,7 @@ function openSessionHistory(start = {}) {
     paintFilters(); paint(); load(false);
   });
 }
-$('#historyBtn').onclick = () => openSessionHistory();
+$('#historyBtn').onclick = () => openPageById('history');
 
 // ----- Decided for you (⋮ menu, /?decided=1): GET /api/manager/decided; public/decided-view.js is loaded on first use -----
 async function openDecidedView() {
@@ -5516,7 +5516,7 @@ async function openDecidedView() {
     paint(); load();
   });
 }
-$('#decidedBtn').onclick = openDecidedView;
+$('#decidedBtn').onclick = () => openPageById('decided');
 // ----- Leases (⋮ menu, /?leases=1): GET /api/leases/view; public/leases-view.js is loaded on first use. Owner actions (central only) need a second tap -----
 async function openLeasesView() {
   let lv;
@@ -5555,7 +5555,7 @@ async function openLeasesView() {
     v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else if (!v.armed) load(); }, 15000);
   });
 }
-$('#leasesBtn').onclick = openLeasesView;
+$('#leasesBtn').onclick = () => openPageById('leases');
 // ----- Integration (⋮ menu, /?integration=1): GET /api/integration/requests; public/integration-view.js is loaded on first use. Cancel of a queued request needs a second tap -----
 // Every section folds away (owner 2026-12-03: "all sections must be collapsible"); the folded keys stay folded across the 4 s
 // repaint and when the sheet is opened again (like the quota sheet).
@@ -5626,7 +5626,7 @@ async function openIntegrationView(focus = null) {
     v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 4000);   // the running step's output tail is live
   });
 }
-$('#integrationBtn').onclick = openIntegrationView;
+$('#integrationBtn').onclick = () => openPageById('integration');
 // ----- Voice mode (/?voice=1, from the notification's "Speak it"): voice-view.js is loaded when first opened.
 // The More menu has no Voice mode entry (owner 2026-12-06); the notification button and ?voice=1 still open it. -----
 async function openVoiceMode() {
@@ -5644,28 +5644,32 @@ function closeSheet() {
   el.classList.remove('on');
   setTimeout(() => el.remove(), 180);
 }
+// Full pages of the More menu are built by openSheet like the small dialogs, but are hosted in the page pane (owner 2026-12-06).
+const PANE_SHEETS = new Set(['Map', 'History', 'Leases', 'Integration', 'AI manager', 'Usage & cost', 'V2 tasks', 'Decided for you', 'Jev decisions', 'Platforms', 'Alerts']);
+let paneSheet = null;
 function openSheet(title, build) {
-  closeSheet();
+  const inPane = PANE_SHEETS.has(title);
+  if (inPane) { if (paneSheet) { paneSheet.remove(); paneSheet = null; } } else closeSheet();
   const back = document.createElement('div');
-  back.className = 'sheet-back';
+  back.className = inPane ? 'sheet-back in-pane on' : 'sheet-back';
   back.innerHTML = `<div class="sheet" role="dialog" aria-label="${escapeHtml(title)}">
     <div class="sheet-grab"></div>
     <div class="sheet-title">${escapeHtml(title)}</div>
     <div class="sheet-body"></div>
     <div class="sheet-foot hidden"></div></div>`;
-  back.addEventListener('pointerdown', (e) => { if (e.target === back) closeSheet(); });
-  document.body.appendChild(back);
-  sheetEl = back;
-  const api = { close: closeSheet, body: back.querySelector('.sheet-body'), foot: back.querySelector('.sheet-foot'), title: back.querySelector('.sheet-title') };
+  back.addEventListener('pointerdown', (e) => { if (e.target === back && !inPane) closeSheet(); });
+  if (inPane) { showPaneHost(title); $('#pageHost').appendChild(back); paneSheet = back; }
+  else { document.body.appendChild(back); sheetEl = back; }
+  const api = { close: inPane ? closePage : closeSheet, body: back.querySelector('.sheet-body'), foot: back.querySelector('.sheet-foot'), title: back.querySelector('.sheet-title') };
   build(api);
   // house rule: every popup has a visible frame (CSS) and a bordered close button; a sheet that already
   // carries a close button of its own (api.noFootClose) keeps its footer hidden.
-  if (!api.noFootClose && api.foot.classList.contains('hidden') && !api.foot.children.length) {
+  if (!inPane && !api.noFootClose && api.foot.classList.contains('hidden') && !api.foot.children.length) {
     api.foot.classList.remove('hidden');
     api.foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    api.foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) closeSheet(); };
+    api.foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) api.close(); };
   }
-  requestAnimationFrame(() => back.classList.add('on'));
+  if (!inPane) requestAnimationFrame(() => back.classList.add('on'));
   return api;
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetEl) closeSheet(); });
@@ -6812,14 +6816,57 @@ function alertsHtml() {
 // Both are shared pages (pages.js, `page publish`); their sources are in docs/harness-pages/.
 // A dashboard page shown over the session area, the full size of the app, with a Close button (owner 2026-12-06: "open in app in
 // the same container as the session ... and have a btn to close"). Its own links (Overview, Rules, Project) move inside it.
+const PAGES = [
+  { id: 'harness', label: 'Harness', url: '/p/harness-poster/' },
+  { id: 'rules', label: 'Rules', url: '/rules.html' },
+  { id: 'map', label: 'Map', open: () => openMap() },
+  { id: 'hermes', label: 'Hermes', url: () => `https://${location.hostname}:9119/` },
+  { id: 'history', label: 'History', open: () => openSessionHistory() },
+  { id: 'leases', label: 'Leases', open: () => openLeasesView() },
+  { id: 'integration', label: 'Integration', open: () => openIntegrationView() },
+  { id: 'decided', label: 'Decided for you', open: () => openDecidedView() },
+  { id: 'manager', label: 'AI manager', open: () => openManager() },
+  { id: 'usage', label: 'Usage & cost', open: () => openUsagePage() },
+  { id: 'alerts', label: 'Alerts', open: () => openAlerts() },
+  { id: 'pages', label: 'Pages', url: '/p/' },
+  { id: 'tasks', label: 'V2 tasks', open: () => openTasks() },
+  { id: 'platforms', label: 'Platforms', open: () => openPlatforms() },
+  { id: 'decisions', label: 'Jev decisions', open: () => openDecisions() },
+];
+const SHEET_PAGE = { 'Map': 'map', 'History': 'history', 'Leases': 'leases', 'Integration': 'integration', 'Decided for you': 'decided', 'AI manager': 'manager', 'Usage & cost': 'usage', 'Alerts': 'alerts', 'V2 tasks': 'tasks', 'Platforms': 'platforms', 'Jev decisions': 'decisions' };
+function pageSelect(id) {
+  const sel = $('#pageSel');
+  if (!sel.options.length) sel.innerHTML = PAGES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('');
+  sel.value = PAGES.some((p) => p.id === id) ? id : '';
+}
+// the pane shows a sheet's body (no iframe) or a URL (iframe)
+function showPaneHost(title) {
+  $('#pageFrame').onload = null; $('#pageFrame').classList.add('hidden'); $('#pageFrame').src = 'about:blank';
+  $('#pageHost').classList.remove('hidden'); $('#pageTab').classList.add('hidden');
+  $('#pageTitle').textContent = title;
+  pageSelect(SHEET_PAGE[title] || '');
+  $('#pagePane').classList.remove('hidden'); els.main.classList.add('page-open');
+}
 function openPage(url) {
+  if (paneSheet) { paneSheet.remove(); paneSheet = null; }
   const pane = $('#pagePane'), f = $('#pageFrame');
+  $('#pageHost').classList.add('hidden'); f.classList.remove('hidden'); $('#pageTab').classList.remove('hidden');
   const sync = () => { let u = url, t = ''; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; t = f.contentDocument.title; } catch { /* another origin */ }
     $('#pageTitle').textContent = t || 'Page'; $('#pageTab').href = u; };
   f.onload = sync; f.src = url; $('#pageTab').href = url; $('#pageTitle').textContent = '';
+  pageSelect(PAGES.find((p) => typeof p.url === 'string' ? p.url === url : (p.url && p.url() === url))?.id || '');
   pane.classList.remove('hidden'); els.main.classList.add('page-open');
 }
-function closePage() { $('#pagePane').classList.add('hidden'); els.main.classList.remove('page-open'); $('#pageFrame').src = 'about:blank'; }
+function openPageById(id) {
+  const p = PAGES.find((x) => x.id === id); if (!p) return;
+  if (p.open) { $('#pageTitle').textContent = p.label; p.open(); }
+  else openPage(typeof p.url === 'function' ? p.url() : p.url);
+}
+$('#pageSel').onchange = (e) => openPageById(e.target.value);
+function closePage() {
+  if (paneSheet) { paneSheet.remove(); paneSheet = null; }
+  $('#pagePane').classList.add('hidden'); els.main.classList.remove('page-open'); $('#pageFrame').src = 'about:blank';
+}
 $('#pageClose').onclick = closePage;
 // "Open in a tab" opens the real browser (owner 2026-12-06). An installed app keeps every link of its own address in a small app
 // window, so there the link goes to the same server on its plain port (another address: the browser takes it).
@@ -6831,8 +6878,8 @@ $('#pageTab').onclick = async (e) => {
   try { port = (await getJson('/api/health', 5000)).port || ''; } catch { /* unknown: the same address */ }
   window.open(port ? `http://${location.hostname}:${port}${path.pathname}${path.search}` : path.href, '_blank', 'noopener');
 };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet:not(.hidden)')) closePage(); });
-$('#harnessBtn').onclick = () => openPage('/p/harness-poster/');
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet-back:not(.in-pane)')) closePage(); });
+$('#harnessBtn').onclick = () => openPageById('harness');
 // Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
@@ -6951,9 +6998,9 @@ function openMapFile(project, path) {
       if (body) body.insertAdjacentHTML('beforeend', '<div class="map-file">could not read that file</div>');
     });
 }
-$('#mapBtn').onclick = openMap;
-$('#hermesBtn').onclick = () => { window.open(`https://${location.hostname}:9119/`, '_blank', 'noopener'); };   // Hermes web dashboard over Tailscale Serve (TASK-280)
-$('#pagesBtn').onclick = () => { window.open('/p/', '_blank', 'noopener'); };   // shared pages (pages.js): agents' pages, any Claude account
+$('#mapBtn').onclick = () => openPageById('map');
+$('#hermesBtn').onclick = () => openPageById('hermes');   // Hermes web dashboard over Tailscale Serve (TASK-280)
+$('#pagesBtn').onclick = () => openPageById('pages');   // shared pages (pages.js): agents' pages, any Claude account
 
 // ----- Session log (top of History, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
 // the manager's events in time order. -> HTML, fetched when the collapsed section is first opened -----
@@ -6999,7 +7046,7 @@ function openAlerts() {
     draw();
   });
 }
-$('#alertsBtn').onclick = openAlerts;
+$('#alertsBtn').onclick = () => openPageById('alerts');
 pollAlerts();
 setInterval(pollAlerts, 30000);
 
