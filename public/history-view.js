@@ -53,9 +53,6 @@ export function buildQuery(f, offset = 0, limit = PAGE) {
   return q.toString();
 }
 
-// path-like -> <code>; otherwise the short text. Never a link: there is no route for viewing these files.
-const refHtml = (label, v) => (v ? `<span class="hs-ref"><span class="hs-k">${label}</span> <code>${esc(v)}</code></span>` : '');
-
 export function filtersHtml(f, seen = {}) {
   const opts = (vals, cur) => ['<option value="">all</option>', ...[...new Set([...vals, cur].filter(Boolean))].map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`)].join('');
   const sel = (k, label, vals) => `<label class="hs-f">${label}<select data-dd data-hs-f="${k}">${opts(vals, f[k])}</select></label>`;
@@ -66,27 +63,36 @@ export function filtersHtml(f, seen = {}) {
     + `<button class="sbtn" data-hs-clear>clear</button></div>`;
 }
 
+// One row = one line: every cell truncates with an ellipsis (the full value stays in the title attribute), the long
+// prompt/handover paths live in the expanded panel only. The row is a <summary> inside a <details>, so it expands in
+// place and the list stays visible.
 export function rowHtml(r, i) {
-  const run = r.end == null, c = fmtCost(r);
-  return `<button class="hs-row${run ? ' running' : ''}" data-hs-i="${i}" aria-label="${esc(`${r.name}, ${run ? 'running' : 'ended'}`)}">`
-    + `<span class="hs-c hs-name"><b>${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></span>`
-    + `<span class="hs-c hs-model">${esc(fmtModel(r))}</span><span class="hs-c hs-by"><span class="hs-k">by</span> ${esc(r.started_by || '—')}</span>`
+  const run = r.end == null, c = fmtCost(r), model = fmtModel(r), tok = fmtTokens(r.tokens);
+  return `<summary class="hs-sum" data-hs-i="${i}" aria-label="${esc(`${r.name}, ${run ? 'running' : 'ended'}`)}"><span class="hs-row${run ? ' running' : ''}">`
+    + `<span class="hs-c hs-name"><b title="${esc(r.name)}">${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></span>`
+    + `<span class="hs-c hs-model" title="${esc(model)}">${esc(model)}</span><span class="hs-c hs-by"><span class="hs-k">by</span> ${esc(r.started_by || '—')}</span>`
     + `<span class="hs-c hs-start"><span class="hs-k">start</span> ${esc(fmtWhen(r.start))}</span><span class="hs-c hs-end"><span class="hs-k">end</span> ${run ? 'running' : esc(fmtWhen(r.end))}</span>`
     + `<span class="hs-c hs-el"><span class="hs-k">elapsed</span> ${esc(fmtDuration(r.elapsed_ms))}</span><span class="hs-c hs-act"><span class="hs-k">active</span> ${esc(fmtDuration(r.active_ms))}</span>`
-    + `<span class="hs-c hs-turns"><span class="hs-k">turns</span> ${r.turns ?? 0}</span><span class="hs-c hs-tok">${esc(fmtTokens(r.tokens))}</span>`
+    + `<span class="hs-c hs-turns"><span class="hs-k">turns</span> ${r.turns ?? 0}</span><span class="hs-c hs-tok" title="${esc(tok)}">${esc(tok)}</span>`
     + `<span class="hs-c hs-cost ${c.cls}">${esc(c.text)}</span>`
-    + `<span class="hs-c hs-refs">${refHtml('prompt', r.prompt_ref)}${refHtml('handover', r.handover_ref)}</span></button>`;
+    + `<span class="hs-c hs-chev">${icon('chevron-right', 13)}</span></span></summary>`;
 }
 
 export function headHtml() {
-  return '<div class="hs-head" aria-hidden="true"><span>session</span><span>model</span><span>by</span><span>start</span><span>end</span><span>elapsed</span><span>active</span><span>turns</span><span>tokens</span><span>cost</span></div>';
+  return '<div class="hs-head" aria-hidden="true"><span>session</span><span>model</span><span>by</span><span>start</span><span>end</span><span>elapsed</span><span>active</span><span>turns</span><span>tokens</span><span>cost</span><span></span></div>';
 }
 
-export function listHtml(rows, total) {
+// rows: { name, ... } summaries. openKeys: the row keys (name|start) that stay expanded across a repaint.
+// The expansion panel is filled on demand (app.js), so the list stays light with 50 rows.
+export function listHtml(rows, total, { openKeys = new Set() } = {}) {
   if (!rows.length) return '<div class="sheet-empty">No sessions match.</div>';
-  return `<div class="hs-list">${headHtml()}${rows.map(rowHtml).join('')}</div>`
+  const items = rows.map((r, i) => `<details class="hs-item${r.end == null ? ' running' : ''}" data-hs-item="${i}"${openKeys.has(keyOf(r)) ? ' open' : ''}>${rowHtml(r, i)}`
+    + `<div class="hs-exp" data-hs-exp="${i}"></div></details>`).join('');
+  return `<div class="hs-list">${headHtml()}${items}</div>`
     + `<div class="hs-more">${rows.length} of ${total}${rows.length < total ? ' <button class="sbtn" data-hs-more>load more</button>' : ''}</div>`;
 }
+// a row is identified by its name and start: the same name can run twice.
+export const keyOf = (r) => `${r.name}|${r.start}`;
 
 // Cloud sessions (owner 2026-12-06: no own More-menu entry): one group in History, each row badged "cloud".
 // Filters that exist for cloud rows apply (provider = claude|codex, from/to on the start); model, started by and status
@@ -107,16 +113,22 @@ export function cloudGroupHtml(items, { open = false, now = Date.now(), cardOf }
   return `<details class="hs-cloud"${open ? ' open' : ''}><summary>${icon('cloud', 13)} Cloud sessions <span class="hs-k">${items.length}</span></summary>${rows}</details>`;
 }
 
-export function detailHtml(r) {
+// The expanded panel of a row. The fields the one-line row already shows carry a data-hs-k name: the stylesheet hides
+// them on the wide layout (the row shows them), so the panel adds only what the row cannot show on one line:
+// the paths and the usage per day.
+export function detailHtml(r, { title = true, live = false } = {}) {
   const run = r.end == null, c = fmtCost(r);
-  const kv = (k, v) => `<div class="hs-kv"><span class="hs-k">${k}</span><span>${v}</span></div>`;
+  // dup: the row already shows this field on one line, so the panel does not repeat it.
+  // dupw: only the wide row shows it (the phone row shows less), so the panel hides it there alone.
+  const kv = (k, v, dup = '') => `<div class="hs-kv${dup ? ` ${dup}` : ''}" data-hs-k="${k}"><span class="hs-k">${k}</span><span>${v}</span></div>`;
   const days = (r.days || []).length
     ? `<table class="hs-days"><thead><tr><th>day</th><th>turns</th><th>tokens</th><th>cost</th></tr></thead><tbody>${r.days.map((d) => `<tr><td>${esc(d.day)}</td><td>${d.turns}</td><td>${esc(fmtTok(d.tokens))}</td><td>${esc(fmtCost({ billing: r.billing, cost_usd: d.cost_usd }).text)}</td></tr>`).join('')}</tbody></table>`
     : '<div class="sheet-empty">No usage recorded for this session.</div>';
-  return `<div class="hs-detail"><div class="hs-dtitle"><b>${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></div>`
-    + kv('provider / model', esc(fmtModel(r))) + kv('started by', esc(r.started_by || '—')) + kv('start', esc(fmtWhen(r.start))) + kv('end', run ? 'running' : esc(fmtWhen(r.end)))
-    + kv('elapsed', esc(fmtDuration(r.elapsed_ms))) + kv('active', esc(fmtDuration(r.active_ms))) + kv('turns', String(r.turns ?? 0)) + kv('tokens', esc(fmtTokens(r.tokens)))
-    + kv('cost', `<span class="hs-cost ${c.cls}">${esc(c.text)}</span>`) + (r.cwd ? kv('folder', `<code>${esc(r.cwd)}</code>`) : '')
+  return `<div class="hs-detail">${title ? `<div class="hs-dtitle"><b>${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></div>` : ''}`
+    + (live ? `<div class="hs-open"><button class="hs-openbtn" data-hs-open="${esc(r.name)}">open session</button></div>` : '')
+    + kv('provider / model', esc(fmtModel(r)), 'hs-dup') + kv('started by', esc(r.started_by || '—'), 'hs-dupw') + kv('start', esc(fmtWhen(r.start)), 'hs-dupw') + kv('end', run ? 'running' : esc(fmtWhen(r.end)), 'hs-dupw')
+    + kv('elapsed', esc(fmtDuration(r.elapsed_ms)), 'hs-dupw') + kv('active', esc(fmtDuration(r.active_ms)), 'hs-dupw') + kv('turns', String(r.turns ?? 0), 'hs-dupw') + kv('tokens', esc(fmtTokens(r.tokens)), 'hs-dupw')
+    + kv('cost', `<span class="hs-cost ${c.cls}">${esc(c.text)}</span>`, 'hs-dup') + (r.cwd ? kv('folder', `<code>${esc(r.cwd)}</code>`) : '')
     + (r.prompt_ref ? kv('prompt', `<code>${esc(r.prompt_ref)}</code>`) : '') + (r.handover_ref ? kv('handover', `<code>${esc(r.handover_ref)}</code>`) : '')
     + (r.remote_control_url ? kv('remote control', `<code>${esc(r.remote_control_url)}</code>`) : '')
     + `<h4 class="hs-h">${icon('history', 12)} usage per day</h4>${days}</div>`;

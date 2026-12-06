@@ -5406,7 +5406,7 @@ function openSessionHistory(start = {}) {
     foot.classList.remove('hidden');
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
-    const v = { f: { ...HS_F0, ...start }, cloud: null, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, detail: null };
+    const v = { f: { ...HS_F0, ...start }, cloud: null, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, openKeys: new Set() };
     const sel = state.active;   // the selected session's log: collapsed, loaded on first open
     body.innerHTML = (sel ? `<details class="hs-log"><summary>${icon('history', 13)} Selected session · <b>${escapeHtml(displayName(sel))}</b></summary><div class="hs-logbody"><div class="sheet-empty">loading…</div></div></details>` : '')
       + '<div class="hs-fwrap"></div><div class="hs-out"></div>';
@@ -5420,22 +5420,31 @@ function openSessionHistory(start = {}) {
     let shownCards = '';
     const cloudItems = () => hv.cloudMatch(v.cloud?.ok === false ? [] : v.cloud?.sessions, v.f);
     const cardsNow = () => (v.cloud?.sessions || []).map((c) => (c.url && cloudNameOf(c.url)) || '').join(',');
+    const liveOf = (r) => r.end == null && state.sessions.some((s) => s.name === r.name);
+    // the panel of a row is filled when the row is expanded (and for the rows that stay open across a repaint)
+    const fillExp = (det) => {
+      const box = det.querySelector('.hs-exp');
+      if (!box || box.childElementCount) return;
+      const r = v.rows[+det.dataset.hsItem];
+      if (r) box.innerHTML = hv.detailHtml(r, { title: false, live: liveOf(r) });
+    };
     const paint = () => {
-      if (v.detail) { out.innerHTML = '<div class="tk-bar"><button class="sbtn" data-hs-back>Back to list</button></div>' + hv.detailHtml(v.detail); return; }
       shownCards = cardsNow();
       const onlyCloud = v.f.where === 'cloud', items = cloudItems();
       const group = hv.cloudGroupHtml(items, { open: onlyCloud, now: Date.now(), cardOf: cloudNameOf });
       if (onlyCloud) { out.innerHTML = v.cloud == null ? '<div class="sheet-empty">loading…</div>' : group || `<div class="sheet-empty">${escapeHtml(v.cloud.error || 'No cloud session matches.')}</div>`; return; }
-      out.innerHTML = group + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total));
+      out.innerHTML = group + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total, { openKeys: v.openKeys }));
+      for (const det of out.querySelectorAll('details.hs-item[open]')) fillExp(det);
     };
     // the cloud list can arrive before the status knows the cards: redraw then, or a row stays without its "open" button
-    state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (v.cloud && !v.detail && cardsNow() !== shownCards) paint(); };
+    state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (v.cloud && cardsNow() !== shownCards) paint(); };
     fetch('/api/cloud-sessions').then((r) => r.json()).catch((e) => ({ ok: false, error: `cloud sessions unavailable: ${e.message}` }))
       .then((j) => { v.cloud = j; if (body.isConnected) paint(); });
     let seq = 0;   // a response from an earlier filter / load-more is dropped
     const load = async (more) => {
       const my = ++seq;
       v.loading = true; v.err = null;
+      if (!more) v.openKeys.clear();   // a new filter starts with no expanded row
       try {
         const r = await fetch(`/api/history?${hv.buildQuery(v.f, more ? v.rows.length : 0)}`);
         const j = await r.json().catch(() => ({}));
@@ -5448,18 +5457,22 @@ function openSessionHistory(start = {}) {
       } catch (e) { if (my !== seq) return; v.err = `history unavailable: ${e.message}`; }
       v.loading = false; paint();
     };
-    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; v.detail = null; if (k === 'where') paint(); else load(false); });
+    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; if (k === 'where') paint(); else load(false); });
+    // a row expands in place; the toggle event fills its panel and remembers which rows are open (they survive a repaint)
+    out.addEventListener('toggle', (e) => {
+      const det = e.target.closest?.('details.hs-item');
+      if (!det || !det.isConnected) return;   // a row removed by a repaint is not a user toggle
+      const r = v.rows[+det.dataset.hsItem];
+      if (!r) return;
+      if (det.open) { fillExp(det); v.openKeys.add(hv.keyOf(r)); } else v.openKeys.delete(hv.keyOf(r));
+    }, true);
     body.addEventListener('click', (e) => {
       const cv = e.target.closest('[data-cv-open]');
       if (cv) { close(); openCard(cv.dataset.cvOpen); return; }
-      if (e.target.closest('[data-hs-clear]')) { v.f = { ...HS_F0 }; v.detail = null; paintFilters(); load(false); return; }
+      if (e.target.closest('[data-hs-clear]')) { v.f = { ...HS_F0 }; paintFilters(); load(false); return; }
       if (e.target.closest('[data-hs-more]')) { load(true); return; }
-      if (e.target.closest('[data-hs-back]')) { v.detail = null; paint(); return; }
-      const row = e.target.closest('[data-hs-i]');
-      if (!row) return;
-      const r = v.rows[+row.dataset.hsI];
-      if (r && r.end == null && state.sessions.some((s) => s.name === r.name)) { close(); openCard(r.name); return; }   // running with a card: jump to it
-      if (r) { v.detail = r; paint(); body.scrollTop = 0; }
+      const open = e.target.closest('[data-hs-open]');   // a running session with a card: jump to the card
+      if (open) { e.preventDefault(); close(); openCard(open.dataset.hsOpen); return; }
     });
     paintFilters(); paint(); load(false);
   });
