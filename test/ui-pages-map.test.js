@@ -13,8 +13,11 @@ test('every deep-linked view opened at boot (public/app.js) is in the page map t
   // views opened by a query flag: `get('flag')) openX(` — voice needs a microphone and `s`/`review` are session/flow state, not pages
   const flags = [...boot.matchAll(/get\('([a-z-]+)'\)\) (?:open\w+|startReview)\(/g)].map((m) => m[1]).filter((f) => !['voice', 'review'].includes(f));
   const platforms = ['platforms', 'deploys'];
-  const mapped = loadMap().pages.map((p) => p.url);
-  for (const f of [...flags, ...platforms]) assert.ok(mapped.some((u) => u.includes(`${f}=`)), `deep link ?${f}= is not in scripts/ui-pages.json`);
+  const pages = loadMap().pages;
+  // a view of the dashboard is walked as `?flag=`; a page that is a document of its own (the rules page) is walked as that
+  // document and carries the flag it answers in `deep`
+  for (const f of [...flags, ...platforms]) assert.ok(pages.some((p) => p.deep === f || p.url.includes(`${f}=`)), `deep link ?${f}= is not in scripts/ui-pages.json`);
+  assert.match(app, /get\('rules'\)\) openPage\('\/rules\.html'\)/, 'the rules page is the one the ?rules= link opens');
   assert.ok(loadMap().viewport.width === 390);
 });
 
@@ -40,9 +43,14 @@ test('the map page keeps its picture between openings: a copy younger than the w
   assert.match(app, /const mapData = \{\}, mapDataAt = \{\}, mapPanes = \{\};/, 'the map keeps a payload, a time and a drawn pane per project');
   assert.match(app, /loadMapFor\(holder, mapProject\)/, 'the sheet loads the map of the project it is on');
   assert.match(app, /mapIsStale\(mapDataAt\[project\]\)/, 'the fetch only happens when the copy is stale');
-  assert.match(app, /if \(!harnessData \|\| mapIsStale\(harnessAt\)\)/, 'the harness page keeps its copy too');
   assert.match(app, /map-projects/, 'the sheet offers the projects to switch to');
   assert.match(app, /\/api\/map\?project=/, 'the map is asked for by project');
+});
+
+test('the harness opens as a shared page over the session area, not as a copy the dashboard keeps', () => {
+  const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
+  assert.match(app, /id: 'harness', label: 'Harness', url: '\/p\/harness-poster\/'/, 'the harness is a shared page, served by pages.js');
+  assert.match(app, /harnessBtn'\)\.onclick = \(\) => openPageById\('harness'\)/, 'it opens in the page pane, over the session area');
 });
 
 test('the map sheet keeps one fixed height, so it does not flash open small and jump once drawn', () => {

@@ -1,5 +1,5 @@
 {
-  "_doc": "Page map of the dashboard: every deep-linked view, opened by its query string (public/app.js boot). scripts/ui-overflow-check.js visits each at 390 px and fails on horizontal overflow. A new deep-linked view belongs here.",
+  "_doc": "Page map of the dashboard: every deep-linked view, opened by its query string (public/app.js boot). scripts/ui-overflow-check.js visits each at 390 px and fails on horizontal overflow. A new deep-linked view belongs here. A view that is a document of its own (the rules page) is walked as that document and carries the flag it answers in `deep`.",
   "viewport": { "width": 390, "height": 844 },
   "pages": [
     { "id": "home", "url": "/", "wait": "#moreBtn" },
@@ -13,7 +13,8 @@
     { "id": "integration", "url": "/?integration=1", "wait": ".sheet" },
     { "id": "platforms", "url": "/?platforms=1", "wait": ".sheet" },
     { "id": "deploys", "url": "/?deploys=1", "wait": ".sheet" },
-    { "id": "bots", "url": "/?bots=1", "wait": ".bots-view" }
+    { "id": "bots", "url": "/?bots=1", "wait": ".bots-view" },
+    { "id": "rules", "url": "/rules.html", "wait": ".item", "deep": "rules" }
   ],
   "usageTabs": ["Waste", "Trending"]
 }
