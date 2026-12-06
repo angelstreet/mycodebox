@@ -31,7 +31,7 @@ test('start: one cbsession call on minimax, brief written, cooldown recorded, se
   assert.deepEqual(a.slice(0, 7), ['-n', 'diskclean-12060900', '-d', os.homedir(), '-N', '-p', 'minimax']);
   assert.ok(a.includes('-A')); assert.equal(calls[0].env.CBSESSION_BY, 'disk-sweep');
   const brief = fs.readFileSync(a[a.indexOf('-f') + 1], 'utf8');
-  assert.match(brief, /^Goal: .*below 85%/); assert.match(brief, /Done when:/); assert.match(brief, /Time box: 1 h/); assert.match(brief, /NEVER delete/);
+  assert.match(brief, /^Goal: .*below 85%/); assert.match(brief, /Done when:\n1\. .*\n2\. .*\n3\. /, 'numbered Done-when lines: cbsession accepts them without -A'); assert.match(brief, /Time box: 1 h/); assert.match(brief, /NEVER delete/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'disk-agent', 'last.json'), 'utf8')).session, 'diskclean-12060900');
   const again = maybeStartDiskAgent({ pct: 86, live: true, state, now: NOW + H, sessions: [], cbsession: '/fake', run });
   assert.equal(again.start, false); assert.match(again.why, /cooldown/); assert.equal(calls.length, 1);
