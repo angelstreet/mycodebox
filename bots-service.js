@@ -349,21 +349,23 @@ export function createBotsService({ stateDir, run = sshRunner(), notify = () => 
     let res;
     try {
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
-      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets: S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id),
-        connectors: S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id), sessionId: th.sessionId || null, timeoutS }, hermes);
+      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), connectors = S.connectorView(shared, b).filter((c) => c.on).map((c) => c.id);
+      const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
+      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS }, hermes);
       res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (timeoutS + 30) * 1000 }));
+      if (!sessionId) res.launchToolsets = all;
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
     const end = now();
     const at = new Date(end).toISOString();
     if (res.ok) {
       appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
-      setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
+      setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId, toolsets: res.launchToolsets }));
       setState(b.id, { type: 'reply', at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {
       const reason = redact(res.reason);
       appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
-      if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId }));
+      if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId, toolsets: res.launchToolsets }));
       setState(b.id, { type: 'fail', reason, at });
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     }

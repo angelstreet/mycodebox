@@ -92,13 +92,20 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   svc.send('ops', { text: 'and now?', thread: r.thread });
   await svc.inflight.get('ops');
   assert.match(f.calls.at(-1).cmd, /--resume 'local-\d+'/);
+  assert.doesNotMatch(f.calls.at(-1).cmd, / -m | -t |--provider/);   // Hermes refuses creation flags on resume (exit 2)
+  // a toolset of the thread's launch switched off: the next turn starts a new session with the narrowed list
+  await svc.updateSettings('ops', { toolsets: ['todo', 'session_search', 'skills', 'vision'] });
+  svc.send('ops', { text: 'without memory', thread: r.thread });
+  await svc.inflight.get('ops');
+  assert.doesNotMatch(f.calls.at(-1).cmd, /--resume/);
+  assert.match(f.calls.at(-1).cmd, / -t 'todo,session_search,skills,vision,mcp-housedocs' /);
   // a new thread starts a new session
   const r2 = svc.send('ops', { text: 'weekly report' });
   await svc.inflight.get('ops');
   assert.doesNotMatch(f.calls.at(-1).cmd, /--resume/);
   assert.notEqual(r2.thread, r.thread);
   assert.deepEqual(svc.threads('ops').map((t) => t.id), [r2.thread, r.thread]);
-  assert.equal(svc.list().bots[0].unread, 3);
+  assert.equal(svc.list().bots[0].unread, 4);
   b = svc.seen('ops');
   assert.equal(b.status, 'idle'); assert.equal(b.unread, 0);
 });

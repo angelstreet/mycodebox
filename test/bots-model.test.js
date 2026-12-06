@@ -82,9 +82,11 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
   assert.match(c, /-z "\$\(cat\)"/);
   assert.match(c, /HERMES_HOME="\$HOME"\/'hermes\/home'/);
   assert.match(c, /timeout 300 /);
+  assert.match(c, / --provider 'minimax' -m '[^']+' -t /);
   const r = M.turnCommand({ id: 'ops', sessionId: 'local-d813', model: 'MiniMax-M2.7-highspeed', timeoutS: 60 });
   assert.match(r, / --resume 'local-d813' /);
-  assert.match(r, / -m 'MiniMax-M2.7-highspeed' /);
+  // Hermes refuses a resume that passes a creation flag differing from the launch (exit 2): a resume passes none
+  assert.doesNotMatch(r, / -m | -t |--provider/);
   assert.match(r, /timeout 60 /);
   assert.throws(() => M.turnCommand({ id: 'ops', sessionId: "x'; rm -rf ~" }), /invalid session id/);
   assert.throws(() => M.turnCommand({ id: 'Ops;ls' }), /invalid bot id/);
@@ -228,4 +230,17 @@ test('bot colour: an offered colour is kept, anything else is refused; a bot wit
   assert.equal(M.colorOf({ id: 'ops', color: M.BOT_COLORS[2] }), M.BOT_COLORS[2]);
   assert.equal(M.colorOf({ id: 'ops', color: '#000' }), M.colorOf({ id: 'ops' }));
   assert.ok(M.BOT_COLORS.includes(M.colorOf({ id: 'ops' })));
+});
+
+test('resume: a thread keeps its session unless a toolset of its launch is now off', () => {
+  const th = { id: 't1', sessionId: 'local-1', toolsets: ['todo', 'memory'] };
+  assert.equal(M.resumeSessionId(th, ['todo', 'memory', 'vision']), 'local-1');   // a toolset added: resume (the session keeps its launch set)
+  assert.equal(M.resumeSessionId(th, ['todo']), null);                            // a toolset switched off: new session
+  assert.equal(M.resumeSessionId({ id: 't2', sessionId: 'local-2' }, ['todo']), 'local-2');   // launched before the record: resume
+  assert.equal(M.resumeSessionId({ id: 't3', sessionId: null }, ['todo']), null);
+  assert.deepEqual(M.turnToolsets(['todo', 'discord'], ['repo']), ['todo', 'mcp-repo']);
+  let store = M.touchThread({ threads: [{ id: 't1', sessionId: null }] }, 't1', { at: 'x', sessionId: 'local-9', toolsets: ['todo'] });
+  assert.deepEqual(M.findThread(store, 't1'), { id: 't1', sessionId: 'local-9', toolsets: ['todo'], lastAt: 'x' });
+  store = M.touchThread(store, 't1', { at: 'y', sessionId: 'local-9' });   // a resumed turn keeps the launch record
+  assert.deepEqual(M.findThread(store, 't1').toolsets, ['todo']);
 });

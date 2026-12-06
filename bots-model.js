@@ -108,8 +108,9 @@ export function addThread(store, { id, text, at }) {
   threads.unshift({ id, title: titleOf(text), sessionId: null, createdAt: at, lastAt: at });
   return { threads };
 }
-export function touchThread(store, threadId, { at, sessionId } = {}) {
-  return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId } : {}) })) };
+// `toolsets`: the -t list of a launched (not resumed) session, kept with it for resumeSessionId().
+export function touchThread(store, threadId, { at, sessionId, toolsets } = {}) {
+  return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId, ...(Array.isArray(toolsets) ? { toolsets } : {}) } : {}) })) };
 }
 export const findThread = (store, threadId) => (store?.threads || []).find((t) => t.id === threadId) || null;
 export const sortedThreads = (store) => [...(store?.threads || [])].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
@@ -178,6 +179,16 @@ export function remotePath(p) {
 function env(h) { return `HERMES_HOME=${remotePath(h.home)}`; }
 function need(ok, what) { if (!ok) throw Object.assign(new Error(`invalid ${what}`), { status: 400 }); }
 
+// -> the -t list of a turn: the allowlisted built-in toolsets plus `mcp-<id>` for every connector on.
+export function turnToolsets(toolsets, connectors = []) { return [...allowedToolsets(toolsets), ...connectors.map((c) => `mcp-${c}`)]; }
+// -> the session a thread's next turn resumes, or null to launch a new one. A resumed session keeps the toolsets of its
+// launch, so a thread whose launch had a toolset that is now off starts a new session: switching a tool off always holds.
+export function resumeSessionId(thread, toolsets) {
+  if (!thread?.sessionId) return null;
+  if (Array.isArray(thread.toolsets) && thread.toolsets.some((t) => !toolsets.includes(t))) return null;
+  return thread.sessionId;
+}
+
 // One Hermes turn. -> the remote shell string (the ssh argument). The output is: reply text, then a `__MCB_RC=<n>` line,
 // then the --usage-file JSON (absent when Hermes was killed by the timeout).
 // `connectors`: the ids of the bot's connectors that are on; each is reachable only through its `mcp-<id>` toolset here.
@@ -188,10 +199,13 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   need(sessionId === null || isSessionId(sessionId), 'session id');
   need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
   need(Array.isArray(connectors) && connectors.every((c) => CONNECTOR_RE.test(c)), 'connector ids');
-  const ts = [...allowedToolsets(toolsets), ...connectors.map((c) => `mcp-${c}`)];
+  const ts = turnToolsets(toolsets, connectors);
   const work = `${remotePath(h.work)}/${sq(id)}`;
-  const args = ['-p', sq(profileOf(id)), '--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(',')), '--usage-file', '"$U"',
-    ...(sessionId ? ['--resume', sq(sessionId)] : []), '-z', '"$(cat)"'];
+  // Hermes freezes provider, model and toolsets at a session's launch and refuses a resume that passes any that differ
+  // (exit 2, "creation overrides are unsupported on resume"): a resumed turn sends none of them. A narrowed toolset list
+  // is honoured by resumeSessionId(), which starts a new session instead of resuming.
+  const launch = sessionId ? ['--resume', sq(sessionId)] : ['--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(','))];
+  const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
   return `U=$(mktemp) && mkdir -p ${work} && cd ${work} && ${env(h)} timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"`;
 }
 // Attachments (TASK-280, one message bar): the bar adds `@<path>` for a file the dashboard's upload saved on the codebox
