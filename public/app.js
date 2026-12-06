@@ -3166,12 +3166,12 @@ function syncAsk(cell, n) {
   // A token ask has no answer popup (owner 2026-12-04): its chip opens the card, where the owner reads the ask and answers in the dock.
   ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (st.silent) return openCard(n); if (popupApi) popupApi.showFor(n); };
 }
-// Why the card reads "AI review". The header already says who, so the line is the reason only; the whole text is in the tooltip.
+// Why the card waits on its starter. An "AI review" card shows no reason line (owner 2026-12-06: no manager runs, the line is noise).
 function syncManagerWhy(el, n) {
-  const why = ['manager', 'starter'].includes(listStateOf(n)) ? managerReasonOf(state.status[n]) : '';
+  const why = listStateOf(n) === 'starter' ? managerReasonOf(state.status[n]) : '';
   el.classList.toggle('hidden', !why);
-  el.classList.toggle('starter', listStateOf(n) === 'starter');
-  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^for the AI reviewer, not for you: /, 'Not for you (AI review): '); }
+  el.classList.toggle('starter', !!why);
+  if (el.title !== why) { el.title = why; el.textContent = why; }
 }
 function prefillDock(n, text) {
   focusSession(n);
