@@ -236,6 +236,34 @@ export function partsWithoutEvidence(text, parts = []) {
 }
 
 const NOT_REACHED = /\b(?:not (?:yet )?(?:achieved|reached|met|done|built|fixed|verified)|partially|only partly|still (?:open|missing|failing)|did(?: not|n'?t) (?:reach|achieve)|goal not\b)/i;
+// A verdict the reply gives itself on a row: "Part 1 — the file was read: pass, <evidence>", "1. pass — <evidence>".
+const ROW_VERDICT = /(?:^|[:—–-]\s*|^\s*(?:[-*•]\s*)?\(?\d+[.)]\s+)(pass|fail|not checked)\s*(?:[,:;—–-]|$)/i;
+// Pure. Does the reply itself say the goal is not reached? -> { phrase, line } | null.
+// The reply's own verdict rows are the claim (2026-12-06, session modelB: a read-and-explain task was sent back twice because its
+// reply quoted the handover, "the goal is NOT reached", then wrote "an on-screen proof is still missing" about the device): when
+// every row says pass, a phrase in the prose describes the subject, not the result; a fail / not checked row is the answer.
+// Without rows, the first line with a not-reached phrase is returned whole, so the session rewords one line, not the reply.
+export function notReachedOf(text) {
+  const lines = String(text || '').replace(/\bgoal not achieved\b(?=[^.]*\bif not\b)/i, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const rows = lines.map((l) => [l, ROW_VERDICT.exec(l)?.[1]?.toLowerCase()]).filter(([, v]) => v);
+  const bad = rows.find(([, v]) => v !== 'pass');
+  if (bad) return { phrase: bad[1], line: bad[0] };
+  if (rows.length) return null;
+  for (const l of lines) { const m = NOT_REACHED.exec(l); if (m) return { phrase: m[0], line: l }; }
+  return null;
+}
+// Pure. A goal that asks for an answer, not for a change: a question, or "read X and explain". With no file changed there is nothing
+// to prove part by part: the answer is the result (2026-12-06: "is the board able to ...", "why 17M tokens ... explain", "read the
+// handover and explain if you understood" each got the goal question, and two of them two rejected replies, to restate a text answer).
+// A goal with a work verb is never one; a goal too short to judge ("read") is one only because the gate also needs no file changed
+// and no commit or integration id in the reply.
+const WORK_VERB = /\b(?:fix|implement|build|add|create|change|update|deploy|ship|remove|delete|make|write|refactor|install|migrate|restyle|rename|move|merge|commit|push|improve|redo|set ?up|configure|publish|run|test|debug|repair|replace|clean|tackle|continue|finish|resume)\b/i;
+const ASKS = /^(?:is|are|was|were|can|could|does|do|did|why|what|how|which|who|where|should|would|will|has|have)\b|\?\s*$|\b(?:explain|summari[sz]e|describe|tell me|did you understand|what do you think)\b/i;
+export function answerOnlyGoal(goal) {
+  const whole = String(goal || '').replace(/\s+/g, ' ').trim(), t = stripAttachments(goal).replace(/\s+/g, ' ').trim();
+  if (!t || WORK_VERB.test(t)) return false;
+  return ASKS.test(t) || (t === whole && words(t).size < 2);   // a goal that is only a path or a link points at a task doc: judged as work
+}
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
 // Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or shares two of the goal's meaningful words, in any form or common
 // synonym (meaning, not a count of exact words).
@@ -253,12 +281,12 @@ export function goalReplyOf(text, goal = '', parts = []) {
   const noPart = evidence.length ? partsWithoutEvidence(text, parts) : [];
   // with parts, the reply is judged on evidence per part: a reply that gives one per part restates the goal by doing so
   const restated = (onlyAttachments && evidence.length > 0) || (parts.length && evidence.length && !noPart.length) || /\bgoal(?: as given)?\s*[:=]\s*(?!achieved\b)\S+(?:\s+\S+){1,}/i.test(t) || (gw.size ? hit >= need : false);
-  const notReached = NOT_REACHED.exec(t.replace(/\bgoal not achieved\b(?=[^.]*\bif not\b)/i, ''));
+  const notReached = notReachedOf(t);
   const missing = [];
   if (!restated) missing.push(gw.size ? 'a restatement of the goal in your own words (say what it asked, not a copy of its exact words)' : 'a restatement of the goal ("Goal: ...")');
   if (!evidence.length) missing.push('evidence for each part (a file path, run / integration id, commit, screenshot or KPI number)');
   if (noPart.length) missing.push(`evidence for part ${noPart.map((p) => `${p.n} (${p.part.slice(0, 60)})`).join(', ')}: one line per part, with its file / run id / screenshot / KPI number`);
-  if (notReached) missing.push(`the goal reached: your reply says "${notReached[0]}"`);
+  if (notReached) missing.push(`the goal reached: your reply says "${notReached.phrase}" in the line "${markCut(notReached.line, 140)}" (if that line is about your own result, finish the work or end \`failed\`; if it only describes what you read or found, give each part a \`pass | fail | not checked\` row or reword that one line, and resend the rest unchanged)`);
   return { ok: !missing.length, restated, evidence, missing, partsMissing: noPart.map((p) => p.n) };
 }
 
@@ -489,6 +517,17 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
       if (reflectMode() !== 'live' || s.canAnswer === false || textSigOf(s.text) === e.reflect.text || (s.doneAt && s.doneAt <= e.reflect.at) || !ledger.claimMissing(s.name, s.text)) return null;
       await note({ session: s.name, kind: 'reflect-missing' });
       return { kind: 'reflect-missing', message: missingReplyMessage({ manager: managerStarted(s.name) }), goal, sig: sigOf(s.text) };
+    }
+    // an answer, not a change: no goal question, no reply to judge, no reflection round (answerOnlyGoal). Judged again on every new
+    // done turn: the same session may be given work later, and then it has parts or changed files.
+    if (!parts.length && s.cwd && !s.remote && answerOnlyGoal(goal)) {
+      let touched = null; try { touched = await touchedOf(s); } catch { touched = null; }
+      // a merged branch also shows no changed file: a reply that cites a commit or an integration id reports work, and is judged as work
+      if (touched && !touched.length && !evidenceOf(s.text).some((k) => k === 'commit' || k === 'run id')) {
+        const txt = textSigOf(s.text);
+        if (e.answerOnly !== txt) { e.answerOnly = txt; await note({ session: s.name, kind: 'answer-only', goal: goal.slice(0, 160) }); await save(); }
+        return null;
+      }
     }
     // a new done turn: a different line, or the same line written after we asked (doneAt later than the ask)
     const fresh = (at) => sig !== e.sig || (s.doneAt && at && s.doneAt > at);
