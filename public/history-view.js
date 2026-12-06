@@ -3,11 +3,13 @@
 // a subscription session shows "subscription" (per-token cost is not meaningful there).
 import { icon } from './icons.js';
 import { fmtTok, fmtUsd } from './usage.js';
+import { rowHtml as cloudRowHtml } from './cloud-view.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const PAGE = 50;
 export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
 export const PROVIDERS = ['claude', 'codex', 'minimax', 'opencode'];
+export const WHERE = ['codebox', 'cloud'];   // all | codebox (tmux sessions here) | cloud (cloud-start / codex-cloud-start, GET /api/cloud-sessions)
 const p2 = (n) => String(n).padStart(2, '0');
 
 // 90061000 -> "1d 1h"; 3725000 -> "1h 2m"; 125000 -> "2m 5s"; 4000 -> "4s"; null -> "—"
@@ -57,7 +59,8 @@ const refHtml = (label, v) => (v ? `<span class="hs-ref"><span class="hs-k">${la
 export function filtersHtml(f, seen = {}) {
   const opts = (vals, cur) => ['<option value="">all</option>', ...[...new Set([...vals, cur].filter(Boolean))].map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`)].join('');
   const sel = (k, label, vals) => `<label class="hs-f">${label}<select data-dd data-hs-f="${k}">${opts(vals, f[k])}</select></label>`;
-  return `<div class="hs-filters">${sel('provider', 'provider', [...PROVIDERS, ...(seen.provider || [])])}${sel('model', 'model', seen.model || [])}${sel('started_by', 'started by', STARTED_BY)}`
+  const where = `<label class="hs-f">where<select data-dd data-hs-f="where">${['<option value="">all</option>', ...WHERE.map((w) => `<option value="${w}"${f.where === w ? ' selected' : ''}>${w}</option>`)].join('')}</select></label>`;
+  return `<div class="hs-filters">${where}${sel('provider', 'provider', [...PROVIDERS, ...(seen.provider || [])])}${sel('model', 'model', seen.model || [])}${sel('started_by', 'started by', STARTED_BY)}`
     + `<label class="hs-f">status<select data-dd data-hs-f="status"><option value="">all</option><option value="running"${f.status === 'running' ? ' selected' : ''}>running</option><option value="ended"${f.status === 'ended' ? ' selected' : ''}>ended</option></select></label>`
     + `<label class="hs-f">from<input type="date" data-hs-f="from" value="${esc(f.from || '')}"></label><label class="hs-f">to<input type="date" data-hs-f="to" value="${esc(f.to || '')}"></label>`
     + `<button class="sbtn" data-hs-clear>clear</button></div>`;
@@ -83,6 +86,25 @@ export function listHtml(rows, total) {
   if (!rows.length) return '<div class="sheet-empty">No sessions match.</div>';
   return `<div class="hs-list">${headHtml()}${rows.map(rowHtml).join('')}</div>`
     + `<div class="hs-more">${rows.length} of ${total}${rows.length < total ? ' <button class="sbtn" data-hs-more>load more</button>' : ''}</div>`;
+}
+
+// Cloud sessions (owner 2026-12-06: no own More-menu entry): one group in History, each row badged "cloud".
+// Filters that exist for cloud rows apply (provider = claude|codex, from/to on the start); model, started by and status
+// have no cloud value, so any of them set hides the group. -> the matching items, newest first.
+export function cloudMatch(items, f = {}) {
+  if (f.where === 'codebox' || f.model || f.started_by || f.status) return [];
+  const day = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : null), from = day(f.from), to = day(f.to);
+  return (items || []).filter((c) => {
+    if (f.provider && (c.kind || 'claude') !== f.provider) return false;
+    const t = Date.parse(c.at || ''), d = Number.isFinite(t) ? fmtWhen(t).slice(0, 10) : null;
+    return (!from || (d && d >= from)) && (!to || (d && d <= to));
+  });
+}
+// open: the group is expanded (always when the where filter is cloud); collapsed it is one summary line.
+export function cloudGroupHtml(items, { open = false, now = Date.now(), cardOf } = {}) {
+  if (!items.length) return '';
+  const rows = items.map((c) => cloudRowHtml(c, { now, cardOf }).replace('<span class="grow"></span>', '<span class="hs-badge cloud">cloud</span><span class="grow"></span>')).join('');
+  return `<details class="hs-cloud"${open ? ' open' : ''}><summary>${icon('cloud', 13)} Cloud sessions <span class="hs-k">${items.length}</span></summary>${rows}</details>`;
 }
 
 export function detailHtml(r) {

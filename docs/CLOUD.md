@@ -214,7 +214,7 @@ for anyone signed in to another of the logins).
   the seven-day listing window above. No public upload, repository commit, new credential or network access into codebox is needed.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
 
-Also listed: the **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, its hand-off integration,
+Also listed: the **cloud group of History** (More menu > History, one group with a cloud badge, filter where = cloud; `/?cloud=1` opens it so: each session started with `cloud-start`, its task, its hand-off integration,
 and "open" for one that has a card), the claude.ai/code sidebar of the login that started it, and `cloud-sessions.jsonl`. The hand-off shows
 when the request used `--mac cloud-<label>` with the label given to `cloud-start -l`.
 Follow-up message to a running one: `claude -p "<text>" --cloud <session-id>`; take it over locally:

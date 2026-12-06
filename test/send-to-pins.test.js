@@ -18,7 +18,7 @@ test('touch screens get no remove-group button in the side list', () => {
   assert.match(css, /@media \(hover:none\)\{ \.session-list li\.grp \.gx\{ display:none; \} \}/);
 });
 
-test('the open Cloud list redraws when a status brings or drops a card', () => {
-  assert.match(app, /if \(data && cardsNow\(\) !== shownCards\) paint\(\)|else if \(data && cardsNow\(\) !== shownCards\) paint\(\)/);
+test('the cloud group in History redraws when a status brings or drops a card', () => {
+  assert.match(app, /else if \(v\.cloud && !v\.detail && cardsNow\(\) !== shownCards\) paint\(\)/);
   assert.match(app, /state\.statusAt = Date\.now\(\);\n  state\.cloudViewSync\?\.\(\);/);
 });

@@ -5397,21 +5397,34 @@ function openTasks() {
 }
 $('#tasksBtn').onclick = openTasks;
 
-// ----- History view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet -----
-function openSessionHistory() {
+// ----- History view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet. Cloud sessions (GET /api/cloud-sessions,
+// read-only, docs/CLOUD.md) are one group at the top with a cloud badge; where = cloud shows only them (/?cloud=1 opens it so) -----
+const HS_F0 = { where: '', provider: '', model: '', started_by: '', status: '', from: '', to: '' };
+function openSessionHistory(start = {}) {
   openSheet('History', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
-    const v = { f: { provider: '', model: '', started_by: '', status: '', from: '', to: '' }, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, detail: null };
+    const v = { f: { ...HS_F0, ...start }, cloud: null, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, detail: null };
     body.innerHTML = '<div class="hs-fwrap"></div><div class="hs-out"></div>';
     const fwrap = body.querySelector('.hs-fwrap'), out = body.querySelector('.hs-out');
     const paintFilters = () => { fwrap.innerHTML = hv.filtersHtml(v.f, { provider: v.seen.provider, model: v.seen.model }); };
+    let shownCards = '';
+    const cloudItems = () => hv.cloudMatch(v.cloud?.ok === false ? [] : v.cloud?.sessions, v.f);
+    const cardsNow = () => (v.cloud?.sessions || []).map((c) => (c.url && cloudNameOf(c.url)) || '').join(',');
     const paint = () => {
       if (v.detail) { out.innerHTML = '<div class="tk-bar"><button class="sbtn" data-hs-back>Back to list</button></div>' + hv.detailHtml(v.detail); return; }
-      out.innerHTML = v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total);
+      shownCards = cardsNow();
+      const onlyCloud = v.f.where === 'cloud', items = cloudItems();
+      const group = hv.cloudGroupHtml(items, { open: onlyCloud, now: Date.now(), cardOf: cloudNameOf });
+      if (onlyCloud) { out.innerHTML = v.cloud == null ? '<div class="sheet-empty">loading…</div>' : group || `<div class="sheet-empty">${escapeHtml(v.cloud.error || 'No cloud session matches.')}</div>`; return; }
+      out.innerHTML = group + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total));
     };
+    // the cloud list can arrive before the status knows the cards: redraw then, or a row stays without its "open" button
+    state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (v.cloud && !v.detail && cardsNow() !== shownCards) paint(); };
+    fetch('/api/cloud-sessions').then((r) => r.json()).catch((e) => ({ ok: false, error: `cloud sessions unavailable: ${e.message}` }))
+      .then((j) => { v.cloud = j; if (body.isConnected) paint(); });
     let seq = 0;   // a response from an earlier filter / load-more is dropped
     const load = async (more) => {
       const my = ++seq;
@@ -5428,9 +5441,11 @@ function openSessionHistory() {
       } catch (e) { if (my !== seq) return; v.err = `history unavailable: ${e.message}`; }
       v.loading = false; paint();
     };
-    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; v.detail = null; load(false); });
+    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; v.detail = null; if (k === 'where') paint(); else load(false); });
     body.addEventListener('click', (e) => {
-      if (e.target.closest('[data-hs-clear]')) { v.f = { provider: '', model: '', started_by: '', status: '', from: '', to: '' }; v.detail = null; paintFilters(); load(false); return; }
+      const cv = e.target.closest('[data-cv-open]');
+      if (cv) { close(); openCard(cv.dataset.cvOpen); return; }
+      if (e.target.closest('[data-hs-clear]')) { v.f = { ...HS_F0 }; v.detail = null; paintFilters(); load(false); return; }
       if (e.target.closest('[data-hs-more]')) { load(true); return; }
       if (e.target.closest('[data-hs-back]')) { v.detail = null; paint(); return; }
       const row = e.target.closest('[data-hs-i]');
@@ -5442,7 +5457,7 @@ function openSessionHistory() {
     paintFilters(); paint(); load(false);
   });
 }
-$('#historyBtn').onclick = openSessionHistory;
+$('#historyBtn').onclick = () => openSessionHistory();
 
 // ----- Decided for you (⋮ menu, /?decided=1): GET /api/manager/decided; public/decided-view.js is loaded on first use -----
 async function openDecidedView() {
@@ -5534,29 +5549,6 @@ async function openLeasesView() {
   });
 }
 $('#leasesBtn').onclick = openLeasesView;
-// ----- Cloud (⋮ menu, /?cloud=1): GET /api/cloud-sessions; public/cloud-view.js is loaded on first use. Read-only (docs/CLOUD.md) -----
-async function openCloudView() {
-  let cv;
-  try { cv = await import('/cloud-view.js'); } catch { toast('cloud view unavailable', 2500); return; }
-  openSheet('Cloud sessions', ({ body, foot, close }) => {
-    body.closest('.sheet').classList.add('history');
-    foot.classList.remove('hidden');
-    foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    let data = null, shownCards = '';
-    const cardsNow = () => (data?.sessions || []).map((c) => (c.url && cloudNameOf(c.url)) || '').join(',');
-    const paint = () => { shownCards = cardsNow(); body.innerHTML = data ? cv.viewHtml(data, { now: Date.now(), cardOf: cloudNameOf }) : '<div class="sheet-empty">loading…</div>'; };
-    // the list can arrive before the status knows the cards: redraw then, or a row stays without its "open" button
-    state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (data && cardsNow() !== shownCards) paint(); };
-    const load = async () => {
-      try { const r = await fetch('/api/cloud-sessions'); data = await r.json(); } catch (e) { data = { ok: false, error: `cloud sessions unavailable: ${e.message}` }; }
-      if (body.isConnected) paint();
-    };
-    foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') close(); else if (a === 'refresh') load(); };
-    body.onclick = (e) => { const n = e.target.closest('[data-cv-open]')?.dataset.cvOpen; if (n) { close(); openCard(n); } };
-    paint(); load();
-  });
-}
-$('#cloudBtn').onclick = openCloudView;
 // ----- Integration (⋮ menu, /?integration=1): GET /api/integration/requests; public/integration-view.js is loaded on first use. Cancel of a queued request needs a second tap -----
 // Every section folds away (owner 2026-12-03: "all sections must be collapsible"); the folded keys stay folded across the 4 s
 // repaint and when the sheet is opened again (like the quota sheet).
@@ -7566,7 +7558,7 @@ if ('serviceWorker' in navigator) {
   if (new URLSearchParams(location.search).get('switches')) location.replace('/rules.html');
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
-  if (new URLSearchParams(location.search).get('cloud')) openCloudView();
+  if (new URLSearchParams(location.search).get('cloud')) openSessionHistory({ where: 'cloud' });   // the old Cloud view link: History, cloud only
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
