@@ -3917,7 +3917,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-meta{ margin-top:4px; font-size:11px; color:var(--ink-3); white-space:normal; }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }
 .bt-panel{ border-left:1px solid var(--line); background:var(--bg-2); overflow-y:auto; display:flex; flex-direction:column; }
-.bt-ptabs{ display:flex; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); }
+.bt-ptabs{ display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); }
 .bt-pt{ flex:1 1 auto; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 2px; font:inherit; font-size:11px; }
 .bt-pt.on{ color:var(--ink); border-bottom-color:var(--accent); }
 .bt-pb{ padding:12px; }
@@ -4012,6 +4012,14 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bt-bi{ color:var(--bot, var(--hermes)); display:inline-flex; }
 .bt-ico{ background:transparent; border:1px solid transparent; color:var(--ink-2); width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:18px; cursor:pointer; flex-shrink:0; }
 .bt-ico:hover{ border-color:var(--line-2); color:var(--ink); }
+.bt-health.s-ok, .bt-health.s-ok:hover{ color:var(--working); }
+.bt-health.s-warn, .bt-health.s-warn:hover{ color:var(--accent); }
+.bt-health.s-down, .bt-health.s-down:hover{ color:var(--waiting); }
+.bt-checks{ display:flex; flex-direction:column; gap:4px; font-size:12px; margin-bottom:14px; }
+.bt-checks.s-ok > b{ color:var(--working); } .bt-checks.s-warn > b{ color:var(--accent); } .bt-checks.s-down > b{ color:var(--waiting); }
+.bt-check{ display:flex; justify-content:space-between; gap:10px; color:var(--ink-2); }
+.bt-check.bad, .bt-rerr{ color:var(--waiting); }
+.bt-routine{ border-top:1px solid var(--line); padding:8px 0; font-size:12px; overflow-wrap:anywhere; }
 
 
 /* A dashboard page over the session area (openPage in app.js) */

@@ -185,7 +185,7 @@ export function settingsPatch(body = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 export const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared' };
+export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared', webPort: 9120 };
 // The folder the repo copies live in on the Hermes host (one per repo, the same one the fs connector mounts). A turn
 // starts inside the bot's own copy of the repo, so the repo's rules file (AGENTS.md) loads and the bot works under the
 // same rules as a session (TASK-280 Phase A, step 1).
@@ -338,6 +338,44 @@ export function installCommand(name, h = HERMES_DEFAULTS) {
   need(HOST_SCRIPTS.includes(name), 'script');
   const s = remotePath(h.shared);
   return `mkdir -p ${s}/bin ${s}/skills ${s}/docs && cat > ${s}/bin/${sq(name)}.mcb-tmp && mv ${s}/bin/${sq(name)}.mcb-tmp ${s}/bin/${sq(name)} && chmod 755 ${s}/bin/${sq(name)}`;
+}
+// Health and routines in one ssh call: the gateway's /api/status (loopback, no sign-in), the profile's scheduler
+// heartbeat (epoch seconds, written every minute) and its scheduled jobs (cron/jobs.json).
+export function healthCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  need(Number.isInteger(h.webPort), 'web port');
+  const d = profileDir(id, h);
+  return `test -d ${d} || exit 3; echo "__MCB_NOW=$(date +%s)"; echo "__MCB_BEAT=$(head -c 40 ${d}/cron/ticker_heartbeat 2>/dev/null)"; echo __MCB_STATUS; curl -s -m 5 http://127.0.0.1:${h.webPort}/api/status; echo; echo __MCB_JOBS; head -c 400000 ${d}/cron/jobs.json 2>/dev/null; true`;
+}
+export const BEAT_STALE_S = 180;
+const jsonOr = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
+// -> {status:'ok'|'warn'|'down', checks:[{label, ok, detail}], routines:[...]}
+export function parseHealth(stdout, clean = (s) => s) {
+  const out = String(stdout || '');
+  const num = (k) => parseFloat((new RegExp(`^__MCB_${k}=([0-9.]+)`, 'm').exec(out) || [])[1]);
+  const [, statusText = '', jobsText = ''] = /__MCB_STATUS\n([\s\S]*?)\n__MCB_JOBS\n?([\s\S]*)$/.exec(out) || [];
+  const st = jsonOr(statusText, null);
+  const text = (v, n = 200) => (v ? clean(String(v)).slice(0, n) : null);
+  const raw = jsonOr(jobsText.trim() || '[]', null);
+  const jobs = Array.isArray(raw) ? raw : raw?.jobs;
+  const routines = (Array.isArray(jobs) ? jobs : []).filter((j) => j && typeof j === 'object').slice(0, 100).map((j) => ({
+    id: String(j.id || ''), name: text(j.name || j.id, 80) || 'routine', schedule: text(j.schedule_display, 80),
+    enabled: j.enabled !== false && j.state !== 'paused', nextRunAt: j.next_run_at || null, lastRunAt: j.last_run_at || null,
+    lastStatus: text(j.last_status, 40), lastError: text(j.last_error),
+  }));
+  const age = Math.round(num('NOW') - num('BEAT'));
+  const beating = Number.isFinite(age) && age <= BEAT_STALE_S;
+  const gatewayUp = !!st && st.gateway_running !== false;
+  const failed = routines.filter((r) => r.enabled && r.lastStatus && !/^(ok|success)$/i.test(r.lastStatus));
+  const checks = [{ label: 'Hermes gateway', ok: gatewayUp, detail: st ? String(st.gateway_state || (gatewayUp ? 'running' : 'stopped')) : '/api/status does not answer' }];
+  for (const [name, c] of Object.entries(st?.components || {})) {
+    if (name !== 'gateway') checks.push({ label: name, ok: c?.status === 'ok', detail: text(c?.status, 40) || 'unknown' });
+  }
+  checks.push({ label: 'Scheduler heartbeat', ok: beating, detail: Number.isFinite(age) ? `${Math.max(0, age)} s ago` : 'no heartbeat' });
+  if (!Array.isArray(jobs)) checks.push({ label: 'Routines', ok: false, detail: 'jobs.json cannot be read' });
+  else if (failed.length) checks.push({ label: 'Routines', ok: false, detail: `last run failed: ${failed.map((r) => r.name).join(', ')}` });
+  const status = !gatewayUp ? 'down' : checks.some((c) => !c.ok) || (st.overall && st.overall !== 'ok') ? 'warn' : 'ok';
+  return { status, checks, routines };
 }
 export function soulReadCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');

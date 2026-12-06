@@ -356,3 +356,26 @@ test('close thread while the bot is still answering is allowed', async () => {
   await svc.inflight.get('ops');
   assert.equal(svc.threads('ops').length, 0);
 });
+
+test('health: gateway status, scheduler heartbeat and jobs; a silent host reads down', async () => {
+  const { f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const status = JSON.stringify({ gateway_running: true, gateway_state: 'running', overall: 'ok', components: { storage: { status: 'ok' } } });
+  const jobs = JSON.stringify({ jobs: [{ id: 'j1', name: 'digest', schedule_display: 'every 1h', enabled: true, last_status: 'ok' }] });
+  const reply = (beat, st = status, j = jobs) => f.set(() => ({ stdout: `__MCB_NOW=1000\n__MCB_BEAT=${beat}\n__MCB_STATUS\n${st}\n__MCB_JOBS\n${j}`, stderr: '', sshCode: 0 }));
+  reply('990.5 123');
+  let h = await svc.health('ops');
+  assert.equal(h.status, 'ok');
+  assert.deepEqual(h.routines.map((r) => [r.name, r.schedule, r.enabled]), [['digest', 'every 1h', true]]);
+  assert.match(f.calls.at(-1).cmd, /127\.0\.0\.1:9120\/api\/status/);
+  reply('100 123', status, '');
+  h = await svc.health('ops');
+  assert.equal(h.status, 'warn');
+  assert.deepEqual(h.routines, []);
+  reply('990', '');
+  assert.equal((await svc.health('ops')).status, 'down');
+  f.set(() => ({ stdout: '', stderr: 'No route to host', sshCode: 255 }));
+  h = await svc.health('ops');
+  assert.equal(h.status, 'down');
+  assert.equal(h.routines, null);
+});

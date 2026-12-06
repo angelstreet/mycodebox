@@ -20,6 +20,7 @@
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
 //   GET    /api/bots/:id/memory           -> {ok, memory, user}       POST /api/bots/:id/memory/clear {confirm:<id>}
 //   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category,source:'own'|'shared',shadowed?}]}
+//   GET    /api/bots/:id/health           -> {ok, status:'ok'|'warn'|'down', checks, routines} (routines null: host down)
 //   GET    /api/bots/:id/soul             -> {ok, soul, shared, own}  PUT  /api/bots/:id/soul {soul} (the bot's own additions)
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
 import { createAuth } from './auth.js';
@@ -106,6 +107,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       return send(res, 200, { ok: true, ...(await bots.clearMemory(id)) });
     }
     if (sub === 'skills' && m === 'GET') return send(res, 200, { ok: true, skills: await bots.skills(id) });
+    if (sub === 'health' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.health(id)) });
     if (sub === 'soul' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.soul(id)) });
     if (sub === 'soul' && m === 'PUT') { const b = await body(); return send(res, 200, { ok: true, ...(await bots.setSoul(id, b.soul)) }); }
     return send(res, 404, { ok: false, error: 'not found' });

@@ -411,6 +411,14 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   const memory = async (id) => M.parseMemory(redact(await remote(id, M.memoryReadCommand)));
   const clearMemory = async (id) => { await remote(id, M.memoryClearCommand); return memory(id); };
   const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
+  // A host that does not answer is the answer (`down`), not an error.
+  async function health(id) {
+    try { return M.parseHealth(await remote(id, M.healthCommand), redact); }
+    catch (e) {
+      if (e.status !== 502) throw e;
+      return { status: 'down', checks: [{ label: 'Hermes host', ok: false, detail: e.message }], routines: null };
+    }
+  }
   // The personality: the shared base (Shared row) + this bot's own additions; the profile's SOUL.md is the merge.
   const soul = async (id) => {
     let b = hermesBot(id);
@@ -428,7 +436,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return soul(id);
   }
 
-  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, soul, setSoul, recover, inflight,
+  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

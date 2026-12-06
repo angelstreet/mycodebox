@@ -127,6 +127,17 @@ test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phas
   assert.deepEqual(V.splitStatus('just text'), { body: 'just text', status: null });
 });
 
+test('health button sits left of the gear; the Routines tab lists checks and jobs', () => {
+  const b = { id: 'ops', label: 'Ops', status: 'idle', type: 'hermes' };
+  const head = V.chatHeadHtml(b, [], { asCard: true, health: { status: 'warn', checks: [{ label: 'Scheduler heartbeat', ok: false, detail: 'no heartbeat' }] } });
+  assert.match(head, /data-health[^>]*Scheduler heartbeat: no heartbeat.*data-panel-toggle/s);
+  assert.match(head, /bt-health s-warn/);
+  assert.ok(V.PANEL_TABS.some(([k]) => k === 'routines'));
+  assert.match(V.routinesHtml({ status: 'ok', checks: [], routines: [] }), /No routine yet/);
+  assert.match(V.routinesHtml({ status: 'ok', checks: [], routines: [{ name: '<digest>', schedule: 'every 1h', enabled: false }] }), /&lt;digest&gt;.*every 1h · paused · never run/s);
+  assert.doesNotMatch(V.routinesHtml({ status: 'down', checks: [], routines: null }), /No routine/);
+});
+
 test('the More menu keeps its Hermes button (the panel link is gone, owner 2026-12-06)', () => {
   assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
 });
