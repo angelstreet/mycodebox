@@ -31,9 +31,9 @@ async function boot(sessions, { closeAfterMs, late = [] }) {
   const names = Object.keys(sessions);
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false }));
   writeFileSync(join(state, 'goals.json'), JSON.stringify(Object.fromEntries(names.map((n) => [n, { goal: GOAL, parts: [], source: 'suggestions', at: iso(120) }]))));
-  // as the goal check leaves it after an accepted done and its reflection question
+  // as the goal check leaves it after an accepted done
   writeFileSync(join(state, 'goal-check.json'), JSON.stringify({ reflectSince: 1, s: Object.fromEntries(names.filter((n) => sessions[n].accepted)
-    .map((n) => [n, { reflect: { at: ago(100), doneAt: ago(101), goal: GOAL, text: 'an-earlier-turn' } }])) }));
+    .map((n) => [n, { accepted: 'an-earlier-sig', acceptedAt: ago(101), acceptedText: 'an-earlier-turn', acceptedGoal: GOAL }])) }));
 
   const socket = `tclosewire${process.pid}-${boots += 1}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);

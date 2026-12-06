@@ -155,10 +155,10 @@ manager, subagent, second pass, any error). `scripts/install-guard-hooks.js --al
 
 ### The gate: done-check sends back a missing or too long summary
 
-A new check in `done-check.js`, built like the bugs-field check (A): a session whose turn ended with a STATUS of
-`done`, `failed`, `blocked`, `needs-manager` or `needs-owner`, and whose closing text has no summary or a summary that is
-`tooLong`, gets **one** push per distinct STATUS line, at most 2 a day, only while idle (same `quiet` and
-`MAX_NUDGES_PER_TICK` rules). `running` and `waiting` turns are never pushed: the summary is welcome there but not
+A new check in `done-check.js`: a session whose final closing turn ended with a STATUS of `done`, `failed` or `blocked`,
+and whose closing text has no summary or a summary that is `tooLong`, gets **one** push per distinct STATUS line, at most 2
+a day, only while idle (same `quiet` and `MAX_NUDGES_PER_TICK` rules). A `needs-*` turn that only asks or confirms is not
+woken for a missing summary (approved suggestion 8, 2026-12-06). `running` and `waiting` turns are never pushed: the summary is welcome there but not
 required, and the reader then shows the STATUS card alone. When the closing-review push (G) also fires, it carries the
 summary line too, so a session gets one message, not two. The separate reminder, like every done-check message (below), waits 2 minutes (`MESSAGE_HOLD_MS`) after the
 session last received anything, and a later tick sends it. Two records count, the later one wins: what the dashboard sent
@@ -233,12 +233,13 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 
 **AGENTS.md**, a paragraph of the sheet (the STATUS table moved to `docs/STATUS-TABLE.md`, owner 2026-12-04):
 
-> **Summary before the STATUS (owner 2026-11-28).** The final message of a turn that ends `done`, `failed`, `blocked`,
-> `needs-manager` or `needs-owner` carries a summary for the owner, placed after your answer and before `Verification:`
-> and the STATUS line: a line `Summary:` and then 1 to 10 short lines (160 characters each at most) in plain words,
-> bullet points are fine: what happened, what it means, what the owner must do, if anything. No ids, hashes, paths, branch names or commands
-> in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may
-> carry one. Missing or too long, the done-check sends it back once (link: `docs/READER-SUMMARY.md`).
+> **Summary before the STATUS (owner 2026-11-28).** The final closing turn (`done`, `failed` or `blocked`) carries a summary
+> for the owner, placed after your answer and before `Verification:` and the STATUS line: a line `Summary:` and then 1 to 10
+> short lines (160 characters each at most) in plain words, bullet points are fine: what happened, what it means, what the
+> owner must do, if anything. No ids, hashes, paths or commands in it. The reader shows it above the STATUS and the play
+> button reads only it. A `needs-*` turn that only asks or confirms needs no summary; one the owner must read carries it
+> too (approved suggestion 8, 2026-12-06). A `running` or `waiting` turn may carry one. Missing or too long, the done-check
+> sends it back once (link: `docs/READER-SUMMARY.md`).
 
 Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
 account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked). Since
@@ -248,10 +249,9 @@ Since the owner's 2026-12-06 ask ("for each question i ask i get polluted by sum
 the session's stored goal: a question inside a work task ends bare too (`answerOnlyPrompt`), and a done reply of 3 lines at most to a lane
 result or judge notice ends bare (`noticeShortReplyOf`). Both are `bareTurnOf`, shared by the Stop hook and the done-check.
 
-Since 2026-12-05 the closing turn also carries the session's **own reflection**, above the done line: the suggestions it recommends under
-`Suggestions:` (`Worth doing:` / `Smaller:`, numbered, one `Recommendation:` line) with `STATUS: needs-owner: improvement suggestions above,
-nothing built — should I do <numbers>?`, or the single line `no suggestions` when there are none. The harness asks the reflection question only
-when that answer is missing, so a session that writes it is never sent back with 'no reflection reply was recorded'.
+Since 2026-12-05 the closing turn could also carry the session's **own reflection** above the done line. It is optional since 2026-12-06
+(approved suggestion 3): a session that recommends something lists it under `Suggestions:` (`Worth doing:` / `Smaller:`, numbered) and the
+Opus triage answers it; one that recommends nothing writes nothing, and the harness asks no question after the done.
 
 **`scripts/cbsession` brief**, new line after "End every turn with one STATUS line …":
 
@@ -287,36 +287,37 @@ when that answer is missing, so a session that writes it is never sent back with
 Cause: the STATUS line is written for the harness and the manager (ids, commands, harness words). The summary check looked only at presence and
 length, and only the manager's questions had a wording gate, with no "if you do nothing" and no check of code words.
 
-- **The one check**: `public/plain-ask.js` (`checkPlainAsk`): the labelled lines of the last `Summary:` block, at least two choices that each say
-  what they do, a recommendation naming a choice number, no ids / code / harness words (a web address is allowed), no unfilled template.
-  A block written as **bullet points** is an accepted form (owner 2026-12-06): it is not sent back for missing those labelled lines, and
-  only its length and its words are checked.
+- **The one check**: `public/plain-ask.js` (`checkPlainAsk`): the `Summary:` block of the owner's stop, short (1 to 10 lines, under 160
+  characters each), in plain words, with **no ids or commands** (a web address is allowed; `branch`, `lane` and other ordinary words are fine).
+  The labelled lines and the choice / recommendation / harness-word rules are gone (approved suggestion 11, 2026-12-06): they caused a rewrite
+  round the owner could not see the reason for. The two rules left are: the same question, in plain words without ids or commands.
 - **Where**: `owner-stop-triage.js`, once a stop is the owner's (floor wording, Opus, error or timeout), and for a manager-started session's
   person-only step (`owner-step.js` `line`). Who decides what reaches the owner is unchanged.
 - **Fails the check**: sent back to the session; `ownerStop: rewrite`, not in NEEDS YOU, push held. It fails toward the owner: the stop is shown as
   written after 15 min, when the message cannot be sent, after 2 send-backs a day, and for Mac / cloud rows. A session with an accepted final result is never sent anything. With `ownerStopTriage: off`,
   owner-started stops are not checked.
-- **Passes**: the plain block is the push text, the NEEDS YOU line and the answer popup's question (`ownerAsk` in the session status). The popup's answer buttons are then its own choices (the recommended one marked, each
-  sends `Choice n: ...`); no AI pick and no "Yes, continue" (`deriveButtons` in `public/buttons.js`).
+- **Passes**: the plain block is the push text, the NEEDS YOU line and the answer popup's question (`ownerAsk` in the session status). A block
+  that still carries `Choice n:` lines gets those as its answer buttons (the recommended one marked, each sends `Choice n: ...`); plain
+  bullet points get no buttons, and the owner answers by typing or voice.
 - **Manager questions**: `checkAsk` also needs `--if-nothing`, options that say what they do, and no ids or code words in any line the owner
   reads (question, what, why you, do-nothing, each choice). The question card, the Needs you list, the push text, copy and read-aloud show
   `You decide: ...` (the question itself) and `If you do nothing: ...` on their own lines (`askSummary` in `public/manager-ask.js`; fixed 2026-11-30 after the first version kept only the first line of "what").
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
-- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times): the closing hook names each summary line over
-  160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the plain-words check splits
-  a label joined into a bullet on the pane back onto its own line (a label with a colon mid-line) and counts length on those lines; the send-back
-  asks for one short sentence per label, under 160 characters, no bullets above — and for a block already written as bullets, the same bullets,
-  one per row (the labelled template is never imposed on it). The same question back within 10 min of a working flicker
-  keeps its verdict, with no new model call (`FLICKER_MS` in `owner-stop-triage.js`).
+- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times; simplified 2026-12-06): the closing hook names each
+  summary line over 160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the
+  send-back asks for the same question, one short row per line, no ids or commands, and nothing else (the labelled template is gone,
+  approved suggestion 11). The same question back within 10 min of a working flicker keeps its verdict, with no new model call
+  (`FLICKER_MS` in `owner-stop-triage.js`).
 - **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
   `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its
   own total instead of "no later question" (rows from before this change have no such outcome). `node scripts/plain-words-count.js
   [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the rewrite arrives as a new stop. A one-week count is a dated
   task (due 2026-12-07).
-- **Word list**: besides ids, commands, files and setting names it refuses harness and developer words (harness, lane, done check, CI, PR, HTTP, API
-  but not "API key", tmux, pane ...), machine and service names, decision codes and one-word setting names; Apple's system names pass.
+- **Word list**: for the owner's stop, internal ids and commands only (backticks, switches, paths, file names, one-word setting names); a web
+  address passes. The manager's own questions and the suggestions rewritten for the owner keep the wider list (harness and developer words,
+  machine names, technology short forms), because those texts are not the session's own closing words (approved suggestion 11, 2026-12-06).
 - **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop
   (`ownerStop: answered`).
 - **Suggestions left to the owner** (`suggestion-plain.js`): each is rewritten in everyday words by one Opus call, because the session that

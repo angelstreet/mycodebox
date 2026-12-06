@@ -6,13 +6,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createGoalGate, reflectionEligible } from '../goal-check.js';
-import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
+import { createDoneCheck } from '../done-check.js';
 import { createFinalAccept } from '../final-accept.js';
 import { isReflectionAsk, reflectionQuestion, testerTriageMessage, ASK_WORDS } from '../reflection.js';
 import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, recommendedIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
 import { createGoalStore, approvedRound, worthAGoal } from '../goal-check.js';
 import { verificationRowsOf } from '../status-honesty.js';
-import { MAX_ASKS_PER_TICK, ASK_MAX_LOAD_PER_CORE } from '../done-check.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { deriveButtons, needsOwner } from '../public/buttons.js';
@@ -78,21 +77,18 @@ test('eligible: only a done with the goal met and nothing open; partial, failed,
   assert.equal(reflectionEligible(VERIFIED.replace('2. pass', '2. not checked'), { goal: GOAL, parts: PARTS }), false);
 });
 
-test('done-check: every Verification row passes (goal question skipped) -> the reflection, exactly once; the reply asks nothing more', async () => {
+test('done-check: every Verification row passes (goal question skipped) -> the done is accepted once; nothing is asked', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED);
   const first = await r.dc.tick();
   assert.deepEqual(first.goalCheck.accepted, ['a']);
-  assert.deepEqual(first.goalCheck.reflected, ['a']);
   assert.deepEqual(first.goalCheck.asked, [], 'no goal question');
   await r.dc.tick();                     // same turn
   r.advance(30 * 60e3); await r.dc.tick();
   r.working(); await r.dc.tick();        // the session writes its reply
-  r.turn(ROWS + DONE + '\nno suggestions'); await r.dc.tick();
   r.turn('no suggestions\n' + VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 1);
-  assert.equal(reflections(r.sent).length, 1);
-  assert.equal(r.journal().filter((x) => x.kind === 'reflect').length, 1);
+  assert.equal(r.sent.length, 0, 'the harness asks nothing after an accepted done');
+  assert.equal(r.journal().filter((x) => x.kind === 'reflect').length, 0, 'no reflection round');
 });
 
 // Owner 2026-12-05: the session writes its own reflection in the first closing turn (the suggestion it would do, or the single line
@@ -102,21 +98,20 @@ const OWN = 'Summary:\n- The catch-up is fixed and merged.\n';
 const OWN_NONE = OWN + ROWS + '\n  no suggestions\n' + DONE;
 const OWN_LIST = OWN + ROWS + '\nSuggestions:\nWorth doing:\n1. show the held host in the lease view (an owner could not tell why a claim waited)\nRecommendation: 1. Should I do it?\n' + DONE;
 
-test('a done that carries its own answer is never asked again: no reflection, no missing-reply push, the session stays done', async () => {
+test('a done that carries "no suggestions" is never asked again: no reflection, no push, the session stays done', async () => {
   const r = rig({ parts: PARTS });
-  r.turn(OWN_NONE);
+  r.turn(OWN_NONE); r.read(OWN_NONE);
   const tick = await r.dc.tick();
   assert.deepEqual(r.sent, [], 'the harness asks nothing');
-  assert.deepEqual(tick.goalCheck.reflected, [], 'no reflection');
+  assert.equal(tick.goalCheck.reflected, undefined, 'no reflection round');
   assert.deepEqual(tick.goalCheck.accepted, ['a'], 'the done is accepted');
   await r.dc.tick(); r.advance(30 * 60e3); await r.dc.tick();
   assert.deepEqual(r.sent, [], 'no push on the next ticks either');
   assert.equal(r.hold(OWN_NONE), null, 'the session stays done');
   assert.deepEqual(r.resolved, [['a', 'none']], 'the answer is recorded');
-  assert.equal(r.ledger.get('a').clear.how, 'declared');
+  assert.equal(r.ledger.get('a').clear.how, 'none');
   assert.equal(r.ledger.awaiting('a'), false, 'nothing waits for an answer');
-  assert.deepEqual(r.journal().filter((x) => x.kind === 'reflect'), [], 'the question was never asked');
-  assert.deepEqual(r.journal().filter((x) => x.kind === 'reflect-declared').map((x) => x.declared), ['none']);
+  assert.deepEqual(r.journal().filter((x) => x.kind === 'reflect' || x.kind === 'reflect-declared'), [], 'the question was never asked');
   assert.deepEqual(verificationRowsOf(OWN_NONE).map((x) => x.text), ['test/lease-service.test.js:40', 'int-1a1cbfa071'], 'the answer is not a wrapped check row');
 });
 
@@ -124,25 +119,24 @@ test('a done that lists its own suggestions opens them and asks nothing: the own
   const r = rig({ parts: PARTS });
   r.turn(OWN_LIST);
   await r.dc.tick();
-  assert.equal(r.sent.length, 1, 'one push: a done with an open suggestion must end needs-owner');
-  assert.match(r.sent[0][1], /you cannot be done, 1 improvement suggestion/);
+  assert.deepEqual(r.sent, [], 'no push: an open suggestion no longer holds a done');
   assert.deepEqual(r.ledger.openOf('a').map((i) => i.n), [1], 'the item is open for the owner');
-  assert.deepEqual(reflections(r.sent), [], 'no reflection');
   // the session ends needs-owner with its list: nothing more is asked
   r.turn(OWN + ROWS + '\nSuggestions:\nWorth doing:\n1. show the held host in the lease view (an owner could not tell why a claim waited)\nRecommendation: 1. Should I do it?\n' + `STATUS: needs-owner: ${ASK_WORDS} — should I do 1?`);
   await r.dc.tick();
-  assert.equal(r.sent.length, 1, 'no second push');
+  assert.deepEqual(r.sent, [], 'no push at all');
   assert.deepEqual(r.ledger.openOf('a').map((i) => i.n), [1], 'the list is still the owner\'s to answer');
 });
 
-test('a reply that says "no suggestions" is the answer even when the turn did not end after the ask (the ping-pong is over)', async () => {
+test('a later turn that says "no suggestions" is recorded: the optional answer needs no question before it', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED); r.read(VERIFIED);
-  await r.dc.tick();                       // the question is asked
+  await r.dc.tick();
   const reply = 'no suggestions\n' + VERIFIED;
-  r.read(reply);                           // read with the stamp of the ask: the reply is still the answer
+  r.turn(reply); r.read(reply);
   assert.deepEqual(r.resolved, [['a', 'none']], 'the answer is recorded');
   assert.equal(r.hold(reply), null, 'the session stays done');
+  assert.deepEqual(r.sent, [], 'nothing was asked');
 });
 
 test('a list the session recommends none of is no suggestion at all: nothing is proposed, nothing is asked', async () => {
@@ -155,7 +149,7 @@ test('a list the session recommends none of is no suggestion at all: nothing is 
   assert.equal(r.hold(list), null, 'the session stays done');
 });
 
-test('done-check: after a passed goal check -> the reflection, once; the busy turns between do not lose the state', async () => {
+test('done-check: after a passed goal check the done is accepted, nothing more is asked; the busy turns between do not lose the state', async () => {
   const r = rig();
   r.turn(DONE); await r.dc.tick();
   assert.match(r.sent[0][1], /^Goal check: Goal as given/);
@@ -163,14 +157,13 @@ test('done-check: after a passed goal check -> the reflection, once; the busy tu
   r.turn(REPLY);
   const second = await r.dc.tick();
   assert.deepEqual(second.goalCheck.accepted, ['a']);
-  assert.deepEqual(second.goalCheck.reflected, ['a']);
-  assert.match(r.sent[1][1], /^Reflection \(/);
+  assert.equal(r.sent.length, 1, 'no reflection follows the accepted reply');
   r.working(); await r.dc.tick();
   r.turn(`Leftovers: none\nno suggestions\n${DONE}`); await r.dc.tick(); await r.dc.tick();
-  assert.equal(r.sent.length, 2, 'no second goal question, no second reflection');
-  // a leftover found by the reflection is fixed and the done line written again: nothing more is asked
+  assert.equal(r.sent.length, 1, 'no second goal question, no reflection');
+  // a leftover found by the session is fixed and the done line written again: nothing more is asked
   r.turn(DONE.replace('catch-up fixed', 'catch-up fixed, leftover fixed too')); await r.dc.tick();
-  assert.equal(r.sent.length, 2);
+  assert.equal(r.sent.length, 1);
 });
 
 test('done-check: failed, blocked, waiting, partial and a bounced done get no reflection', async () => {
@@ -206,41 +199,30 @@ test('done-check: a result the manager accepted as final gets no reflection, ver
   }
 });
 
-test('done-check: a failed send is retried and counted once; dry, off and a draft send nothing', async () => {
-  for (const parts of [[], PARTS]) {
-    const r = rig({ parts });
-    let fail = true;
-    const dc = r.check({ send: async (n, x) => { if (fail && x.startsWith('Reflection (')) throw new Error('pane busy'); r.sent.push([n, x]); }, log: { error() {} } });
-    if (!parts.length) { r.turn(DONE); await dc.tick(); r.turn(REPLY); } else r.turn(VERIFIED);
-    await dc.tick();
-    assert.equal(reflections(r.sent).length, 0);
-    fail = false; await dc.tick(); await dc.tick();
-    assert.equal(reflections(r.sent).length, 1, `parts ${parts.length}`);
-    assert.equal(r.sent.filter(([, x]) => x.startsWith('Goal check')).length, parts.length ? 0 : 1);
-  }
-  for (const over of [{ reflectMode: () => 'dry' }, { reflectMode: () => 'off' }, { mode: () => 'off' }]) {
+// approved suggestion 3 (2026-12-06): with the reflection round gone, an accepted done sends nothing in dry, off and draft modes either
+test('done-check: an accepted done sends nothing, dry, off and a draft included', async () => {
+  for (const over of [{}, { reflectMode: () => 'dry' }, { reflectMode: () => 'off' }, { mode: () => 'off' }]) {
     const r = rig({ parts: PARTS, ...over });
-    r.turn(VERIFIED); await r.dc.tick(); assert.equal(r.sent.length, 0);
+    r.turn(VERIFIED); await r.dc.tick(); await r.dc.tick();
+    assert.deepEqual(r.sent, [], JSON.stringify(Object.keys(over)));
   }
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED, 'a', { draft: true }); await r.dc.tick();
   assert.equal(r.sent.length, 0);
 });
 
-test('rollout and reuse: a done turn from before the rollout is not asked; a new session under the name, or another goal, is', async () => {
+test('reuse: an old done turn is accepted at once and a new session under the name is accepted on its own', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED); r.sessions[0].doneAt = day0 - 3600e3; await r.dc.tick();
-  assert.equal(r.sent.length, 0);
+  assert.deepEqual(r.sent, []);
   r.turn(VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 1);
+  assert.deepEqual(r.sent, []);
   await r.gate.drop('a');
   r.turn(VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 2);
+  assert.deepEqual(r.sent, [], 'a new session under the name is accepted, never asked');
   // gone for good: the state goes with the pane
   r.panes.clear(); r.working(); await r.dc.tick();
   assert.deepEqual((await r.gate.snapshot()).sessions, {});
-  r.turn(VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 3);
 });
 
 test('the answer with choices: an owner\'s turn with no auto-answer words; the list is not read as leftovers', () => {
@@ -340,17 +322,17 @@ test('the owner answers per item; a task, a question or a bare ok is not an answ
   assert.equal(answersOf('yes', []), null);
 });
 
-test('record: held from the done line until `no suggestions`; with items until every one has the owner\'s yes or no; the session cannot remove them', async () => {
+test('record: a done is not held; its items stay open until every one has the owner\'s yes or no; the session cannot remove them', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED); r.read(VERIFIED);
-  assert.deepEqual(r.hold(VERIFIED), { state: 'pending' }, 'before the question: not done yet');
+  assert.equal(r.hold(VERIFIED), null, 'no reflection question: the done is not held');
   await r.dc.tick(); r.read(VERIFIED);
-  assert.deepEqual(r.hold(VERIFIED), { state: 'pending' }, 'asked, no reply yet');
+  assert.equal(r.hold(VERIFIED), null);
   r.turn('Leftovers: none\nno suggestions\n' + VERIFIED); r.read('Leftovers: none\nno suggestions\n' + VERIFIED);
   assert.equal(r.hold(VERIFIED), null);
   assert.deepEqual(r.resolved, [['a', 'none']]);
-  // the journal counts the replies, whatever STATUS they end on
-  assert.deepEqual(readFileSync(join(r.dir, 'suggestions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((x) => (x.asked ? 'asked' : `reply:${x.reply}`)), ['asked', 'reply:none']);
+  // the journal records the reply; no question is ever asked
+  assert.deepEqual(readFileSync(join(r.dir, 'suggestions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((x) => (x.asked ? 'asked' : `reply:${x.reply}`)), ['reply:none']);
 
   const w = rig({ parts: PARTS });
   w.turn(VERIFIED); await w.dc.tick();
@@ -367,7 +349,7 @@ test('record: held from the done line until `no suggestions`; with items until e
   assert.equal(w.hold(dodge).state, 'open');
   const end = w.ledger.ownerMessage('a', 'no to the rest', { via: 'typed' });
   assert.deepEqual([end.open, end.approved.map((i) => i.n)], [0, []], 'a no starts nothing new');
-  assert.deepEqual(w.hold(dodge), { state: 'pending' }, 'approved work is not finished: not clear yet');
+  assert.equal(w.hold(dodge), null, 'all answered: nothing holds the done, and no question follows');
   assert.deepEqual(w.ledger.get('a').items.map((i) => [i.n, i.answer, i.by, i.via]), [[1, 'yes', 'owner', 'dashboard'], [2, 'no', 'owner', 'typed'], [3, 'no', 'owner', 'typed']]);
   assert.deepEqual(w.resolved, []);
   const only = rig({ parts: PARTS });
@@ -435,40 +417,28 @@ test('the harness\'s own question is never the agent\'s list: "no suggestions" s
   assert.deepEqual(r.ledger.openOf('a'), [], 'no open item: the Opus triage has nothing to judge');
   assert.equal(r.hold(read), null, 'the session stays done');
   const journal = readFileSync(join(r.dir, 'suggestions.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(journal.map((x) => x.asked ? 'asked' : x.reply ? `reply:${x.reply}` : x.listed ? 'listed' : '?'), ['asked', 'reply:none'], 'the question never became a listed item');
+  assert.deepEqual(journal.map((x) => x.asked ? 'asked' : x.reply ? `reply:${x.reply}` : x.listed ? 'listed' : '?'), ['reply:none'], 'the question never became a listed item, and none was asked');
 });
 
-test('a list outside the reflection reply (above a done line) opens items: told to end needs-owner, once per turn; running turns and old turns are not read', async () => {
+test('a list above a done line opens items, but nothing is pushed and no running or old turn is read', async () => {
   const r = rig({ parts: PARTS });
   r.turn(AUDIT); r.read(AUDIT);
   assert.deepEqual([r.hold(AUDIT).state, r.hold(AUDIT).open], ['open', 3]);
-  const dc = r.check({ goalEntryOf: () => null });
-  const tick = await dc.tick(); await dc.tick();
-  assert.deepEqual(tick.goalCheck.suggestions, ['a']);
-  assert.equal(r.sent.length, 1);
-  assert.match(r.sent[0][1], /you cannot be done, 3 improvement suggestion.*end `STATUS: needs-owner: improvement suggestions above.*Opus triages first.*only the owner answers.*Writing `no suggestions` now does not remove them/);
+  const dc = r.check();
+  r.turn(AUDIT.replace(DONE, VERIFIED));
+  await dc.tick(); await dc.tick();
+  assert.deepEqual(r.sent, [], 'the items are recorded for the Opus triage; no push and no hold');
   const other = rig();
   other.turn('Suggestions:\n1. x\nSTATUS: running: job b1234567 — tests', 'b'); other.read('Suggestions:\n1. x\nSTATUS: running: job b1234567 — tests', 'b');
   assert.equal(other.hold('x', 'b'), null);
   assert.equal(other.ledger.observe('b', AUDIT, { at: day0 - 3600e3 }).added.length, 0, 'a turn from before the rule');
 });
 
-test('a reply that answers neither way is asked once more and stays not done', async () => {
-  const r = rig({ parts: PARTS });
-  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
-  const silent = 'All good.\n' + VERIFIED;
-  r.turn(silent); r.read(silent); await r.dc.tick(); await r.dc.tick();
-  r.turn('Really.\n' + VERIFIED); r.read('Really.\n' + VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 2);
-  assert.match(r.sent[1][1], /no reflection reply was recorded for this round, so you are not done/);
-  assert.deepEqual(r.hold(silent), { state: 'pending' });
-});
 
-test('a triaged list is a recorded reply: delegated work and parked items do not trigger a missing-reply nudge', async () => {
+test('a triaged list is settled: delegated work and parked items hold nothing and no nudge exists', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
   r.turn(ANSWER); r.read(ANSWER);
-  assert.equal(r.ledger.get('a').replied.how, 'listed');
   const result = r.ledger.triaged('a', [
     { n: 1, decision: 'yes', why: 'approved' },
     { n: 2, decision: 'no', why: 'not needed' },
@@ -478,37 +448,20 @@ test('a triaged list is a recorded reply: delegated work and parked items do not
   assert.equal(r.ledger.get('a').clear.how, 'delegated');
   assert.equal(r.ledger.get('a').items[0].built, undefined, 'the builder still owns the approved work');
   r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 1, 'no invented no-suggestions reply or false nudge');
+  assert.deepEqual(r.sent, [], 'no invented no-suggestions reply and no nudge');
   assert.equal(r.hold(VERIFIED), null);
   const persisted = createSuggestions({ stateDir: r.dir });
-  assert.equal(persisted.get('a').replied.how, 'listed');
-  persisted.newRound('a', [1]);
-  persisted.asked('a', VERIFIED);
-  assert.equal(persisted.claimMissing('a', 'Still silent.\n' + VERIFIED), true, 'a new unanswered round still gets its reminder');
+  assert.equal(persisted.get('a').clear.how, 'delegated');
 });
 
-test('a triaged list with no approvals is answered without a no-suggestions claim', async () => {
+test('a triaged list with no approvals leaves nothing open and nothing is pushed', async () => {
   const r = rig({ parts: PARTS });
   r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
   r.turn(ANSWER); r.read(ANSWER);
   r.ledger.triaged('a', [1, 2, 3].map((n) => ({ n, decision: n === 3 ? 'owner' : 'no', why: 'triaged' })));
   r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
-  assert.equal(r.sent.length, 1);
+  assert.deepEqual(r.sent, []);
   assert.equal(r.hold(VERIFIED), null);
-});
-
-test('the second reflection question is not used up when it cannot be typed: a later check sends it (suggestion 1)', async () => {
-  const r = rig({ parts: PARTS });
-  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
-  const silent = 'All good.\n' + VERIFIED;
-  // a message reaches the session after the early hold check, while the gate is deciding
-  let asks = 0;
-  const held = r.check({ lastMessageAt: () => (asks++ ? r.now() : null), log: { error() {} } });
-  r.turn(silent); r.read(silent); await held.tick(); held.stop();
-  assert.equal(r.sent.length, 1, 'held at the send');
-  r.advance(MESSAGE_HOLD_MS); await r.dc.tick(); await r.dc.tick();
-  assert.equal(r.sent.length, 2);
-  assert.match(r.sent[1][1], /no reflection reply was recorded for this round/);
 });
 
 test('the dashboard: open suggestions read as the owner\'s turn, a pending reflection question still reads done (not green), workers too', () => {
@@ -557,7 +510,7 @@ test('the real gate: an approval that never became a round line stays open after
   // item 1 is approved, but its round never reaches the session (the app-269-mac case)
   r.ledger.ownerMessage('a', 'yes 1');
   r.turn('Verification:\n1. pass — int-1a1cbfa071\n' + DONE.replace('catch-up fixed', 'suggestion 2 built')); await dc.tick();
-  assert.match(r.sent.at(-1)[1], /^Reflection \(/);
+  assert.ok(!r.sent.some(([, x]) => x.startsWith('Reflection (')), 'no reflection question is sent');
   const item = (n) => r.ledger.get('a').items.find((i) => i.n === n);
   assert.deepEqual([item(2).built, item(2).proof.line], [true, 1]);
   assert.deepEqual([item(1).built, !!item(1).missed], [undefined, true]);
@@ -594,19 +547,6 @@ test('a command that printed a list is not the session speaking: only what follo
   assert.deepEqual(suggestionsIn(pane), []);
   assert.deepEqual(suggestionsIn('…) ⎿  Suggestions:\n      1. printed by a command\nDone.\n' + STATUS_ONLY), []);
   assert.equal(suggestionsIn(pane.replace('The list parses as intended.', 'Suggestions:\n1. a real one')).length, 1);
-});
-
-test('the questions go out sooner: they pass at a load that holds back other pushes, with their own cap; bounces keep the old limits', async () => {
-  const r = rig({ parts: PARTS });
-  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name, cwd: '/w/a', text: VERIFIED }));
-  const loaded = r.check({ pressure: () => ({ loadPerCore: 2.2, ramAvailPct: 60 }), listDone: async () => six.map((s) => ({ ...s, doneAt: r.now() + 1000 })), goalEntryOf: () => ({ goal: GOAL, parts: PARTS }) });
-  r.advance(60e3);
-  const t = await loaded.tick();
-  assert.equal(t.goalCheck.reflected.length, MAX_ASKS_PER_TICK);
-  const busy = r.check({ pressure: () => ({ loadPerCore: ASK_MAX_LOAD_PER_CORE + 1, ramAvailPct: 60 }) });
-  r.turn(VERIFIED, 'z');
-  assert.equal((await busy.tick()).goalCheck.reflected.length, 0, 'a really busy host still waits');
-  assert.equal(typeof loaded.soon, 'function');
 });
 
 test('soon(): one early tick, however many sessions finish together', async () => {
@@ -654,13 +594,13 @@ test('approved items are a new task: its goal and Done-when lines are the approv
   assert.match(entry.goal, /^build the approved improvement suggestions \(2\): add a test for two catch-ups/);
   assert.equal(entry.parts.length, 1);
   assert.match(entry.parts[0], /suggestion 2/);
-  assert.deepEqual(r.hold(DONE), { state: 'pending' }, 'the new work is not done until it is asked and answered');
+  assert.equal(r.hold(DONE), null, 'the new work is not held: there is no reflection question to answer');
   r.turn(DONE.replace('catch-up fixed', 'suggestion 2 built')); await dc.tick();
   assert.match(r.sent.at(-1)[1], /needs a `Verification:` block/, 'the approved items are its Done-when lines');
   const before = r.sent.length;
   r.turn('Verification:\n1. pass — int-1a1cbfa071\n' + DONE.replace('catch-up fixed', 'suggestion 2 built and proven')); await dc.tick();
-  assert.equal(r.sent.length, before + 1);
-  assert.match(r.sent.at(-1)[1], /^Reflection \(/);
+  assert.equal(r.sent.length, before, 'the accepted done asks nothing more');
+  assert.equal(r.ledger.get('a').items.find((i) => i.n === 2).built, true, 'the done proves the approved item');
 });
 
 test('owner-typed: what the server typed (however short), peers, hooks and notices are never the owner', () => {
@@ -676,10 +616,7 @@ test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet 
   const ROOT = join(import.meta.dirname, '..');
   const RULE = readFileSync(join(ROOT, 'docs/REFERENCE.md'), 'utf8').split('\n').find((l) => l.startsWith('**Reflection after an accepted done**'));
   assert.ok(RULE, 'docs/REFERENCE.md holds the canonical reflection rule');
-  for (const re of [/awaiting its first verdict is never done: any turn that lists one/, /the single line `no suggestions` only when there truly were none/, /A recorded list answers the reflection/, /Opus triages first/, /workers too/]) assert.match(RULE, re);
-  // owner 2026-12-05: the answer is in the closing turn, so the harness asks nothing and never sends the session back
-  assert.match(RULE, /\*\*The answer is in the closing turn\*\* \(owner 2026-12-05\)/);
-  assert.match(RULE, /the harness asks nothing more/);
+  for (const re of [/suggestions for improvement \(anything beyond the task's goal\) are not leftovers/, /Writing them is optional/, /the harness asks no question after the done/, /an open suggestion does not hold a done/, /Opus triage answers it/, /a manager or peer cannot answer for them/]) assert.match(RULE, re);
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
   for (const f of ['docs/REFERENCE.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) {
     const text = norm(readFileSync(join(ROOT, f), 'utf8'));
@@ -689,11 +626,11 @@ test('one rule text: REFERENCE, the cbsession preamble and the MAC-HOOK snippet 
   // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole canonical text
   const sheet = readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
   assert.match(sheet, /suggestions beyond the goal are not leftovers/);
-  assert.match(sheet, /STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>\?/);
-  assert.match(sheet, /Only write `no suggestions` if none were proposed; once a recorded list is triaged/);
-  assert.match(sheet, /\*\*Write your answer in the first closing turn\*\* \(owner 2026-12-05\)/, 'the sheet tells the agent to answer in its first closing turn');
+  assert.match(sheet, /Writing them is optional: if you recommend something, put it in your closing turn under `Suggestions:`/);
+  assert.match(sheet, /If you recommend nothing, the harness asks nothing after the done/);
+  assert.match(sheet, /once a recorded list is triaged, repeat it/i);
   const opencode = readFileSync(join(ROOT, 'opencode-instructions.md'), 'utf8');
-  assert.match(opencode, /Your reflection in the closing turn/, 'an OpenCode session carries its own answer too');
+  assert.match(opencode, /\*\*Suggestions are optional\*\*/, 'an OpenCode session carries the optional-suggestions rule too');
 });
 
 test('ambiguousAnswer: "do the 4" of a list of 4 is asked back, clear replies are not', () => {
@@ -758,24 +695,23 @@ test('a reply that reads as item numbers and as the session\'s numbers, differen
   assert.deepEqual(led.ownerMessage('g', 'no all').answered.map((i) => i.n), [1, 2, 3, 4], 'no number: no ambiguity (round 2 is items 4 and 5)');
 });
 
-test('open suggestions are told first: no proof, review or load gate holds the push, and no other check types into that session this tick (2026-11-26 ghosty: 7 min late)', async () => {
-  const r = rig({ parts: PARTS });
+test('open suggestions hold nothing: the ordinary closing-review reminder is the one push, and answering it opens nothing else', async () => {
+  const r = rig();
   const noReview = 'Suggestions:\n1. x\n2. y\nSTATUS: done — shipped it';   // no closing review: (C) would push first
   r.turn(noReview); r.read(noReview);
-  const dc = r.check({ goalEntryOf: () => null, pressure: () => ({ loadPerCore: 9, ramAvailPct: 5 }) });   // a loaded host
+  const dc = r.check();
   const tick = await dc.tick();
-  assert.deepEqual(tick.goalCheck.suggestions, ['a']);
+  assert.equal(tick.goalCheck.suggestions, undefined, 'no suggestions push exists any more');
   assert.equal(r.sent.length, 1, 'one message only');
-  assert.match(r.sent[0][1], /you cannot be done, 2 improvement suggestion/);
+  assert.match(r.sent[0][1], /closing review/i, 'the ordinary closing-review reminder, not a suggestions hold');
   await dc.tick();
-  assert.equal(r.sent.length, 1, 'once per done turn, and no closing-review push to a session that is not done');
-  const quietDc = r.check({ goalEntryOf: () => null });
+  assert.equal(r.sent.length, 1, 'once per done turn');
+  const quietDc = r.check();
   await quietDc.tick();
   assert.equal(r.sent.length, 1, 'a quiet host changes nothing while the items are open');
   r.ledger.ownerMessage('a', 'no all');
   await quietDc.tick();
-  assert.equal(r.sent.length, 2, 'answered: the other checks read it again');
-  assert.match(r.sent[1][1], /closing review/i);
+  assert.equal(r.sent.length, 1, 'answered: nothing suggestions-specific follows');
 });
 
 test('a new round starts when the round before it was closed; a second approval mid-round moves nothing; a never-closed round has no start', async () => {
@@ -820,19 +756,12 @@ This is live.`;
   assert.deepEqual(suggestionsIn('Suggestion 1: fix the slow test.').map((x) => x.text), ['fix the slow test.']);
 });
 
-test('a tester that recorded its verdict gets the tester question: suggestions go to the manager, it builds none (owner 2026-11-30)', async () => {
+test('a tester that recorded its verdict is asked nothing either: no reflection round exists any more (approved suggestion 3, 2026-12-06)', async () => {
   const r = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
   r.turn(VERIFIED, 'tester-abc');
-  assert.deepEqual((await r.dc.tick()).goalCheck.reflected, ['tester-abc']);
-  const q = reflections(r.sent).map(([, x]) => x);
-  assert.equal(q.length, 1);
-  assert.match(q[0], /You only test: build NONE/);
-  assert.match(q[0], /They go to the manager/);
-  assert.doesNotMatch(q[0], /Leftovers of THIS task|Should I do them/);
-  const o = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
-  o.turn(VERIFIED, 'dev');
-  await o.dc.tick();
-  assert.match(reflections(o.sent)[0][1], /Leftovers of THIS task/, 'any other session keeps the usual question');
+  const tick = await r.dc.tick();
+  assert.equal(tick.goalCheck.reflected, undefined, 'no reflection round');
+  assert.deepEqual(reflections(r.sent), [], 'no question');
 });
 
 test('testerTriageMessage: names the approved and the refused numbers, says build nothing, never "build now"', () => {

@@ -160,15 +160,14 @@ test('switch off: no Opus call', async () => {
   assert.equal(r.prompts.length, 0);
 });
 
-test('the goal check does not push "suggestions open" while Opus is answering', async () => {
+test('the goal check never pushes "suggestions open": the items are recorded for the Opus triage, the done is left alone', async () => {
   const dir = tmp('triage-gate-');
   const ledger = createSuggestions({ stateDir: dir, now: () => t0 });
-  const done = `${LIST.replace(/STATUS:.*$/, '')}\nSTATUS: done — x · goal: achieved · evidence: int-1 · closing review: docs none needed · leftovers none · unverified none · bugs: none`;
-  let triaging = true;
-  const gate = createGoalGate({ stateDir: dir, suggestions: ledger, now: () => t0, goalOf: async () => 'Fix the lease catch-up', triaging: () => triaging });
-  assert.equal(await gate.evaluate({ name: 's1', text: done, doneAt: t0 + 1 }), null);
-  triaging = false;
-  assert.equal((await gate.evaluate({ name: 's1', text: done, doneAt: t0 + 1 }))?.kind, 'suggestions-open');
+  const done = `${LIST.replace(/STATUS:.*$/, '')}\nSTATUS: done — x · closing review: leftovers none · unverified none`;
+  const gate = createGoalGate({ stateDir: dir, suggestions: ledger, now: () => t0, goalOf: async () => 'Fix the lease catch-up' });
+  assert.equal(await gate.evaluate({ name: 's1', text: done, doneAt: t0 + 1, verified: true }), null);
+  assert.equal(await gate.evaluate({ name: 's1', text: done, doneAt: t0 + 1, verified: true }), null, 'and on the next poll');
+  assert.equal(ledger.openOf('s1').length, 6, 'the items are still recorded for the triage');
 });
 
 test('parsing: one line per item, missing items are doubt, the message and prompt', () => {

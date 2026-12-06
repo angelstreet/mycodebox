@@ -26,7 +26,7 @@ test('closingGap: a missing STATUS, a closing STATUS without a good Summary, and
 
 test('a summary with one long line is named, not reported as missing (int-wordy 2026-12-05)', () => {
   const what = 'What happened: small changes to page files, notes or tests now go live on their own, and it already worked 3 times today. The long closing text agents write is still shown in full in the reader.';
-  const r = closingGap(`Summary:\n${what}\nYou decide: fold it?\n\nSTATUS: needs-owner: fold it?`);
+  const r = closingGap(`Summary:\n${what}\nYou decide: fold it?\n\nSTATUS: blocked: fold it?`);
   assert.match(r, /line 1 \("What happened: small changes to page fil…"\) is 194 characters/);
   assert.doesNotMatch(r, /add `Summary:`/);
 });
@@ -132,18 +132,16 @@ test('a bare done STATUS line owes no Summary; any other text above it still doe
 test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05(?:; bullets 2026-12-06)?\).*A follow-up after a done gets the done STATUS line alone/);
-  assert.match(read('AGENTS.md'), /\*\*Short closing\*\*.*bullet points are fine/);   // owner 2026-12-06: a bulleted summary is not sent back
-  assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05\)/);
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\*.*bullets fine/);   // owner 2026-12-06: a bulleted summary is not sent back
+  assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05, 12-06\)/);
   assert.match(read('scripts/cbsession'), /bullet points are fine/);
-  assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05\)/);
-  // the closing block carries the reflection answer (owner 2026-12-05): the session writes it in its first closing turn, so the harness
-  // asks nothing more and never sends it back
+  assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05/);
+  // suggestions are optional (approved suggestion 3, 2026-12-06): the closing block carries them only when the session recommends some
   const line = (f, re) => read(f).split('\n').find((l) => re.test(l)) || '';
-  assert.match(line('AGENTS.md', /\*\*Short closing\*\*/), /your reflection answer \(the reflection rule below\)/);
+  assert.match(line('AGENTS.md', /\*\*Short closing\*\*/), /your suggestions if any/);
   assert.match(line('AGENTS.md', /\*\*Reflection after an accepted done\*\*/), /`Suggestions:`/);
-  assert.match(line('AGENTS.md', /\*\*Reflection after an accepted done\*\*/), /`no suggestions`/);
-  assert.match(line('opencode-instructions.md', /\*\*Short closing\*\*/), /`Suggestions:` or the single line `no suggestions`/);
-  assert.match(read('scripts/cbsession'), /Above the STATUS line: the \\?`Suggestions:\\?` block or the single line \\?`no suggestions\\?`/);   // the heredoc escapes the backticks
+  assert.match(line('AGENTS.md', /\*\*Reflection after an accepted done\*\*/), /the harness asks nothing after the done/);
+  assert.match(line('opencode-instructions.md', /\*\*Short closing\*\*/), /your suggestions if you have any/);
 });
 
 // Owner 2026-12-06: the waiting-on-integration turn is the closing turn; a clean merge does not wake the session again.

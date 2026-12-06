@@ -1,5 +1,5 @@
-// Found-bugs enforcement (owner, 2026-10-28): (A) the done STATUS carries `bugs:`, (B) every launcher and worker brief carries the rule,
-// (C) rules-watch re-read notices do not wake the manager.
+// Found-bugs enforcement (owner, 2026-10-28; field optional 2026-12-06): (A) the done STATUS carries `bugs:` only when a bug was fixed
+// or filed, (B) every launcher and worker brief carries the rule, (C) rules-watch re-read notices do not wake the manager.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,14 +8,14 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
-import { bugsFieldOf, bugsMessage, createDoneCheck } from '../done-check.js';
+import { bugsFieldOf, createDoneCheck } from '../done-check.js';
 import { message as rulesMessage, TAG } from '../rules-watch.js';
 import { isRulesAck, createManagerEvents } from '../manager-events.js';
 import { developerPrompt, reviewerPrompt, BUG_NOTE } from '../orchestration/roles.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('bugsFieldOf: none / fixed / reported pass, a done without the field is missing, other statuses are not checked', () => {
+test('bugsFieldOf: none / fixed / reported parse, a done without the field is missing, other statuses are not checked (the field is optional)', () => {
   assert.deepEqual(bugsFieldOf('x\nSTATUS: done — merged; bugs: none'), { value: 'none' });
   assert.deepEqual(bugsFieldOf('STATUS: done — merged; bugs: fixed the retry counter'), { value: 'fixed' });
   assert.deepEqual(bugsFieldOf('STATUS: done — merged\n  and deployed; bugs: reported bug-1a2b3c4d'), { value: 'reported' });
@@ -24,8 +24,6 @@ test('bugsFieldOf: none / fixed / reported pass, a done without the field is mis
   assert.equal(bugsFieldOf('STATUS: acknowledged'), null);
   assert.equal(bugsFieldOf('STATUS: blocked: host down'), null);
   assert.equal(bugsFieldOf('no status at all'), null);
-  assert.match(bugsMessage(), /bugs: none \| fixed <what> \| reported <id>/);
-  assert.match(bugsMessage(), /found-bug/);
 });
 
 function harness(t, sessions, over = {}) {
@@ -35,16 +33,15 @@ function harness(t, sessions, over = {}) {
   return { w, sent, advance: (ms) => { now += ms; } };
 }
 
-test('done-check: a clean done without the bugs field gets exactly one push; with the field, none; once per 12 h', async (t) => {
-  const cr = ' · closing review: docs none needed · leftovers none · unverified none';   // closing-review.test.js covers a done without it
+test('done-check: a clean done without the bugs field is not pushed (optional since 2026-12-06); neither is one with it', async (t) => {
+  const cr = ' · closing review: leftovers none · unverified none';
   const h = harness(t, [{ name: 'a', cwd: '/w/a', text: 'STATUS: done — merged' + cr }, { name: 'b', cwd: '/w/b', text: 'STATUS: done — merged' + cr + ' · bugs: none' }]);
   const r = await h.w.tick(); await h.w.tick();
-  assert.deepEqual(h.sent.map((x) => x[0]), ['a']);
-  assert.match(h.sent[0][1], /no bugs field/);
-  assert.deepEqual(r.missingBugsField, ['a']);
+  assert.deepEqual(h.sent, [], 'no bugs-field push at all');
+  assert.equal(r.missingBugsField, undefined, 'the result no longer carries a missing bugs field');
   h.advance(13 * 3600e3);
   await h.w.tick();
-  assert.equal(h.sent.length, 2, 'a session still without the field is pushed again after the cooldown');
+  assert.equal(h.sent.length, 0, 'and no cooldown push after 13 h');
 });
 
 test('done-check: a working session and dry mode are not pushed', async (t) => {
@@ -86,12 +83,13 @@ const bin = join(home, 'bin'); fs.mkdirSync(bin); for (const c of ['tmux', 'mcod
 const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: join(home, 'state'), CBSESSION_LEGACY_PROVIDER: '1' };
 const prompt = (name, ...a) => { const r = spawnSync('bash', [join(ROOT, 'scripts', 'cbsession'), '-x', '-n', name, '-d', work, ...a], { encoding: 'utf8', env }); assert.equal(r.status, 0, name + ': ' + r.stderr + r.stdout); return fs.readFileSync(join(home, 'handovers', `${name}.prompt.md`), 'utf8'); };
 
-test('cbsession: every provider and every prompt source (-H, -f, -t) gets the bug rule and the bugs: field', () => {
+test('cbsession: every provider and every prompt source (-H, -f, -t) gets the bug rule and names the bugs field as optional', () => {
   for (const prov of ['claude', 'codex', 'minimax', 'opencode']) {
     for (const [i, src] of [['-H', handover], ['-f', pfile], ['-t', 'do the thing']].entries()) {
       const p = prompt(`b-${prov}-${i}`, '-p', prov, ...src);
       assert.match(p, /found-bug --title/, `${prov} ${src[0]}`);
-      assert.match(p, /bugs: none \| fixed <what> \| reported <id>/, `${prov} ${src[0]}`);
+      assert.match(p, /bugs: fixed <what> \| reported <id>/, `${prov} ${src[0]}`);
+      assert.match(p, /only when a bug was fixed or filed/, `${prov} ${src[0]}`);
     }
   }
 });
@@ -103,14 +101,14 @@ test('V2 worker briefs (developer and reviewer, every provider shares them) carr
   assert.match(BUG_NOTE, /found-bug/);
 });
 
-test('AGENTS.md carries the rule, the field and the command', () => {
+test('AGENTS.md carries the rule, the optional field and the command', () => {
   const a = fs.readFileSync(join(ROOT, 'AGENTS.md'), 'utf8');
   assert.match(a, /found-bug --title/);
-  assert.match(a, /bugs: none \| fixed <what> \| reported <id>/);
+  assert.match(a, /bugs: fixed <what> \| reported <id>` only when you fixed or filed one/);
 });
 
 test('the canonical fix-first sentence is in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the short form', () => {
-  const RULE = 'A bug you find (owner, 2026-11-25): inside your goal or task, never file it: fix it, or explain in one line why you cannot (owner floor, another host); file with `found-bug` only a bug unrelated to your goal or task (another area, a live session\'s task), and fix a small unrelated one yourself in its own worktree when you have the repro; ideas are never filed and never built unasked (they go in your reflection answer); never end a turn with "I filed X so someone will fix it".';
+  const RULE = 'A bug you find (owner, 2026-11-25): inside your goal or task, never file it: fix it, or explain in one line why you cannot (owner floor, another host); file with `found-bug` only a bug unrelated to your goal or task (another area, a live session\'s task), and fix a small unrelated one yourself in its own worktree when you have the repro; ideas are never filed and never built unasked (list one under `Suggestions:` only if you recommend it); never end a turn with "I filed X so someone will fix it".';
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\\`/g, '`').replace(/\s+/g, ' ');   // \` as the shell writes it
   for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
   // the sheet is the short form (owner 2026-12-04): the rule in a few lines, not the whole canonical text
@@ -120,12 +118,11 @@ test('the canonical fix-first sentence is in the cbsession preamble, the MAC-HOO
 });
 
 test('the release-note and bug-record sentence is identical in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the short form', () => {
-  const RULE = '**Release note (VirtualPyTest only) and bug record for shipped code** (owner 2026-11-13; 2026-12-03): after you merge VirtualPyTest code (not docs-only), the closing review\'s `docs` names the release-note entry you added (`docs/release_note/README.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`; mycodebox has no release notes, never write its `docs/RELEASE-NOTES.md`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.';
+  const RULE = '**Release note (VirtualPyTest only) and bug record for shipped code** (owner 2026-11-13; 2026-12-03; narrowed 2026-12-06): mycodebox has no release notes, never write its `docs/RELEASE-NOTES.md`. After you merge VirtualPyTest code (not docs-only), say in the done text whether a release note was updated (`docs/release_note/README.md`; the done-check reads the merged diff, words alone do not count) or `release note none needed: <reason>`; the closing review has no `docs` segment. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`). With no bug fixed or filed, the done line carries no `bugs:` field.';
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
   for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
   const sheet = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
   assert.match(sheet, /mycodebox has no release notes — never write `docs\/RELEASE-NOTES\.md`/);
-  assert.match(sheet, /release note none needed: <reason>/);
   assert.ok(!fs.existsSync(path.join(ROOT, 'docs/RELEASE-NOTES.md')), 'the release-note doc is removed, not kept as history (owner 2026-12-05)');
 });
 

@@ -20,35 +20,28 @@ If you do nothing: the problem stays open and nothing else changes.
 STATUS: needs-owner: accept the report?`;
 const tick = () => new Promise((r) => setImmediate(r));
 
-test('the owner example fails: no plain block, and its ids and harness words are named', () => {
+test('the owner example fails: no plain block, and the id it cannot look up is named', () => {
   const r = checkPlainAsk(`Summary:\n${OWNERS_EXAMPLE.replace('needs-manager: ', '')}\nSTATUS: ${OWNERS_EXAMPLE}`);
   assert.equal(r.ok, false);
-  assert.match(r.gaps.join(' '), /What happened.*You decide.*Choice 1.*I recommend.*If you do nothing/);
-  assert.match(r.gaps.join(' '), /bug-1c1220ef/);
+  assert.match(r.gaps.join(' '), /ids or commands the owner cannot look up.*bug-1c1220ef/);
   assert.deepEqual(jargonIn(OWNERS_EXAMPLE), ['bug-1c1220ef', 'needs-manager', 'claim released']);
-  assert.equal(checkPlainAsk(OWNERS_EXAMPLE).ok, false, 'no Summary block at all');
+  assert.match(checkPlainAsk(OWNERS_EXAMPLE).gaps[0], /no `Summary:` line/, 'no Summary block at all');
 });
 
 test('the same decision in everyday words passes and is what the owner reads', () => {
   const r = checkPlainAsk(PLAIN);
   assert.deepEqual(r.gaps, []);
   const shown = plainAskText(r.ask);
-  assert.match(shown, /^What happened: the four checks passed/);
-  assert.match(shown, /\nChoice 1: accept it - the freeze problem stays open/);
-  assert.match(shown, /\nIf you do nothing: the problem stays open and nothing else changes\.$/);
+  assert.match(shown, /^• What happened: the four checks passed/);
+  assert.match(shown, /\n• Choice 1: accept it - the freeze problem stays open/);
+  assert.match(shown, /\n• If you do nothing: the problem stays open and nothing else changes\.$/);
   assert.deepEqual(jargonIn(shown), []);
 });
 
-test('each part is needed, a choice says what it does, and a wrapped pane line is joined', () => {
-  for (const label of ['What happened:', 'You decide:', 'Choice 2:', 'I recommend:', 'If you do nothing:']) {
-    assert.equal(checkPlainAsk(PLAIN.split('\n').filter((l) => !l.startsWith(label)).join('\n')).ok, false, label);
-  }
-  assert.match(checkPlainAsk(PLAIN.replace(/Choice 2: .*/, 'Choice 2: hold')).gaps.join(' '), /choice 2 does not say what it does/);
-  assert.match(checkPlainAsk(PLAIN.replace('choice 1, because', 'choice 3, because')).gaps.join(' '), /does not name one of the choice numbers/);
-  for (const word of ['int-1a22d48077b382e21', 'T-261129-4ac407', 'TASK-276', 'accept_final', '`integrate request x`', '--approved-by manager', 'server.js', 'the deploy', 'eb00c0b8']) {
+test('a wrapped pane line is joined; ids, commands and paths are refused; a page link is allowed', () => {
+  for (const word of ['int-1a22d48077b382e21', 'T-261129-4ac407', 'TASK-276', 'accept_final', '`integrate request x`', '--approved-by manager', 'server.js', 'eb00c0b8']) {
     assert.equal(checkPlainAsk(PLAIN.replace('this report', word)).ok, false, word);
   }
-  assert.equal(checkPlainAsk(rewriteMessage(['x'])).ok, false, 'the send-back template is not an answer');
   const wrapped = PLAIN.replace('but we still do not know', 'but we still\n    do not know');
   assert.match(checkPlainAsk(wrapped).ask.happened, /we still do not know/);
   assert.equal(checkPlainAsk(PLAIN.replace('this report', 'the report at https://example.com/p/x-1a2b3c4d/')).ok, true, 'a page link is allowed');
@@ -67,7 +60,7 @@ test('an owner stop in technical words goes back to its session and is not shown
   t.check('w1', { question, context: `STATUS: needs-owner: ${OWNERS_EXAMPLE}` });
   for (let i = 0; i < 20 && !sent.length; i++) await tick();
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /Plain-words check.*If you do nothing/s);
+  assert.match(sent[0].text, /Plain-words check/);
   assert.equal(t.stateOf('w1'), 'rewrite');
   assert.equal(isOwnersTurn({ state: 'waiting', ownerStop: 'rewrite' }), false);
   let pushed = 0;
@@ -75,7 +68,7 @@ test('an owner stop in technical words goes back to its session and is not shown
   t.check('w1', { question, context: PLAIN });
   assert.equal(t.stateOf('w1'), null);
   assert.equal(pushed, 1, 'the held push goes out');
-  assert.match(t.plainOf('w1'), /^What happened: the four checks passed/);
+  assert.match(t.plainOf('w1'), /What happened: the four checks passed/);
 });
 
 test('it fails toward the owner: no send, no answer in time, or two send-backs already', async () => {
@@ -133,18 +126,21 @@ test('a session that must not be messaged (accepted final) is never sent back to
   assert.equal(t.stateOf('zz-closed'), null);
 });
 
-// The independent tester's proof that line 2 was not met (2026-11-30): each of these passed.
-test('the harness words, machine names, codes and setting names in a labelled block are refused', () => {
+// Approved suggestion 11 (2026-12-06): two rules remain, the same question in plain words and no ids or commands. Harness and
+// technology words are ordinary English to the owner, so they pass.
+test('ids, commands and file paths are refused; harness words and technology names pass', () => {
   for (const [line, word] of [
-    ['the done-check and the harness sent it back to the lane', 'harness'],
-    ['the PR failed CI on the e2e step', 'CI'],
-    ['ownerStopTriage is off so the tmux pane shows HTTP 502 from the API', 'ownerStopTriage'],
-    ['vpt-kpi on vpt-lenovo5 fails the G6 soak (D-023)', 'vpt-lenovo5'],
+    ['the freeze is bug-1c1220ef', 'bug-1c1220ef'],
+    ['run `integrate request feat/x` first', '`integrate request feat/x`'],
+    ['pass --deploy server next time', '--deploy'],
+    ['the setting owner_stop_triage is off', 'owner_stop_triage'],
+    ['look at /var/log/mycodebox/server.log', '/var/log/mycodebox/server.log'],
+    ['open server.js and read the top', 'server.js'],
   ]) {
     const r = checkPlainAsk(PLAIN.replace(/What happened: .*/, `What happened: ${line}.`));
     assert.ok(!r.ok && r.gaps.join(' ').includes(word), `${line} -> ${r.gaps.join('; ') || 'passed'}`);
   }
-  for (const fine of ['Your iPhone and the Apple TV on macOS or tvOS show it on YouTube', 'The API key for your own account ran out']) {
+  for (const fine of ['the done check and the harness sent it back to the lane', 'The API key for your own account ran out', 'Your iPhone and the Apple TV on macOS or tvOS show it on YouTube']) {
     assert.deepEqual(checkPlainAsk(PLAIN.replace(/What happened: .*/, `What happened: ${fine}.`)).gaps, [], fine);
   }
 });
@@ -195,7 +191,7 @@ test('labels joined into a bullet on the pane are still found (int-wordy 2026-12
   assert.match(prose.ask.happened, /whatever you decide we keep it\.$/);
 });
 
-test('a bulleted Summary is accepted as written, not forced into the labelled lines (owner 2026-12-06)', () => {
+test('a bulleted Summary is accepted as written, not forced into labelled lines (owner 2026-12-06)', () => {
   const BULLETS = `Summary:
 • The Pi is off the network: no answer and no Raspberry Pi on a full scan.
 • So it cannot run the player, and nothing can appear on the screen.
@@ -205,18 +201,18 @@ STATUS: needs-owner: check the Pi?`;
   assert.deepEqual(r.gaps, []);
   assert.equal(r.ask.sum.bulleted, true);
   assert.match(plainAskText(r.ask), /^• The Pi is off the network/);
-  // what is still checked: a word the owner cannot read, and the length cap
-  assert.match(checkPlainAsk(BULLETS.replace('The Pi is off the network', 'The API is off')).gaps.join(' '), /technical words/);
+  // what is still checked: a word the owner cannot look up, and the length cap
+  assert.match(checkPlainAsk(BULLETS.replace('The Pi is off the network', 'The Pi is on bug-1c1220ef')).gaps.join(' '), /ids or commands/);
   const long = checkPlainAsk(BULLETS.replace('• So it', `• ${'x'.repeat(170)}\n• So it`));
   assert.match(long.gaps.join(' '), /the block is too long/);
-  assert.match(rewriteMessage(long.gaps, long.ask), /same bullet points/);
-  assert.doesNotMatch(rewriteMessage(long.gaps, long.ask), /Only these labelled lines/);
+  assert.match(rewriteMessage(long.gaps), /same question under `Summary:`/);
 });
 
-test('the send-back asks for one short line per label under the limit', () => {
+test('the send-back asks for the same question in plain words, under the limit', () => {
   const m = rewriteMessage(['x']);
-  assert.match(m, /What happened: <one short sentence>/);
-  assert.match(m, /each under 160 characters, no bullets above them/);
+  assert.match(m, /the same question under `Summary:`/);
+  assert.match(m, /each under 160 characters/);
+  assert.match(m, /no ids, codes or commands/);
 });
 
 test('owner 2026-12-05: a bare `Summary` header with every label on one row passes; a too-long block names the line', () => {

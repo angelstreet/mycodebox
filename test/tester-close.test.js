@@ -447,7 +447,7 @@ test('the hour after a verdict given later than the goal does not release a buil
   assert.deepEqual(x.closes, [x.name]);
 });
 
-test('a verified done counts as accepted once the reflection question is sent', async () => {
+test('a verified done counts as accepted as soon as the gate has judged it (no reflection question follows)', async () => {
   const x = await builder();
   x.tick(60e3); x.doneAt[x.name] = x.now();
   await x.idleFor(CLOSE_AFTER_MS);
@@ -455,18 +455,16 @@ test('a verified done counts as accepted once the reflection question is sent', 
   const gate = createGoalGate({ stateDir: tmp('tester-close-gate-'), goalOf: async () => 'G', now: x.now });
   const turn = { name: x.name, text: BARE, doneAt: x.now(), verified: true };
   const d = await gate.evaluate(turn);
-  assert.equal(d.kind, 'reflect');
-  assert.equal(await gate.acceptedAfter(x.name, x.now() - 1000), false, 'not sent yet');
-  await gate.sent(x.name, d);
+  assert.equal(d, null, 'accepted, nothing to ask');
   assert.equal(await gate.acceptedAfter(x.name, x.now() - 1000), true);
   assert.equal(await gate.acceptedAfter(x.name, x.now()), false, 'a done no later than the goal is the round before');
 });
 
-test('after the reflection question, a later done the checks refuse does not release the builder; a clean one does', async () => {
+test('after the accepted done, a later done the checks refuse does not release the builder; a clean one does', async () => {
   const x = await builder();
   const CLEAN = 'Verification:\n1. pass — test/export.test.js passes, integration int-1a2290000000abcde\nSTATUS: done — built it · closing review: docs none needed · leftovers none · unverified none · bugs: none';
   await x.done(BARE);
-  assert.equal((await x.done(CLEAN)).reflect, true);                // accepted, and the reflection question is asked
+  await x.done(CLEAN);                                              // accepted: nothing is asked
   await x.done(CLEAN.replace('leftovers none', 'leftovers the export test is still to write'));
   await x.idleFor(CLOSE_AFTER_MS);
   await x.idleFor(SETTLE_MAX_MS);

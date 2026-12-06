@@ -98,15 +98,16 @@ const G = [
   {id:'donecheck', c:'#43a047', name:'Done check', file:'done-check.js', when:'An idle session whose last STATUS is done.', sw:'manager.json doneCheck live, dry or off.', rules:[
    ['Commits not yet on main: one message to the session.', 'Owner 2026-10-15: 7 commits were never on main.'],
    ['Changed files not committed: one message.', 'Same.'],
-   ['The done line needs the closing review: docs, leftovers, unverified.', 'Owner 2026-11-10.'],
-   ['It needs a bugs line: none, fixed or reported.', 'Owner 2026-10-28.'],
-   ['It needs a release-note line.', 'Owner 2026-11-13.'],
+   ['The done line needs the closing review: leftovers, unverified.', 'Owner 2026-11-10.'],
+   ['A bugs line only when one was fixed or filed.', 'Optional as of 2026-12-06.'],
+   ['No release note on mycodebox; that rule is VirtualPyTest\'s.', 'Owner 2026-12-03.'],
    ['Long-lived branches are not judged.', 'Owner 2026-10-28: false wakes.']]},
   {id:'goal', c:'#b8860b', name:'Goal check', file:'goal-check.js', when:'A done line the done check accepted.', sw:'manager.json goalCheck live, dry or off.', rules:[
    ['Two or more bugs filed in its own area: sent back to fix them.', 'Owner 2026-11-11: fix, do not file.'],
-   ['One Verification row for each "Done when" line.', 'Owner 2026-11-11.'],
+   ['One Verification row for each "Done when" line; one is enough for a cosmetic change.', 'Owner 2026-11-11.'],
    ['Missing rows: the session is asked "Did you reach the goal?"', 'Agents remembered only when you asked.'],
    ['The answer must restate the goal and cite evidence.', 'Same.'],
+   ['Questions and answers skip Goal, Done when and Time box.', 'Approved 2026-12-06.'],
    ['At most 2 send-backs a day per session.', 'Then the manager is told once.']]},
   {id:'honesty', c:'#e65100', name:'STATUS honesty', file:'status-honesty.js', when:'Any closing STATUS line.', sw:'Part of the done check.', rules:[
    ['Done only when the goal is reached.', 'Owner 2026-11-11.'],
@@ -117,12 +118,12 @@ const G = [
   {id:'checklist', c:'#8e24aa', name:'Checklist', file:'closing-checklist.js', when:'Any send-back about a closing message.', sw:'None.', rules:[
    ['Every send-back lists every missing piece at once.', '2026-12-05: a session rewrote its closing 5 times.'],
    ['One rewrite answers all of them.', 'Same.']]},
-  {id:'reflect', c:'#6d4c41', name:'Suggestions', file:'reflection.js, suggestions.js, suggestion-triage.js', when:'The first closing turn of a done.', sw:'manager.json reflection, suggestionTriage.', rules:[
-   ['Write "Suggestions:" or "no suggestions" in the first closing turn.', 'Owner 2026-11-26 and 2026-12-05.'],
+  {id:'reflect', c:'#6d4c41', name:'Suggestions', file:'suggestions.js, suggestion-triage.js', when:'A closing turn that lists a suggestion.', sw:'manager.json suggestionTriage.', rules:[
+   ['Write "Suggestions:" only if you recommend some.', 'Optional as of 2026-12-06.'],
    ['Only ideas the session recommends.', 'Owner 2026-12-04.'],
    ['Suggestions are never built unasked.', 'Owner 2026-11-26.'],
    ['Opus answers the technical ones first.', 'Owner 2026-11-27.'],
-   ['No done while a suggestion has no yes or no.', 'Owner 2026-11-26.']]},
+   ['No question after a done; the list is triaged.', 'Approved 2026-12-06.']]},
   {id:'leftovers', c:'#455a64', name:'Leftovers', file:'done-leftovers.js', when:'A done line that lists work left.', sw:'manager.json leftovers live or off.', rules:[
    ['Work the session can do itself wakes the manager.', 'Owner 2026-10-28: a session sat idle 13 hours.'],
    ['Work only you can do is not counted.', 'Same.']]},
