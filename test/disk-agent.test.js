@@ -65,3 +65,15 @@ test('quota: an exhausted MiniMax window holds the start and keeps no cooldown; 
   assert.equal(await quotaPctOf('minimax', { url: 'http://x', fetchFn: async () => { throw new Error('down'); } }), null);
   assert.equal(await quotaPctOf('codex', { url: 'http://x', fetchFn: async () => ({ ok: true, json: async () => quota }) }), null);
 });
+
+test('fallback: at 90 % with MiniMax exhausted the agent starts on Claude Sonnet; 85-89 % still waits', () => {
+  const fb = decideAgent({ pct: 90, live: true, quotaPct: 100 });
+  assert.equal(fb.start, true); assert.equal(fb.provider, 'claude'); assert.equal(fb.model, 'sonnet');
+  assert.equal(decideAgent({ pct: 89, live: true, quotaPct: 100 }).start, false);
+  assert.match(decideAgent({ pct: 92, live: false, quotaPct: 100 }).why, /^dry run: would start a claude sonnet/);
+  assert.equal(decideAgent({ pct: 92, live: true, quotaPct: 20 }).provider, 'minimax', 'MiniMax first while it has quota');
+  const state = tmp(), calls = [];
+  maybeStartDiskAgent({ pct: 91, live: true, quotaPct: 100, state, now: NOW, sessions: [], cbsession: '/fake', run: (c, a) => { calls.push(a); return { status: 0 }; } });
+  const a = calls[0]; assert.equal(a[a.indexOf('-p') + 1], 'claude'); assert.equal(a[a.indexOf('-m') + 1], 'sonnet');
+  assert.ok(fs.existsSync(path.join(state, 'disk-agent', 'last.json')), 'a fallback start keeps the cooldown');
+});

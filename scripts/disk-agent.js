@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AGENT_DEFAULTS = { atPct: 85, cooldownH: 12, staleH: 24, maxQuotaPct: 90, provider: 'minimax', prefix: 'diskclean-', dir: '~' };
+export const AGENT_DEFAULTS = { atPct: 85, cooldownH: 12, staleH: 24, maxQuotaPct: 90, fallback: { atPct: 90, provider: 'claude', model: 'sonnet' }, provider: 'minimax', prefix: 'diskclean-', dir: '~' };
 const expand = (p) => path.resolve(String(p).replace(/^~(?=\/|$)/, os.homedir()));
 const stateDir = () => process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), '.local', 'state', 'ghosty');
 
@@ -26,9 +26,12 @@ export function decideAgent({ pct, cfg = AGENT_DEFAULTS, live, sessions = [], la
   if (alive && !(lastAt && now - lastAt >= c.staleH * 3600e3)) return { start: false, why: `disk agent ${alive} still running` };
   if (lastAt && now - lastAt < c.cooldownH * 3600e3) return { start: false, why: `last disk agent started ${((now - lastAt) / 3600e3).toFixed(1)} h ago, cooldown ${c.cooldownH} h` };
   // 2026-12-06: the first agent started into an exhausted MiniMax window (429 on every turn) and burnt its cooldown; wait for the reset instead
+  // owner 2026-12-06: at the 90 % hold line (new sessions refused) do not wait for the MiniMax reset: start on the fallback (Claude Sonnet)
+  const fb = c.fallback && pct >= c.fallback.atPct ? c.fallback : null;
+  if (quotaPct != null && quotaPct >= c.maxQuotaPct && fb) return live ? { start: true, provider: fb.provider, model: fb.model, why: `/ at ${pct}%, ${c.provider} 5 h window at ${quotaPct}%: fallback ${fb.provider} ${fb.model}` } : { start: false, why: `dry run: would start a ${fb.provider} ${fb.model} disk agent (${c.provider} window at ${quotaPct}%, / at ${pct}%)` };
   if (quotaPct != null && quotaPct >= c.maxQuotaPct) return { start: false, why: `${c.provider} 5 h window at ${quotaPct}% (limit ${c.maxQuotaPct}%): waiting for its reset` };
   if (!live) return { start: false, why: `dry run: would start a ${c.provider} disk agent (/ at ${pct}%)` };
-  return { start: true, why: `/ at ${pct}%, at or above ${c.atPct}%` };
+  return { start: true, provider: c.provider, why: `/ at ${pct}%, at or above ${c.atPct}%` };
 }
 
 export function agentBrief({ pct, atPct, repo }) {
@@ -90,7 +93,7 @@ export function maybeStartDiskAgent({ pct, cfg = {}, live, quotaPct = null, stat
       const stamp = new Date(now).toISOString().slice(5, 16).replace(/[-T:]/g, '');
       const name = `${c.prefix}${stamp}`, brief = path.join(dir, `brief-${name}.md`);
       fs.writeFileSync(brief, agentBrief({ pct, atPct: c.atPct, repo }));
-      const r = run(cbsession, ['-n', name, '-d', expand(c.dir), '-N', '-p', c.provider, '-g', `free codebox disk below ${c.atPct}%`, '-A', '-f', brief], { CBSESSION_BY: 'disk-sweep' });
+      const r = run(cbsession, ['-n', name, '-d', expand(c.dir), '-N', '-p', d.provider || c.provider, ...(d.model ? ['-m', d.model] : []), '-g', `free codebox disk below ${c.atPct}%`, '-A', '-f', brief], { CBSESSION_BY: 'disk-sweep' });
       rec.session = name;
       if (r.status !== 0) { rec.start = false; rec.error = `cbsession exit ${r.status}: ${String(r.stderr || r.stdout || '').trim().slice(-200)}`; }
       else fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify({ at: now, session: name, pct }) + '\n');
