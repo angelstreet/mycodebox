@@ -278,8 +278,6 @@ export const transcriptFile = (projectsDir, cwd, sessionId) => join(projectsDir,
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-// Same launch as the session had: ghosty's claude command (AGENT_CMDS.claude, which carries the bypass flag by default; recorded args never add one) + the model the old process had + --resume.
-// Remote Control always comes back under the session name (owner, 2026-10-15: every session has it), unless the base command already sets it.
 // A local CLI menu (/model, /config) reads as "waiting" and blocked a seat move (owner 2026-12-06). It asks the agent nothing:
 // close it with Escape and look again. A question or a permission prompt has another waitingFor and is left alone.
 export async function closeLocalDialog(facts, { escape, reread, waitMs = 1500, tries = 4 }) {
@@ -295,6 +293,8 @@ export async function closeLocalDialog(facts, { escape, reread, waitMs = 1500, t
   return next;
 }
 
+// Same launch as the session had: ghosty's claude command (AGENT_CMDS.claude, which carries the bypass flag by default; recorded args never add one) + the model the old process had + --resume.
+// Remote Control always comes back under the session name (owner, 2026-10-15: every session has it), unless the base command already sets it.
 export function resumeCommand({ base, args, name, sessionId, model: modelOverride, effort }) {
   if (typeof sessionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(sessionId)) {
     throw Object.assign(new Error('invalid resume session id'), { status: 400 });
