@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
-import { computeStopState, waitingText, namedRequestCounts } from '../stop-state.js';
+import { computeStopState, waitingText, namedRequestCounts, isAutoShipRequest } from '../stop-state.js';
 
 const dir = tmp('stopstate-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000', JEV_URL: '', JEV_API_KEY: '' });
@@ -67,4 +67,12 @@ test('namedRequestCounts: a done line that quotes the request of another session
   assert.equal(namedRequestCounts(theirs, 'mac:Some-session-1a2b3c', 'done'), false);
   assert.equal(namedRequestCounts(open({ session: 'lane-hint', state: 'deployed' }), 'lane-hint', 'done'), false);
   assert.equal(namedRequestCounts(null, 'lane-hint', 'done'), false);
+});
+
+test('an auto-ship request (filed by the harness on a done stop) is never the session\'s wait, named or not', () => {
+  const r = { id: 'int-autoship1', session: 'bot-panel-layout', state: 'queued', by: 'auto-ship' };
+  assert.equal(isAutoShipRequest(r), true);
+  assert.equal(isAutoShipRequest({ ...r, by: undefined }), false);
+  for (const said of ['done', 'waiting', '']) assert.equal(namedRequestCounts(r, 'bot-panel-layout', said), false, said);
+  assert.equal(namedRequestCounts({ ...r, by: undefined }, 'bot-panel-layout', 'done'), true);
 });
