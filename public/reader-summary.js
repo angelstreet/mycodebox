@@ -1,5 +1,6 @@
-// The owner's summary of a turn (owner 2026-11-28, docs/READER-SUMMARY.md): a line `Summary:` and then 1 to 10 short plain lines, written
-// by the agent before `Verification:` and the STATUS line. Pure, no DOM: the server (/api/reply, done-check.js) and the reader share it.
+// The owner's summary of a turn (owner 2026-11-28, docs/READER-SUMMARY.md): a line `Summary:` and then 1 to 10 short lines, written
+// by the agent before `Verification:` and the STATUS line. Bullet points are an accepted form (owner 2026-12-06).
+// Pure, no DOM: the server (/api/reply, done-check.js) and the reader share it.
 export const SUMMARY_MAX_LINES = 10, SUMMARY_MAX_CHARS = 160;
 
 const GLYPH = /^\s*[⏺●•]\s+/;
@@ -8,36 +9,42 @@ const INLINE = /^[*_#\s]*summary[*_]*\s*:[*_]*\s*(\S.*)$/i;      // `Summary: <f
 const SUMMARY_START = /^[*_#\s]*summary[*_]*\s*:/i;              // the reader's frame starts here too: `Summary: <sentence>`
 const VERIF = /^[*_#\s]*verification[*_]*\s*:/i;                 // `Verification:` (the checks; trailing text is kept)
 const STATUS = /^[*_#\W]*status\s*:/i;                        // the STATUS line
-const END = /^[*_#\W]*(?:verification|status)\s*:/i;          // the checks or the STATUS line end the block
-const BULLET = /^(?:[-*•]|\d+[.)])\s+/;
+// The checks or the STATUS line end the block, with or without their colon (`Verification` on its own row was counted as a
+// summary line and pushed a 10-line block over the cap). A line that only starts with the word (`Status of the Pi ...`) does not.
+const END = /^[*_#\W]*(?:verification|status)\s*(?::|$)/i;
+const BULLET = /^(?:[-*•●⏺]|\d+[.)])\s+/;                    // markdown, a pane glyph, or a numbered row
 const indentOf = (l) => /^\s*/.exec(l)[0].length;
 
-// -> { lines, tooLong, lineCount } for the LAST `Summary:` block in `text`, or null when there is none. A pane row indented deeper than the
-// block's first line and not a new bullet is the wrapped tail of the line above (a narrow tmux pane), so it is joined, not counted.
+// -> { lines, tooLong, lineCount, bulleted } for the LAST `Summary:` block in `text`, or null when there is none. A pane row indented
+// deeper than the block's first line and not a new bullet is the wrapped tail of the line above (a narrow tmux pane), so it is joined, not
+// counted. A bullet is a bullet even when it is a `•` glyph: its marker is read from the raw row before the glyph is blanked, so a
+// bulleted list is never mistaken for wrapped text (owner 2026-12-06: bullets are good).
 export function summaryOf(text) {
-  const all = String(text || '').split('\n').map((l) => l.replace(GLYPH, (m) => ' '.repeat(m.length)).replace(/\s+$/, ''));
+  const raw = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const all = raw.map((l) => l.replace(GLYPH, (m) => ' '.repeat(m.length)));
+  const isBullet = raw.map((l) => BULLET.test(l.trimStart()));
   let at = -1;
   all.forEach((l, i) => { if (HEADER.test(l) || INLINE.test(l)) at = i; });
   if (at < 0) return null;
-  const out = [];
+  const out = [], bulletAt = [];
   const first = INLINE.exec(all[at]);
-  if (first && !HEADER.test(all[at])) out.push(first[1].trim());
+  if (first && !HEADER.test(all[at])) { out.push(first[1].trim()); bulletAt.push(false); }
   let base = -1;
   for (let i = at + 1; i < all.length; i++) {
     const l = all[i], t = l.trim();
     if (!t) {   // a blank line ends the block unless a list goes on after it
-      const next = all.slice(i + 1).find((x) => x.trim());
-      if (out.length && next !== undefined && BULLET.test(next.trim()) && !END.test(next.trim())) continue;
+      const j = all.findIndex((x, k) => k > i && x.trim());
+      if (out.length && j >= 0 && isBullet[j] && !END.test(all[j].trim())) continue;
       if (out.length) break;
       continue;
     }
     if (END.test(t) || HEADER.test(l)) break;
     if (base < 0) base = indentOf(l);
-    if (out.length && indentOf(l) > base && !BULLET.test(t)) { out[out.length - 1] += ' ' + t; continue; }
-    out.push(t);
+    if (out.length && indentOf(l) > base && !isBullet[i] && !BULLET.test(t)) { out[out.length - 1] += ' ' + t; continue; }
+    out.push(t); bulletAt.push(isBullet[i]);
   }
   const lines = out.map((l) => l.replace(BULLET, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
-  return { lines, lineCount: lines.length, tooLong: lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS) };
+  return { lines, lineCount: lines.length, tooLong: lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS), bulleted: bulletAt.some(Boolean) };
 }
 
 // Why a Summary block fails, in one plain sentence the agent can act on (owner 2026-12-05: agents re-sent a block over and over, told only

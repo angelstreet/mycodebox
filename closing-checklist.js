@@ -7,7 +7,7 @@
 // Dependency-free on purpose: done-check.js, goal-check.js and status-honesty.js all import it, and it imports none of them.
 export const CLOSING_ITEMS = [
   { key: 'status', text: 'one final `STATUS:` line with one of the eight STATUS words, the true one (done only when every Done-when line passes)' },
-  { key: 'summary', text: 'a `Summary:` block just before `Verification:`: 1 to 10 short plain lines, each under 160 characters (what happened, what it means, what the owner must do)' },
+  { key: 'summary', text: 'a `Summary:` block just before `Verification:`: 1 to 10 short plain lines, bullet points fine, each under 160 characters (what happened, what it means, what the owner must do)' },
   { key: 'verification', text: 'a `Verification:` block with one `pass | fail | not checked` row per Done-when line, same numbers, each with its evidence; for done every row is `pass`' },
   { key: 'suggestions', text: 'your reflection answer between the `Verification:` rows and the STATUS line: a `Suggestions:` block with the improvements you recommend (a verification you did not do, a bug worth fixing, a follow-up session idea), numbered, `Worth doing:` / `Smaller:`, one `Recommendation:` line, then `STATUS: needs-owner: improvement suggestions above, nothing built — should I do <numbers>?`; or the single line `no suggestions` when you have none' },
   { key: 'review', text: '`closing review: docs <updated list|none needed> · leftovers none · unverified none` (bare none, or `none (checked: <what>)`)' },

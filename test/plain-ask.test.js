@@ -195,6 +195,24 @@ test('labels joined into a bullet on the pane are still found (int-wordy 2026-12
   assert.match(prose.ask.happened, /whatever you decide we keep it\.$/);
 });
 
+test('a bulleted Summary is accepted as written, not forced into the labelled lines (owner 2026-12-06)', () => {
+  const BULLETS = `Summary:
+• The Pi is off the network: no answer and no Raspberry Pi on a full scan.
+• So it cannot run the player, and nothing can appear on the screen.
+• Please check the Pi: power light, power cable, network light, then power it on.
+STATUS: needs-owner: check the Pi?`;
+  const r = checkPlainAsk(BULLETS);
+  assert.deepEqual(r.gaps, []);
+  assert.equal(r.ask.sum.bulleted, true);
+  assert.match(plainAskText(r.ask), /^• The Pi is off the network/);
+  // what is still checked: a word the owner cannot read, and the length cap
+  assert.match(checkPlainAsk(BULLETS.replace('The Pi is off the network', 'The API is off')).gaps.join(' '), /technical words/);
+  const long = checkPlainAsk(BULLETS.replace('• So it', `• ${'x'.repeat(170)}\n• So it`));
+  assert.match(long.gaps.join(' '), /the block is too long/);
+  assert.match(rewriteMessage(long.gaps, long.ask), /same bullet points/);
+  assert.doesNotMatch(rewriteMessage(long.gaps, long.ask), /Only these labelled lines/);
+});
+
 test('the send-back asks for one short line per label under the limit', () => {
   const m = rewriteMessage(['x']);
   assert.match(m, /What happened: <one short sentence>/);

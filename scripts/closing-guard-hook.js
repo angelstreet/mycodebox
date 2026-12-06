@@ -23,14 +23,14 @@ import { isEntry } from './is-entry.js';
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
 export const STATUS_REASON = 'Closing check: end the turn with one STATUS line (the STATUS table in AGENTS.md). '
   + 'Resend only your closing text plus that line; do not redo any work.';
-export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short plain lines '
-  + '(under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
+export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short lines '
+  + '(bullet points are fine; under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
   + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 
 // Owner 2026-12-06: `STATUS: waiting: integration <id>` is the last turn of the task. A clean merge wakes nobody (integration-notify.js
 // closedWaitOn), so the closing block is owed here, before the lane runs, not in a ping-pong after it.
 export const WAIT_INTEGRATION_REASON = 'Closing check: `STATUS: waiting: integration <id>` is your last turn: a clean merge does not wake you again. '
-  + 'Give the full closing block now: `Summary:` (1 to 10 short plain lines), then `Verification:` with one row per Done-when line '
+  + 'Give the full closing block now: `Summary:` (1 to 10 short lines, bullet points are fine), then `Verification:` with one row per Done-when line '
   + '(pass/fail and its evidence), then the same STATUS line. Resend only that closing block; do not redo any work.';
 export const isIntegrationWait = (st) => st?.kind === 'waiting' && /\bintegration\s+int-[\w-]+/i.test(st.text || '');
 
@@ -64,7 +64,7 @@ export function closingGap(text, entry = null) {
 export function tooLongReason(sm) {
   const what = summaryWhy(sm);
   return `Closing check: your \`Summary:\` block is there but too long: ${what}. Shorten only those lines, keep every label and `
-    + 'line on its own row (a line right under a bullet joins that bullet: leave a blank line or drop the bullets). '
+    + 'line on its own row (a line indented under another is joined to it). Bullet points are fine. '
     + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 }
 
