@@ -5978,6 +5978,8 @@ function syncDock() {
 // provider · model of the send target, bottom right under the input like the Claude Code app (owner 2026-11-06)
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 function syncDockModel(n, bot = null) {
+  // a bot owns the bar while its card is open: a session repaint (reader, usage poll) must not overwrite its footer
+  if (!bot && barBot()) bot = botDockInfo();
   // a bot target: its thread's usage line, then the Hermes agent and the bot's model (the line a session shows)
   if (bot) {
     const model = bot.model || '';
