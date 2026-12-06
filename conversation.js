@@ -4,6 +4,7 @@
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { aiSenderOf } from './public/prompt-sig.js';
 import { readdirSync } from 'node:fs';
 
 export const TAIL_BYTES = 3 * 1024 * 1024;   // the newest ~3 MB of the file: the whole of most sessions, the recent part of a long one
@@ -185,6 +186,40 @@ export function lastPromptOf(jsonl) {
     if (texts.length) out = texts.join('\n');
   }
   return out;
+}
+// What happened since the last "Goal check:" question: every finished reply (a block with a STATUS line; a Stop hook resend does not
+// erase the one before it) up to the next message a person sent, and whether there was one (`newAsk`). null: no question in this text.
+// ai: prompt-senders.js shown(), so that a message a program typed (lane result, done check) does not count as a person's.
+export function goalExchangeOf(jsonl, ai = []) {
+  let ex = null, block = [];
+  const flush = () => { const t = block.join('\n\n'); block = []; if (ex && !ex.newAsk && /^\W*STATUS:/im.test(t)) ex.replies.push(t); };
+  for (const line of String(jsonl).split('\n')) {
+    if (!line.trim() || !worth(line)) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || o.isSidechain) continue;
+    const queued = o.type === 'attachment' && o.attachment?.type === 'queued_command';
+    const texts = queued ? [strip(o.attachment.prompt || '')] : blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text));
+    const text = texts.filter(Boolean).join('\n');
+    if (o.type === 'assistant') { if (!o.isMeta && text) block.push(text); continue; }
+    if (!text || (o.type !== 'user' && !queued)) continue;
+    flush();
+    if (o.isMeta || /^\[request interrupted/i.test(text)) continue;
+    if (/^goal check:/i.test(text)) ex = { replies: [], newAsk: false };
+    else if (ex && !aiSenderOf(text, ai)) ex.newAsk = true;
+  }
+  flush();
+  return ex;
+}
+export async function goalExchangeText(file, ai = [], bytes = TAIL_BYTES) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);
+    return goalExchangeOf(s, ai);
+  } catch { return null; } finally { await fh?.close().catch(() => {}); }
 }
 export async function lastPromptText(file, bytes = 1024 * 1024) {
   let fh;
