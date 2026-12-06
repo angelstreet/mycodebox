@@ -48,7 +48,8 @@ function writeJson(file, v) {
 const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
 const releaseBotLeases = (id) => new Promise((resolve, reject) => {
-  execFile('vpt-lease', ['release', '--agent', leaseAgent(id)], { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
+  // the service's PATH has no ~/.local/bin
+  execFile(path.join(os.homedir(), '.local/bin/vpt-lease'), ['release', '--agent', leaseAgent(id)], { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
 });
 
 export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
