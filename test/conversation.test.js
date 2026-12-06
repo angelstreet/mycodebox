@@ -123,3 +123,10 @@ test('findSessionFile remembers a found path, searches again once it is gone, an
   assert.equal(await findSessionFile(id, [path.join(root, 'nowhere')]), null, 'another set of roots has its own answer');
   fs.rmSync(root, { recursive: true });
 });
+
+test('MiniMax reasoning marked "updates" is private thinking, never shown', async () => {
+  const { renderRecord } = await import('../conversation.js');
+  const rec = (model) => ({ type: 'assistant', thinkingDisplay: 'updates', message: { model, content: [{ type: 'thinking', thinking: 'The user asked...' }] } });
+  assert.deepEqual(renderRecord(rec('MiniMax-M3')), []);
+  assert.deepEqual(renderRecord(rec('claude-opus-5-5')), ['The user asked... · summary']);
+});

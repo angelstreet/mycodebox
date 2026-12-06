@@ -67,7 +67,8 @@ function dropOlderClosing(piece, state) {
 
 // One session-file record -> the reader's text pieces: "> prompt" (also a prompt sent while the agent worked: a queued_command attachment),
 // the reply text, the progress updates the terminal shows ("updates" thinking, marked "· summary"), one `tool` line per tool call.
-// Other thinking is never shown (the terminal does not show it either).
+// Other thinking is never shown (the terminal does not show it either). MiniMax marks its whole private reasoning "updates" too: it is
+// not a progress update, and it buried the owner's last Summary under 16k characters (session firetvboot, 2026-12-06).
 export function renderRecord(o) {
   const out = [];
   if (!o || o.isSidechain || o.isMeta) return out;
@@ -80,7 +81,7 @@ export function renderRecord(o) {
     if (b.type === 'text') {
       const t = strip(b.text); if (!t) continue;
       out.push(o.type === 'user' ? t.split('\n').map((l) => `> ${l}`).join('\n') : t);
-    } else if (b.type === 'thinking' && o.type === 'assistant' && o.thinkingDisplay === 'updates') {
+    } else if (b.type === 'thinking' && o.type === 'assistant' && o.thinkingDisplay === 'updates' && !/^minimax/i.test(o.message?.model || '')) {
       const t = strip(b.thinking || '').split('\n').filter((l) => !CLOSING_DRAFT.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
       if (t) out.push(`${t} · summary`);
     } else if (b.type === 'tool_use' && o.type === 'assistant') {
