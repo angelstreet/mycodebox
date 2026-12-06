@@ -21,6 +21,7 @@ import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
 import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
+import { CLOSING_ITEMS } from './closing-checklist.js';
 import { createJsonFileCache } from './json-file-cache.js';
 
 export const BOUNCES_PER_DAY = 2;
@@ -104,6 +105,18 @@ export function evidenceOf(text) { const t = String(text || ''); return EVIDENCE
 const PREAMBLE_STEP = /\b(?:first command|read the handover|write a short summary|then do the work|ask the owner only)\b/i;
 const oneLine = (item) => unmark(item.join(' ')).replace(/\s+/g, ' ').trim();
 const labelOf = (item) => { const t = unmark(item[0]).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); };
+// The harness's own closing checklist (closing-checklist.js) is not the session's Done-when list. A check push typed into the pane became
+// the session's prompt file, and its numbered list was read as the "Done when" lines: the answer-only rule then refused (there are parts)
+// and the closing check sent a plain question back for a closing review and a Verification row per checklist item (2026-12-06, session
+// agents_md). The block is stripped before the list is read, and a list of checklist items is never read as one.
+const CHECKLIST_BLOCK = /^[ \t]*Closing checklist \(the closing check appends this list[^\n]*\n(?:[ \t]*\d+[.)][^\n]*\n?)+/gim;
+const CHECKLIST_LABELS = new Set(CLOSING_ITEMS.map((i) => labelOf([i.text])));
+// Pure. The harness's checklist block (marker line and its numbered items) removed from a prompt.
+export function stripHarnessChecklist(text) { return String(text || '').replace(CHECKLIST_BLOCK, ''); }
+// Pure. Are these parts the harness's own checklist? Then the session has no Done-when lines.
+export function isChecklistParts(parts = []) { return parts.length >= 3 && parts.every((p) => CHECKLIST_LABELS.has(String(p).trim())); }
+// Pure. The session's Done-when lines, without the harness's checklist (which is not one).
+export function doneWhenParts(parts = []) { return isChecklistParts(parts) ? [] : parts; }
 const wraps = (line) => /^\s{2,}\S/.test(line || '') && !/^\s*(?:\(?\d+[.)]|[-*•])\s/.test(line);
 // A line that bundles several numbered parts is judged as one, so a failure of any part reads as that line's number (T-261130-85569a,
 // 2026-11-30). Pure. -> how many parts: (1) (2).., or 1) 2).. / 1. 2.. at the start or after punctuation, in turn from 1.
@@ -166,7 +179,7 @@ function splitInline(text) {
 }
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
-  const lines = String(prompt || '').split('\n');
+  const lines = stripHarnessChecklist(prompt).split('\n');
   // a `Done when:` block wins (harness-done-honest 2026-11-11): its numbered or bulleted items are the parts, each judged on its own evidence
   const dw = lines.findIndex((l) => /^\s*(?:[*_#>\s-]*)done[ -]when\b[^:]*:/i.test(l));
   if (dw >= 0) {
@@ -192,6 +205,7 @@ function listOf(prompt) {
       if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim());
     }
     if (items.length < 2 || items.some((x) => PREAMBLE_STEP.test(x[0]))) continue;
+    if (isChecklistParts(items.map((x) => labelOf(x)))) continue;   // the harness's own checklist is not a Done-when list
     if (verRows.has(i)) continue;   // the rows of a Verification block are results, not requirements (suggestion 6)
     if (items.every((x) => VERDICT_ROW.test(String(x[0] || '').trim()))) continue;   // a list of verdicts is a result list
     return items;
@@ -270,7 +284,7 @@ export function answerOnlyGoal(goal) {
 export function answerOnlyTurnOf(text, entry = null, prompt = null) {
   if (evidenceOf(text).some((k) => k === 'commit' || k === 'run id')) return false;   // a reply that reports work keeps the full block
   if (typeof prompt === 'string' && prompt.trim()) return answerOnlyPrompt(prompt);
-  if (entry?.parts?.length) return false;
+  if (doneWhenParts(entry?.parts || []).length) return false;
   return answerOnlyGoal(entry?.goal || '');
 }
 // Pure. The owner's message of one turn asks for an answer: a question (a question word at the start, a closing "?", or a clause like
@@ -513,7 +527,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
       return { kind: 'task-reopened', bounce: true, sig, reopenKey, goal: '', message: reopenedMessage(ro) };
     }
     let goal = ''; try { goal = String(await goalFor(s.name) || ''); } catch { goal = ''; }
-    let parts = []; try { parts = ((await partsOf(s.name)) || []).map(String).slice(0, 8); } catch { parts = []; }
+    let parts = []; try { parts = doneWhenParts(((await partsOf(s.name)) || []).map(String).slice(0, 8)); } catch { parts = []; }
     // an accepted done closes the goal for good: a later done of the same task (a rewritten line, a leftover fixed) is not questioned again
     if (!s.verified && e.accepted && e.acceptedGoal === goal) return null;
     // answer, not a change: no goal question, no reply to judge (answerOnlyGoal). Judged again on every new
@@ -649,7 +663,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     await load();
     if (!DONE_KINDS.has(lastStatus(text)?.kind) || st.s[name]?.acceptedText === textSigOf(text)) return false;   // the very turn it accepted passes
     let goal = '', parts = [];
-    try { goal = String(await goalFor(name) || ''); parts = ((await partsOf(name)) || []).map(String).slice(0, 8); } catch { /* judged on the line alone */ }
+    try { goal = String(await goalFor(name) || ''); parts = doneWhenParts(((await partsOf(name)) || []).map(String).slice(0, 8)); } catch { /* judged on the line alone */ }
     return !reflectionEligible(text, { goal, parts, elsewhere: elsewhereOf(name) });
   }
   // a new session took the name: nothing of the old one's counts
