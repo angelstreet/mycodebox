@@ -3977,11 +3977,11 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
    indented under it like threads, the bot icon of the header is a filter, the bot opens as a card over the board */
 .side-bots.on{ border:1px solid var(--hermes, #c08cf0); background:rgba(192,140,240,.12); border-radius:8px; }
 /* a bot row wears a session row's columns (model pill, age slot, tokens) so the two line up (owner 2026-12-06) */
-.session-list li.bot-row .sub .sst:empty{ visibility:hidden; }
+/* the unread count sits in the age slot (a bot has no age): outside the columns it pushed the pill and tokens left (owner 2026-12-06) */
 .session-list li.bot-row .bi{ color:var(--bot, var(--hermes, #c08cf0)); display:inline-flex; flex-shrink:0; }
 .session-list li.bot-row .name{ font-weight:600; }
 .session-list li.bot-row.on{ background:var(--bg-3); }
-.session-list li.bot-row .bt-badge{ min-width:18px; height:18px; border-radius:9px; background:var(--done); color:#0b1220; font-size:11px; line-height:18px; text-align:center; padding:0 5px; flex-shrink:0; }
+.session-list li.bot-row .bt-badge{ display:inline-block; min-width:16px; height:16px; border-radius:8px; background:var(--done); color:#0b1220; font-size:10.5px; line-height:16px; text-align:center; padding:0 4px; vertical-align:middle; }
 .session-list li.bot-row .bt-badge.hidden{ display:none; }
 /* the gear takes the pin column (13px) so the token column ends where a session's does; a pinned bot sits on top, its pin is in the hover actions */
 body.side-docked .session-list li.bot-row .pinmark{ display:none; }
