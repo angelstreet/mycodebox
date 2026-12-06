@@ -244,6 +244,9 @@ Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn 
 account of the work above them, and a follow-up after a done is answered by the done STATUS line alone (no new summary asked). Since
 2026-12-06 an answer-only turn ends the same way: when the goal asks for an answer and the reply cites no commit or integration id
 (`answerOnlyTurnOf`), the answer and its STATUS line owe no summary, `Verification:` or closing review (suggestion 1, session harness-ping).
+Since the owner's 2026-12-06 ask ("for each question i ask i get polluted by summarize") the message that started the turn decides, not
+the session's stored goal: a question inside a work task ends bare too (`answerOnlyPrompt`), and a done reply of 3 lines at most to a lane
+result or judge notice ends bare (`noticeShortReplyOf`). Both are `bareTurnOf`, shared by the Stop hook and the done-check.
 
 Since 2026-12-05 the closing turn also carries the session's **own reflection**, above the done line: the suggestions it recommends under
 `Suggestions:` (`Worth doing:` / `Smaller:`, numbered, one `Recommendation:` line) with `STATUS: needs-owner: improvement suggestions above,

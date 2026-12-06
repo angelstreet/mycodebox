@@ -11,12 +11,13 @@
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
 // Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { lastStatus, isBareStatus } from '../public/status-line.js';
 import { summaryOf, summaryWhy } from '../public/reader-summary.js';
-import { answerOnlyTurnOf } from '../goal-check.js';
+import { bareTurnOf } from '../goal-check.js';
+import { lastPromptOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it); not imported: done-check.js pulls in half the server.
@@ -43,11 +44,12 @@ export function storedEntryOf(session, read = (f) => readFileSync(f, 'utf8')) {
 }
 
 // Pure. -> the block reason, or null to let the turn end.
-export function closingGap(text, entry = null) {
+export function closingGap(text, entry = null, prompt = null) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
-  if (answerOnlyTurnOf(text, entry)) return null;   // an answer-only turn ends bare: the answer and its STATUS line (suggestion 1, 2026-12-06)
+  // an answer-only turn (judged by this turn's own prompt) or a short reply to a lane / judge notice ends bare (owner 2026-12-06)
+  if (bareTurnOf(text, entry, prompt)) return null;
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
     if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
@@ -91,6 +93,19 @@ export function lastAssistantText(e) {
   return '';
 }
 
+// The message that started this turn, from the newest 1 MiB of the transcript. Unreadable: null, the stored goal decides.
+export function lastPromptOfHook(e, bytes = 1024 * 1024) {
+  let fd = null;
+  try {
+    fd = openSync(e.transcript_path, 'r');
+    const size = fstatSync(fd).size, len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);   // the first line is cut
+    return lastPromptOf(s) || null;
+  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+}
+
 function tmuxSession() {
   if (!process.env.TMUX) return null;
   const pane = process.env.TMUX_PANE;
@@ -105,7 +120,7 @@ if (isEntry(import.meta.url, process.argv[1])) {
     const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = tmuxSession();
     if (applies(e, session)) {
-      const reason = closingGap(lastAssistantText(e), storedEntryOf(session));
+      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), lastPromptOfHook(e));
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }

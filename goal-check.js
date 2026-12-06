@@ -268,11 +268,42 @@ export function answerOnlyGoal(goal) {
 // reply cites no commit or integration id. Such a turn owes no Summary, no Verification and no closing review (suggestion 1,
 // session harness-ping, 2026-12-06): the answer is the result, and writing it twice costs a turn. Read by done-check.js (C, R)
 // and by the Stop hook (scripts/closing-guard-hook.js), so the three never disagree on which turns may end bare.
-export function answerOnlyTurnOf(text, entry = null) {
+// prompt (owner 2026-12-06, "for each question i ask i get polluted by summarize"): the owner's message that started THIS turn. When it is
+// known it decides, not the session's stored goal: a question asked inside a work session (a goal with Done-when parts) is still a question.
+export function answerOnlyTurnOf(text, entry = null, prompt = null) {
+  if (evidenceOf(text).some((k) => k === 'commit' || k === 'run id')) return false;   // a reply that reports work keeps the full block
+  if (typeof prompt === 'string' && prompt.trim()) return answerOnlyPrompt(prompt);
   if (entry?.parts?.length) return false;
-  if (!answerOnlyGoal(entry?.goal || '')) return false;
-  return !evidenceOf(text).some((k) => k === 'commit' || k === 'run id');
+  return answerOnlyGoal(entry?.goal || '');
 }
+// Pure. The owner's message of one turn asks for an answer: a question (a question word at the start, a closing "?", or a clause like
+// "where in the harness do we", "how to make it better") with no order to do work: a work verb at the start, after a sentence break or
+// after "and" ("why is it red? fix it", "explain it and update the doc") makes it work. A Done-when block is work. A notice the harness
+// typed (harnessNoticeOf) is not the owner's message: never answer-only here (closingGap gives it its own short form).
+const IMPERATIVE = new RegExp(`(?:^|[.?!;:]\\s*|,\\s*(?:then\\s+|and\\s+)?|\\band\\s+|\\bthen\\s+)(?:please\\s+|now\\s+|just\\s+)?${WORK_VERB.source}`, 'i');
+const QUESTION_CLAUSE = /\b(?:where|how|why|what|which|who|when)\b(?:\s+\S+){0,5}?\s+(?:is|are|was|were|do|does|did|can|could|should|would|will|to)\b/i;
+export function answerOnlyPrompt(prompt) {
+  const t = stripAttachments(prompt).replace(/\s+/g, ' ').trim();
+  if (!t || harnessNoticeOf(t) || /\bdone when\b/i.test(t) || IMPERATIVE.test(t)) return false;
+  return ASKS.test(t) || QUESTION_CLAUSE.test(t);
+}
+// Pure. A short reply to a harness notice (a lane result, a judge's guidance) ends bare (owner 2026-12-06): the closing block was given on
+// the turn before, so a `done` line and at most 3 lines of prose answer it. A reply to a judge that cites a commit or a run id reports
+// new work and keeps the full block; a lane result's own sha does not count. Only `done`: a failed deploy or a return keeps the block.
+export const NOTICE_PROSE_LINES = 3;
+export function noticeShortReplyOf(text, prompt) {
+  if (!harnessNoticeOf(prompt)) return false;
+  const rows = String(text || '').split('\n'), at = rows.findLastIndex((l) => /^\W*STATUS:/i.test(l.trim()));
+  if (at < 0 || !/^\W*STATUS:\s*done\b/i.test(rows[at].trim())) return false;
+  if (rows.slice(0, at).filter((l) => l.trim()).length > NOTICE_PROSE_LINES) return false;
+  return !/^\s*\[ghosty\b/i.test(prompt) || !evidenceOf(rows.slice(0, at).join('\n')).some((k) => k === 'commit' || k === 'run id');
+}
+// Pure. The turn may end bare (no Summary, no Verification, no closing-review fields): an answer-only turn or a short reply to a notice.
+// The one test the Stop hook and the done check share.
+export const bareTurnOf = (text, entry = null, prompt = null) => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt);
+// Pure. A message the harness typed into the pane, not the owner's: a lane result ("Integration int-…: merged …") or a ghosty judge /
+// rules notice ("[ghosty over-cap judge (guidance)] …").
+export const harnessNoticeOf = (prompt) => /^\s*(?:\[ghosty\b|Integration\s+int-[\w-]+\s*:)/i.test(String(prompt || ''));
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
 // Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or shares two of the goal's meaningful words, in any form or common
 // synonym (meaning, not a count of exact words).
