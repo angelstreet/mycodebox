@@ -110,7 +110,7 @@ const els = {
   refreshBtn:  $('#refreshBtn'),
   menuBtn:     $('#menuBtn'),
   backBtn:     $('#backBtn'),
-  notifyBtn:   $('#notifyBtn'),
+  alertsBtn:   $('#alertsBtn'),
   mgrBtn:      $('#mgrBtn'),
   usageBtn:    $('#usageBtn'),
   quotaBtn:    $('#quotaBtn'),
@@ -6961,7 +6961,18 @@ function openAlerts() {
       if (e.target.closest('[data-a="close"]')) closeSheet();
       if (e.target.closest('[data-a="read"]')) { alertsMarkRead(); draw(); }
     };
-    const draw = () => { body.innerHTML = `<div class="alist">${alertsHtml()}</div>`; };
+    // The notification on/off lives here (owner 2026-12-06): the More menu entry is gone,
+    // the top-right bell opens this sheet and the switch turns the alerts on and off.
+    const draw = () => {
+      const on = notifyOn();
+      body.innerHTML = `<button class="mswitch notify-sw${on ? ' on' : ''}" data-a="notify" aria-pressed="${on}"><i aria-hidden="true"></i><span>Notifications</span><b>${on ? 'On' : 'Off'}</b></button>`
+        + `<div class="alist">${alertsHtml()}</div>`;
+    };
+    body.onclick = async (e) => {
+      if (!e.target.closest('[data-a="notify"]')) return;
+      await toggleNotify();
+      draw();
+    };
     alertsUi.redraw = () => { if (body.isConnected) draw(); else alertsUi.redraw = null; };
     draw();
   });
@@ -6974,6 +6985,13 @@ setInterval(pollAlerts, 30000);
 // The bell is "on" when this browser holds a real push subscription (works with the app closed).
 // Without push support (plain HTTP, old browser) it falls back to in-page notifications.
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+// The alerts are on when the browser may show them: a real push subscription, or the in-page fallback.
+const notifyOn = () => !!(state.notify || state.pushOn);
+// The service worker never registers on plain http or with a blocked script: ready would wait forever.
+const swReady = () => Promise.race([
+  navigator.serviceWorker.ready,
+  new Promise((_, rej) => setTimeout(() => rej(new Error('no service worker here')), 3000)),
+]);
 
 function urlB64ToBytes(s) {
   const pad = '='.repeat((4 - s.length % 4) % 4);
@@ -6981,7 +6999,16 @@ function urlB64ToBytes(s) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 function paintBell() {
-  els.notifyBtn.classList.toggle('on', state.notify || state.pushOn);
+  const on = notifyOn();
+  // the top-right bell is green while the alerts can reach the phone; the switch in the sheet says the same
+  els.alertsBtn?.classList.toggle('push-on', on);
+  const sw = document.querySelector('[data-a="notify"]');
+  if (sw) {
+    sw.classList.toggle('on', on);
+    sw.setAttribute('aria-pressed', String(on));
+    const b = sw.querySelector('b');
+    if (b) b.textContent = on ? 'On' : 'Off';
+  }
 }
 async function postJson(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -7011,7 +7038,7 @@ async function pushUnsubscribe(reg) {
 async function syncPush() {
   if (!pushSupported()) return;
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await swReady();
     let sub = await reg.pushManager.getSubscription();
     if ((sub || state.notify) && Notification.permission === 'granted') {
       sub = await pushSubscribe(reg);   // also re-registers with the server (e.g. after its subs file was lost)
@@ -7040,13 +7067,15 @@ async function toggleNotify() {
       return;
     }
     state.notify = true;
+    paintBell();   // the switch in the alerts sheet follows the state at once, push or no push
     if (pushSupported()) {
-      try { await pushSubscribe(await navigator.serviceWorker.ready); state.pushOn = true; toast('push alerts on - works with the app closed'); }
+      try { await pushSubscribe(await swReady()); state.pushOn = true; toast('push alerts on - works with the app closed'); }
       catch (err) { toast(`push failed: ${err.message}`, 5000); }
     } else toast('will alert when a session needs you');
   } else {
     state.notify = false;
-    if (pushSupported()) { try { await pushUnsubscribe(await navigator.serviceWorker.ready); } catch {} }
+    paintBell();
+    if (pushSupported()) { try { await pushUnsubscribe(await swReady()); } catch {} }
     state.pushOn = false;
     toast('alerts off');
   }
@@ -7158,7 +7187,6 @@ els.installBtn.onclick= () => promptInstall();
 els.filterBtn.onclick = (e) => { e.stopPropagation(); state.filterOpen = !state.filterOpen; renderFilterBar(); };
 document.addEventListener('pointerdown', (e) => { if (state.filterOpen && !e.target.closest('#filterBar, #filterBtn')) { state.filterOpen = false; renderFilterBar(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.filterOpen) { state.filterOpen = false; renderFilterBar(); } });
-els.notifyBtn.onclick = () => toggleNotify();
 for (const b of $$('.mode-btn')) b.onclick = () => setMode(b.dataset.mode);
 // tapping a size always shows the grid at that size
 for (const b of $$('.size-btn')) b.onclick = () => { const n = Number(b.dataset.size); if (n === 1) return setMode('card'); setGridSize(n); if (state.mode !== 'grid') setMode('grid'); };

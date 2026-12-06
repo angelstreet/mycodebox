@@ -2389,6 +2389,13 @@ body.side-docked .side-head .ttl{ letter-spacing:.12em; }
 /* alerts feed: top-bar bell with unread count + panel */
 #alertsBtn{ position:relative; }
 #alertsBtn .acount{ position:absolute; top:1px; right:0; min-width:15px; height:15px; padding:0 3px; border-radius:8px; background:#d6a32b; color:#111; font-size:10px; font-weight:700; line-height:15px; text-align:center; }
+/* the alerts bell is green while the alerts can reach the phone (owner 2026-12-06) */
+#alertsBtn.push-on{ color:var(--working); }
+/* the notification switch sits at the top of the alerts sheet */
+.notify-sw{ width:100%; }
+.notify-sw span{ flex:1; text-align:left; }
+.notify-sw b{ color:var(--ink-2); font-weight:600; }
+.notify-sw.on b{ color:var(--working); }
 .alist{ display:flex; flex-direction:column; }
 .alist .al{ padding:8px 0 8px 8px; border-bottom:1px solid var(--line); border-left:3px solid transparent; }
 .alist .al.unread{ border-left-color:#d6a32b; }
