@@ -300,5 +300,19 @@ test('a resumed session: the live conversation keeps its tokens, even before its
 test('the status payload names the live conversation of a session (the resume keeps its chip)', () => {
   const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(server, /usage\.forSession\(k, tmuxCreatedMs\.get\(k\) \?\? null, liveTraceIds\(v\)\)/);
-  assert.match(server, /liveTraceIds = \(v\) => \(v\.agent === 'claude' && v\.claudeSessionId \? \[traceIdOf\('claude', v\.claudeSessionId\)\] : null\)/);
+  assert.match(server, /if \(v\.agent === 'claude'\) return v\.claudeSessionId \? \[traceIdOf\('claude', v\.claudeSessionId\)\] : null;/);
+  assert.match(server, /if \(v\.liveConversationId\) return \[traceIdOf\(v\.agent, v\.liveConversationId\)\];/);   // codex, minimax, opencode
+});
+
+test('the other agents keep their chip too: their live conversation is looked up when the chip is empty', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /const empty = Object\.entries\(status\)\.filter\(\(\[, v\]\) => !v\.usage && v\.agent && v\.agent !== 'claude'\);/);
+  assert.match(server, /liveConversation\.liveConversationId\(k, \{ agent: v\.agent, pane: panes\.get\(k\), table \}\)/);
+  assert.match(server, /v\.liveConversationId = id;/);
+  assert.match(server, /v\.usage = usage\.forSession\(k, tmuxCreatedMs\.get\(k\) \?\? null, liveTraceIds\(v\)\);/);
+  // the three agents: codex (the rollout of the pane, or the id on its command line), opencode (its own database),
+  // minimax (the session file of the pane: `mcode -c` names no id).
+  assert.match(server, /codex: async \(name, pane, table\) => \{/);
+  assert.match(server, /opencode: async \(name, pane, table\) => \{/);
+  assert.match(server, /minimax: async \(name, pane, table\) => \{/);
 });

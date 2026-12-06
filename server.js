@@ -328,6 +328,7 @@ import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
 import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
+import { createLiveConversation, codexIdFromArgs, minimaxIdFromFile } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
@@ -336,7 +337,35 @@ const exec = promisify(execFile);
 // conversation, so its tokens stay on the chip even when the last turn of that conversation came before the new tmux
 // session was created (owner 2026-12-06: "when i resume a session i should still see the token"). A tmux name that was
 // reused runs another conversation: it keeps nothing of the older session (owner 2026-12-04).
-const liveTraceIds = (v) => (v.agent === 'claude' && v.claudeSessionId ? [traceIdOf('claude', v.claudeSessionId)] : null);
+// Claude names its conversation on the pane (claudeSessionId); the other agents are looked up when the chip is empty
+// (liveConversation below), so their id is only known then.
+const liveTraceIds = (v) => {
+  if (v.agent === 'claude') return v.claudeSessionId ? [traceIdOf('claude', v.claudeSessionId)] : null;
+  if (v.liveConversationId) return [traceIdOf(v.agent, v.liveConversationId)];
+  return null;
+};
+// The conversation a pane runs, per agent (live-conversation.js). Codex: the rollout proven to be this pane's (the
+// same lookup the panel reader and the resume use); its command line names the conversation when the session resumed
+// it (`codex resume <id>`). OpenCode: the id of the session in OpenCode's own database (`opencode -s ses_xxx`).
+// MiniMax: the pane's own session file (`mcode -c` names no id: the conversation is the one whose text it shows).
+const liveConversation = createLiveConversation({
+  codex: async (name, pane, table) => {
+    const c = await codexIn(name, pane, table).catch(() => null);
+    return c?.sessionId || codexIdFromArgs(c?.args) || null;
+  },
+  opencode: async (name, pane, table) => {
+    const pid = opencodePidsUnder(pane.pid || 0, table)[0];
+    if (!pid || !pane.cwd) return null;
+    return findOpencodeSession(pane.cwd, { pid, args: table.args.get(pid) || '' }).catch(() => null);
+  },
+  minimax: async (name, pane, table) => {
+    const mm = minimaxOfPane(pane.pid || 0, table, pane.cwd || homedir());
+    if (!mm) return null;
+    const screen = plainLines(await capturePaneShared(name)).join('\n');
+    const file = await findMinimaxLog({ key: `${name}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen }).catch(() => null);
+    return minimaxIdFromFile(file);
+  },
+});
 const PORT = Number(process.env.PORT || 7777);
 // The project this server is: its own checkout (the map of the dashboard's own repo).
 const OWN_PROJECT = 'mycodebox';
@@ -3275,7 +3304,25 @@ async function pollOnce() {
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
-  for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v)); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k)); }   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
+  for (const [k, v] of Object.entries(status)) {
+    v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k);
+    v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));
+    v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; v.bot = botOfStarter(sessionMeta.startedBy(k));   // bot: the bot that started it (TASK-280), the session sits under that bot in the list
+  }
+  // The chip is empty: the pane's own conversation may be older than this tmux session (a resumed session keeps its
+  // conversation, and the agent has not answered yet). Its id is looked up then, and only for the agents that have
+  // one (the lookup reads their own files, so it is not free). The lookups run together: the tick waits for the
+  // slowest one, not for their sum.
+  const empty = Object.entries(status).filter(([, v]) => !v.usage && v.agent && v.agent !== 'claude');
+  if (empty.length) {
+    const ids = await Promise.all(empty.map(([k, v]) => liveConversation.liveConversationId(k, { agent: v.agent, pane: panes.get(k), table })));
+    empty.forEach(([k, v], i) => {
+      const id = ids[i];
+      if (!id) return;
+      v.liveConversationId = id;
+      v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));
+    });
+  }
   return { sessions, status, changedSessions };
 }
 
