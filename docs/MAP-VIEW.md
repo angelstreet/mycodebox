@@ -8,8 +8,9 @@ is filtered to, and the chips above the matrix switch to another project's tree.
 would say nothing about the repo the owner is actually working in.
 
 This page explains what it is for, how it is put together, what it shows today, what is still missing and
-what is worth doing next. The code side of it lives in `brain.js`, `public/map-view.js` and two routes in
-`server.js`; the code map of the repository itself is [MAP.md](MAP.md), the route reference is
+what is worth doing next. The code side of it lives in `brain.js` (the builder), `agent-skills.js`,
+`project-maps.js`, `map-worker.js`, `harness.js`, `public/map-view.js`, `public/project-names.js` and
+three routes in `server.js`; the code map of the repository itself is [MAP.md](MAP.md), the route reference is
 [REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link), and **the worklog of the
 whole map effort — every step we took and why — is [MAP-HISTORY.md](MAP-HISTORY.md)**.
 
@@ -59,8 +60,11 @@ map are read from `MAP.md`, not invented.
 ```text
 the checkout on the box
   -> brain.js  buildBrain({root})        the repo map: nodes + links, read out of the tree
+                agent-skills.js           the skills of the agent home, which the walk never sees
                 mergeSessions(map, ...)   the live layer: the sessions running right now
-  -> server.js GET /api/map               one JSON answer, cached 60 s (~120 KB gzipped)
+  -> map-worker.js                        the build runs in a worker thread (a big tree is seconds)
+  -> project-maps.js                      one cache per project, 60 s, a warm-up when the server starts
+  -> server.js GET /api/map?project=      one JSON answer per project (~120 KB gzipped)
   -> public/map-view.js                   the matrix, the chain, the relations, the search
   -> the More menu > Map                  the sheet the owner opens
 ```
@@ -90,7 +94,8 @@ Pure over the checkout, so a test asserts on it without a server running (`build
 - **The edges.** `runs` (a systemd `ExecStart`, a timer → its service → the script), `ships` (a plugin → its
   files), `imports` (a source file → what it imports), `covers` (a test → the module it imports, or the one
   its name says), `documents` (a doc → the files it names), `works in` (a session → this checkout),
-  `governs` (the harness → its three documents and the checkout).
+  `governs` (the harness → its three documents and the checkout), `uses` (a skill of the agent home → the
+  repo files its `SKILL.md` names).
 - **The live layer.** `mergeSessions(map, sessions)` adds the sessions running right now. A session is not a
   file, so it cannot be read out of the tree: what is linked honestly is the script whose name the session
   carries (`mm-manager` → `scripts/mm-manager.sh`) and the checkout it works in. A session that matches no
@@ -100,8 +105,9 @@ Pure over the checkout, so a test asserts on it without a server running (`build
 
 | Route | What it answers |
 |---|---|
-| `GET /api/map?project=<name>` | the map of that project: `{nodes, links, areas, stats}`. Cached per project for 60 s. Without the parameter it is this server's own project. While a project is being drawn the answer is `{building: true}` and the page asks again |
+| `GET /api/map?project=<name>` | the map of that project: `{nodes, links, areas, stats}`, plus `ok`, `project`, `refreshing` and `builtAt`. Cached per project for 60 s. Without the parameter it is this server's own project. While a project is being drawn the answer is `{building: true}` and the page asks again every 1.5 s; while a fresher picture is being drawn the answer carries `refreshing: true` and the page takes it 5 s later |
 | `GET /api/map/file?path=<repo-relative>&project=<name>` | one file's text, read in that project's checkout, for the card's **open** button. Read-only: `.env`, `certs/` and any path outside the checkout are refused |
+| `GET /api/map/projects` | the projects that can be mapped: this server's own, the ones the running sessions work in, and the checkouts of the home folder. The page does not read it — the project chips come from the session list (`mapProjects()` in `public/app.js`) |
 
 The map **stores nothing**: it reads the tree and answers. The dashboard rule "show, don't store" holds —
 if the map died, nothing would be lost, because every fact still sits in a file the owner owns.
@@ -135,40 +141,40 @@ Nothing is written down: the map is still read out of the tree. It is only read 
   dimmed column is still a column of faint text, and a phone cannot read it. Click the chip again to bring every
   column back.
 - **The chain.** The selected node in the middle, what leads into it on the left, what it leads to on the
-  right, every edge labelled. It is plain SVG: the sheet scales it, so the type is drawn small to read at
-  its real size, and on a phone the picture scrolls sideways in its own box.
+  right, every edge labelled. It draws at most seven neighbours per side, the most linked first; the rest
+  are in the relations list under it. It is plain SVG: the sheet scales it, so the type is drawn small to
+  read at its real size, and on a phone the picture scrolls sideways in its own box.
 - **The relations.** The same thing in words, capped at 12 per side with the rest counted, and an **open**
   button that reads the file through the read-only route.
 
 No canvas, no animation, no d3, no new dependency, no build step: the same rules as the rest of the app.
+The line under the chips — `N nodes · N links · built <time>` — is `stats` and `generatedAt` of the answer.
 
 ## What it shows today
 
-From the live box (main, `ebb9f007c9af`; the harness node was added after that reading):
+The measurement lives in **one** place, the worklog:
+[MAP-HISTORY.md](MAP-HISTORY.md#what-the-map-measures-today) holds the reading of 2026-12-05 — 1 462
+nodes, 6 209 links, 108 areas, 610 files the signpost does not claim, 51 skills. This page used to carry a
+second table (1 333 / 5 874 / 99 / 573, one skill) taken at `ebb9f007c9af`, before the agent skills and the
+per-project work landed; it is removed rather than kept in step, because two tables on two pages drift.
 
-| | |
-|---|---|
-| Nodes | **1 333** — 667 tests, 294 core modules, 151 scripts, 101 docs, 84 views, 22 routines, 12 sessions, 1 skill, 1 root (and 1 harness) |
-| Links | **5 874** — 2 746 imports, 1 979 test→module, 1 101 doc→file, 31 runs, 12 works-in, 5 ships (and 4 governs) |
-| Areas | **99** from the ownership table of `MAP.md` (and one more, *The harness*, for the three harness documents) |
-| Files the signpost does not claim | **573** — they show under their own folder, marked *not in MAP.md* |
-
-The agent skills are read from the home folder, so their number is the number of packages the host has
-(about 57 on the box), not a number this repository decides.
-
-Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
+Read it like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
 `scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files
 (`manager.js`, `stall.js`, `integration-lane.js`, `owner-asks.js` among them) and is **documented by** 41
 files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`; the **harness** **governs**
-`AGENTS.md`, `docs/CONTRACT.md`, `docs/STATUS-TABLE.md` and the checkout itself.
+`AGENTS.md`, `docs/CONTRACT.md`, `docs/STATUS-TABLE.md` and the checkout itself; a **skill** **uses** the
+repo files its `SKILL.md` names.
+
+The agent skills are read from the home folder, so their number is the number of packages the host has
+(50 on the box at that reading, plus the plugin in this checkout), not a number this repository decides.
 
 ## What is left (the honest list)
 
 ### A. The map's own gaps
 
-1. **573 files are not in the signpost.** The ownership table claims the entry points of each concern, not
-   every helper. The matrix shows exactly which ones, per folder — that is the work list for the next
-   `MAP.md` pass.
+1. **610 files are not in the signpost** (the reading of 2026-12-05). The ownership table claims the entry
+   points of each concern, not every helper. The matrix shows exactly which ones, per folder — that is the
+   work list for the next `MAP.md` pass.
 2. **The area names are sentences.** "Cloud sessions (Claude Code on Anthropic VMs): `scripts/cloud-setup.sh`
    (npm ci, Node 24)" is a useful sentence and a useless row label; the map shows a truncated version.
 3. **"Views" is a location, not a role.** Eleven files in `public/` are imported *by the server*
@@ -184,7 +190,8 @@ files; `mm-manager` (the running session) **runs** `scripts/mm-manager.sh`; the 
    events and their leases (the live state of the engine) are not in the map.
 7. **No nightly check yet.** The guide's "a small check runs every night" is the missing piece: the map
    knows every path in the tree, so a check that a path in `MAP.md` still exists is nearly free.
-8. **Doc edges are capped** at 25 files per document, and the routes cap the file text at 200 KB.
+8. **Doc edges are capped** at 60 files per document (`maxDocLinks` in `brain.js`, sorted by how often the
+   document names the file), and the routes cap the file text at 200 KB.
 
 ### B. What was already red on `main`
 
@@ -230,9 +237,13 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
 - **Read, never write.** The dashboard shows; the tree owns the truth.
 - **One home per fact.** The areas come from `MAP.md`, so no second place claims them.
 - **Nothing secret.** `.env` and `certs/` are not in the map and the file route refuses them.
-- **The icons live in `public/icons.js`**, the tests live in `test/brain.test.js`, and the docs that own the
+- **The icons live in `public/icons.js`**, the tests live in `test/brain.test.js`, `test/agent-skills.test.js`,
+  `test/project-maps.test.js` and `test/harness.test.js`, and the docs that own the
   behaviour are [REFERENCE.md](REFERENCE.md#the-map-files-skills-routines-and-how-they-link) and
   [USAGE.md](USAGE.md#the-more-menu).
+- **Nothing guards these two pages.** No test reads them, so a file list, a test count or a measurement
+  written here drifts in silence. Keep the lists short, point at the code for the rest, and leave the
+  numbers to the worklog.
 
 ## What is worth doing next (ranked)
 
@@ -241,7 +252,7 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
    file that is gone would close the guide's "a generated map, checked every night". It belongs in the
    existing daily-check runner (`scripts/daily-checks.js`), which already reports findings and wakes the
    manager.
-2. **Claim the 573.** The matrix lists them per folder; adding them to `MAP.md` is the next signpost pass,
+2. **Claim the 610.** The matrix lists them per folder; adding them to `MAP.md` is the next signpost pass,
    and it is the work that makes the map complete rather than merely informative.
 3. **Bring the live state in.** The leases, the deploy queue, the V2 tasks and their events, and the
    sessions' branch and worktree: the status payload already carries them. That turns the map from "what the
@@ -261,16 +272,25 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
 
 ```text
 brain.js                      the builder: buildBrain (the repo) + mergeSessions (the live layer)
-public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mountMap
-server.js                     GET /api/map, GET /api/map/file?path=, brainMap() with the 60 s cache
+agent-skills.js               the skills reader (the agent home, not the checkout)
+harness.js                    the harness: its three documents, its label, its area
+project-maps.js               the per-project cache, the worker build, the warm-up
+map-worker.js                 the worker thread that draws a project
+public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale, mountMap
+public/project-names.js       the name a project is known by (shared with the server)
+server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 public/index.html             the More menu entry (#mapBtn)
-public/app.js                 openMap(): fetch, sheet, the "open" action
+public/app.js                 openMap(), loadMapFor(), openMapFile(): the sheet, the project chips, the "open" action
 public/icons.js               the "map" glyph
 public/style.css              the .map-* styles
-test/brain.test.js            15 tests: the fixture, the real repository, the view
+test/brain.test.js            17 tests: the fixture, the real repository, the view
+test/agent-skills.test.js     the skills reader
+test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
+test/harness.test.js          the harness documents and the harness node
 docs/MAP.md                   the ownership table the areas are read from
 docs/REFERENCE.md             the route and behaviour reference
 docs/USAGE.md                 the owner guide (the More menu)
+docs/MAP-HISTORY.md           the worklog: every step, and the current measurement
 ```
 
 Run it: `node server.js` and open the More menu → **Map**. Rebuild the map alone:

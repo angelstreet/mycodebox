@@ -53,7 +53,8 @@ What landed:
   dots per cell plus a count) and a **chain** (the selected node in the middle, what leads into it, what
   it leads to, every edge labelled) with the same thing again in words under it.
 - The **More menu → Map** entry, its icon in `public/icons.js`, and the styles in `public/style.css`.
-- `test/brain.test.js` — 15 tests over a fixture, the real repository and the view.
+- `test/brain.test.js` — 17 tests over a fixture, the real repository and the view (15 at this step; the two
+  that hold the chips-hide rule came with step 9).
 
 The kind of a file is decided by where it lives: `systemd/*.timer|*.service` → *routine*, a plugin
 directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*,
@@ -95,7 +96,7 @@ map, because the harness is made of files in the repository: `AGENTS.md`, `docs/
   documents and the checkout itself.
 - `public/map-view.js`: `KIND_ORDER` starts with `harness`, `KIND_LABEL.harness = 'Harness'`,
   `HOW_LABEL.governs = 'governs'`.
-- `test/harness.test.js`: 20 tests.
+- `test/harness.test.js`: 5 tests.
 
 So the map now answers "what governs this repository?" with a node and four labelled edges, read from
 the tree like everything else.
@@ -186,7 +187,8 @@ live box list this repository and the other workspaces it knows.
   `loadMapFor` (polls while the answer is `{building: true}`), `openMapFile`.
 - `public/project-names.js` — **one** place where a project name is decided, used by the dashboard and
   by the server. The alias `virtualpytest-internal` → `virtualpytest` lives here.
-- `test/project-maps.test.js` — 5 tests, one of them a real worker build.
+- `test/project-maps.test.js` — 5 tests at this step (8 today: the three warm-up tests came with step 10),
+  one of them a real worker build.
 
 Live after the merge: VirtualPyTest's map is **4 933 nodes / 3 028 links**, and the dashboard answered
 `/api/health` in **92 ms** while that map was being drawn. That is the whole reason for the worker.
@@ -204,7 +206,8 @@ an empty map.
 
 ## Step 9 — the kind chips hide instead of dim (2026-12-05)
 
-**Branch** `fix/map-chips-hide`
+**Branch** `fix/map-chips-hide` · **commits** `11536be0`, `a6bd9d05` · **merges** `397e9a1c`
+(`int-1a246d47c4fdd698d`), `7368b0e1` (`int-1a246d6567b6949a1`)
 
 *It is hard to read on the list — it should be hidden, not dimmed. Same in the graph.*
 
@@ -229,7 +232,8 @@ cell, no `dim` class) and one that the rows without that kind are gone with them
 
 ## Step 10 — the server draws the maps when it starts (2026-12-05)
 
-**Branch** `feat/map-warm-on-boot`
+**Branch** `feat/map-warm-on-boot` · **commit** `c0fd5bc7` · **merge** `a955e937`
+(`int-1a246f8f83c4a6df7`)
 
 *Why don't we prepare server side the map when server restart, instead of having the frontend recompute
 it? Can be done in background.*
@@ -269,7 +273,7 @@ Read from the live box on 2026-12-05, `GET /api/map?project=mycodebox`:
 | Links | **6 209** — 2 925 imports, 2 062 test→module, 1 169 doc→file, 30 runs, 11 uses, 5 ships, 4 governs, 3 works-in |
 | Areas | **108** from the ownership table of [MAP.md](MAP.md) (including *The harness* and *Agent skills*) |
 | Files the signpost does not claim | **610** — they show under their own folder, marked *not in MAP.md* |
-| Projects with a map | **33** on the box (`/api/map/projects`); VirtualPyTest's alone is 4 933 nodes / 3 028 links |
+| Projects with a map | **33** on the box (`/api/map/projects` lists the projects that *can* be mapped: this server's own, the ones the running sessions work in, and the checkouts of the home folder). The chips of the sheet come from the session list, and the warm-up draws only this server's own project and the ones the sessions work in; VirtualPyTest's alone is 4 933 nodes / 3 028 links |
 
 Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
 `scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files and
@@ -312,8 +316,8 @@ Ranked, from [MAP-VIEW.md](MAP-VIEW.md#what-is-worth-doing-next-ranked):
 The honest gaps of the map itself are listed in
 [MAP-VIEW.md](MAP-VIEW.md#a-the-maps-own-gaps): 610 files not in the signpost, area names that are
 sentences, *Views* being a location rather than a role, a doc edge that is not an ownership edge, a thin
-session layer, an invisible V2 task engine, no nightly check yet, and the caps (25 files per document,
-200 KB per file read).
+session layer, an invisible V2 task engine, no nightly check yet, and the caps (60 files per document,
+`maxDocLinks` in `brain.js`; 200 KB per file read).
 
 ## What else changed in the same window
 
@@ -335,11 +339,12 @@ project-maps.js               the per-project cache and the worker build
 map-worker.js                 the worker thread that draws a project
 public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale
 public/project-names.js       the name a project is known by (shared with the server)
-server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject
+server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 harness.js                    the harness: its three documents, its label, its area
 test/brain.test.js            the builder and the view
 test/agent-skills.test.js     the skills reader
-test/project-maps.test.js     the per-project cache and a real worker build
+test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
+test/harness.test.js          the harness documents and the harness node
 docs/MAP.md                   the ownership table the areas are read from
 docs/MAP-VIEW.md              how the map is built and what is left
 docs/MAP-HISTORY.md           this page
