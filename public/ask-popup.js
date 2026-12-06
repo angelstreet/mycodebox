@@ -77,6 +77,20 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   window.addEventListener('resize', syncDock);
   if (dockEl && typeof ResizeObserver !== 'undefined') new ResizeObserver(syncDock).observe(dockEl);
 
+  // The popup's y is fixed (owner 2026-12-06): its top never moves when a question changes height, so it no longer
+  // jumps between questions. It sits just under the header, measured from #main's top, never over the status tiles.
+  const mainEl = document.getElementById('main');
+  let topPx = '';
+  const syncTop = () => {
+    const top = mainEl ? mainEl.getBoundingClientRect().top : 0;
+    const v = `${Math.max(8, Math.round(top + 8))}px`;
+    if (v === topPx) return;   // the 1 s tick must not invalidate the style for nothing
+    topPx = v;
+    document.documentElement.style.setProperty('--ask-top', v);
+  };
+  syncTop();
+  window.addEventListener('resize', syncTop);
+
   const setMin = (on) => {
     minimised = !!on;
     try { sessionStorage.setItem(MIN_KEY, on ? '1' : '0'); } catch {}
@@ -308,6 +322,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   }
 
   function render(force) {
+    syncTop();   // the rows above #main fold, open and close: the fixed y follows them
     const r = reconcileQueue(q, state.status || {}, state.sessions || [], Date.now(), state.ownerAsks || []);
     q = { items: r.items.filter((i) => !dismissed.has(i.key)), answered: r.answered };
     const hiddenN = r.items.length - q.items.length;   // still open but dismissed earlier: the strip counts them, so the pill must offer them back

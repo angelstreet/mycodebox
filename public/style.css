@@ -1983,11 +1983,13 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 .health.inbar{ margin-left:14px; }
 
 /* ------------ Answer popup (phase 11) ------------
-   One centred card for every session that needs the owner.
-   Cards keep only a tiny "asks you" chip; the buttons, the AI pick (highlighted) and Jev live here. */
+   One card for every session that needs the owner, at a fixed y under the header.
+   Cards keep only a tiny "asks you" chip; the buttons, the AI pick (highlighted) and Jev live here.
+   owner 2026-12-06: the y never moves. Centring it made the card jump (the content height changes
+   from one question to the next); it now grows downward from one spot. */
 #askPopup {
-  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50;
-  width: min(400px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box;
+  position: fixed; left: 50%; top: var(--ask-top, 52px); transform: translateX(-50%); z-index: 50;
+  width: min(400px, calc(100vw - 28px)); max-height: calc(100dvh - var(--ask-top, 52px) - 16px); overflow-y: auto; box-sizing: border-box;
   background: var(--bg-2); color: var(--ink);
   border: 1px solid var(--line-2); border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0,0,0,0.55); font-size: 12px;
@@ -2165,7 +2167,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 
 /* Slide-up only when a stop id never shown before appears; content updates in place otherwise. */
 #askPopup.ap-anim { animation: apSlideIn 200ms ease-out; }
-@keyframes apSlideIn { from { transform: translate(-50%, calc(-50% + 24px)); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
+@keyframes apSlideIn { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #askPopup.ap-anim { animation: none; } }
 
 /* Minimised: a pill "N need you" bottom-right; tapping it reopens the popup. */
@@ -2830,7 +2832,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .grid-pane .cell .h .rn{ display:none; }   /* the pencil took ~16px from the name; rename = double-tap the name */
 
 /* bigger answer popup: wide and tall, so a long log can be read */
-#askPopup.ap-big{ width:min(980px, calc(100vw - 28px)); max-height:calc(100vh - var(--ask-bottom, 0px) - 28px); display:flex; flex-direction:column; }
+#askPopup.ap-big{ width:min(980px, calc(100vw - 28px)); max-height:calc(100dvh - var(--ask-top, 52px) - var(--ask-bottom, 0px) - 8px); display:flex; flex-direction:column; }
 #askPopup.ap-big .ap-body{ overflow-y:auto; min-height:0; }
 #askPopup.ap-big .ap-det-t{ max-height:52vh; font-size:12.5px; }
 #askPopup.ap-big .ap-q{ max-height:28vh; }
