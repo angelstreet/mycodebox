@@ -29,6 +29,8 @@ cannot lie about the code.
 | 2026-12-05 | The dashboard and the server **name a project the same way** | the alias lived in two places and the map 404'd on the second project |
 | 2026-12-05 | The kind chips **hide** the other columns, in the map list and in the graph mockup | a dimmed column is still a column of faint text; "show me only the skills" has to mean only the skills |
 | 2026-12-05 | The server **draws the maps in the background when it starts** | a restart emptied the cache, so the first opening of the Map sheet waited for the tree to be read (0.7 s here, 6 s for a big one) and said *drawing the tree…* |
+| 2026-12-06 | The **graph joins the Map sheet** (Matrix \| Graph), drawn from the live answer | the graph had been a static page with a baked layout; the owner asked for the visual representation in the product |
+| 2026-12-06 | The live layer **names a session's project the way the cache does** | a session of an aliased project never reached that project's map |
 
 Every step went through the integration lane (branch → push → `integrate request` → the lane merges),
 was deployed, and was verified on the live box. Nothing was merged by hand.
@@ -53,7 +55,8 @@ What landed:
   dots per cell plus a count) and a **chain** (the selected node in the middle, what leads into it, what
   it leads to, every edge labelled) with the same thing again in words under it.
 - The **More menu → Map** entry, its icon in `public/icons.js`, and the styles in `public/style.css`.
-- `test/brain.test.js` — 15 tests over a fixture, the real repository and the view.
+- `test/brain.test.js` — 17 tests over a fixture, the real repository and the view (15 at this step; the two
+  that hold the chips-hide rule came with step 9).
 
 The kind of a file is decided by where it lives: `systemd/*.timer|*.service` → *routine*, a plugin
 directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*,
@@ -95,7 +98,7 @@ map, because the harness is made of files in the repository: `AGENTS.md`, `docs/
   documents and the checkout itself.
 - `public/map-view.js`: `KIND_ORDER` starts with `harness`, `KIND_LABEL.harness = 'Harness'`,
   `HOW_LABEL.governs = 'governs'`.
-- `test/harness.test.js`: 20 tests.
+- `test/harness.test.js`: 5 tests.
 
 So the map now answers "what governs this repository?" with a node and four labelled edges, read from
 the tree like everything else.
@@ -186,7 +189,8 @@ live box list this repository and the other workspaces it knows.
   `loadMapFor` (polls while the answer is `{building: true}`), `openMapFile`.
 - `public/project-names.js` — **one** place where a project name is decided, used by the dashboard and
   by the server. The alias `virtualpytest-internal` → `virtualpytest` lives here.
-- `test/project-maps.test.js` — 5 tests, one of them a real worker build.
+- `test/project-maps.test.js` — 5 tests at this step (8 today: the three warm-up tests came with step 10),
+  one of them a real worker build.
 
 Live after the merge: VirtualPyTest's map is **4 933 nodes / 3 028 links**, and the dashboard answered
 `/api/health` in **92 ms** while that map was being drawn. That is the whole reason for the worker.
@@ -204,7 +208,8 @@ an empty map.
 
 ## Step 9 — the kind chips hide instead of dim (2026-12-05)
 
-**Branch** `fix/map-chips-hide`
+**Branch** `fix/map-chips-hide` · **commits** `11536be0`, `a6bd9d05` · **merges** `397e9a1c`
+(`int-1a246d47c4fdd698d`), `7368b0e1` (`int-1a246d6567b6949a1`)
 
 *It is hard to read on the list — it should be hidden, not dimmed. Same in the graph.*
 
@@ -229,7 +234,8 @@ cell, no `dim` class) and one that the rows without that kind are gone with them
 
 ## Step 10 — the server draws the maps when it starts (2026-12-05)
 
-**Branch** `feat/map-warm-on-boot`
+**Branch** `feat/map-warm-on-boot` · **commit** `c0fd5bc7` · **merge** `a955e937`
+(`int-1a246f8f83c4a6df7`)
 
 *Why don't we prepare server side the map when server restart, instead of having the frontend recompute
 it? Can be done in background.*
@@ -258,6 +264,44 @@ the promise of it, and it does not build a map that is already fresh. Three test
 `test/project-maps.test.js` hold the rule: the warm-up draws the map before any request, a fresh map is
 not drawn twice, and a failed warm-up is told and drawn again once the retry window is over.
 
+## Step 11 — the graph joins the Map sheet, and the live layer names its sessions (2026-12-06)
+
+**Branch** `feat/map-graph-view` · **commits** `fa1adb71`, `56a0cfb1`
+
+*Bring the visual representation into the map.*
+
+The graph had been a **published page** (`/p/map-as-a-graph/`, step 4): a static snapshot whose layout was
+baked into its data. The owner asked for it in the product, so the Map sheet now carries a **Matrix | Graph**
+switch, and the picture is drawn from the live answer of `GET /api/map`.
+
+- `public/map-graph.js` — `layoutGraph(data)` computes the layout in the browser: one cluster per bucket
+  (the row of the matrix), the biggest first, on shelves as wide as the square root of their area, so the
+  picture is roughly square and a phone can fill its screen with it. Inside a cluster the nodes sit on a
+  sunflower spiral ordered by kind: the code in the middle, the tests and the docs as a halo. The same map
+  always draws the same picture.
+- `graphVisible(layout, …)` holds the rules of the matrix: a kind chip **isolates** its kind, the search
+  hides what does not match, a selected node keeps only its neighbourhood, and an off relation chip hides
+  its lines. Nothing is dimmed anywhere.
+- The words under the picture are `relationsHtml` of `public/map-view.js`: the same relations list, the
+  same **open** button.
+- On a phone: one finger pans, two fingers zoom, `fit` brings the whole picture back, a label keeps its
+  size on screen and only a cluster big enough to hold one carries it. Picking a node, or a search that
+  leaves a handful of hits, brings them close enough to read.
+- `test/map-graph.test.js` — 8 tests over the real repository: every node placed once, the same picture
+  twice, one cluster per bucket, the halo further out than the code, the hiding rules, the relation chips,
+  and the markup (one element per node and per link, no `dim`).
+- `public/sw.js` — `/map-graph.js` in the shell, the cache bumped.
+
+Checked in a headless browser at phone width, against a real server: the picture draws, a kind chip
+isolates, a search hides the rest and zooms to its hits, and a selected node shows its neighbourhood with
+the relations list under it.
+
+**And the live layer was naming its sessions the raw way.** `brainForProject` compared `(st.project ||
+st.repo)` with the aliased name the cache is keyed by, so the sessions of an aliased project never reached
+that project's map — the very thing step 8 was about, one layer down. `sessionProject(st)` in
+`public/project-names.js` is now the one place that answers "which project does this session work in", and
+the cache, the warm-up and the live layer all ask it. `test/project-names.test.js` holds the rule.
+
 
 ## What the map measures today
 
@@ -269,7 +313,7 @@ Read from the live box on 2026-12-05, `GET /api/map?project=mycodebox`:
 | Links | **6 209** — 2 925 imports, 2 062 test→module, 1 169 doc→file, 30 runs, 11 uses, 5 ships, 4 governs, 3 works-in |
 | Areas | **108** from the ownership table of [MAP.md](MAP.md) (including *The harness* and *Agent skills*) |
 | Files the signpost does not claim | **610** — they show under their own folder, marked *not in MAP.md* |
-| Projects with a map | **33** on the box (`/api/map/projects`); VirtualPyTest's alone is 4 933 nodes / 3 028 links |
+| Projects with a map | **33** on the box (`/api/map/projects` lists the projects that *can* be mapped: this server's own, the ones the running sessions work in, and the checkouts of the home folder). The chips of the sheet come from the session list, and the warm-up draws only this server's own project and the ones the sessions work in; VirtualPyTest's alone is 4 933 nodes / 3 028 links |
 
 Read like this: `ghosty-daily-checks.timer` **runs** `ghosty-daily-checks.service`, which **runs**
 `scripts/daily-checks.js`; `server.js` is **run by** `ghosty-sessions.service`, **imports** 180 files and
@@ -312,8 +356,8 @@ Ranked, from [MAP-VIEW.md](MAP-VIEW.md#what-is-worth-doing-next-ranked):
 The honest gaps of the map itself are listed in
 [MAP-VIEW.md](MAP-VIEW.md#a-the-maps-own-gaps): 610 files not in the signpost, area names that are
 sentences, *Views* being a location rather than a role, a doc edge that is not an ownership edge, a thin
-session layer, an invisible V2 task engine, no nightly check yet, and the caps (25 files per document,
-200 KB per file read).
+session layer, an invisible V2 task engine, no nightly check yet, and the caps (60 files per document,
+`maxDocLinks` in `brain.js`; 200 KB per file read).
 
 ## What else changed in the same window
 
@@ -334,12 +378,16 @@ agent-skills.js               the skills reader (the agent home, not the checkou
 project-maps.js               the per-project cache and the worker build
 map-worker.js                 the worker thread that draws a project
 public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale
-public/project-names.js       the name a project is known by (shared with the server)
-server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject
+public/map-graph.js           the same map as a picture: layoutGraph, graphVisible, graphSvg, mountMapGraph
+public/project-names.js       the name a project is known by (shared with the server), sessionProject
+server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 harness.js                    the harness: its three documents, its label, its area
 test/brain.test.js            the builder and the view
 test/agent-skills.test.js     the skills reader
-test/project-maps.test.js     the per-project cache and a real worker build
+test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
+test/map-graph.test.js        the layout, the hiding rules and the markup of the picture
+test/harness.test.js          the harness documents and the harness node
+test/project-names.test.js    the name of a project, and the project of a session
 docs/MAP.md                   the ownership table the areas are read from
 docs/MAP-VIEW.md              how the map is built and what is left
 docs/MAP-HISTORY.md           this page

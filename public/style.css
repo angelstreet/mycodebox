@@ -3722,6 +3722,30 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .map-file-h{ font-size:11px; color:var(--ink-2); margin-bottom:6px; }
 .map-pre{ background:var(--bg-in); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11px; line-height:1.45; max-height:50vh; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 
+/* ---- the Map as a graph (map-graph.js): one cluster per area, the code in the middle, the tests around it ---- */
+.map-views{ margin-bottom:8px; }
+.mapg{ min-width:0; max-width:100%; }
+.mapg-stage{ height:min(62dvh,560px); border:1px solid var(--line); border-radius:10px; background:var(--bg-in); overflow:hidden; }
+.mapg-svg{ width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+.mapg-svg:active{ cursor:grabbing; }
+.mapg-cluster{ fill:#ffffff06; stroke:var(--line); stroke-width:1; }
+.mapg-alabel{ fill:var(--ink-3); font-size:11px; cursor:pointer; paint-order:stroke; stroke:var(--bg-in); stroke-width:3px; stroke-linejoin:round; }
+.mapg-link{ stroke:var(--line-2); stroke-width:1; stroke-opacity:.08; }
+.mapg-link.in{ stroke-opacity:.4; }
+.mapg-link.h-runs, .mapg-link.h-governs{ stroke:var(--accent); }
+.mapg-link.h-covers{ stroke:var(--done); }
+.mapg-link.h-uses, .mapg-link.h-ships{ stroke:var(--manager); }
+.mapg-node{ cursor:pointer; }
+.mapg-node circle{ fill:var(--ink-2); stroke:var(--bg); stroke-width:1; }
+.mapg-node.k-harness circle, .mapg-node.k-root circle, .mapg-node.k-routine circle, .mapg-node.k-session circle{ fill:var(--accent); }
+.mapg-node.k-skill circle{ fill:var(--manager); }
+.mapg-node.k-test circle{ fill:var(--done); }
+.mapg-node.k-doc circle{ fill:var(--ink-3); }
+.mapg-ring{ fill:none; stroke:var(--accent); stroke-opacity:.5; stroke-width:1; }
+.mapg-focus{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+/* an off chip is dashed and hollow, never dimmed: a dimmed label cannot be read */
+.map-kind.off{ border-style:dashed; color:var(--ink-3); background:transparent; }
+
 /* sidebar footer: tokens today vs yesterday, this week vs last week */
 .token-days{ margin-top:auto; display:grid; grid-template-columns:auto 1fr; gap:3px 10px; padding:8px 14px; border-top:1px solid var(--line); font-size:11px; color:var(--ink-3); letter-spacing:0.04em; }
 .token-days .td-lbl{ text-transform:uppercase; }
