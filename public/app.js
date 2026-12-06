@@ -6537,10 +6537,12 @@ function openNewSession(want) {
     body.querySelector('#nsFile').onchange = (e) => { attach(e.target.files); e.target.value = ''; };
     promptIn.addEventListener('paste', (e) => { if (isTextOnlyModel(agent, models[agent])) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
     const drop = body.querySelector('#nsDrop');
-    for (const t of ['dragover', 'dragleave', 'drop']) drop.addEventListener(t, (e) => {
-      if (isTextOnlyModel(agent, models[agent])) return;
+    // the whole dialog (backdrop included) takes the drop while it is open: the focus is here, the dock behind it must not get the picture
+    const dropZone = body.closest('.sheet-back');
+    for (const t of ['dragover', 'dragleave', 'drop']) dropZone.addEventListener(t, (e) => {
       if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
       e.preventDefault(); e.stopPropagation();   // the dock's page-wide drop handler must not take it
+      if (isTextOnlyModel(agent, models[agent])) return;
       drop.classList.toggle('over', t === 'dragover');
       if (t === 'drop') attach(e.dataTransfer.files);
     });
