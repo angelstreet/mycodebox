@@ -98,11 +98,12 @@ done
   assert.deepEqual(await accepted(), {});
   await until(() => asks().length === 2, 'reopened: it asks again');
 
-  // 2026-12-01: the manager's silent record also types one line into the session, so the session sees an answer to its request
+  // owner 2026-12-06: an acceptance types nothing to the session (the done and the done-check reply are the one ping-pong)
   const startsBefore = readFileSync(turns, 'utf8').split('\n').filter((l) => l === 'start').length;
   assert.equal((await post('/api/manager/accept-final/partial-session', { by: 'manager-agent', note: 'recorded without a message' })).status, 200);
-  await until(() => readFileSync(turns, 'utf8').split('\n').filter((l) => l === 'start').length === startsBefore + 1, 'the acceptance line was typed into the session');
-  await sleep(6000);
+  await sleep(3000);
+  assert.equal(readFileSync(turns, 'utf8').split('\n').filter((l) => l === 'start').length, startsBefore, 'the acceptance typed nothing into the session');
+  await sleep(3000);
   assert.equal((await fetch(`${url}/api/manager/accept-final/partial-session?by=manager-agent`, { method: 'DELETE' })).status, 200);
   assert.deepEqual(await accepted(), {});
 
