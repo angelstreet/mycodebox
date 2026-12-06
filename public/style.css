@@ -3865,6 +3865,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-th-new{ padding:4px 10px; cursor:pointer; }
 .bt-th-in{ width:180px; max-width:60vw; background:var(--bg-2); border:0; color:var(--ink); border-radius:14px; padding:4px 10px; font:inherit; font-size:12px; outline:none; }
 .bt-msgs{ flex:1; overflow-y:auto; padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+.bt-msgs, .bt-msgs .bt-m, .bt-msgs .bt-m *{ user-select:text; -webkit-user-select:text; }   /* every message can be selected and copied, yours included (owner 2026-12-06) */
+.bt-msgs .bt-m:not(.working){ cursor:text; }
+.bt-msgs .bt-m button, .bt-msgs .bt-m a{ cursor:pointer; }
+.bt-msgs .bt-stats, .bt-msgs .bt-stats *{ user-select:none; -webkit-user-select:none; }
 /* Round grey bot bubbles, the owner's own bubble filled orange on the right (owner 2026-12-06); the text is the session's own font
    and S / M / L size (owner 2026-12-06, the same rule as the reader's terminal look), so the bot chat reads like a session. */
 .bt-m{ max-width:min(680px, 88%); align-self:flex-start; background:var(--bg-2); border:1px solid var(--line); border-radius:18px; padding:10px 14px;
