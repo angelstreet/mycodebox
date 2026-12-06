@@ -3918,7 +3918,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }
 .bt-panel{ border-left:1px solid var(--line); background:var(--bg-2); overflow-y:auto; display:flex; flex-direction:column; }
 .bt-ptabs{ display:flex; flex-wrap:wrap; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); }
-.bt-pt{ flex:1 1 auto; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 2px; font:inherit; font-size:11px; }
+.bt-pt{ flex:1 1 auto; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 1px; font:inherit; font-size:10.5px; }
 .bt-pt.on{ color:var(--ink); border-bottom-color:var(--accent); }
 .bt-pb{ padding:12px; }
 .bt-settings{ display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
@@ -3960,7 +3960,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 @media (max-width:1200px){
   .bots-view{ grid-template-columns:240px minmax(0,1fr); }
   .bt-panelbtn, .bt-pclose{ display:inline-block; }
-  .bt-pclose{ flex:0 0 40px; font-size:18px; }
+  .bt-pclose{ flex:0 0 24px; font-size:18px; }
   .bt-panel{ position:fixed; top:0; right:0; bottom:0; width:min(340px, 100vw); z-index:2; transform:translateX(100%); transition:transform .18s; }
   .bots-view.panel-open .bt-panel{ transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
 }
@@ -4001,7 +4001,7 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bots-view.as-card .bt-chat{ display:flex !important; }
 .bots-view.as-card .bt-panel{ position:absolute; top:0; right:0; bottom:0; width:min(360px, 100%); z-index:2; transform:translateX(100%); transition:transform .18s; }
 .bots-view.as-card.panel-open .bt-panel{ transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
-.bots-view.as-card .bt-pclose{ display:inline-block; flex:0 0 40px; font-size:18px; }
+.bots-view.as-card .bt-pclose{ display:inline-block; flex:0 0 24px; font-size:18px; }
 /* The bot card's settings panel: the message bar and the "N need you" pill step left of it, the same way they do for
    the single-card side panel (.main.sp-open), so the panel never covers them (owner 2026-12-06). 360px is the panel's
    own width above; a phone gives the panel the whole card, so nothing shifts there. */
