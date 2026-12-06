@@ -26,7 +26,7 @@ see [docs/skills/codebox-sessions.md](skills/codebox-sessions.md). Past sessions
 
 1. Select a session on the board. Check its name and working directory before sending.
 2. Use reader mode for the last answer, or terminal mode for the pane output. In reader mode a picture an agent sent or named shows inline (click: full size in a new tab) and an HTML mockup, PDF or video gets an "open ↗" link, served by the dashboard so it opens on any device on the tailnet. In terminal mode (>_) the same paths are links: tap one to open the file in a new tab; a relative path such as `out/ep01.mp4` is found in the session's folder. A text file an agent names (`docs/X.md`, `server.js:120`) is a link in both modes: it opens in a panel on the right (full screen on a phone) with copy content, copy path, full screen and new-tab buttons; Esc or back closes it. Messages the AI side typed (manager, checks, the integration lane, Claude Code's context summary) are gray with their sender, not blue like yours; a long one starts folded to its first line: click to open. A web address (`https://…`) is a link in both modes and opens in a new tab; the person button next to ⤒ / ⤓ jumps to your last request. Status is inferred from the screen unless a reporter supplies events; it can be wrong.
-   With "Smooth scroll" enabled in the More menu or text popover, scrolling a fullscreen (Claude Code) terminal up shows the conversation and scrolls it locally; the bottom returns to the live screen. It is off by default, so terminal scrolling stays in the terminal ([why](SCROLL-DESIGN.md)).
+   With "Smooth scroll" enabled (the saved setting; it has no menu entry any more, owner 2026-12-06), scrolling a fullscreen (Claude Code) terminal up shows the conversation and scrolls it locally; the bottom returns to the live screen. It is off by default, so terminal scrolling stays in the terminal ([why](SCROLL-DESIGN.md)).
    Tap the clipboard icon beside the audio controls to choose **Copy reply**, **Copy full session**, or **Copy summary**. The reply stays the latest answer even when earlier conversation is shown. Full session loads the complete transcript; summary copies just the summary lines. A missing summary is unavailable.
 3. Type a reply or choose a quick key. Sending types into the real tmux session. Check the selected target, especially in grid or multi-target mode.
 4. Use filters for project, agent and state. P0/P1/P2 set priority; shared ordering and pins persist on the server, while some display preferences are per device.
@@ -74,14 +74,20 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Session log** (top of More > History, collapsed, owner 2026-12-06: no own menu entry): the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
 - **Notifications**: turns the phone / browser alert on; the bell shows the feed.
-- **Legacy & rarely used**: V2 tasks, Install app, and the older pages a new page replaced.
 
-Two views are **not** in the More menu any more (owner 2026-12-06); they open by their address:
+The entries the owner took out of the More menu (owner 2026-12-06) open by their address:
 
 - **Usage & cost** (`/?usage-page=1`, alias `/?usage=1`): tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
   The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
   report on the host: `node scripts/lane-spend-report.js` prints the lane table ([REFERENCE](REFERENCE.md#per-lane-minimax-spend-report-owner-2026-12-03-suggestion-1)).
 - **Voice mode** (`/?voice=1`): the hands-free page, also opened by the notification's **Speak it** button ([VOICE](VOICE.md)).
+- **V2 tasks** (`/?tasks=1`): goals, evidence, approvals (needs `GHOSTY_V2=1` on the server).
+- **Install app** (`/?install=1`): add the app to the home screen (an APK on Android; the browser menu does the same).
+- **Platforms** (`/?platforms=1`), **Review stops** (`/?review=1`), **Jev decisions** (`/?decisions=1`): the old pages a newer one replaced.
+- **Page mockups** (`/page-preview.html`): sample-data designs of the old pages, a separate tab.
+- **Text size**: no entry any more — the keyboard (Ctrl `-`, Ctrl `=`, Ctrl `0`) and the S / M / L button on a card still change it.
+- **Smooth scroll**: no entry any more — the saved setting decides (off unless it was turned on); the text popover that carried the
+  switch went with the Text size row ([SCROLL-DESIGN](SCROLL-DESIGN.md)).
 
 ## One project at a time (Needs you, Suggestions, Integration)
 
@@ -115,9 +121,9 @@ opens it again. Each section folds, and the dashboard remembers what you left op
 
 ## Optional panels
 
-The More menu also has **Preview new pages**, which opens a separate tab with sample-data designs for AI manager,
-Review stops, Platforms, Jev decisions, Usage & cost, Alerts and Install app. This is a visual preview: its buttons
-do not change settings or sessions. Use the existing menu items for the live panels.
+**Preview new pages** (`/page-preview.html`) opens a separate tab with sample-data designs for AI manager,
+Review stops, Platforms, Jev decisions, Usage & cost, Alerts and Install app. It is no longer in the More menu
+(owner 2026-12-06). This is a visual preview: its buttons do not change settings or sessions. Use the live panels.
 
 Usage/quota may be unavailable until the relevant CLI or tailer is configured. Costs are estimates at API-equivalent prices, not subscription invoices.
 The quota button opens a compact dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each

@@ -327,7 +327,7 @@ test('static: view icons exist, no emoji or pasted svg; the service worker preca
   for (const m of view.matchAll(/icon\('([\w-]+)'/g)) assert.ok(ICONS[m[1]], `icon ${m[1]}`);
   assert.doesNotMatch(view, /<svg|\p{Extended_Pictographic}/u);
   assert.match(sw, /'\/integration-view\.js'/);
-  assert.ok(html.indexOf('id="integrationBtn"') > 0 && html.indexOf('id="integrationBtn"') < html.indexOf('id="legacyGroup"'), 'default menu, not Legacy');
+  assert.ok(html.indexOf('id="integrationBtn"') > 0 && html.indexOf('id="integrationBtn"') < html.indexOf('id="pagesBtn"'), 'the default menu, before Pages');
   assert.match(app, /import\('\/integration-view\.js'\)/); assert.match(app, /get\('integration'\)\) openIntegrationView/);
 });
 

@@ -123,11 +123,12 @@ down, and the setting turns the whole behaviour off.
     position.
   - Not used (forwarding as before): setting off, a fullscreen app without a session file (vim, htop), conversation not
     loaded yet, grid view.
-- Setting: `localStorage ghosty.smoothScroll` (default off, so terminal scrolling stays in the terminal unless enabled). Switches: More menu "Smooth scroll: on/off" (phone), text
-  popover "Smooth scroll" (desktop).
-- Verified at phone width on the test server: `python3 scripts/scroll-bench/verify.py` (18 checks: goes local with no
-  request, saved view untouched, momentum, returns at the bottom, jump buttons, scrollbar press, reload, the switch,
-  setting off = forwarded as before, re-enabling with the app scrolled up).
+- Setting: `localStorage ghosty.smoothScroll` (default off, so terminal scrolling stays in the terminal unless enabled). No switch is left
+  (owner 2026-12-06): the More menu has no Smooth scroll entry and the text popover that carried the switch went with the Text size row.
+  The saved value decides.
+- Verified at phone width on the test server: `python3 scripts/scroll-bench/verify.py` (goes local with no
+  request, saved view untouched, momentum, returns at the bottom, jump buttons, scrollbar press, reload, the More menu has no
+  entry, setting off = forwarded as before, the saved value on again).
 
 ## 5. Not done, by choice
 

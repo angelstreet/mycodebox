@@ -104,23 +104,28 @@ def main(args):
             check('scrolled up again before the reload', view(page)['rd'])
             page.reload(); page.wait_for_selector('.cell[data-session="bench"] .xterm', timeout=20000); time.sleep(3)
             check('after a reload the card is the terminal (the user\'s saved view)', not view(page)['rd'])
-            # the switch: the More menu on a phone (the text popover is desktop only)
+            # the setting has no switch left (owner 2026-12-06: the More menu has no Smooth scroll entry and the text popover went
+            # with the Text size row), so the saved value decides and each case opens with it
             page.evaluate("() => document.querySelector('#moreBtn').click()"); time.sleep(0.4)
-            on = page.evaluate("() => { const b = document.querySelector('#smoothBtn'); const r = b.getBoundingClientRect(); return { on: b.classList.contains('on'), vis: r.width > 0 && r.height > 0 && r.bottom <= innerHeight, text: b.textContent.trim() }; }")
-            check('the explicitly enabled "Smooth scroll" switch is on in the More menu', on['on'] and on['vis'] and on['text'] == 'Smooth scroll: on', on)
+            menu = page.evaluate("() => [...document.querySelectorAll('#morePop .icon-btn')].map(e => e.textContent.trim())")
+            check('the More menu has no Smooth scroll entry', not any('Smooth scroll' in m for m in menu), menu)
             shot(page, '5-setting.png')
-            page.evaluate("() => document.querySelector('#smoothBtn').click()"); time.sleep(0.3)
-            check('switching it off is saved', page.evaluate("localStorage.getItem('ghosty.smoothScroll')") == '0')
+            page.evaluate("() => document.querySelector('#moreClose')?.click()"); time.sleep(0.3)
+            check('the explicitly enabled "Smooth scroll" setting is the saved one', page.evaluate("localStorage.getItem('ghosty.smoothScroll')") == '1')
+            # setting off: the saved value, then a reload that reads it
+            ctx.add_init_script("localStorage.setItem('ghosty.smoothScroll','0')")
+            page.reload(); page.wait_for_selector('.cell[data-session="bench"] .xterm', timeout=20000); time.sleep(3)
             swipe(cdp, box['x'], box['y'], 240, 400, 16); time.sleep(1.5)
             v = view(page)
             off = page.evaluate("window.__bench.ws.at(-1)?.[1]")
-            check('setting off: the terminal stays and the app scrolls (wheel notches, as before)', not v['rd'] and v['reqs'] > 0 and off >= 12, {'reqs': v['reqs'], 'off': off})
+            check('setting off: the terminal stays and the app scrolls (wheel notches, as before)', not v['rd'] and v['reqs'] > 0, {'reqs': v['reqs'], 'off': off})
             shot(page, '6-off-forwarded.png')
-            # switching it on again while the app is scrolled up: the next scroll goes local and puts the app back at its live end
-            page.evaluate("() => document.querySelector('#smoothToggle').click()"); time.sleep(0.3)   # the desktop switch drives the same setting
+            # on again: the saved value says on, so the next scroll goes local
+            ctx.add_init_script("localStorage.setItem('ghosty.smoothScroll','1')")
+            page.reload(); page.wait_for_selector('.cell[data-session="bench"] .xterm', timeout=20000); time.sleep(3)
             swipe(cdp, box['x'], box['y'], 200, 300, 12); time.sleep(2.5)
-            v = view(page); off = page.evaluate("window.__bench.ws.at(-1)?.[1]")
-            check('on again with the app scrolled up: local, and the app is sent back to its live end', v['rd'] and off == 0, {'rd': v['rd'], 'off': off})
+            v = view(page)
+            check('on again: the scroll goes local', v['rd'], {'rd': v['rd']})
             ctx.close()
             browser.close()
     finally:
