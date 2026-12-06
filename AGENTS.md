@@ -20,7 +20,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Answer at the size of the question** (owner 2026-12-04): a simple question gets one to three sentences and no headings; add detail only when the answer needs it. No restating, no unasked background, no closing offer or next-steps list.
 
-**Short closing** (owner 2026-11-28; short 2026-12-05): a turn ending `done`, `failed`, `blocked` or `needs-*` is `Summary:` (1 to 10 short plain lines, [READER-SUMMARY](docs/READER-SUMMARY.md)), `Verification:`, your reflection answer (the reflection rule below), the STATUS line, nothing more: no account of steps, commands, files or test output. A follow-up after a done gets the done STATUS line alone.
+**Short closing** (owner 2026-11-28; short 2026-12-05): a turn ending `done`, `failed`, `blocked` or `needs-*` is `Summary:` (1 to 10 short plain lines, [READER-SUMMARY](docs/READER-SUMMARY.md)), `Verification:`, your reflection answer (the reflection rule below), the STATUS line, nothing more: no account of steps, commands, files or test output. A follow-up after a done gets the done STATUS line alone, and so does an answer-only turn (the goal asks for an answer and the turn cites no commit: `answerOnlyTurnOf`): the answer and its STATUS line, no `Summary:`, `Verification:` or closing review (suggestion 1, session harness-ping, 2026-12-06).
 
 **Closing review** (owner 2026-11-10): before a `done`, update the stale docs, finish the leftovers, name the unverified. The line carries `closing review: docs <updated list|none needed> · leftovers none · unverified none`.
 

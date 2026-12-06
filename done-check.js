@@ -13,6 +13,7 @@ import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
+import { answerOnlyTurnOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
@@ -343,8 +344,15 @@ export function createDoneCheck({
   async function summaryGapFor(s) {
     const onScreen = summaryGapOf(s.text);
     if (!onScreen) return null;
+    if (await answerOnlyOf(s)) return null;
     let full = ''; try { full = await replyTextOf(s.name); } catch { /* unreadable: the screen decides */ }
     return full ? summaryGapOf(full) : onScreen;
+  }
+  // (C, A, R) An answer-only turn (the goal asks for an answer and the reply cites no commit) owes no closing review,
+  // no bugs field and no Summary (suggestion 1, session harness-ping, 2026-12-06): the answer is the result.
+  async function answerOnlyOf(s) {
+    let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
+    return answerOnlyTurnOf(s.text, entry);
   }
 
   // Commits of a ref not on base (equivalent patches count as merged, stamps ignored). Content that reached main through
@@ -532,6 +540,7 @@ export function createDoneCheck({
         const cr = closingReviewOf(s.text);
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // a done turn from before the rule: not reopened
         if (!cr?.missing || s.working || s.draft || findings.some((f) => f.name === s.name) || leftoverItemsOf(s.text).length) continue;
+        if (await answerOnlyOf(s)) continue;   // an answer-only turn owes no closing review (suggestion 1, 2026-12-06)
         if (failedDone(s)) continue;   // (F) asks it to restate the line as failed / blocked first: a closing review of a failed goal is noise
         missingReview.push(s.name);
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
@@ -558,6 +567,7 @@ export function createDoneCheck({
         if (reviewSent.has(s.name) || missingReview.includes(s.name)) continue;   // the closing review push carries the bugs field
         const b = bugsFieldOf(s.text);
         if (!b?.missing || s.working || s.draft || findings.some((f) => f.name === s.name)) continue;
+        if (await answerOnlyOf(s)) continue;   // an answer-only turn owes no bugs field (suggestion 1, 2026-12-06)
         if (now() - (st.toldBugs[s.name] || 0) < BUGS_COOLDOWN_MS) continue;
         missing.push(s.name);
         if (m === 'dry') { await note({ dry: true, session: s.name, bugsField: 'missing' }); continue; }

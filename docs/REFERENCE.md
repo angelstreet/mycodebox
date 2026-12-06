@@ -4222,7 +4222,9 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
   LED, never a finished turn, never parked as one (`status-honesty.js` `failedOf` parses why / tried). The Mac Stop hook posts the text and the
   server parses it the same way. `scripts/manager-status-scan.sh` lists `failed` lines.
 - **The goal** (`status-honesty.js` `goalOf`): a `Goal:` line of the prompt (`cbsession -g "<goal>"` writes it under the preamble), else the
-  first task line after the preamble, one sentence. The done-check reads `~/handovers/<name>.prompt.md`.
+  first paragraph after the preamble, one sentence. A typed prompt is often one sentence wrapped over several lines, so the paragraph is
+  joined before its first sentence is taken (session modelB, 2026-12-06: a three-line "read … and explain" prompt was stored as the single
+  word "read"); a markdown heading and a labelled line (`Done when:`, `Owner:`, …) are their own line. The done-check reads `~/handovers/<name>.prompt.md`.
 - **Done but failed** (`done-check.js` (F), `doneButFailedOf`): the claim part of the last done line (before `closing review` / `bugs` /
   `unverified`) is read clause by clause. Strong signals fire whatever the goal: "goal not achieved / not met", "did not achieve / work / pass",
   "not valid", "no X was built / created / published", "nothing was built", "0 of N", "failed N/N", "could not / unable to", "proof is
@@ -4680,7 +4682,7 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
 `goal-check.js` (`createGoalGate`) is the last step of the done-check ((H), codebox panes) and runs on every Mac stop (`remote-stops.js`):
 
 - **Goal captured at start** (`createGoalStore`, `<state>/goals.json`): `POST /api/history/started` (cbsession) and the dashboard create path
-  read the prompt / handover (`status-honesty.js` `goalOf`: `Goal:` line, else the first task line); the Mac Stop hook sends `first_prompt`
+  read the prompt / handover (`status-honesty.js` `goalOf`: `Goal:` line, else the first paragraph, wrapped lines joined); the Mac Stop hook sends `first_prompt`
   (the first owner prompt of the transcript, 2000 chars). The first capture wins, a later explicit `Goal:` line replaces it. Without a record:
   `~/handovers/<name>.prompt.md`, then the history's prompt / handover, then the task doc title (`TASK-NN: <title>`, matched on the session name).
 - **Fix-first** (before the question): a done line whose `leftovers` list 2+ filed bug / idea ids in the touched area (filed by the session, or
@@ -5050,7 +5052,11 @@ A closing turn (`done`, `failed`, `blocked`, `needs-manager`, `needs-owner`) car
 characters, before `Verification:` and the STATUS line (AGENTS.md "Short closing", the `cbsession` brief). Short closing (owner 2026-12-05, "make agents write shorter closings"): nothing
 above the summary but the answer itself, no account of steps, commands, files or test output; a reply that is only a done STATUS line
 (a follow-up after a done: a harness notice, a check) owes no new summary, and neither the closing guard hook nor the done-check asks one
-(`isBareStatus` in public/status-line.js). Design and the
+(`isBareStatus` in public/status-line.js). An answer-only turn ends bare too (suggestion 1, session harness-ping, 2026-12-06): when the
+session's goal asks for an answer (`answerOnlyGoal`: a question, or read-and-explain) and the reply cites no commit or integration id,
+`answerOnlyTurnOf` (goal-check.js) is true and the Stop hook accepts the answer plus the STATUS line alone; the done-check skips (C) the
+closing review, (A) the bugs field and (R) the Summary for that turn. A reply that cites a commit or an integration id reports work and
+gets the full closing block. Design and the
 later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 
 - `public/reader-summary.js` (pure, server and browser): `summaryOf(text)` -> `{ lines, lineCount, tooLong }` for the last `Summary:`

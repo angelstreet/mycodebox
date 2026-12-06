@@ -264,6 +264,15 @@ export function answerOnlyGoal(goal) {
   if (!t || WORK_VERB.test(t)) return false;
   return ASKS.test(t) || (t === whole && words(t).size < 2);   // a goal that is only a path or a link points at a task doc: judged as work
 }
+// Pure. A closing turn that only answers: the goal asks for an answer (answerOnlyGoal), the task has no Done-when parts, and the
+// reply cites no commit or integration id. Such a turn owes no Summary, no Verification and no closing review (suggestion 1,
+// session harness-ping, 2026-12-06): the answer is the result, and writing it twice costs a turn. Read by done-check.js (C, R)
+// and by the Stop hook (scripts/closing-guard-hook.js), so the three never disagree on which turns may end bare.
+export function answerOnlyTurnOf(text, entry = null) {
+  if (entry?.parts?.length) return false;
+  if (!answerOnlyGoal(entry?.goal || '')) return false;
+  return !evidenceOf(text).some((k) => k === 'commit' || k === 'run id');
+}
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
 // Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or shares two of the goal's meaningful words, in any form or common
 // synonym (meaning, not a count of exact words).

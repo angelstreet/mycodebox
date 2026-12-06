@@ -9,11 +9,11 @@ import { makeTmp } from '../scripts/tmp-mark.js';
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
 const done = (x) => `answer\n\nSTATUS: done — ${x}`;
 
-function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf, now, lastMessageAt }) {
+function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf, now, lastMessageAt, goalEntryOf = async () => null }) {
   const dir = makeTmp('done-check-summary-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [];
-  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf, now, lastMessageAt,
+  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf, now, lastMessageAt, goalEntryOf,
     mode: () => 'live', log: { error() {} }, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); } });
   return { w, dir, sent };
 }
@@ -205,4 +205,21 @@ test('the reporter counts no headless child prompt and nothing for a session it 
   assert.equal(r.messageAt('a'), null);
   assert.equal(r.messageAt('never'), null);
   await r.flush();
+});
+
+test('tick: an answer-only turn owes no closing review, bugs field or Summary; a reply that cites an integration id does (suggestion 1, 2026-12-06)', async (t) => {
+  const entries = {
+    q: { goal: 'read ~/handovers/next.md and explain if you understood the goal', parts: [] },
+    w: { goal: 'fix the lease catch-up', parts: [] },
+  };
+  const rows = () => [
+    { name: 'q', text: 'The goal is the Pi 4 player, measured end to end.\n\nSTATUS: done — answered' },
+    { name: 'w', text: 'Work done.\n\nSTATUS: done — shipped' }];
+  const h = harness(t, { sessions: rows, listDone: async () => rows(), goalEntryOf: async (n) => entries[n] });
+  await h.w.tick();
+  assert.deepEqual([...new Set(h.sent.map((x) => x[0]))], ['w'], 'only the work session is asked for a closing block');
+  const h2 = harness(t, { sessions: () => [{ name: 'q', text: 'Merged it.\n\nSTATUS: done — int-1a24af1e1a55e8ce8' }],
+    listDone: async () => [{ name: 'q', text: 'Merged it.\n\nSTATUS: done — int-1a24af1e1a55e8ce8' }], goalEntryOf: async (n) => entries[n] });
+  await h2.w.tick();
+  assert.ok(h2.sent.some((x) => x[0] === 'q'), 'a reply citing an integration id reports work, even under an answer-only goal');
 });
