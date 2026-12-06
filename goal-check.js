@@ -304,6 +304,17 @@ export const bareTurnOf = (text, entry = null, prompt = null) => answerOnlyTurnO
 // Pure. A message the harness typed into the pane, not the owner's: a lane result ("Integration int-…: merged …") or a ghosty judge /
 // rules notice ("[ghosty over-cap judge (guidance)] …").
 export const harnessNoticeOf = (prompt) => /^\s*(?:\[ghosty\b|Integration\s+int-[\w-]+\s*:)/i.test(String(prompt || ''));
+// The synthetic Done-when line cbsession writes for a question or a read-and-explain prompt (scripts/cbsession): it is the
+// answer itself, not a part of work to prove.
+const ANSWER_AUTO_PART = /^The question is answered in the reply itself\b/i;
+// Pure. A reply that only answers, including one cbsession gave that synthetic Done-when row (answerOnlyTurnOf refuses any part,
+// so it is false there). Used to accept an explanatory note after `none` in the closing review (suggestion 3, session
+// harness-ping, 2026-12-06). Never used to let a work turn end bare.
+export function answersOnlyOf(text, entry = null) {
+  if (!answerOnlyGoal(entry?.goal || '')) return false;
+  if ((entry?.parts || []).some((p) => !ANSWER_AUTO_PART.test(String(p).trim()))) return false;
+  return !evidenceOf(text).some((k) => k === 'commit' || k === 'run id');
+}
 // Pure. text: the reply turn (closing text), goal: the goal as given ('' when none was recorded) -> { ok, restated, evidence: [kinds], missing: [..] }.
 // Restated: the reply states the goal ("Goal as given: ...", "Goal: ...") or shares two of the goal's meaningful words, in any form or common
 // synonym (meaning, not a count of exact words).
@@ -336,7 +347,7 @@ export function reflectionEligible(text, { goal = '', parts = [], elsewhere = nu
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return false;
   if (tester && !tester.ok) return false;
-  if ((!tester && doneButFailedOf(text, goal)) || doneWithOpenOf(text, { elsewhere }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
+  if ((!tester && doneButFailedOf(text, goal)) || doneWithOpenOf(text, { elsewhere, answerOnly: answersOnlyOf(text, { goal, parts }) }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
   const v = tester ? null : verificationOf(text, parts);
   return !v || v.ok;
 }

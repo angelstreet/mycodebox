@@ -414,3 +414,14 @@ test('goalOf: a sentence wrapped over several lines is the whole first paragraph
   assert.equal(goalOf('# Read the handover\nand explain it'), 'Read the handover', 'a heading is its own line');
   assert.equal(goalOf('read ~/handovers/x.md\nDone when:\n1. explained'), 'read ~/handovers/x.md', 'a label ends the paragraph');
 });
+
+// A reply that only answers questions may attach a note after none (suggestion 3, session harness-ping, 2026-12-06).
+test('doneWithOpenOf: answerOnly accepts a note after none; a work line and a non-none list still hold the line', () => {
+  const head = 'STATUS: done — explained · closing review: docs none needed · leftovers none · unverified ';
+  const note = 'none (the figures are quoted, not re-measured, and are not part of the explanation) · bugs: none';
+  assert.ok(doneWithOpenOf(head + note), 'a work line keeps the strict rule');
+  assert.equal(doneWithOpenOf(head + note, { answerOnly: true }), null);
+  assert.equal(doneWithOpenOf(head + 'none (checked: all three live) · bugs: none', { answerOnly: true }), null);
+  assert.ok(doneWithOpenOf(head + 'live Pi state not checked · bugs: none', { answerOnly: true }), 'a non-none list is still open');
+  assert.ok(doneWithOpenOf('STATUS: done — x · closing review: docs none needed · leftovers bug-1a2b3c4d · unverified none · bugs: none', { answerOnly: true }), 'a listed id in leftovers is work');
+});

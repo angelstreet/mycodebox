@@ -1136,7 +1136,7 @@ export function waitsOnOwnerQuestion(text) {
   return (OWNER_Q_ID.test(t) || OWNER_WORDS.test(t)) && !/\b(?:deploy|integration|int-[0-9a-f]+|lease|ticket|pid)\b/i.test(t);
 }
 
-export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, readDraft = null, peers = [] }) {
+export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, answerOnly = false, readDraft = null, peers = [] }) {
   plain = stripSurvey(plain);
   raw = raw ? stripSurvey(raw) : null;
   const close = closingLines(plain, 16);
@@ -1191,8 +1191,8 @@ export function classifyStall({ plain, raw = null, state, fromReport = false, sc
     if (st.kind === 'failed') { out.case = 'needs_manager'; out.failed = true; out.answer = null; out.autoCase = undefined; out.managerAsk = `goal not achieved: ${st.text.replace(/^goal not achieved\s*[:—–-]?\s*/i, '')}`.slice(0, 600); out.forbiddenText = askText(out, [], close); return finish(out); }
     // A done line whose closing review lists leftovers or unverified items is "not fully confirmed" (owner 2026-11-12 / 2026-11-28): the manager decides
     // (send it back, or accept it as final), it never reads as done / ready to close. 2026-11-28: token-audit-followup said done with five unverified items
-    // and the manager acted on it as finished.
-    const od = st.kind === 'done' ? doneWithOpenOf(`STATUS: done — ${st.text}`, { elsewhere }) : null;
+    // and the manager acted on it as finished. answerOnly: a reply that only answers questions may attach a note to `none` (suggestion 3, 2026-12-06).
+    const od = st.kind === 'done' ? doneWithOpenOf(`STATUS: done — ${st.text}`, { elsewhere, answerOnly }) : null;
     if (od) { out.status = 'needs-manager'; out.doneWithOpen = od.open; out.case = 'needs_manager'; out.answer = null; out.autoCase = undefined; out.managerAsk = `said done, not fully confirmed: ${od.open.join(' · ')}`.slice(0, 600); out.forbiddenText = askText(out, [], close); return finish(out); }
     // "STATUS: needs-starter: <ask>" (owner 2026-11-30): the session's own spawner answers it (manager-owned.js routeOf). Never auto-answered; the server types it
     // into the spawner's pane. With no live spawner it falls back like needs-owner (the manager for its spawns, else the owner): toOwnerCase keeps it.

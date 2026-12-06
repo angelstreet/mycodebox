@@ -5031,6 +5031,12 @@ status is not `done`, see "Done only with nothing open").
   `summaryMessage`, `leftoversMessage`, `evidenceGapMessage`, `goalQuestion`, `replyBounceMessage`, `fixFirstMessage`, `doneWithOpenMessage`,
   `verificationMessage`, `doneButFailedMessage`, `proofWithoutEvidenceMessage`, `doneWithoutGoalMessage`). The block says one rewrite answers
   them all; the closing-review push leaves out the `bugs:` item when the done line already carries it. Test: `test/closing-checklist.test.js`.
+- **An answer-only turn may explain its `none`** (suggestion 3, session harness-ping, 2026-12-06): `unverified none (<note>)` holds a
+  done line only when the turn did work; on an answer-only turn (`goal-check.js` `answersOnlyOf`: the goal asks for an answer and the
+  turn cites no commit or run id) the note is an explanation, not an open item, and is accepted whatever it says, e.g.
+  `none (the figures are quoted, not re-measured)`. A leftovers list stays strict: a filed bug id there is still work.
+  `doneWithOpenOf({ answerOnly })` carries the flag through `stall.js`, `done-check.js`, `manager.js` and `remote-stops.js`;
+  `test/done-with-unverified.test.js` and `test/status-honesty.test.js` cover both sides.
 - Parser detail: `leftovers` that is neither `none` nor filed ids (`bug-...`) is also added by `leftoverItemsOf` (same cap as "Done with
   leftovers"). Filed ids pass this parser only; "Done only with nothing open" still sends the line back unless another live session has
   claimed them.

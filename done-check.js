@@ -13,7 +13,7 @@ import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
-import { bareTurnOf } from './goal-check.js';
+import { bareTurnOf, answersOnlyOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
@@ -363,6 +363,12 @@ export function createDoneCheck({
     let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
     let prompt = ''; try { prompt = await promptTextOf(s.name); } catch { prompt = ''; }
     return bareTurnOf(s.text, entry, prompt || null);
+  }
+  // (N) The same, plus one cbsession gave the synthetic answer-shaped Done-when row: it may attach a note after `none`
+  // in its closing review (suggestion 3, session harness-ping, 2026-12-06).
+  async function answersOnlyFor(s) {
+    let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
+    return answersOnlyOf(s.text, entry);
   }
 
   // Commits of a ref not on base (equivalent patches count as merged, stamps ignored). Content that reached main through
@@ -775,10 +781,11 @@ export function createDoneCheck({
       for (const n of Object.keys(st.toldOpen)) if (!live.has(n)) delete st.toldOpen[n];
       const openDone = new Set();
       for (const s of sessions) {
-        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name) });
+        const ao = await answersOnlyFor(s);   // a reply that only answers a question may attach a note after `none` (suggestion 3, 2026-12-06)
+        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name), answerOnly: ao });
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (!od) {   // open only on its face: its bugs are claimed elsewhere. Remembered, so a claim that later expires never wakes this accepted line.
-          if (doneWithOpenOf(s.text)) st.toldOpen[s.name] = { sig, handedOff: true };
+          if (doneWithOpenOf(s.text, { answerOnly: ao })) st.toldOpen[s.name] = { sig, handedOff: true };
           continue;
         }
         if (st.toldOpen[s.name]?.sig === sig && st.toldOpen[s.name].handedOff) continue;

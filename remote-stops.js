@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, doneButFailedMessage, doneWithoutGoalOf, doneWithoutGoalMessage, lastStatus } from './status-honesty.js';
+import { answersOnlyOf } from './goal-check.js';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, callerIdentity, readBody } from './lease-routes.js';
 
 export const PREFIX = '/api/remote/v1';
@@ -209,9 +210,11 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
       if (f && s.honestSig !== sig) { s.honestSig = sig; refusal = { kind: 'done-but-failed', message: doneButFailedMessage(f, goal) }; }
     }
     // done only with nothing open (owner 2026-11-12): a done line whose closing review lists leftovers or anything unverified is refused once per line
-    // (two or more filed ids alone are left to the fix-first push of the goal check, which names each bug's reason)
+    // (two or more filed ids alone are left to the fix-first push of the goal check, which names each bug's reason). A reply that only answers a
+    // question may attach a note after `none` (suggestion 3, session harness-ping, 2026-12-06).
     if (!refusal && !v.stop_hook_active && checksOn(name)) {
-      const stx = stopText(v), od = doneWithOpenOf(stx, { elsewhere: handedOff(name) }), sig = createHash('sha1').update(lastStatus(stx)?.line || '').digest('hex').slice(0, 12);
+      const stx = stopText(v), entry = (() => { try { return goals?.get(name) || null; } catch { return null; } })();
+      const od = doneWithOpenOf(stx, { elsewhere: handedOff(name), answerOnly: answersOnlyOf(stx, entry) }), sig = createHash('sha1').update(lastStatus(stx)?.line || '').digest('hex').slice(0, 12);
       if (od && !(od.ids >= 2 && od.open.length === 1) && s.openSig !== sig) { s.openSig = sig; refusal = { kind: 'done-with-open', message: doneWithOpenMessage(od) }; }
     }
     // blocked is not a wait (owner 2026-11-11 evening): once per line; dry (journal only) until manager.json blockedCheck is live
@@ -250,7 +253,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
         const vr = entry?.parts?.length ? verificationOf(stx, entry.parts) : null;
         if (vr) { vj({ passed: vr.passed, total: vr.total, problems: vr.problems }); if (vr.ok) verified = true; else if (!refusal && !stateWaiting && s.verifySig !== sig) { s.verifySig = sig; refusal = { kind: 'verification', message: verificationMessage(vr, entry.parts) }; } }
         // as in done-check.js: an accepted done closes the box of that task, and a done stop is never woken. Kept on disk: `sessions` is lost at each restart.
-        const accepted = !!vr?.ok && !refusal && !stateWaiting && !doneWithOpenOf(stx, { elsewhere: handedOff(name) }) && !doneButFailedOf(stx, entry.goal || '') && !doneWithoutGoalOf(stx);
+        const accepted = !!vr?.ok && !refusal && !stateWaiting && !doneWithOpenOf(stx, { elsewhere: handedOff(name), answerOnly: answersOnlyOf(stx, entry) }) && !doneButFailedOf(stx, entry.goal || '') && !doneWithoutGoalOf(stx);
         if (accepted) closeBox(name, entry.at);
         const startAt = Date.parse(entry?.at || ''), box = entry?.timeBoxMs;
         const queued = box && Number.isFinite(startAt) ? laneWaitOf(laneQueueOf(name), startAt, t, box) : 0;
