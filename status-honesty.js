@@ -32,8 +32,14 @@ function firstParagraphOf(lines, from) {
   }
   return out.join(' ');
 }
+// A prompt that quotes another session's transcript carries that session's `Goal:` line after its `STATUS:` line. The task is what the
+// person wrote before it (session ai-check-tirgger, 2026-12-06: asked about a goal pasted into a question).
+export function ownTextOf(prompt) {
+  const t = String(prompt || ''), quoted = /^[ \t]*STATUS:[ \t]*(?:done|running|waiting|needs-\w+|blocked|failed)\b[ \t]*[—:-]/m.exec(t);
+  return quoted && /^[ \t*_#>]*goal[ \t]*:/im.test(t.slice(quoted.index)) && t.slice(0, quoted.index).trim() ? t.slice(0, quoted.index) : t;
+}
 export function goalOf(prompt) {
-  const lines = String(prompt || '').split('\n').map((l) => l.trim());
+  const lines = ownTextOf(prompt).split('\n').map((l) => l.trim());
   const g = lines.find((l) => /^(?:[*_#>\s]*)goal\s*:/i.test(l));
   if (g) return clip(g.replace(/^(?:[*_#>\s]*)goal\s*:\s*/i, ''), 2000);   // a written Goal is kept whole: the tester brief quotes it
   const at = lines.findIndex((l) => l && !PREAMBLE_RE.test(l.replace(/^[#*_>\s]+/, '')));

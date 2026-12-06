@@ -16,7 +16,7 @@ import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
-import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, markCut, CUT_MARK, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
+import { DECIDED_RULE, lastStatus, goalOf, ownTextOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, markCut, CUT_MARK, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
 import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
@@ -440,12 +440,12 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       const goal = goalOf(prompt);
       if (!goal) return null;
       const all = load(), prev = all[name];
-      const explicit = /^\s*(?:[*_#>\s]*)goal\s*:/im.test(String(prompt));
+      const own = ownTextOf(prompt), explicit = /^\s*(?:[*_#>\s]*)goal\s*:/im.test(own);
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
       // the same goal text replacing a machine message keeps its task; another goal is another task
       const named = taskIds() ? reopensOf(prompt) : null, kept = named && isReopened(named) ? named : null;
       const task = kept || (newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined));
-      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), lines: goalOnly ? [] : taskLinesOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
+      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(own), lines: goalOnly ? [] : taskLinesOf(own), timeBoxMs: goalOnly ? null : timeBoxOf(own), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const warning = bundleWarning(all[name].lines);
       if (warning) all[name].warning = warning;
       const keys = Object.keys(all);
