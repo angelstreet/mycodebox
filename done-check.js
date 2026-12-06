@@ -897,7 +897,7 @@ export function createDoneCheck({
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
           if (!room && !askRoom) { if (!askQuiet) loadHeld.add(s.name); continue; }   // nothing is recorded until it is sent: a later tick asks
-          if (justHeard(s.name)) continue;   // before evaluate(): it counts the missing-reflection reminder as asked, so a held send would lose it
+          if (!goalGate.waiting?.(s.name) && justHeard(s.name)) continue;   // a reply is graded at once: nothing is typed when it passes, and send() still holds a bounce
           let d = null;
           try { d = await goalGate.evaluate(rowsPass ? { ...s, verified: true } : s); } catch (e) { log.error?.('[done-check] goal gate', s.name, e.message); }
           if (!d) continue;

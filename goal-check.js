@@ -480,7 +480,7 @@ export function reopenedMessage(ro) {
     + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile. ' + followUpHint(ro.task);
 }
 
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, exchangeOf = async () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -558,9 +558,22 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     let d = null;
     if (left.length >= 2) d = { kind: 'fix-first', bounce: true, message: fixFirstMessage(left), leftovers: left.map((x) => x.id) };
     else if (e.asked && !e.accepted) {
-      // 2b. the reply to our question
-      const r = goalReplyOf(s.text, goal, parts);
-      d = r.ok ? { kind: 'accepted', evidence: r.evidence } : { kind: 'reply-rejected', bounce: true, message: replyBounceMessage(goal, r), missing: r.missing };
+      // 2b. the reply to our question. The turn on screen may not be it (2026-12-06, session goalenclosure): a Stop hook resend replaced
+      // an answer with evidence, and a newer request of the owner was graded against the old question. So any reply since the question
+      // counts, and a message a person sent since then ends the question.
+      let ex = null; try { ex = await exchangeOf(s.name); } catch { ex = null; }
+      const replies = [...(ex?.replies || []), ...(ex?.newAsk ? [] : [s.text])];
+      const good = replies.map((t) => goalReplyOf(t, goal, parts)).find((r) => r.ok);
+      if (good) d = { kind: 'accepted', evidence: good.evidence };
+      else if (ex?.newAsk) {
+        Object.assign(e, { sig, at: now(), accepted: sig, acceptedAt: s.doneAt || now(), acceptedText: txt, acceptedGoal: goal, asked: false });
+        await note({ session: s.name, kind: 'superseded', goal: goal.slice(0, 160) });
+        await save();
+        return null;
+      } else {
+        const r = goalReplyOf(s.text, goal, parts);
+        d = { kind: 'reply-rejected', bounce: true, message: replyBounceMessage(goal, r), missing: r.missing };
+      }
     } else d = { kind: 'ask', message: goalQuestion(goal, parts) };
     d.goal = goal; d.sig = sig;
     if (d.kind === 'accepted') {
@@ -589,6 +602,8 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     if (mode() === 'dry') { Object.assign(e, { sig, at: now() }); await note({ dry: true, session: s.name, kind: d.kind }); await save(); return { ...d, dry: true }; }
     return d;
   }
+  // is a goal question still waiting for its reply? (the done check then grades at once)
+  const waiting = (name) => !!st?.s?.[name]?.asked && !st.s[name].accepted;
   // nothing is claimed before a send any more (approved suggestion 3, 2026-12-06): kept for the done-check's call shape
   const unsent = async () => {};
   // the caller delivered d.message to the session
@@ -639,5 +654,5 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, unsent, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
+  return { evaluate, waiting, unsent, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
 }
