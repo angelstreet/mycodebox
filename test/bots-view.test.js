@@ -65,11 +65,14 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.connectorsHtml([{ id: 'housedocs', label: 'House rules', kind: 'fs', source: 'shared', on: true, uploads: true }]), /also reads this bot's uploaded files/);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
-  assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*mcb-ops.*data-delete/s);
+  assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*data-delete/s);
   const models = [{ id: 'MiniMax-M3', label: 'MiniMax M3' }, { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash' }, { id: 'claude-sonnet-5-5', label: 'Sonnet' }];
   const chain = { main: { model: 'MiniMax-M3' }, source: 'shared', fallbacks: [{ model: 'MiniMax-M3.1-Flash', enabled: true }, { model: 'claude-sonnet-5-5', enabled: false, note: 'waits for a key' }] };
   const st = V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, models, { soul: 'x', shared: 'House <rules>', own: 'Mine' }, chain);
-  assert.match(st, /Fallbacks .*MiniMax M3.1 Flash · Sonnet .*off: waits for a key/s); assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
+  assert.match(st, /Fallbacks .*MiniMax M3.1 Flash<\/div>/s); assert.doesNotMatch(st, /waits for a key|Hermes profile|Save personality|data-soul/);
+  assert.equal(st.match(/class="bt-btn"/g).length, 1); assert.match(st, /<details class="bt-base bt-own"/);
+  assert.deepEqual(V.PANEL_TABS.slice(0, 2).map((t) => t[1]), ['General', 'Goals']);
+  assert.match(V.goalsHtml({ goals: ['Keep <it> green', 'Two'] }), /- Keep &lt;it&gt; green\n- Two<\/textarea>/); assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
 });
 
 test('the Shared row editor: tabs, personality + model chain, tools with read-only, connectors, sync result', () => {
@@ -116,15 +119,14 @@ test('colour picker: one swatch per colour, the bot\'s own checked; Settings sho
   assert.match(V.settingsHtml({ label: 'Ops', color: '#6aa8ff', profile: 'mcb-ops' }, [], null, null, ['#6aa8ff']), /name="color" value="#6aa8ff" checked/);
 });
 
-test('hermesUrl: built from the page host and the Serve port (no host in the repo)', () => {
-  assert.equal(V.hermesUrl({ hostname: 'box.example' }), 'https://box.example:9119/');
-  assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
-});
-
 test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phase A, step 4)', () => {
   const h = V.messagesHtml([{ id: 'a', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'Probe ran.\n\nSTATUS: done — lease <released>' }]);
   assert.match(h, /<div class="bt-status s-done">STATUS: done · lease &lt;released&gt;<\/div>/);
   assert.equal(h.match(/STATUS:/g).length, 1);
   assert.doesNotMatch(V.messagesHtml([{ id: 'b', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'STATUS: is the field name here' }]), /bt-status/);
   assert.deepEqual(V.splitStatus('just text'), { body: 'just text', status: null });
+});
+
+test('the More menu keeps its Hermes button (the panel link is gone, owner 2026-12-06)', () => {
+  assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
 });

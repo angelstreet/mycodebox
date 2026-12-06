@@ -150,12 +150,23 @@ export function colorOf(b) {
 }
 
 // The Settings patch the owner may send -> {ok, patch} | {ok:false, errors}. Only these keys are ever written.
+// A bot's own goals (owner 2026-12-06): at most 10 one-line bullets, shown in the panel's Goals tab and written into SOUL.md.
+export const MAX_GOALS = 10, MAX_GOAL = 200;
+export const cleanGoals = (v) => (Array.isArray(v) ? v : String(v ?? '').split('\n'))
+  .map((g) => String(g).replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim().replace(/^([-*•]|\d+[.)])(\s+|$)/, '')).filter(Boolean);
+
 export function settingsPatch(body = {}) {
   const patch = {}, errors = [];
   if ('label' in body) { const l = String(body.label ?? '').trim(); if (!l || l.length > 60) errors.push('name: required, at most 60 characters'); else patch.label = l; }
   if ('project' in body) { const p = String(body.project ?? '').trim(); if (p.length > 60) errors.push('project: at most 60 characters'); else patch.project = p || null; }
   if ('model' in body) { if (!isModel(body.model)) errors.push('model: not a model name'); else patch.model = body.model; }
   if ('color' in body) { if (!BOT_COLORS.includes(body.color)) errors.push('color: pick one of the offered colours'); else patch.color = body.color; }
+  if ('goals' in body) {
+    const g = cleanGoals(body.goals);
+    if (g.length > MAX_GOALS) errors.push(`goals: at most ${MAX_GOALS}`);
+    else if (g.some((x) => x.length > MAX_GOAL)) errors.push(`goals: at most ${MAX_GOAL} characters each`);
+    else patch.goals = g;
+  }
   if ('toolsets' in body) {
     const bad = badToolsets(body.toolsets);
     if (!Array.isArray(body.toolsets) || !body.toolsets.length) errors.push('tools: at least one');

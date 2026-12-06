@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../bots-shared.js';
+import { settingsPatch } from '../bots-model.js';
 
 const shared = () => S.defaultShared();
 const repoBot = (extra = {}) => ({ id: 'codebox', label: 'Codebox bot', type: 'hermes', repo: { github: 'acme/mycodebox', clone: '~/hermes/work/repos/mycodebox' }, ...extra });
@@ -169,4 +170,16 @@ test('reconcileBot: a Hermes edit of the model and the personality is taken in; 
   assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), 'Whole\n');
   // back to the shared main model drops the own model
   assert.ok(!('model' in reconcileBot(shared, { ...b, model: 'MiniMax-M2', applied: { ...applied, model: 'MiniMax-M2' } }, { model: 'MiniMax-M3', soul: TEXT }).bot));
+});
+
+test('goals: cleaned, capped at 10, written into SOUL.md and dropped from a pull of a Hermes edit', () => {
+  assert.deepEqual(settingsPatch({ goals: ['- One', '2) Two', ' ', '- '] }), { ok: true, patch: { goals: ['One', 'Two'] } });
+  assert.equal(settingsPatch({ goals: Array(11).fill('g') }).ok, false);
+  const shared = S.defaultShared();
+  const bot = { id: 'vpt', goals: ['Keep the lab green'], soulOwn: 'Mine', repo: { github: 'o/n', clone: '~/hermes/work/repos/n' } };
+  const soul = S.soulOf(shared, bot);
+  assert.match(soul, /## Your goals\n\n- Keep the lab green\n\n.*docs\/goals\/README\.md.*## This bot\n\nMine\n$/s);
+  assert.equal(S.soulOf(shared, { id: 'x' }), `${shared.soul.trim()}\n`);
+  const r = S.reconcileBot(shared, { ...bot, applied: S.appliedOf(shared, bot) }, { soul: `${soul}More from Hermes\n` });
+  assert.equal(r.bot.soulOwn, 'Mine\nMore from Hermes');
 });
