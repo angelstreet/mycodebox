@@ -5056,6 +5056,12 @@ status is not `done`, see "Done only with nothing open").
   The status, bugs and goal checks (`status-honesty.js`, `evidenceGapMessage`, `goal-check.js`) name only their own missing field: on
   2026-12-06 one turn went through the bug record and the goal check in a row, each pasting the whole list again, and the repeat was the
   noise. Test: `test/closing-checklist.test.js`.
+- **The harness's own checklist is not the session's Done-when lines** (approved suggestion 1 of session agents_md, 2026-12-06): a check push
+  typed into the pane becomes the session's prompt file, and its numbered list was read as the "Done when" parts: the answer-only rule then
+  refused (there are parts) and the closing check sent a plain question back for a closing review and a `Verification:` row per checklist
+  item. `goal-check.js` strips the block before the list is read (`stripHarnessChecklist`) and never reads a list whose items are all
+  checklist items as a Done-when list (`isChecklistParts`, `doneWhenParts`); the stored parts are narrowed the same way, so a question asked
+  without a brief ends bare. Test: `test/closing-check-not-done-when.test.js`.
 - **An answer-only turn may explain its `none`** (suggestion 3, session harness-ping, 2026-12-06): `unverified none (<note>)` holds a
   done line only when the turn did work; on an answer-only turn (`goal-check.js` `answersOnlyOf`: the goal asks for an answer and the
   turn cites no commit or run id) the note is an explanation, not an open item, and is accepted whatever it says, e.g.
