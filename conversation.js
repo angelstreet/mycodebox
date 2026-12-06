@@ -68,9 +68,12 @@ function dropOlderClosing(piece, state) {
 // One session-file record -> the reader's text pieces: "> prompt" (also a prompt sent while the agent worked: a queued_command attachment),
 // the reply text, the progress updates the terminal shows ("updates" thinking, marked "· summary"), one `tool` line per tool call.
 // Other thinking is never shown (the terminal does not show it either).
+const COMPACTED = '_Context full: Claude Code summarised the earlier conversation (auto-compact)._';
 export function renderRecord(o) {
   const out = [];
   if (!o || o.isSidechain || o.isMeta) return out;
+  // Claude Code's auto-compact summary is stored as a user record: one short line, never the long summary as an owner prompt.
+  if (o.isCompactSummary) return [COMPACTED];
   if (o.type === 'attachment' && o.attachment?.type === 'queued_command' && typeof o.attachment.prompt === 'string') {
     const t = strip(o.attachment.prompt); if (t) out.push(t.split('\n').map((l) => `> ${l}`).join('\n'));
     return out;
@@ -164,7 +167,7 @@ export function lastReplyOf(jsonl) {
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim() || !worth(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.isSidechain || o.isMeta) continue;
+    if (!o || o.isSidechain || o.isMeta || o.isCompactSummary) continue;
     if (o.type === 'attachment') { if (o.attachment?.type === 'queued_command' && strip(o.attachment.prompt || '')) out = []; continue; }
     const texts = blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text)).filter(Boolean);
     if (o.type === 'user') { if (texts.length) out = []; continue; }
@@ -179,7 +182,7 @@ export function lastPromptOf(jsonl) {
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim() || !worth(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.isSidechain || o.isMeta) continue;
+    if (!o || o.isSidechain || o.isMeta || o.isCompactSummary) continue;
     if (o.type === 'attachment') { const q = o.attachment?.type === 'queued_command' && strip(o.attachment.prompt || ''); if (q) out = q; continue; }
     if (o.type !== 'user') continue;
     const texts = blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text)).filter(Boolean);
@@ -196,7 +199,7 @@ export function goalExchangeOf(jsonl, ai = []) {
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim() || !worth(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.isSidechain) continue;
+    if (!o || o.isSidechain || o.isCompactSummary) continue;
     const queued = o.type === 'attachment' && o.attachment?.type === 'queued_command';
     const texts = queued ? [strip(o.attachment.prompt || '')] : blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text));
     const text = texts.filter(Boolean).join('\n');
@@ -322,7 +325,7 @@ export async function timelineOf(file, { bytes = TAIL_BYTES, limit = 120 } = {})
       let r; try { r = JSON.parse(line); } catch { continue; }   // the first line of a tail can be cut
       const at = Date.parse(r.timestamp); if (!at) continue;
       const parts = blocks(r.message?.content);
-      if (r.type === 'user' && !r.isMeta) {
+      if (r.type === 'user' && !r.isMeta && !r.isCompactSummary) {
         const t = strip(parts.filter((b) => b.type === 'text').map((b) => b.text).join('\n'));
         if (t && !t.startsWith('[Request interrupted')) out.push({ at, kind: 'prompt', text: t.replace(/\s+/g, ' ').slice(0, 220) });
       } else if (r.type === 'assistant') {

@@ -123,3 +123,18 @@ test('findSessionFile remembers a found path, searches again once it is gone, an
   assert.equal(await findSessionFile(id, [path.join(root, 'nowhere')]), null, 'another set of roots has its own answer');
   fs.rmSync(root, { recursive: true });
 });
+
+import { lastPromptOf, lastReplyOf } from '../conversation.js';
+test('an auto-compact summary is one short line, never an owner prompt (2026-12-06)', () => {
+  const jsonl = [
+    L({ type: 'user', message: { content: 'measure the fps' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Grabbing.' }] } }),
+    L({ type: 'user', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { content: 'This session is being continued from a previous conversation that ran out of context.\nSummary: ...' } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Retrying the grab.' }] } }),
+  ].join('\n');
+  const shown = renderConversation(jsonl);
+  assert.ok(!shown.includes('being continued'));
+  assert.ok(shown.includes('auto-compact'));
+  assert.equal(lastPromptOf(jsonl), 'measure the fps');
+  assert.equal(lastReplyOf(jsonl), 'Grabbing.\n\nRetrying the grab.');
+});
