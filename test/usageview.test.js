@@ -321,4 +321,8 @@ test('the other agents keep their chip too: their live conversation is looked up
   assert.match(server, /const named = opencodeIdFromArgs\(args\);/);
   // codex names the conversation the way the tailer reads it (the last session_meta: session_id || id)
   assert.match(server, /await rolloutConversationId\(c\?\.file\)/);
+  // the id is set before the usage is computed: the chip of a conversation that already has turns keeps them
+  const setId = server.indexOf('if (id) v.liveConversationId = id;');
+  const compute = server.indexOf('v.usage = usage.forSession(k, tmuxCreatedMs.get(k) ?? null, liveTraceIds(v));');
+  assert.ok(setId > -1 && compute > setId, 'the live conversation is known before the usage is computed');
 });
