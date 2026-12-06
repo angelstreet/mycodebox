@@ -17,6 +17,7 @@
 //
 // It never starts, kills or renames sessions.
 
+import { applyRuleSwitches } from './public/rule-switches.js';
 import { appendFile, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -242,6 +243,7 @@ export async function setManagerConfig(b = {}) {
   const before = structuredClone(config);
   const { aiFallback, aiFallbackModel, aiFallbackDailyCalls, jevUsage, enabled, autoSend, autoCases, minConfidence, delayMs, maxPerSessionPerHour, session, sessionEnabled, policyEnabled, p1MaxPct, p2MaxPct, deployRunner, aiTriage, aiMinConfidence, aiDailyUsd, aiDailyCalls, aiAutoCases, routerShadow, wakeShadow, mergeDecisions, mergeMinConfidence, mergeOptOut, mergeConventionFiles, schemaPaths, schemaIgnore, infoAnswers, infoRoots, pushDecisions, deployDecisions, pushMinConfidence, deployMinConfidence, pushOptOut, deployOptOut, decidedDigestHour, labEnvs, migrationProcedure, opsToManager } = b;
   if (b.stopState !== undefined) { if (!['off', 'dry', 'live'].includes(b.stopState)) throw bad('stopState must be off, dry or live'); config.stopState = b.stopState; }   // stop-state.js: dry is the default
+  applyRuleSwitches(b, config, bad);   // the owner's rule switches (public/rule-switches.js, owner 2026-12-06)
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof autoSend === 'boolean') config.autoSend = autoSend;
   if (autoCases !== undefined) {

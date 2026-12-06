@@ -2541,6 +2541,10 @@ Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `
 
 See the maintained [repository map](MAP.md) for components, tests and persistent data. The route inventory is at the top of `server.js`; handlers and tests are the authority for request/response details.
 
+## Rule switches (owner 2026-12-06)
+
+More > Rule switches (or `/?switches=1`) lists the closing checks the owner may turn on, to a dry run, or off. The list is `public/rule-switches.js`: one entry per `manager.json` key the check already reads on every use (`plainWords`, `ownerStopTriage`, `ownerStopProceed`, `uiReviewAsk`, `doneCheck`, `goalCheck`, `summaryCheck`, `reflection`, `suggestionTriage`, `leftovers`, `proofRisk`). `GET /api/rule-switches` returns them with their values; `POST /api/manager {key: value}` sets one (a value outside its list is refused). `plainWords: off` stops the Plain-words send-back: a question for the owner is shown as written. To add a switch: add the entry, make the check read the key.
+
 ## The harness page (the Harness entry of the More menu)
 
 Since 2026-12-06 (owner) the entry opens the harness poster, `/p/harness-poster/`, in a new tab: one task from
@@ -2550,7 +2554,7 @@ Keep / Drop / Change marks the owner copies back to a session.
 
 | Piece | Rule |
 |---|---|
-| Pages | shared pages (`pages.js`), one overview and one rules page per project: mycodebox `harness-poster` and `done-rules`, VirtualPyTest `vpt-harness` and `vpt-rules`. Sources `docs/harness-pages/<slug>.html`; edit one, run `python3 docs/harness-pages/nav.py <file>` (the Project picker and the Overview / Rules links at the top), then `page publish <file> --slug <slug>` |
+| Pages | shared pages (`pages.js`), one overview and one rules page per project: mycodebox `harness-poster` and `done-rules`, VirtualPyTest `vpt-harness` and `vpt-rules`. Sources `docs/harness-pages/<slug>.html`; edit one, run `python3 docs/harness-pages/nav.py <file>` (the Project picker and the Overview / Rules links at the top), then `page publish <file> --slug <slug>`. `done-rules` is published built: `python3 docs/harness-pages/files.py docs/harness-pages/done-rules.html /tmp/done-rules.html` puts each card's rule files in it (its Read the files panel: the comments as text, the code folded), then publish `/tmp/done-rules.html`. Each card with a `manager.json` switch links to Rule switches |
 | UI | `public/app.js`, the button `#harnessBtn` in `public/index.html` |
 | Old sheet | the read-only sheet of `AGENTS.md`, `docs/STATUS-TABLE.md`, `docs/CONTRACT.md` is gone from the menu; `GET /api/harness` (alias `/api/rules`) still answers |
 | In the map | the harness is a node of its own (`brain.js`): it **governs** the three documents and the checkout (`mycodebox`) |
