@@ -2,7 +2,8 @@
 // Install the codebox PreToolUse(Bash) guard (scripts/session-guard-hook.js) into a Claude settings file, next to kill-guard.py. Idempotent:
 // an entry that already runs session-guard-hook.js is left alone. It removes nothing: kill-guard.py stays wired as a backup for the
 // killall / pkill rules the guard also holds (manager decision 2026-11-30: it still works if the new hook is missing or throws). A backup <file>.bak-<stamp> is written before any change.
-// Also installs the Stop hook scripts/closing-guard-hook.js (STATUS + Summary checked in the same turn, owner 2026-12-05).
+// Also installs the Stop hook scripts/closing-guard-hook.js (the whole closing block checked in the same turn: STATUS, Summary,
+// closing review, open items, Verification rows; owner 2026-12-05, widened 2026-12-06).
 //   node scripts/install-guard-hooks.js [--settings ~/.claude/settings.json] [--checkout ~/ghosty-sessions] [--all-accounts] [--dry-run] [--quiet]
 // The hook command runs the LIVE checkout's copy (updated by every deploy) and is a no-op while that copy does not exist yet, so the
 // install is safe before the change is merged. The Mac is not touched (docs/MAC-HOOK.md "Guard hook").
