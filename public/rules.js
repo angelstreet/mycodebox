@@ -38,7 +38,7 @@ function open(id) {
   const it = all.find((x) => x.id === id), p = document.getElementById('panel'), sws = switchesOf(it);
   document.querySelectorAll('.item').forEach((b) => b.setAttribute('aria-current', b.dataset.id === id));
   p.innerHTML = `<button class="close" aria-label="Close">✕</button><h2>${esc(it.name)}</h2>
-   <p class="meta">When: ${esc(it.when)}</p><p class="meta">File: <code>${esc(it.file)}</code></p>
+   <p class="meta">When: ${esc(it.when)}</p><p class="meta">File: ${esc(it.file).replace(/[\w./-]+\.js/g, (f) => `<button class="raw" data-f="${f}" title="Read the raw file">${f}</button>`)}</p>
    ${sws.length ? sws.map((s) => `<div class="sw"><div class="t"><b>${esc(s.name)}</b><span>${esc(s.what)}</span></div><div class="seg" role="group" aria-label="${esc(s.name)}">${s.values.map((v) =>
       `<button data-k="${s.key}" data-v="${v}" aria-pressed="${(values[s.key] || s.def) === v}">${SWITCH_LABEL[v]}</button>`).join('')}</div></div>`).join('')
      : '<p class="always">Always on: this check has no switch.</p>'}
@@ -81,6 +81,18 @@ async function showFiles() {
   }));
   const box = document.getElementById('files'); if (box && p.dataset.id === id) box.innerHTML = parts.join('');
 }
+// The raw file, every line, numbered (owner 2026-12-06: "click and read the raw files from here").
+async function showRaw(f) {
+  const p = document.getElementById('panel'), id = p.dataset.id;
+  p.innerHTML = `<button class="close" aria-label="Close">✕</button><p><button class="back" data-id="${esc(id)}">← Back to the rules</button></p>
+   <h2><code>${esc(f)}</code></h2><div id="files">loading…</div>`;
+  p.scrollTop = 0;
+  let body;
+  try { const r = await fetch(`/api/rule-file?f=${encodeURIComponent(f)}`); const j = await r.json(); if (!j.ok) throw new Error(j.error);
+    body = `<div class="rawf">${j.text.split('\n').map((l, i) => `<div><span class="ln">${i + 1}</span><span class="tx">${esc(l) || ' '}</span></div>`).join('')}</div>`;
+  } catch (e) { body = `<p class="meta">Could not read it: ${esc(e.message)}</p>`; }
+  const box = document.getElementById('files'); if (box && p.dataset.id === id) box.innerHTML = body;
+}
 async function setSwitch(b) {
   b.closest('.seg').querySelectorAll('button').forEach((x) => { x.disabled = true; });
   const body = b.dataset.rule ? { ruleOff: { id: b.dataset.rule, off: b.dataset.off === 'true' } } : { [b.dataset.k]: b.dataset.v };
@@ -94,6 +106,7 @@ document.addEventListener('click', (e) => {
   const item = e.target.closest('.item'); if (item) return open(item.dataset.id);
   if (e.target.closest('.close')) return document.getElementById('panel').classList.remove('open');
   const rf = e.target.closest('.rf'); if (rf) return showFiles();
+  const raw = e.target.closest('.raw'); if (raw) return showRaw(raw.dataset.f);
   const bk = e.target.closest('.back'); if (bk) return open(bk.dataset.id);
   const mk = e.target.closest('.btns button');
   if (mk) { const k = mk.dataset.mk; marks[k] = marks[k]?.v === mk.dataset.v ? undefined : { v: mk.dataset.v, note: marks[k]?.note || '' }; if (!marks[k]) delete marks[k]; save(); open(document.getElementById('panel').dataset.id); list(); out(); return; }
