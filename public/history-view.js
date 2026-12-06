@@ -9,7 +9,6 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const PAGE = 50;
 export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
 export const PROVIDERS = ['claude', 'codex', 'minimax', 'opencode'];
-export const WHERE = ['codebox', 'cloud'];   // all | codebox (tmux sessions here) | cloud (cloud-start / codex-cloud-start, GET /api/cloud-sessions)
 const p2 = (n) => String(n).padStart(2, '0');
 
 // 90061000 -> "1d 1h"; 3725000 -> "1h 2m"; 125000 -> "2m 5s"; 4000 -> "4s"; null -> "—"
@@ -53,11 +52,13 @@ export function buildQuery(f, offset = 0, limit = PAGE) {
   return q.toString();
 }
 
-export function filtersHtml(f, seen = {}) {
+// cloud: the number of cloud sessions that match the other filters (the badge filter; f.where === 'cloud' shows only them).
+export function filtersHtml(f, seen = {}, cloud = 0) {
   const opts = (vals, cur) => ['<option value="">all</option>', ...[...new Set([...vals, cur].filter(Boolean))].map((v) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`)].join('');
   const sel = (k, label, vals) => `<label class="hs-f">${label}<select data-dd data-hs-f="${k}">${opts(vals, f[k])}</select></label>`;
-  const where = `<label class="hs-f">where<select data-dd data-hs-f="where">${['<option value="">all</option>', ...WHERE.map((w) => `<option value="${w}"${f.where === w ? ' selected' : ''}>${w}</option>`)].join('')}</select></label>`;
-  return `<div class="hs-filters">${where}${sel('provider', 'provider', [...PROVIDERS, ...(seen.provider || [])])}${sel('model', 'model', seen.model || [])}${sel('started_by', 'started by', STARTED_BY)}`
+  const on = f.where === 'cloud';
+  const chip = `<button type="button" class="hs-chip${on ? ' on' : ''}" data-hs-cloud-chip aria-pressed="${on}">${icon('cloud', 13)} cloud <b>${cloud}</b></button>`;
+  return `<div class="hs-filters">${chip}${sel('provider', 'provider', [...PROVIDERS, ...(seen.provider || [])])}${sel('model', 'model', seen.model || [])}${sel('started_by', 'started by', STARTED_BY)}`
     + `<label class="hs-f">status<select data-dd data-hs-f="status"><option value="">all</option><option value="running"${f.status === 'running' ? ' selected' : ''}>running</option><option value="ended"${f.status === 'ended' ? ' selected' : ''}>ended</option></select></label>`
     + `<label class="hs-f">from<input type="date" data-hs-f="from" value="${esc(f.from || '')}"></label><label class="hs-f">to<input type="date" data-hs-f="to" value="${esc(f.to || '')}"></label>`
     + `<button class="sbtn" data-hs-clear>clear</button></div>`;
@@ -82,23 +83,39 @@ export function headHtml() {
   return '<div class="hs-head" aria-hidden="true"><span>session</span><span>model</span><span>by</span><span>start</span><span>end</span><span>elapsed</span><span>active</span><span>turns</span><span>tokens</span><span>cost</span><span></span></div>';
 }
 
-// rows: { name, ... } summaries. openKeys: the row keys (name|start) that stay expanded across a repaint.
-// The expansion panel is filled on demand (app.js), so the list stays light with 50 rows.
-export function listHtml(rows, total, { openKeys = new Set() } = {}) {
-  if (!rows.length) return '<div class="sheet-empty">No sessions match.</div>';
-  const items = rows.map((r, i) => `<details class="hs-item${r.end == null ? ' running' : ''}" data-hs-item="${i}"${openKeys.has(keyOf(r)) ? ' open' : ''}>${rowHtml(r, i)}`
-    + `<div class="hs-exp" data-hs-exp="${i}"></div></details>`).join('');
-  return `<div class="hs-list">${headHtml()}${items}</div>`
-    + `<div class="hs-more">${rows.length} of ${total}${rows.length < total ? ' <button class="sbtn" data-hs-more>load more</button>' : ''}</div>`;
+// A cloud session as one line of the same list, badged "cloud"; its full card (task, hand-off, open) is the expanded panel.
+function cloudItemHtml(c, { openKeys, now, cardOf }) {
+  const t = Date.parse(c.at || ''), what = [c.kind || 'claude', c.repo || c.env, c.task].filter(Boolean).join(' · ');
+  return `<details class="hs-item" data-hs-cloud="${esc(c.id)}"${openKeys.has(cloudKey(c.id)) ? ' open' : ''}><summary class="hs-sum"><span class="hs-row">`
+    + `<span class="hs-c hs-name"><b title="${esc(c.label)}">${esc(c.label)}</b><span class="hs-badge cloud">cloud</span></span>`
+    + `<span class="hs-c hs-model" title="${esc(what)}">${esc(what)}</span><span class="hs-c hs-by"><span class="hs-k">by</span> ${esc(c.by || '—')}</span>`
+    + `<span class="hs-c hs-start"><span class="hs-k">start</span> ${esc(fmtWhen(Number.isFinite(t) ? t : null))}</span>`
+    + '<span class="hs-c hs-end">—</span><span class="hs-c hs-el">—</span><span class="hs-c hs-act">—</span><span class="hs-c hs-turns">—</span><span class="hs-c hs-tok">—</span><span class="hs-c hs-cost"></span>'
+    + `<span class="hs-c hs-chev">${icon('chevron-right', 13)}</span></span></summary><div class="hs-exp">${cloudRowHtml(c, { now, cardOf })}</div></details>`;
+}
+export const cloudKey = (id) => `cloud|${id}`;
+
+// rows: { name, ... } summaries; cloud: the matching cloud sessions, placed among them by start time (one older than the
+// last loaded row waits for "load more"). openKeys: the row keys that stay expanded across a repaint.
+// The panel of a codebox row is filled on demand (app.js), so the list stays light with 50 rows.
+export function listHtml(rows, total, { openKeys = new Set(), cloud = [], now = Date.now(), cardOf } = {}) {
+  const floor = rows.length < total ? rows[rows.length - 1]?.start ?? Infinity : -Infinity;
+  const entries = rows.map((r, i) => ({ at: r.start, html: () => `<details class="hs-item${r.end == null ? ' running' : ''}" data-hs-item="${i}"${openKeys.has(keyOf(r)) ? ' open' : ''}>${rowHtml(r, i)}<div class="hs-exp" data-hs-exp="${i}"></div></details>` }));
+  for (const c of cloud) {
+    const at = Date.parse(c.at || '') || 0;
+    if (at >= floor) entries.push({ at, html: () => cloudItemHtml(c, { openKeys, now, cardOf }) });
+  }
+  if (!entries.length) return '<div class="sheet-empty">No sessions match.</div>';
+  return `<div class="hs-list">${headHtml()}${entries.sort((a, b) => b.at - a.at).map((e) => e.html()).join('')}</div>`
+    + (total ? `<div class="hs-more">${rows.length} of ${total}${rows.length < total ? ' <button class="sbtn" data-hs-more>load more</button>' : ''}</div>` : '');
 }
 // a row is identified by its name and start: the same name can run twice.
 export const keyOf = (r) => `${r.name}|${r.start}`;
 
-// Cloud sessions (owner 2026-12-06: no own More-menu entry): one group in History, each row badged "cloud".
-// Filters that exist for cloud rows apply (provider = claude|codex, from/to on the start); model, started by and status
-// have no cloud value, so any of them set hides the group. -> the matching items, newest first.
+// Cloud sessions (GET /api/cloud-sessions). Filters that exist for them apply (provider = claude|codex, from/to on the
+// start); model, started by and status have no cloud value, so any of them set leaves none. -> the matching items.
 export function cloudMatch(items, f = {}) {
-  if (f.where === 'codebox' || f.model || f.started_by || f.status) return [];
+  if (f.model || f.started_by || f.status) return [];
   const day = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : null), from = day(f.from), to = day(f.to);
   return (items || []).filter((c) => {
     if (f.provider && (c.kind || 'claude') !== f.provider) return false;
@@ -106,11 +123,11 @@ export function cloudMatch(items, f = {}) {
     return (!from || (d && d >= from)) && (!to || (d && d <= to));
   });
 }
-// open: the group is expanded (always when the where filter is cloud); collapsed it is one summary line.
-export function cloudGroupHtml(items, { open = false, now = Date.now(), cardOf } = {}) {
-  if (!items.length) return '';
-  const rows = items.map((c) => cloudRowHtml(c, { now, cardOf }).replace('<span class="grow"></span>', '<span class="hs-badge cloud">cloud</span><span class="grow"></span>')).join('');
-  return `<details class="hs-cloud"${open ? ' open' : ''}><summary>${icon('cloud', 13)} Cloud sessions <span class="hs-k">${items.length}</span></summary>${rows}</details>`;
+
+// The session log's events: one compact line each, the full text on expand.
+export function logRowsHtml(items) {
+  const when = (at) => { const d = new Date(at); return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${d.toTimeString().slice(0, 5)}`; };
+  return (items || []).map((i) => `<details class="tl-row ${esc(i.kind)}"><summary><time>${esc(when(i.at))}</time><b>${esc(i.manager ? `manager · ${i.kind}` : i.kind)}</b><span>${esc(i.text)}</span></summary></details>`).join('');
 }
 
 // The expanded panel of a row. The fields the one-line row already shows carry a data-hs-k name: the stylesheet hides

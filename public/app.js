@@ -5365,26 +5365,28 @@ function openTasks() {
 }
 // The More menu has no V2 tasks entry any more (owner 2026-12-06): the view opens at /?tasks=1.
 
-// ----- History view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet. Cloud sessions (GET /api/cloud-sessions,
-// read-only, docs/CLOUD.md) are one group at the top with a cloud badge; where = cloud shows only them (/?cloud=1 opens it so) -----
+// ----- Sessions view (⋮ menu): GET /api/history, newest first, filters, load more, detail sheet. Cloud sessions (GET /api/cloud-sessions,
+// read-only, docs/CLOUD.md) are rows of the same list with a cloud badge; the cloud badge filter shows only them (/?cloud=1 opens it so) -----
 const HS_F0 = { where: '', provider: '', model: '', started_by: '', status: '', from: '', to: '' };
 function openSessionHistory(start = {}) {
-  openSheet('History', ({ body, foot, close }) => {
+  openSheet('Sessions', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
     const v = { f: { ...HS_F0, ...start }, cloud: null, rows: [], total: 0, err: null, loading: true, seen: { provider: new Set(), model: new Set() }, openKeys: new Set() };
-    const sel = state.active;   // the selected session's log: collapsed, loaded on first open
+    const sel = state.active;   // the selected session's log: collapsed, loaded at once so opening it shows it
     body.innerHTML = (sel ? `<details class="hs-log"><summary>${icon('history', 13)} Selected session · <b>${escapeHtml(displayName(sel))}</b></summary><div class="hs-logbody"><div class="sheet-empty">loading…</div></div></details>` : '')
       + '<div class="hs-fwrap"></div><div class="hs-out"></div>';
     const fwrap = body.querySelector('.hs-fwrap'), out = body.querySelector('.hs-out'), logEl = body.querySelector('.hs-log');
-    if (logEl) logEl.addEventListener('toggle', () => {
-      if (!logEl.open || logEl.dataset.loaded) return;
-      logEl.dataset.loaded = '1';
-      sessionLogHtml(sel).then((h) => { logEl.querySelector('.hs-logbody').innerHTML = h; }).catch((e) => { logEl.querySelector('.hs-logbody').innerHTML = `<div class="sheet-empty">session log unavailable: ${escapeHtml(e.message)}</div>`; });
-    });
-    const paintFilters = () => { fwrap.innerHTML = hv.filtersHtml(v.f, { provider: v.seen.provider, model: v.seen.model }); };
+    if (logEl) {
+      // the last copy is shown first; the fresh one replaces it unless a row of the old one is being read
+      const box = logEl.querySelector('.hs-logbody'), cached = sessionLogCache.get(sel);
+      if (cached) box.innerHTML = cached;
+      sessionLogHtml(sel).then((h) => { sessionLogCache.set(sel, h); if (!box.querySelector('details[open]')) box.innerHTML = h; })
+        .catch((e) => { if (!cached) box.innerHTML = `<div class="sheet-empty">session log unavailable: ${escapeHtml(e.message)}</div>`; });
+    }
+    const paintFilters = () => { fwrap.innerHTML = hv.filtersHtml(v.f, { provider: v.seen.provider, model: v.seen.model }, cloudItems().length); };
     let shownCards = '';
     const cloudItems = () => hv.cloudMatch(v.cloud?.ok === false ? [] : v.cloud?.sessions, v.f);
     const cardsNow = () => (v.cloud?.sessions || []).map((c) => (c.url && cloudNameOf(c.url)) || '').join(',');
@@ -5398,16 +5400,16 @@ function openSessionHistory(start = {}) {
     };
     const paint = () => {
       shownCards = cardsNow();
-      const onlyCloud = v.f.where === 'cloud', items = cloudItems();
-      const group = hv.cloudGroupHtml(items, { open: onlyCloud, now: Date.now(), cardOf: cloudNameOf });
-      if (onlyCloud) { out.innerHTML = v.cloud == null ? '<div class="sheet-empty">loading…</div>' : group || `<div class="sheet-empty">${escapeHtml(v.cloud.error || 'No cloud session matches.')}</div>`; return; }
-      out.innerHTML = group + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total, { openKeys: v.openKeys }));
+      const onlyCloud = v.f.where === 'cloud';
+      const o = { openKeys: v.openKeys, cloud: cloudItems(), now: Date.now(), cardOf: cloudNameOf };
+      if (onlyCloud) { out.innerHTML = v.cloud == null ? '<div class="sheet-empty">loading…</div>' : o.cloud.length ? hv.listHtml([], 0, o) : `<div class="sheet-empty">${escapeHtml(v.cloud.error || 'No cloud session matches.')}</div>`; return; }
+      out.innerHTML = v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.loading && !v.rows.length ? '<div class="sheet-empty">loading…</div>' : hv.listHtml(v.rows, v.total, o);
       for (const det of out.querySelectorAll('details.hs-item[open]')) fillExp(det);
     };
     // the cloud list can arrive before the status knows the cards: redraw then, or a row stays without its "open" button
     state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (v.cloud && cardsNow() !== shownCards) paint(); };
     fetch('/api/cloud-sessions').then((r) => r.json()).catch((e) => ({ ok: false, error: `cloud sessions unavailable: ${e.message}` }))
-      .then((j) => { v.cloud = j; if (body.isConnected) paint(); });
+      .then((j) => { v.cloud = j; if (body.isConnected) { paintFilters(); paint(); } });
     let seq = 0;   // a response from an earlier filter / load-more is dropped
     const load = async (more) => {
       const my = ++seq;
@@ -5425,11 +5427,13 @@ function openSessionHistory(start = {}) {
       } catch (e) { if (my !== seq) return; v.err = `history unavailable: ${e.message}`; }
       v.loading = false; paint();
     };
-    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; if (k === 'where') paint(); else load(false); });
+    body.addEventListener('change', (e) => { const k = e.target.dataset?.hsF; if (!k) return; v.f[k] = e.target.value; load(false); paintFilters(); });
     // a row expands in place; the toggle event fills its panel and remembers which rows are open (they survive a repaint)
     out.addEventListener('toggle', (e) => {
       const det = e.target.closest?.('details.hs-item');
       if (!det || !det.isConnected) return;   // a row removed by a repaint is not a user toggle
+      const cloudId = det.dataset.hsCloud;
+      if (cloudId) { if (det.open) v.openKeys.add(hv.cloudKey(cloudId)); else v.openKeys.delete(hv.cloudKey(cloudId)); return; }
       const r = v.rows[+det.dataset.hsItem];
       if (!r) return;
       if (det.open) { fillExp(det); v.openKeys.add(hv.keyOf(r)); } else v.openKeys.delete(hv.keyOf(r));
@@ -5437,6 +5441,7 @@ function openSessionHistory(start = {}) {
     body.addEventListener('click', (e) => {
       const cv = e.target.closest('[data-cv-open]');
       if (cv) { close(); openCard(cv.dataset.cvOpen); return; }
+      if (e.target.closest('[data-hs-cloud-chip]')) { v.f.where = v.f.where === 'cloud' ? '' : 'cloud'; paintFilters(); paint(); return; }
       if (e.target.closest('[data-hs-clear]')) { v.f = { ...HS_F0 }; paintFilters(); load(false); return; }
       if (e.target.closest('[data-hs-more]')) { load(true); return; }
       const open = e.target.closest('[data-hs-open]');   // a running session with a card: jump to the card
@@ -5626,7 +5631,7 @@ function closeSheet() {
   setTimeout(() => el.remove(), 180);
 }
 // Full pages of the More menu are built by openSheet like the small dialogs, but are hosted in the page pane (owner 2026-12-06).
-const PANE_SHEETS = new Set(['Map', 'History', 'Leases', 'Integration', 'AI manager', 'Usage & cost', 'V2 tasks', 'Decided for you', 'Jev decisions', 'Platforms', 'Alerts']);
+const PANE_SHEETS = new Set(['Map', 'Sessions', 'Leases', 'Integration', 'AI manager', 'Usage & cost', 'V2 tasks', 'Decided for you', 'Jev decisions', 'Platforms', 'Alerts']);
 let paneSheet = null;
 function openSheet(title, build) {
   const inPane = PANE_SHEETS.has(title);
@@ -6802,7 +6807,7 @@ const PAGES = [
   { id: 'rules', label: 'Rules', url: '/rules.html' },
   { id: 'map', label: 'Map', open: () => openMap() },
   { id: 'hermes', label: 'Hermes', tab: () => `https://${location.hostname}:9119/` },   // not framed: it does not work inline (owner 2026-12-06)
-  { id: 'history', label: 'History', open: () => openSessionHistory() },
+  { id: 'history', label: 'Sessions', open: () => openSessionHistory() },
   { id: 'leases', label: 'Leases', open: () => openLeasesView() },
   { id: 'integration', label: 'Integration', open: () => openIntegrationView() },
   { id: 'decided', label: 'Decided for you', open: () => openDecidedView() },
@@ -6814,7 +6819,7 @@ const PAGES = [
   { id: 'platforms', label: 'Platforms', open: () => openPlatforms() },
   { id: 'decisions', label: 'Jev decisions', open: () => openDecisions() },
 ];
-const SHEET_PAGE = { 'Map': 'map', 'History': 'history', 'Leases': 'leases', 'Integration': 'integration', 'Decided for you': 'decided', 'AI manager': 'manager', 'Usage & cost': 'usage', 'Alerts': 'alerts', 'V2 tasks': 'tasks', 'Platforms': 'platforms', 'Jev decisions': 'decisions' };
+const SHEET_PAGE = { 'Map': 'map', 'Sessions': 'history', 'Leases': 'leases', 'Integration': 'integration', 'Decided for you': 'decided', 'AI manager': 'manager', 'Usage & cost': 'usage', 'Alerts': 'alerts', 'V2 tasks': 'tasks', 'Platforms': 'platforms', 'Jev decisions': 'decisions' };
 function pageSelect(id) {
   const sel = $('#pageSel');
   if (!sel.options.length) sel.innerHTML = PAGES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('');
@@ -6986,12 +6991,13 @@ $('#mapBtn').onclick = () => openPageById('map');
 $('#hermesBtn').onclick = () => openPageById('hermes');   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => openPageById('pages');   // shared pages (pages.js): agents' pages, any Claude account
 
-// ----- Session log (top of History, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
-// the manager's events in time order. -> HTML, fetched when the collapsed section is first opened -----
+// ----- Session log (top of Sessions, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
+// the manager's events in time order. -> HTML, kept per session so reopening the view shows it at once -----
+const sessionLogCache = new Map();
 async function sessionLogHtml(n) {
   const st = state.status[n] || {};
   const [tl, us] = await Promise.all([
-    getJson(`/api/timeline/${encodeURIComponent(n)}`, 20000).catch(() => ({ items: [] })),
+    getJson(`/api/timeline/${encodeURIComponent(n)}`, 20000),
     getJson('/api/usage', 20000).catch(() => null),
   ]);
   const u = us && Array.isArray(us.perSession) ? us.perSession.find((x) => x.session === n) : null;
@@ -7000,8 +7006,7 @@ async function sessionLogHtml(n) {
     ['project', [st.repo, st.branch].filter(Boolean).join(' / ')], ['context left', st.contextLeft != null ? `${Math.round(st.contextLeft)}%` : ''],
     ['turns', u ? u.turns : ''], ['tokens', u ? fmtTok(u.total) : ''], ['cost (API-equivalent)', u && u.cost != null ? fmtUsd(u.cost) : ''],
   ].filter(([, v]) => v !== '' && v != null);
-  const when = (at) => { const d = new Date(at); return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toTimeString().slice(0, 5); };
-  const rows = (tl.items || []).slice().reverse().map((i) => `<div class="tl-row ${escapeHtml(i.kind)}"><time>${escapeHtml(when(i.at))}</time><b>${escapeHtml(i.manager ? `manager · ${i.kind}` : i.kind)}</b><span>${escapeHtml(i.text)}</span></div>`).join('');
+  const rows = hv.logRowsHtml((tl.items || []).slice().reverse());
   return `<div class="tl-facts">${facts.map(([k, v]) => `<div><i>${escapeHtml(k)}</i><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
     + `<div class="tl-list">${rows || '<div class="sheet-empty">no events found for this session (only Claude sessions have a conversation file)</div>'}</div>`;
 }
