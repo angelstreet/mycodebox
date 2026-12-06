@@ -83,3 +83,20 @@ test('done-with-unverified: bare none variants stay none', () => {
     assert.equal(r.case, 'done', v);
   }
 });
+
+// A reply that only answers questions has no work to verify (suggestion 3, session harness-ping, 2026-12-06): a note after
+// `unverified none` is an explanation, not an open item. A work line keeps the strict rule.
+test('done-with-unverified: answerOnly accepts an explanatory note after "unverified none"', () => {
+  const line = 'STATUS: done — explained the handover goal · closing review: docs none needed · leftovers none · unverified none (live device figures are quoted from §8.2.7, not re-measured, and are not part of the explanation) · bugs: none';
+  assert.equal(classifyStall({ plain: pane([line]), raw: null, state: 'done' }).case, 'needs_manager', 'a work line keeps the strict note rule');
+  const r = classifyStall({ plain: pane([line]), raw: null, state: 'done', answerOnly: true });
+  assert.equal(r.case, 'done'); assert.equal(r.status, 'done'); assert.equal(r.doneWithOpen, undefined);
+  const strict = 'STATUS: done — x · closing review: docs none needed · leftovers none · unverified none (no browser run on the new API route) · bugs: none';
+  assert.equal(classifyStall({ plain: pane([strict]), raw: null, state: 'done' }).case, 'needs_manager');
+  assert.equal(classifyStall({ plain: pane([strict]), raw: null, state: 'done', answerOnly: true }).case, 'done');
+});
+
+test('done-with-unverified: answerOnly does not accept a non-none unverified list', () => {
+  const list = 'STATUS: done — x · closing review: docs none needed · leftovers none · unverified live Pi state not checked (the answer does not depend on it) · bugs: none';
+  assert.equal(classifyStall({ plain: pane([list]), raw: null, state: 'done', answerOnly: true }).case, 'needs_manager');
+});

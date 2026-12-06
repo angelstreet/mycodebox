@@ -3134,7 +3134,7 @@ async function pollOnce() {
     if (!offline) {
       observe({ name: s.name, state, agent, plain, raw: screen.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
         idleSec: p.winAct ? Math.max(0, Math.round(now / 1000) - p.winAct) : null, project: meta.project ?? null, cwd: meta.cwd || null, lastSendAt: sentAt, lastSendText: lastSendText.get(s.name) ?? null, now,
-        scriptBusy,
+        scriptBusy, goalEntry: goals.get(s.name) || null,   // the manager reads a reply that only answers questions (suggestion 3, 2026-12-06)
         // a quiet reporter still holds the finished turn (turnForStop); the rest keeps the LIVE_MS window
         rep: agent === 'claude' && reporter.attached(s.name) ? { turnStart: () => (reporter.liveOf(s.name) ? reporter.activityOf(s.name)?.promptAt || null : null), turnForStop: (since) => reporter.turnForStop(s.name, since), promptSince: (since) => reporter.promptSince(s.name, since) } : null });
       t.prevObserved = state;
