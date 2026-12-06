@@ -307,6 +307,13 @@ export function summaryMessage() {
     + 'If the owner must decide something, use the lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:`.');
 }
 
+// Pure. Owner 2026-12-06 (no ping-pong after the lane): a bare done line from a session whose request the lane merged answers that
+// lane result. Its closing block (Summary, Verification, reflection) was given and checked in the waiting turn before the lane
+// (scripts/closing-guard-hook.js), so the Verification rows, the goal gate and the reflection question do not send it back.
+export function laneFollowUp(text, integrations = []) {
+  return isBareStatus(text) && Array.isArray(integrations) && integrations.length > 0;
+}
+
 export function createDoneCheck({
   stateDir, git, listDone: listDoneAll, send: sendRaw, record = async () => {}, equivalentOf = async () => null, goalOf = async () => '', mode = () => 'live', home = process.env.HOME || '',
   pressure = () => ({ loadPerCore: 0, ramAvailPct: 100 }), now = Date.now, pollMs = POLL_MS, log = console, ignoreBranches = () => DEFAULT_IGNORE_BRANCHES,
@@ -696,11 +703,12 @@ export function createDoneCheck({
       }
       // (K) goal first, verification last (owner 2026-11-11, docs/GOAL-RULE.md): a done line needs a `Verification:` block with one row per stored Done-when line,
       // same count and numbering, every row pass. A done line that only refuses is live whatever `doneCheck` says is dry; the rows are journalled.
-      const verified = new Set(), verifyBounced = new Set();
+      const verified = new Set(), verifyBounced = new Set(), followUps = new Set();
       st.toldVerify ||= {};
       for (const s of sessions) {
         if (s.working || s.draft || touched.has(s.name) || stateWait.has(s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
+        if (isBareStatus(s.text)) { let ints = []; try { ints = await integrationsOf(s.name); } catch { ints = []; } if (laneFollowUp(s.text, ints)) { verified.add(s.name); followUps.add(s.name); continue; } }
         let entry = null; try { entry = await goalEntryOf(s.name); } catch { entry = null; }
         const td = testerDoneOf(s.name, s.text);
         const v = td ? { ok: td.ok, passed: td.ok ? 1 : 0, total: 1, problems: td.ok ? [] : [td.problem] } : verificationOf(s.text, entry?.parts || []);
@@ -881,6 +889,7 @@ export function createDoneCheck({
           if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // an old done turn is not reopened by the rollout
           if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // (B)/(C)/(F)/(G) first
           if (rowsPass) await closeBox(s.name);
+          if (followUps.has(s.name)) continue;   // a bare done after its merge: the reflection was answered in the waiting turn
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
           if (!room && !askRoom) { if (!askQuiet) loadHeld.add(s.name); continue; }   // nothing is recorded until it is sent: a later tick asks
