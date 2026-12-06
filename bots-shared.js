@@ -11,7 +11,7 @@
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
 import { createHash } from 'node:crypto';
-import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS, CLONES } from './bots-model.js';
+import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS, CLONES, MAX_GOALS, MAX_GOAL } from './bots-model.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
 export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
@@ -165,6 +165,7 @@ export function validateOwn(b) {
   }
   if (b.connectorsOff !== undefined && (!Array.isArray(b.connectorsOff) || b.connectorsOff.some((x) => !CONNECTOR_ID_RE.test(x)))) e.push('connectorsOff: connector ids');
   if (b.soulOwn !== undefined && (typeof b.soulOwn !== 'string' || b.soulOwn.length > MAX_SOUL)) e.push(`soulOwn: text, at most ${MAX_SOUL} characters`);
+  if (b.goals !== undefined && (!Array.isArray(b.goals) || b.goals.length > MAX_GOALS || b.goals.some((g) => typeof g !== 'string' || g.length > MAX_GOAL))) e.push(`goals: at most ${MAX_GOALS} lines of ${MAX_GOAL} characters`);
   if (b.repo !== undefined && b.repo !== null) {
     if (!REPO_RE.test(b.repo?.github || '')) e.push('repo.github: owner/name');
     if (!PATH_RE.test(b.repo?.clone || '') || !String(b.repo.clone).startsWith(`${CLONES}/`)) e.push(`repo.clone: a folder under ${CLONES}/`);
@@ -253,10 +254,22 @@ export function modelChain(shared, bot = {}) {
   return { main, source, fallbacks: (m.fallbacks || []).map((f) => ({ ...f, enabled: f.enabled !== false })) };
 }
 
+// The goals block of SOUL.md: the bot's own goals, and where its repo keeps the project's (read when asked, they evolve).
+// It is generated, so the markers let a pull from Hermes drop it instead of copying it into the personality.
+const GOALS_RE = /\n*<!-- mcb-goals -->[\s\S]*?<!-- \/mcb-goals -->\n*/g;
+export function goalsBlock(bot = {}) {
+  const own = bot.goals || [];
+  if (!own.length && !bot.repo) return '';
+  const lines = ['## Your goals', '', ...(own.length ? own.map((g) => `- ${g}`) : ['No goals of your own are set yet.'])];
+  if (bot.repo) lines.push('', 'The project\'s goals are separate and change over time. When asked about goals, also read them from your repo now: docs/goals/README.md or docs/GOALS.md (else follow AGENTS.md or docs/INDEX.md). Say which are yours and which are the project\'s.');
+  return `<!-- mcb-goals -->\n${lines.join('\n')}\n<!-- /mcb-goals -->`;
+}
+
 export function soulOf(shared, bot = {}) {
   const own = String(bot.soulOwn || '').trim();
-  if (bot.soulFull) return `${own}\n`;   // edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
-  return `${String(shared.soul || '').trim()}${own ? `\n\n## This bot\n\n${own}` : ''}\n`;
+  // soulFull = edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
+  const base = bot.soulFull ? '' : String(shared.soul || '').trim();
+  return `${[base, goalsBlock(bot), own && (bot.soulFull ? own : `## This bot\n\n${own}`)].filter(Boolean).join('\n\n')}\n`;
 }
 
 const sha = (t) => createHash('sha1').update(String(t)).digest('hex');
@@ -283,7 +296,7 @@ export function reconcileBot(shared, bot, cur) {
   }
   const s = mergeField({ base: ap.soul, own: sha(soulOf(shared, bot)), theirs: typeof cur?.soul === 'string' ? sha(cur.soul) : undefined, ownAt: at.soul, theirsAt: cur?.soulAt });
   if (s.source === 'hermes') {
-    const text = cur.soul.trim(), base = String(shared.soul || '').trim();
+    const text = cur.soul.replace(GOALS_RE, '\n\n').trim(), base = String(shared.soul || '').trim();
     if (base && text.startsWith(base)) { next.soulOwn = text.slice(base.length).replace(/^\s*## This bot\s*/, '').trim(); delete next.soulFull; }
     else { next.soulOwn = text; next.soulFull = true; }
     pulled.push('personality');
