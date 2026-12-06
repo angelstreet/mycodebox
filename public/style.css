@@ -3986,10 +3986,3 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bt-ico{ background:transparent; border:1px solid transparent; color:var(--ink-2); width:30px; height:30px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:18px; cursor:pointer; flex-shrink:0; }
 .bt-ico:hover{ border-color:var(--line-2); color:var(--ink); }
 
-/* Rule switches sheet (public/rule-switches.js) */
-.rs-note{ color:var(--ink-3); font-size:12px; margin:0 0 10px; }
-.rs-row{ display:flex; gap:10px; align-items:center; justify-content:space-between; padding:8px 0; border-top:1px solid var(--line); }
-.rs-t{ display:flex; flex-direction:column; min-width:0; }
-.rs-t span{ color:var(--ink-3); font-size:12px; }
-.rs-seg{ display:flex; gap:4px; flex-shrink:0; }
-.rs-seg .sbtn.on{ border-color:var(--accent); color:var(--accent); font-weight:700; }

@@ -2543,7 +2543,7 @@ See the maintained [repository map](MAP.md) for components, tests and persistent
 
 ## Rule switches (owner 2026-12-06)
 
-More > Rule switches (or `/?switches=1`) lists the closing checks the owner may turn on, to a dry run, or off. The list is `public/rule-switches.js`: one entry per `manager.json` key the check already reads on every use (`plainWords`, `ownerStopTriage`, `ownerStopProceed`, `uiReviewAsk`, `doneCheck`, `goalCheck`, `summaryCheck`, `reflection`, `suggestionTriage`, `leftovers`, `proofRisk`). `GET /api/rule-switches` returns them with their values; `POST /api/manager {key: value}` sets one (a value outside its list is refused). `plainWords: off` stops the Plain-words send-back: a question for the owner is shown as written. To add a switch: add the entry, make the check read the key.
+The rules page `/rules.html` (old link `/?switches=1`; the More > Rule switches sheet was removed 2026-12-06) lists the closing checks the owner may turn on, to a dry run, or off. The list is `public/rule-switches.js`: one entry per `manager.json` key the check already reads on every use (`plainWords`, `ownerStopTriage`, `ownerStopProceed`, `uiReviewAsk`, `doneCheck`, `goalCheck`, `summaryCheck`, `reflection`, `suggestionTriage`, `leftovers`, `proofRisk`). `GET /api/rule-switches` returns them with their values; `POST /api/manager {key: value}` sets one (a value outside its list is refused). `plainWords: off` stops the Plain-words send-back: a question for the owner is shown as written. To add a switch: add the entry, make the check read the key.
 
 ## The harness page (the Harness entry of the More menu)
 

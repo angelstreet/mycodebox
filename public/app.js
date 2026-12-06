@@ -11,7 +11,6 @@ import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { mountBots, totalUnread } from '/bots-view.js';
 import { dockBot, botBar, botReadsFiles, botSpeech } from '/dock-target.js';
 import { sidePlan } from '/side-plan.js';
-import { switchesHtml } from '/rule-switches.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
@@ -6813,24 +6812,7 @@ function alertsHtml() {
 // ----- Harness (⋮ menu): the harness poster page (owner 2026-12-06), which links to the closing rules page.
 // Both are shared pages (pages.js, `page publish`); their sources are in docs/harness-pages/.
 $('#harnessBtn').onclick = () => { window.open('/p/harness-poster/', '_blank', 'noopener'); };
-// Rule switches (owner 2026-12-06): each closing check on / dry run / off, written to manager.json through POST /api/manager.
-// The rules pages link here with ?switches=1.
-function openRuleSwitches() {
-  openSheet('Rule switches', ({ body }) => {
-    body.innerHTML = '<div class="sheet-empty">loading…</div>';
-    const load = () => getJson('/api/rule-switches', 10000)
-      .then((j) => { if (body.isConnected) body.innerHTML = switchesHtml(j.switches || [], escapeHtml); })
-      .catch(() => { body.innerHTML = '<div class="sheet-empty">rule switches unavailable</div>'; });
-    body.onclick = (e) => {
-      const b = e.target.closest('[data-rs]');
-      if (!b || b.classList.contains('on')) return;
-      b.closest('.rs-seg').querySelectorAll('button').forEach((x) => { x.disabled = true; });
-      postJson('/api/manager', { [b.dataset.rs]: b.dataset.v }).then(() => toast(`${b.closest('.rs-row').querySelector('b').textContent}: ${b.textContent}`)).catch((err) => toast(`not saved: ${err.message}`)).finally(load);
-    };
-    load();
-  });
-}
-$('#switchesBtn').onclick = openRuleSwitches;
+// Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.
 // The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
 // signpost across the kinds of thing; picking a cell shows what links to what around it.
 //
@@ -7581,7 +7563,7 @@ if ('serviceWorker' in navigator) {
   if (wanted) { state.active = wanted; state.mode = 'card'; }
   if (new URLSearchParams(location.search).get('review')) startReview();
   if (new URLSearchParams(location.search).get('decisions')) openDecisions();
-  if (new URLSearchParams(location.search).get('switches')) openRuleSwitches();
+  if (new URLSearchParams(location.search).get('switches')) location.replace('/rules.html');
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
   if (new URLSearchParams(location.search).get('cloud')) openCloudView();

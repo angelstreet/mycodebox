@@ -1,6 +1,6 @@
 // Rule switches (owner 2026-12-06: "we need a way to disable a rule"): the closing checks the owner may turn on or off.
 // One list for both sides: the server validates a change against it (manager.js setManagerConfig) and answers
-// GET /api/rule-switches with it; the dashboard sheet (?switches=1, More > Rule switches) draws it.
+// GET /api/rule-switches with it; the rules page (public/rules.js) draws it.
 // Each key is the manager.json key its check already reads on every use, so a change applies at once, with no restart.
 // value: live = on, dry = it only logs what it would do, off = the check does nothing.
 
@@ -68,11 +68,4 @@ export function applyRuleSwitches(body, config, bad) {
     config.rulesOff = [...off];
   }
   return config;
-}
-
-// The sheet body: one row per switch, its buttons marked by the current value.
-export function switchesHtml(list, esc) {
-  return `<p class="rs-note">Each switch turns one closing check on or off at once. Dry run only logs what it would do.</p>`
-    + list.map((s) => `<div class="rs-row"><div class="rs-t"><b>${esc(s.name)}</b><span>${esc(s.what)}</span></div>`
-      + `<div class="rs-seg" role="group" aria-label="${esc(s.name)}">${s.values.map((v) => `<button class="sbtn${v === s.value ? ' on' : ''}" data-rs="${esc(s.key)}" data-v="${v}" aria-pressed="${v === s.value}">${SWITCH_LABEL[v]}</button>`).join('')}</div></div>`).join('');
 }

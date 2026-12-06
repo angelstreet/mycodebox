@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RULE_SWITCHES, RULE_LINES, rulesOffOf, ruleOnIn, switchValue, switchesView, applyRuleSwitches, switchesHtml } from '../public/rule-switches.js';
+import { RULE_SWITCHES, RULE_LINES, rulesOffOf, ruleOnIn, switchValue, switchesView, applyRuleSwitches } from '../public/rule-switches.js';
 import { checkPlainAsk } from '../public/plain-ask.js';
 import { finding } from '../done-check.js';
 
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 test('every switch has a unique key, its default among its values, and a plain line', () => {
   const keys = RULE_SWITCHES.map((s) => s.key);
@@ -28,12 +27,6 @@ test('applying a body sets only the named switches and refuses a value outside t
   assert.deepEqual(cfg, { enabled: true, plainWords: 'off', goalCheck: 'dry' });
   assert.throws(() => applyRuleSwitches({ plainWords: 'dry' }, cfg, bad), /plainWords must be one of: live, off/);
   assert.equal(cfg.plainWords, 'off', 'a refused value changes nothing');
-});
-
-test('the sheet marks the current value of each switch', () => {
-  const html = switchesHtml(switchesView({ plainWords: 'off' }), esc);
-  assert.match(html, /data-rs="plainWords" data-v="off" aria-pressed="true"/);
-  assert.match(html, /data-rs="plainWords" data-v="live" aria-pressed="false"/);
 });
 
 test('POST /api/manager body: setManagerConfig writes a switch to manager.json and keeps the other keys', async () => {

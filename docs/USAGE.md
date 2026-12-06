@@ -67,7 +67,7 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
   The matrix rows are the areas of [MAP.md](MAP.md); pick a cell to see what links to what (`GET /api/map`).
   **Matrix | Graph** under the project chips draws the same map as a picture: one cluster per area, the code in the middle and the
   tests around it. Drag to pan, two fingers to zoom, `fit` for the whole picture, tap a node for its relations.
-- **Rule switches**: turns each closing check on, to a dry run, or off (Plain words, Triage, Done check, Goal check, Summary, Suggestions, Leftovers, Proof...). A change is written to `manager.json` and applies at once; `/?switches=1` opens it; the rules page (`/rules.html`) has the same switches per check.
+- **Rules** (`/rules.html`): each closing check's switch (on, dry run, off), per-line On / Off, and Drop / Change; `/?switches=1` opens it.
 - **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the rules page (`/rules.html`: each closing check, its rules, its file, and a switch to turn it off). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
 - **Session log**: the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
