@@ -304,15 +304,21 @@ test('the status payload names the live conversation of a session (the resume ke
   assert.match(server, /if \(v\.liveConversationId\) return \[traceIdOf\(v\.agent, v\.liveConversationId\)\];/);   // codex, minimax, opencode
 });
 
-test('the other agents keep their chip too: their live conversation is looked up when the chip is empty', () => {
+test('the other agents keep their chip too: their live conversation is looked up and kept', () => {
   const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /const empty = Object\.entries\(status\)\.filter\(\(\[, v\]\) => !v\.usage && v\.agent && v\.agent !== 'claude'\);/);
-  assert.match(server, /liveConversation\.liveConversationId\(k, \{ agent: v\.agent, pane: panes\.get\(k\), table \}\)/);
-  assert.match(server, /v\.liveConversationId = id;/);
+  // the id is read from the cache on every poll (the chip keeps the tokens of a conversation older than this session)
+  assert.match(server, /liveConversation\.cached\(k, \{ agent: v\.agent, pane: panes\.get\(k\) \}\)/);
+  assert.match(server, /if \(id\) v\.liveConversationId = id;/);
+  // and the lookup runs outside the tick: it reads the agent's own files
+  assert.match(server, /liveConversation\.liveConversationId\(k, \{ agent: v\.agent, pane, table \}\)/);
   assert.match(server, /v\.usage = usage\.forSession\(k, tmuxCreatedMs\.get\(k\) \?\? null, liveTraceIds\(v\)\);/);
-  // the three agents: codex (the rollout of the pane, or the id on its command line), opencode (its own database),
-  // minimax (the session file of the pane: `mcode -c` names no id).
+  // the three agents: codex (the id on its command line, or its rollout), opencode (the session on its command line, or
+  // its own database), minimax (the session file of the pane: `mcode -c` names no id).
   assert.match(server, /codex: async \(name, pane, table\) => \{/);
   assert.match(server, /opencode: async \(name, pane, table\) => \{/);
   assert.match(server, /minimax: async \(name, pane, table\) => \{/);
+  assert.match(server, /const named = codexIdFromArgs\(pid \? table\.args\.get\(pid\) \|\| '' : ''\);/);
+  assert.match(server, /const named = opencodeIdFromArgs\(args\);/);
+  // codex names the conversation the way the tailer reads it (the last session_meta: session_id || id)
+  assert.match(server, /await rolloutConversationId\(c\?\.file\)/);
 });
