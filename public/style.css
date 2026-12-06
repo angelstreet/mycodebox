@@ -2677,22 +2677,22 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
   .session-list li{ flex-wrap:wrap; }
   .session-list .acts{ flex:1 0 100%; justify-content:flex-end; margin-top:2px; }
   .session-list li.editing .acts{ display:none; }
-  /* a session row is two lines, not three (owner 2026-12-06): the name with the tokens top right,
-     then the model and time with the row actions on the right */
+  /* a session row is two lines, not three (owner 2026-12-06): the name with the time and tokens top right,
+     then the model with the row actions on the right */
   .session-list li[data-session]{
     display:grid; grid-template-columns:auto auto auto minmax(0,1fr) auto; column-gap:6px; row-gap:2px; align-items:center;
   }
   .session-list li[data-session] .meta, .session-list li[data-session] .sub:not(.rb){ display:contents; }
   .session-list li[data-session] .dot{ grid-column:1; grid-row:1 / span 2; }
-  .session-list li[data-session] .name{ grid-column:2 / -1; grid-row:1; min-width:0; padding-right:72px; }   /* the tokens sit over the end of this line */
+  .session-list li[data-session] .name{ grid-column:2 / -1; grid-row:1; min-width:0; padding-right:110px; }   /* the time and tokens sit over the end of this line */
   .session-list li[data-session] .sub .tok{ grid-column:2 / -1; grid-row:1; justify-self:end; justify-content:flex-end; width:auto; min-width:56px; }
   .session-list li[data-session] .sub .ag{ grid-column:2; grid-row:2; color:var(--ink-3); font-size:10.5px; }
-  .session-list li[data-session] .sub .sst{ grid-column:3; grid-row:2; color:var(--ink-3); font-size:10.5px; white-space:nowrap; }
+  .session-list li[data-session] .sub .sst{ grid-column:2 / -1; grid-row:1; justify-self:end; margin-right:62px; width:36px; text-align:right; color:var(--ink-3); font-size:10.5px; white-space:nowrap; }
   .session-list li[data-session] .sub .pr, .session-list li[data-session] .sub .pp{ display:none; }
   .session-list li[data-session] .acts{ grid-column:5; grid-row:2; margin-top:0; }
   .session-list li[data-session] .sub.rb{ grid-column:2 / -1; grid-row:3; }
   .session-list li[data-session].editing .name{ padding-right:0; }
-  .session-list li[data-session].editing .sub .tok{ display:none; }
+  .session-list li[data-session].editing .sub .tok, .session-list li[data-session].editing .sub .sst{ display:none; }
 }
 
 /* phones: the name takes the free space between the state and the reader toggle; no priority badge on a card header

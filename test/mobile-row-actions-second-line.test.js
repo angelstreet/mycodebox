@@ -35,10 +35,11 @@ test('the phone rule comes after the touch rule that puts the actions inline', (
     'the wrap rule overrides the inline action bar from the touch block');
 });
 
-// owner 2026-12-06: two lines, not three: the tokens sit top right beside the name, the actions share line two
-test('a phone session row is two lines: tokens beside the name, actions beside the model and time', () => {
+// owner 2026-12-06: two lines, not three: the time and tokens sit top right beside the name, the actions share line two
+test('a phone session row is two lines: time and tokens beside the name, actions beside the model', () => {
   assert.match(phone, /li\[data-session\]\s*\{[^}]*display\s*:\s*grid/i, 'the row is a grid');
   assert.match(phone, /li\[data-session\] \.sub \.tok\s*\{[^}]*grid-row\s*:\s*1;/i, 'the tokens are on the name line');
+  assert.match(phone, /li\[data-session\] \.sub \.sst\s*\{[^}]*grid-row\s*:\s*1;/i, 'the time is on the name line');
   assert.match(phone, /li\[data-session\] \.acts\s*\{[^}]*grid-row\s*:\s*2;/i, 'the actions are on line two');
   assert.match(phone, /li\[data-session\] \.sub \.ag\s*\{[^}]*grid-row\s*:\s*2;/i, 'the model is on line two');
 });
