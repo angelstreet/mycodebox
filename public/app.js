@@ -6937,8 +6937,10 @@ function openMap() {
     }
     const holder = document.createElement('div');
     body.innerHTML = '';
-    body.appendChild(row);
-    body.appendChild(views);
+    const top = document.createElement('div');   // projects and views share one line (two at most on a phone)
+    top.className = 'map-top';
+    top.append(row, views);
+    body.appendChild(top);
     body.appendChild(holder);
     loadMapFor(holder, mapProject);
   });
