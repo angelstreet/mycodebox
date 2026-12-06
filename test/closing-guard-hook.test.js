@@ -131,8 +131,10 @@ test('a bare done STATUS line owes no Summary; any other text above it still doe
 
 test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-  assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05\).*A follow-up after a done gets the done STATUS line alone/);
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\* \(owner 2026-11-28; short 2026-12-05(?:; bullets 2026-12-06)?\).*A follow-up after a done gets the done STATUS line alone/);
+  assert.match(read('AGENTS.md'), /\*\*Short closing\*\*.*bullet points are fine/);   // owner 2026-12-06: a bulleted summary is not sent back
   assert.match(read('scripts/cbsession'), /Short closing \(owner 2026-12-05\)/);
+  assert.match(read('scripts/cbsession'), /bullet points are fine/);
   assert.match(read('opencode-instructions.md'), /\*\*Short closing\*\* \(owner 2026-12-05\)/);
   // the closing block carries the reflection answer (owner 2026-12-05): the session writes it in its first closing turn, so the harness
   // asks nothing more and never sends it back

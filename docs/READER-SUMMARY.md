@@ -121,11 +121,12 @@ STATUS: done — …
 
 New file `public/reader-summary.js` (pure, no DOM; the server imports it the way it imports `public/prompt-sig.js`):
 
-- `summaryOf(text) -> { lines: string[], tooLong: boolean, lineCount: number } | null`: the **last** `Summary:` block
+- `summaryOf(text) -> { lines: string[], tooLong: boolean, lineCount: number, bulleted: boolean } | null`: the **last** `Summary:` block
   in `text`. Pane continuation rows (indented two or more spaces, not a new bullet) are joined to the line above, the
   same rule `lastStatus` uses, so a summary wrapped by a narrow tmux pane still counts as 10 lines, not 25.
-  Bullet marks and `⏺` / `•` pane glyphs are stripped. `tooLong` is true above 10 lines or when one line is over 160
-  characters.
+  A bullet is read from the raw row before the `⏺` / `•` pane glyph is blanked, so a bulleted list is never joined into one long
+  line. `bulleted` says whether the block was written as bullets. A bare `Verification` / `STATUS` row (no colon) ends the block
+  too. `tooLong` is true above 10 lines or when one line is over 160 characters.
 - `briefOf(text, ai) -> segments[]`: the filter of section 3, as segments `me | steps | ai | prose | media | summary |
   checks | status`, so `renderReply` only draws them. `lastStatus` / `headlineOf` from `status-honesty.js` give the
   STATUS card (moved or re-exported so the browser can import them).
@@ -234,8 +235,8 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 
 > **Summary before the STATUS (owner 2026-11-28).** The final message of a turn that ends `done`, `failed`, `blocked`,
 > `needs-manager` or `needs-owner` carries a summary for the owner, placed after your answer and before `Verification:`
-> and the STATUS line: a line `Summary:` and then 1 to 10 short lines (160 characters each at most) in plain words:
-> what happened, what it means, what the owner must do, if anything. No ids, hashes, paths, branch names or commands
+> and the STATUS line: a line `Summary:` and then 1 to 10 short lines (160 characters each at most) in plain words,
+> bullet points are fine: what happened, what it means, what the owner must do, if anything. No ids, hashes, paths, branch names or commands
 > in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may
 > carry one. Missing or too long, the done-check sends it back once (link: `docs/READER-SUMMARY.md`).
 
@@ -252,7 +253,7 @@ when that answer is missing, so a session that writes it is never sent back with
 **`scripts/cbsession` brief**, new line after "End every turn with one STATUS line …":
 
 > Before `Verification:` and the STATUS line, write `Summary:` and 1 to 10 short plain-language lines for the owner
-> (what happened, what it means, what they must do); no ids, paths or commands. The reader and the play button show
+> (what happened, what it means, what they must do); bullet points are fine; no ids, paths or commands. The reader and the play button show
 > only that summary. Short closing (owner 2026-12-05): nothing else above them; a follow-up after a done is the done
 > STATUS line alone. Above the STATUS line: the `Suggestions:` block or the single line `no suggestions`.
 
@@ -260,8 +261,10 @@ when that answer is missing, so a session that writes it is never sent back with
 
 > Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160
 > characters). The owner reads only the summary and the STATUS on the phone, and the play button reads only the
-> summary. Add `Summary:` with 1 to 10 short plain-language lines (what happened, what it means, what the owner must
-> do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged.
+> summary. Add `Summary:` with 1 to 10 short plain-language lines, bullet points are fine (what happened, what it means, what the owner
+> must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged. For an owner decision, the
+> optional labelled lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:` give the owner
+> answer buttons.
 
 ## 8. Rollout
 
@@ -283,6 +286,8 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 
 - **The one check**: `public/plain-ask.js` (`checkPlainAsk`): the labelled lines of the last `Summary:` block, at least two choices that each say
   what they do, a recommendation naming a choice number, no ids / code / harness words (a web address is allowed), no unfilled template.
+  A block written as **bullet points** is an accepted form (owner 2026-12-06): it is not sent back for missing those labelled lines, and
+  only its length and its words are checked.
 - **Where**: `owner-stop-triage.js`, once a stop is the owner's (floor wording, Opus, error or timeout), and for a manager-started session's
   person-only step (`owner-step.js` `line`). Who decides what reaches the owner is unchanged.
 - **Fails the check**: sent back to the session; `ownerStop: rewrite`, not in NEEDS YOU, push held. It fails toward the owner: the stop is shown as
@@ -299,7 +304,8 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times): the closing hook names each summary line over
   160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the plain-words check splits
   a label joined into a bullet on the pane back onto its own line (a label with a colon mid-line) and counts length on those lines; the send-back
-  asks for one short sentence per label, under 160 characters, no bullets above. The same question back within 10 min of a working flicker
+  asks for one short sentence per label, under 160 characters, no bullets above — and for a block already written as bullets, the same bullets,
+  one per row (the labelled template is never imposed on it). The same question back within 10 min of a working flicker
   keeps its verdict, with no new model call (`FLICKER_MS` in `owner-stop-triage.js`).
 - **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
   `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its

@@ -15,7 +15,25 @@ Verification:
 STATUS: done — resume fix merged`;
 
 test('summaryOf: the lines between Summary: and Verification:, bullets stripped', () => {
-  assert.deepEqual(summaryOf(TURN), { lines: ['Resume failed when the folder was gone.', '390 parked sessions had that problem.', 'Resume now rebuilds the folder first.'], lineCount: 3, tooLong: false });
+  assert.deepEqual(summaryOf(TURN), { lines: ['Resume failed when the folder was gone.', '390 parked sessions had that problem.', 'Resume now rebuilds the folder first.'], lineCount: 3, tooLong: false, bulleted: true });
+});
+
+test('summaryOf: a bullet is a bullet, and a bare Verification row ends the block (owner 2026-12-06)', () => {
+  const user = ['Summary:', ...Array.from({ length: 8 }, (_, i) => `• bullet ${i + 1}`), '',
+    'Verification', '1. fail — no display', '2. fail — no player', '3. fail — no output', 'STATUS: needs-owner: check the Pi'].join('\n');
+  const sm = summaryOf(user);
+  assert.deepEqual(sm.lines, Array.from({ length: 8 }, (_, i) => `bullet ${i + 1}`));
+  assert.equal(sm.lineCount, 8, 'the Verification rows are not summary lines');
+  assert.equal(sm.tooLong, false);
+  assert.equal(sm.bulleted, true);
+  // a plain first line then glyph bullets: every bullet stays on its own row
+  assert.deepEqual(summaryOf('Summary:\nA plain first line.\n  • bullet one\n  • bullet two\nSTATUS: done — x').lines,
+    ['A plain first line.', 'bullet one', 'bullet two']);
+  // a blank line between bullets does not end the list
+  assert.deepEqual(summaryOf('Summary:\n• one\n\n• two\nSTATUS: done — x').lines, ['one', 'two']);
+  assert.equal(summaryOf('Summary:\nPlain one.\nPlain two.\nSTATUS: done — x').bulleted, false);
+  // a sentence that only starts with the word Status does not end the block
+  assert.deepEqual(summaryOf('Summary:\nStatus of the Pi is fine.\nSTATUS: done — x').lines, ['Status of the Pi is fine.']);
 });
 
 test('summaryOf: none, the last block wins, markdown header, ends at STATUS without a blank line', () => {
