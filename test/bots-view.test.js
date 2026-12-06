@@ -126,3 +126,7 @@ test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phas
   assert.doesNotMatch(V.messagesHtml([{ id: 'b', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'STATUS: is the field name here' }]), /bt-status/);
   assert.deepEqual(V.splitStatus('just text'), { body: 'just text', status: null });
 });
+
+test('the More menu keeps its Hermes button (the panel link is gone, owner 2026-12-06)', () => {
+  assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
+});
