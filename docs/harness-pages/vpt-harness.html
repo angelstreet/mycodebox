@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VirtualPyTest harness</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--mute:#454e60;--line:#d5dae3}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e8ebf1;--mute:#c3cad8;--line:#323a4a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:20px;max-width:1300px;margin:auto}
+h1{font-size:24px;margin:0 0 16px}
+h2{font-size:19px;margin:32px 0 10px}
+.sub{color:var(--mute);margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:10px;padding:12px 14px}
+.card h3{margin:0 0 6px;font-size:16px}
+.card ul{margin:0;padding-left:18px}
+.card li{margin:4px 0}
+code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
+</style><style id="pnav-css">.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}</style></head><body>
+
+<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/p/harness-poster/">mycodebox</option><option value="/p/vpt-harness/" selected>VirtualPyTest</option></select></label><a href="/p/vpt-harness/" aria-current=page>Overview</a><a href="/p/vpt-rules/">Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
+<h1>Harness</h1>
+<p class="sub">How agents work in VirtualPyTest.</p>
+<h2>One task</h2>
+<p class="sub">A task moves left to right, then top to bottom.</p>
+<div class="grid">
+ <div class="card" style="--c:#7c4dff"><h3>Design</h3><ul>
+  <li>Open with Goal, Done when, Time box.</li>
+  <li>Every task document carries a number.</li>
+  <li>A new test is a Quick Test or virtual script.</li>
+  <li>Atlas builds new tests first.</li></ul></div>
+ <div class="card" style="--c:#1e88e5"><h3>Coding</h3><ul>
+  <li>Own worktree and branch.</li>
+  <li>The shared checkout is read-only.</li>
+  <li>Frontend files: 600 lines at most.</li>
+  <li>Python and shell files: 800 lines at most.</li></ul></div>
+ <div class="card" style="--c:#00897b"><h3>Review</h3><ul>
+  <li>Every push runs the leak check first.</li>
+  <li>A small change runs no tests by hand.</li>
+  <li>A feature runs only its own area tests.</li>
+  <li>Screen changes get a page review.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Integration</h3><ul>
+  <li>Commit, push the branch.</li>
+  <li>Then <code>integrate request</code>.</li>
+  <li>The lane merges, tests and waits for CI.</li>
+  <li>Critical paths wait for the owner.</li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>Deployment</h3><ul>
+  <li>The lane deploys through the lease queue.</li>
+  <li>Hosts that are down are skipped.</li>
+  <li>A service restarts only when its code changed.</li>
+  <li>Stream walls never block a deploy.</li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>Closing</h3><ul>
+  <li>Summary, Verification, STATUS line.</li>
+  <li>Closing review: docs, leftovers, unverified.</li>
+  <li>Suggestions are never built unasked.</li>
+  <li>Done only when nothing is open.</li></ul></div>
+</div>
+<h2>Devices</h2>
+<p class="sub">Rules for any agent that drives a TV, box or phone.</p>
+<div class="grid">
+ <div class="card" style="--c:#6d4c41"><h3>Take Control</h3><ul>
+  <li>Every device action needs your own Take Control.</li>
+  <li>A device held by someone else is refused.</li>
+  <li>A run locks its device by itself.</li></ul></div>
+ <div class="card" style="--c:#455a64"><h3>Leases</h3><ul>
+  <li>Never hold a lease while you wait.</li>
+  <li>A busy lease is never polled.</li>
+  <li>Stream walls are stopped, never waited on.</li></ul></div>
+ <div class="card" style="--c:#8e24aa"><h3>Signing in</h3><ul>
+  <li>The auto-sign token first.</li>
+  <li>The test account when that is refused.</li>
+  <li>Never the owner's account.</li></ul></div>
+</div>
+<h2>Approval</h2>
+<p class="sub">Who must say yes before a change merges.</p>
+<div class="grid">
+ <div class="card" style="--c:#c62828"><h3>Critical paths</h3><ul>
+  <li>Live stream, host update, script runs.</li>
+  <li>Only the owner approves that exact commit.</li>
+  <li>An AI reviewer cannot open it.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>Fingerprint</h3><ul>
+  <li>No algorithm change without the manager or owner.</li>
+  <li>Then a retest on every platform.</li></ul></div>
+ <div class="card" style="--c:#546e7a"><h3>Owner</h3><ul>
+  <li>Deleting data, credentials, money.</li>
+  <li>Sudoers, force-push, physical acts.</li>
+  <li>Everything else: the agent decides.</li></ul></div>
+</div>
+<h2>Triggers</h2>
+<p class="sub">What fires, and when.</p>
+<div class="grid">
+ <div class="card" style="--c:#1e88e5"><h3>A commit</h3><ul>
+  <li>The version number goes up by itself.</li>
+  <li>No commit in the shared checkout.</li></ul></div>
+ <div class="card" style="--c:#00897b"><h3>A push</h3><ul>
+  <li>The leak check scans what leaves.</li>
+  <li>Type and style checks on changed files.</li></ul></div>
+ <div class="card" style="--c:#b8860b"><h3>A merge</h3><ul>
+  <li>CI runs the full test suites.</li>
+  <li>A red CI is the pusher's to fix.</li></ul></div>
+ <div class="card" style="--c:#e65100"><h3>A deploy</h3><ul>
+  <li>The page review runs again.</li>
+  <li>Check the one thing you changed.</li></ul></div>
+ <div class="card" style="--c:#7c4dff"><h3>A form</h3><ul>
+  <li>Only its person answers a confirm form.</li>
+  <li>Cancelled means the action is off.</li></ul></div>
+ <div class="card" style="--c:#43a047"><h3>STATUS line</h3><ul>
+  <li>A needs-owner on a page is reviewed first.</li>
+  <li>Plain words are checked before you see it.</li></ul></div>
+</div>
+<h2>Routines</h2>
+<p class="sub">Timers in CI. Times are Paris time.</p>
+<div class="grid">
+ <div class="card" style="--c:#1e88e5"><h3>Hourly</h3><ul>
+  <li>Regression tests at 7 past the hour.</li></ul></div>
+ <div class="card" style="--c:#455a64"><h3>Nightly</h3><ul>
+  <li>Atlas smoke test at 01:07.</li>
+  <li>Host and shared suites at 02:41.</li>
+  <li>Page review of every page.</li></ul></div>
+</div>
+<h2>Files</h2>
+<p class="sub">Where each rule is written.</p>
+<div class="grid">
+ <div class="card" style="--c:#546e7a"><h3>Rules</h3><ul>
+  <li><code>AGENTS.md</code>: the index, one line a rule.</li>
+  <li><code>docs/agent/DECISIONS.md</code>: dated owner rules.</li>
+  <li><code>AGENTS_REFERENCE.md</code>: process text.</li></ul></div>
+ <div class="card" style="--c:#c62828"><h3>Guards</h3><ul>
+  <li><code>scripts/review/critical_paths.txt</code></li>
+  <li><code>.githooks/</code>: commit and push hooks.</li>
+  <li><code>FRONTEND_SIZE_RULES.md</code>: size caps.</li></ul></div>
+ <div class="card" style="--c:#6d4c41"><h3>Devices</h3><ul>
+  <li><code>DEVICE_LOCK.md</code>: Take Control.</li>
+  <li><code>device_control.py</code>: the wrapper.</li>
+  <li><code>ASK_ATLAS.md</code>: cancelled forms.</li></ul></div>
+</div>
+</body></html>

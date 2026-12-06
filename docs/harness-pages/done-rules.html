@@ -33,9 +33,10 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
 #out{width:100%;min-height:140px;font:13px/1.4 ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .copy{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:#1e5bd8;color:#fff;cursor:pointer;margin:8px 0}
 @media (min-width:1300px){main{margin-right:640px}}
-</style></head><body>
+</style><style id="pnav-css">.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}</style></head><body>
 <main>
-<p class="sub"><a href="/p/harness-poster/" style="color:inherit;font-weight:600;text-decoration:underline">Back to Harness</a></p>
+<nav class="pnav" id="pnav"><label>Project <select id="pnav-sel"><option value="/p/harness-poster/" selected>mycodebox</option><option value="/p/vpt-harness/">VirtualPyTest</option></select></label><a href="/p/harness-poster/">Overview</a><a href="/p/done-rules/" aria-current=page>Rules</a></nav><script>document.getElementById("pnav-sel").addEventListener("change",e=>{location.href=e.target.value})</script>
+
 <h1>Rules</h1>
 <p class="sub">Every check that reads a session's closing message.</p>
 <p class="sub">Tap a check to read its rules on the right.</p>
