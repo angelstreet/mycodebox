@@ -143,3 +143,12 @@ test('AGENTS.md, the brief and the OpenCode rules carry the short closing rule',
   assert.match(line('opencode-instructions.md', /\*\*Short closing\*\*/), /`Suggestions:` or the single line `no suggestions`/);
   assert.match(read('scripts/cbsession'), /Above the STATUS line: the \\?`Suggestions:\\?` block or the single line \\?`no suggestions\\?`/);   // the heredoc escapes the backticks
 });
+
+// Owner 2026-12-06: the waiting-on-integration turn is the closing turn; a clean merge does not wake the session again.
+test('a waiting: integration turn owes Summary and Verification; other waits do not', async () => {
+  const { closingGap, WAIT_INTEGRATION_REASON } = await import('../scripts/closing-guard-hook.js');
+  assert.equal(closingGap('Pushed.\n\nSTATUS: waiting: integration int-1a2b3c'), WAIT_INTEGRATION_REASON);
+  assert.equal(closingGap('Summary:\nIt streams at 30 fps.\n\nSTATUS: waiting: integration int-1a2b3c'), WAIT_INTEGRATION_REASON, 'no Verification');
+  assert.equal(closingGap('Summary:\nIt streams at 30 fps.\n\nVerification:\n1. pass — 29.9 fps over 30 s\n\nSTATUS: waiting: integration int-1a2b3c'), null);
+  assert.equal(closingGap('STATUS: waiting: lease ticket 42'), null, 'a lease wait is not a closing turn');
+});

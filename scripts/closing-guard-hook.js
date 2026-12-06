@@ -4,7 +4,8 @@
 // every classic.* plugin hook, bug-81f093be), so this is a plain settings hook. It blocks the stop ONCE (never when stop_hook_active):
 //   - no STATUS line at all;
 //   - a closing STATUS (done / failed / blocked / needs-*) without a `Summary:` block of 1 to 10 lines of at most 160 characters;
-//     a reply that is only a done STATUS line (a follow-up after the done, owner 2026-12-05) owes none.
+//     a reply that is only a done STATUS line (a follow-up after the done, owner 2026-12-05) owes none;
+//   - `STATUS: waiting: integration <id>` without `Summary:` and `Verification:` (owner 2026-12-06: the closing turn comes before the lane).
 // Same parsers as the reader and done-check.js (public/status-line.js, public/reader-summary.js), so the two never disagree.
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
 // Installed by scripts/install-guard-hooks.js (also run by cbsession for the account it starts on).
@@ -22,11 +23,23 @@ export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STA
   + '(under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
   + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 
+// Owner 2026-12-06: `STATUS: waiting: integration <id>` is the last turn of the task. A clean merge wakes nobody (integration-notify.js
+// closedWaitOn), so the closing block is owed here, before the lane runs, not in a ping-pong after it.
+export const WAIT_INTEGRATION_REASON = 'Closing check: `STATUS: waiting: integration <id>` is your last turn: a clean merge does not wake you again. '
+  + 'Give the full closing block now: `Summary:` (1 to 10 short plain lines), then `Verification:` with one row per Done-when line '
+  + '(pass/fail and its evidence), then the same STATUS line. Resend only that closing block; do not redo any work.';
+export const isIntegrationWait = (st) => st?.kind === 'waiting' && /\bintegration\s+int-[\w-]+/i.test(st.text || '');
+
 // Pure. -> the block reason, or null to let the turn end.
 export function closingGap(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
+  if (isIntegrationWait(st)) {
+    const sm = summaryOf(text);
+    if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
+    return sm.tooLong ? tooLongReason(sm) : null;
+  }
   if (!SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const sm = summaryOf(text);
   if (!sm?.lines.length) return SUMMARY_REASON;

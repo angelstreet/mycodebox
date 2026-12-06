@@ -29,6 +29,16 @@ export const isQuietState = (state) => QUIET_STATES.includes(String(state || '')
 // Owner 2026-12-03: a routine lane result (merged, deployed) and the restart-done notice never wake such a session again (a one-line
 // CSS change was woken twice after its done line); a return, a red run or a failed deploy is still told.
 export const saidDone = (st) => lastStatus(String(st?.stall?.closing || st?.stall?.excerpt || ''))?.kind === 'done';
+// Owner 2026-12-06 (no ping-pong after the lane): a session that closed on `STATUS: waiting: integration <id>` with its full closing
+// block (`Summary:` and `Verification:`) already said everything; a routine result (merged, deployed) for that id needs no AI round.
+export const closingTextOf = (st) => String(st?.stall?.closing || st?.stall?.excerpt || '');
+export function closedWaitOn(st, id) {
+  const text = closingTextOf(st), s = lastStatus(text);
+  if (!id || s?.kind !== 'waiting' || !new RegExp(`\\bintegration\\s+${String(id).replace(/[^\w-]/g, '')}\\b`, 'i').test(s.text || '')) return false;
+  return /^\W*Summary\W*:/im.test(text) && /^\W*Verification\W*:/im.test(text);
+}
+// The lane's "nothing left to do" test: done, or closed on a wait for this very request.
+export const settledFor = (st, request) => saidDone(st) || closedWaitOn(st, request?.id);
 
 // Pure: the manager.json switch. `integrationDigest` (default true) = the quiet states go into the digest
 // instead of the owner's feed; false restores one feed entry per integration event.
@@ -267,7 +277,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
           try { afterSend(target, request); } catch { /* best effort */ }
         } else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
-          else if (isQuietState(request.state) && settled(status(target))) why = 'session already ended on STATUS: done';
+          else if (isQuietState(request.state) && settled(status(target), request)) why = saidDone(status(target)) ? 'session already ended on STATUS: done' : 'session closed on its wait for this integration (closing block given)';
           else {
             const st = status(target);
             const wait = !st || !(await canSend(st, target));
