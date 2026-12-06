@@ -330,3 +330,14 @@ test('gate: an answer-only goal with no file changed is never questioned; with a
   assert.equal((await g.evaluate({ name: 'q2', text: 'Found it and fixed it, int-1a24aac2340794b44.\nSTATUS: done — fixed', cwd: '/w/q', doneAt: 1 })).kind, 'ask', 'a merged fix: asked');
   assert.equal((await g.evaluate({ name: 'mac:q', text, remote: true, doneAt: 1 })).kind, 'ask', 'no checkout to look at: asked');
 });
+
+test('answerOnlyPrompt: the owner message of one turn; a question even with "make" inside, an order never (owner 2026-12-06)', async () => {
+  const { answerOnlyPrompt, harnessNoticeOf } = await import('../goal-check.js');
+  for (const p of ['where in our harness do we enforce it and how to make it better', 'is the board up?', 'how do we deploy the host', 'what are the things we can know without retraining?'])
+    assert.equal(answerOnlyPrompt(p), true, p);
+  for (const p of ['', 'all four', 'yes', 'fix the lease', 'why is the wall red? fix it', 'explain the lane and update the doc', 'what do you think, then deploy it',
+    'when i switch account i see this error', 'is it ok?\nDone when: the page loads', '[ghosty over-cap judge (guidance)] what is left?'])
+    assert.equal(answerOnlyPrompt(p), false, p);
+  assert.equal(harnessNoticeOf('Integration int-1a24b122c29c69c0a: merged x'), true);
+  assert.equal(harnessNoticeOf('integration is slow, why?'), false);
+});

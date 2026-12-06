@@ -13,7 +13,7 @@ import { lowRiskOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
-import { answerOnlyTurnOf, answersOnlyOf } from './goal-check.js';
+import { bareTurnOf, answersOnlyOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
@@ -331,6 +331,7 @@ export function createDoneCheck({
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
+  promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
@@ -357,9 +358,11 @@ export function createDoneCheck({
   }
   // (C, A, R) An answer-only turn (the goal asks for an answer and the reply cites no commit) owes no closing review,
   // no bugs field and no Summary (suggestion 1, session harness-ping, 2026-12-06): the answer is the result.
+  // Judged by the turn's own prompt when the conversation file gives it (owner 2026-12-06); a short reply to a lane / judge notice too.
   async function answerOnlyOf(s) {
     let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
-    return answerOnlyTurnOf(s.text, entry);
+    let prompt = ''; try { prompt = await promptTextOf(s.name); } catch { prompt = ''; }
+    return bareTurnOf(s.text, entry, prompt || null);
   }
   // (N) The same, plus one cbsession gave the synthetic answer-shaped Done-when row: it may attach a note after `none`
   // in its closing review (suggestion 3, session harness-ping, 2026-12-06).

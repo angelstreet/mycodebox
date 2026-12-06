@@ -171,6 +171,32 @@ export function lastReplyOf(jsonl) {
   }
   return out.join('\n\n');
 }
+// The owner's message that started the last turn: the newest user text (a queued prompt counts; harness notices marked isMeta, tool
+// results and sidechains do not). The Stop hook and the done check judge an answer-only turn by it (owner 2026-12-06). '' when none.
+export function lastPromptOf(jsonl) {
+  let out = '';
+  for (const line of String(jsonl).split('\n')) {
+    if (!line.trim() || !worth(line)) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || o.isSidechain || o.isMeta) continue;
+    if (o.type === 'attachment') { const q = o.attachment?.type === 'queued_command' && strip(o.attachment.prompt || ''); if (q) out = q; continue; }
+    if (o.type !== 'user') continue;
+    const texts = blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text)).filter(Boolean);
+    if (texts.length) out = texts.join('\n');
+  }
+  return out;
+}
+export async function lastPromptText(file, bytes = 1024 * 1024) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);
+    return lastPromptOf(s);
+  } catch { return ''; } finally { await fh?.close().catch(() => {}); }
+}
 // The answer for an unchanged file (same inode, size and mtime) is kept: the done-check asks for every stopped session's reply on
 // each tick, and a stopped session's file does not change (2026-11-30: 1 MiB per call, a third of the dashboard's transcript reads).
 const replyCache = new Map();   // `${file}\0${bytes}` -> { key, text }

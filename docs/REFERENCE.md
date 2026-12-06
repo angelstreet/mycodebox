@@ -5062,7 +5062,11 @@ above the summary but the answer itself, no account of steps, commands, files or
 session's goal asks for an answer (`answerOnlyGoal`: a question, or read-and-explain) and the reply cites no commit or integration id,
 `answerOnlyTurnOf` (goal-check.js) is true and the Stop hook accepts the answer plus the STATUS line alone; the done-check skips (C) the
 closing review, (A) the bugs field and (R) the Summary for that turn. A reply that cites a commit or an integration id reports work and
-gets the full closing block. Design and the
+gets the full closing block. Since the owner's 2026-12-06 ask the turn's own prompt decides when the transcript gives it
+(`lastPromptOf` in conversation.js; `answerOnlyPrompt`: a question with no order to work, so a question inside a task with Done-when parts
+ends bare), and a done reply of at most 3 prose lines to a harness notice (a lane result `Integration int-…:` or a `[ghosty …]` judge
+notice; for a judge, no new commit or run id) ends bare too (`noticeShortReplyOf`); `bareTurnOf` is the one test the hook and the
+done-check share. Design and the
 later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 
 - `public/reader-summary.js` (pure, server and browser): `summaryOf(text)` -> `{ lines, lineCount, tooLong }` for the last `Summary:`
