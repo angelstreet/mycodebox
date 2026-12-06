@@ -37,9 +37,9 @@ export function decideAgent({ pct, cfg = AGENT_DEFAULTS, live, sessions = [], la
 export function agentBrief({ pct, atPct, repo }) {
   return `Goal: bring the codebox disk (/) below ${atPct}% used by removing only what is safe, and report what needs the owner.
 Done when:
-- \`df -h /\` shows / below ${atPct}% used, or the report lists every remaining consumer over 1 GB with why it was kept.
-- Every removed path is listed in a new dated entry in ~/CODEBOX_TROUBLESHOOTING.md (path, size, why safe; before/after df).
-- Nothing in the never-list or owner-class list below was deleted.
+1. \`df -h /\` shows / below ${atPct}% used, or the report lists every remaining consumer over 1 GB with why it was kept.
+2. Every removed path is listed in a new dated entry in ~/CODEBOX_TROUBLESHOOTING.md (path, size, why safe; before/after df).
+3. Nothing in the never-list or owner-class list below was deleted.
 Time box: 1 h
 
 You were started automatically by the hourly disk sweep because / reached ${pct}% (limit ${atPct}%). The manager is paused: nobody else
