@@ -2027,7 +2027,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
    Cards keep only a tiny "asks you" chip; the buttons, the AI pick (highlighted) and Jev live here. */
 #askPopup {
   position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50;
-  width: min(400px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box;
+  width: min(520px, calc(100vw - 28px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box;
   background: var(--bg-2); color: var(--ink);
   border: 1px solid var(--line-2); border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0,0,0,0.55); font-size: 12px;
