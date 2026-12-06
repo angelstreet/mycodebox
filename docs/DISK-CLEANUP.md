@@ -56,7 +56,7 @@ Install like the daily timer (`ghosty-disk-sweep.{service,timer}`); rollback: `s
 MiniMax session `diskclean-<MMDDhhmm>` through `cbsession -p minimax -N -d ~ -A`. Its brief: run the cleanup, measure, remove only
 regenerable by-products (merged clean worktrees, caches, old `/tmp`), never the `never` list or owner data, log each removal in
 `~/CODEBOX_TROUBLESHOOTING.md`, end `needs-owner` when only owner data is left. Guards: one `diskclean-*` tmux session alive at a time,
-`cooldownH` (12 h) after a successful start (a failed start retries next hour), the same live switch (`disk-cleanup.json`). Journal:
+no start while the MiniMax 5 h window is at `maxQuotaPct` (90 %) or more (`/api/quota`; no cooldown then, the first sweep after the reset starts it), `cooldownH` (12 h) after a successful start (a failed start retries next hour), the same live switch (`disk-cleanup.json`). Journal:
 `<state>/disk-agent/journal.jsonl`, last start `last.json`. Off: `"agent": {"enabled": false}` in the policy.
 
 | Step | Removes | Only when |

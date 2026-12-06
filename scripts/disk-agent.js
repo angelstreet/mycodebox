@@ -10,12 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const AGENT_DEFAULTS = { atPct: 85, cooldownH: 12, staleH: 24, provider: 'minimax', prefix: 'diskclean-', dir: '~' };
+export const AGENT_DEFAULTS = { atPct: 85, cooldownH: 12, staleH: 24, maxQuotaPct: 90, provider: 'minimax', prefix: 'diskclean-', dir: '~' };
 const expand = (p) => path.resolve(String(p).replace(/^~(?=\/|$)/, os.homedir()));
 const stateDir = () => process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), '.local', 'state', 'ghosty');
 
 // -> { start: boolean, why: string }. live = the owner's switch; sessions = live tmux session names; lastAt = ms of the last start.
-export function decideAgent({ pct, cfg = AGENT_DEFAULTS, live, sessions = [], lastAt = null, now = Date.now() }) {
+// quotaPct = the provider's 5 h window use (null = unknown: start anyway).
+export function decideAgent({ pct, cfg = AGENT_DEFAULTS, live, sessions = [], lastAt = null, now = Date.now(), quotaPct = null }) {
   const c = { ...AGENT_DEFAULTS, ...cfg };
   if (c.enabled === false) return { start: false, why: 'disk agent disabled in the policy' };
   if (pct == null) return { start: false, why: 'disk use unknown' };
@@ -24,6 +25,8 @@ export function decideAgent({ pct, cfg = AGENT_DEFAULTS, live, sessions = [], la
   // a finished agent's tmux session may stay open: it blocks a new start only for staleH after the last start
   if (alive && !(lastAt && now - lastAt >= c.staleH * 3600e3)) return { start: false, why: `disk agent ${alive} still running` };
   if (lastAt && now - lastAt < c.cooldownH * 3600e3) return { start: false, why: `last disk agent started ${((now - lastAt) / 3600e3).toFixed(1)} h ago, cooldown ${c.cooldownH} h` };
+  // 2026-12-06: the first agent started into an exhausted MiniMax window (429 on every turn) and burnt its cooldown; wait for the reset instead
+  if (quotaPct != null && quotaPct >= c.maxQuotaPct) return { start: false, why: `${c.provider} 5 h window at ${quotaPct}% (limit ${c.maxQuotaPct}%): waiting for its reset` };
   if (!live) return { start: false, why: `dry run: would start a ${c.provider} disk agent (/ at ${pct}%)` };
   return { start: true, why: `/ at ${pct}%, at or above ${c.atPct}%` };
 }
@@ -57,20 +60,30 @@ is cleaning. You work alone (no workers), change no code and push nothing.
 `;
 }
 
+// The provider's 5 h window use from the dashboard (GET /api/quota), or null when it cannot be read.
+export async function quotaPctOf(provider, { url = process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`, fetchFn = fetch } = {}) {
+  try {
+    const r = await fetchFn(`${url}/api/quota`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return null;
+    const v = (await r.json())?.plans?.find((p) => p.plan === provider)?.windows?.find((w) => w.name === '5h')?.usedPercent;
+    return Number.isFinite(Number(v)) && v !== null ? Number(v) : null;
+  } catch { return null; }
+}
+
 const tmuxSessions = () => {
   const r = spawnSync('tmux', ['list-sessions', '-F', '#S'], { encoding: 'utf8', timeout: 10000 });
   return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
 };
 
 // Called by the sweep each hour. Never throws: a failed start is a journal line, not a failed sweep.
-export function maybeStartDiskAgent({ pct, cfg = {}, live, state = stateDir(), now = Date.now(), sessions = tmuxSessions(), repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+export function maybeStartDiskAgent({ pct, cfg = {}, live, quotaPct = null, state = stateDir(), now = Date.now(), sessions = tmuxSessions(), repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
   cbsession = process.env.DISK_AGENT_CBSESSION || path.join(repo, 'scripts', 'cbsession'), run = (cmd, args, env) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 240000, env: { ...process.env, ...env } }) } = {}) {
   const c = { ...AGENT_DEFAULTS, ...cfg };
   const dir = path.join(state, 'disk-agent');
   let lastAt = null;
   try { lastAt = JSON.parse(fs.readFileSync(path.join(dir, 'last.json'), 'utf8')).at ?? null; } catch { /* never started */ }
-  const d = decideAgent({ pct, cfg: c, live, sessions, lastAt, now });
-  const rec = { at: new Date(now).toISOString(), pct, ...d };
+  const d = decideAgent({ pct, cfg: c, live, sessions, lastAt, now, quotaPct });
+  const rec = { at: new Date(now).toISOString(), pct, quotaPct, ...d };
   try {
     fs.mkdirSync(dir, { recursive: true });
     if (d.start) {
@@ -91,6 +104,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { diskUsedPct, isLive } = await import('./disk-cleanup.js');
   const i = process.argv.indexOf('--at');
   const cfg = i > 0 ? { atPct: Number(process.argv[i + 1]) } : {};
-  const r = maybeStartDiskAgent({ pct: diskUsedPct(), cfg, live: isLive() && !process.argv.includes('--dry-run') });
+  const r = maybeStartDiskAgent({ pct: diskUsedPct(), cfg, live: isLive() && !process.argv.includes('--dry-run'), quotaPct: await quotaPctOf(AGENT_DEFAULTS.provider) });
   console.log(`disk agent: ${r.start ? `started ${r.session}` : 'not started'}: ${r.error || r.why}`);
 }
