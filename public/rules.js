@@ -45,8 +45,8 @@ function open(id) {
    <p class="meta"><button class="rf">${filesOf(it).length > 1 ? 'Read the files' : 'Read the file'}</button></p>
    ${it.msg ? `<p class="meta">What the session receives:</p><div class="msg">${it.msg.map((m) => `<p>${esc(m)}</p>`).join('')}</div>` : ''}
    ${it.rules.map(([t, w, rid], i) => { const k = it.id + i, m = marks[k] || {}, off = rid && rulesOff.has(rid); return `<div class="rule${off ? ' lineoff' : ''}"><p>${i + 1}. ${esc(t)}</p><p class="why">Why: ${esc(w)}</p>
-     ${rid ? `<div class="seg line" role="group" aria-label="Rule ${i + 1}">${[false, true].map((o) => `<button data-rule="${esc(rid)}" data-off="${o}" aria-pressed="${!!off === o}">${o ? 'Off' : 'On'}</button>`).join('')}</div>` : '<p class="why">No switch of its own yet: use Drop or Change.</p>'}
-     <div class="btns">${['drop', 'change'].map((v) => `<button data-mk="${k}" data-v="${v}" aria-pressed="${m.v === v}">${v === 'drop' ? 'Drop' : 'Change'}</button>`).join('')}</div>
+     <div class="acts">${rid ? `<div class="seg line" role="group" aria-label="Rule ${i + 1}">${[false, true].map((o) => `<button data-rule="${esc(rid)}" data-off="${o}" aria-pressed="${!!off === o}">${o ? 'Off' : 'On'}</button>`).join('')}</div>` : '<span class="why">No switch of its own yet</span>'}
+     <div class="btns">${['drop', 'change'].map((v) => `<button data-mk="${k}" data-v="${v}" aria-pressed="${m.v === v}">${v === 'drop' ? 'Drop' : 'Change'}</button>`).join('')}</div></div>
      ${m.v === 'change' ? `<input class="note" data-mk="${k}" placeholder="What do you want instead?" value="${esc(m.note || '')}">` : ''}</div>`; }).join('')}`;
   p.classList.add('open'); p.dataset.id = id;
 }
