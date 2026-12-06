@@ -128,3 +128,14 @@ test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phas
   assert.doesNotMatch(V.messagesHtml([{ id: 'b', from: 'bot', at: '2026-12-06T10:00:00Z', text: 'STATUS: is the field name here' }]), /bt-status/);
   assert.deepEqual(V.splitStatus('just text'), { body: 'just text', status: null });
 });
+
+test('health button sits left of the gear; the Routines tab lists checks and jobs', () => {
+  const b = { id: 'ops', label: 'Ops', status: 'idle', type: 'hermes' };
+  const head = V.chatHeadHtml(b, [], { asCard: true, health: { status: 'warn', checks: [{ label: 'Scheduler heartbeat', ok: false, detail: 'no heartbeat' }] } });
+  assert.match(head, /data-health[^>]*Scheduler heartbeat: no heartbeat.*data-panel-toggle/s);
+  assert.match(head, /bt-health s-warn/);
+  assert.ok(V.PANEL_TABS.some(([k]) => k === 'routines'));
+  assert.match(V.routinesHtml({ status: 'ok', checks: [], routines: [] }), /No routine yet/);
+  assert.match(V.routinesHtml({ status: 'ok', checks: [], routines: [{ name: '<digest>', schedule: 'every 1h', enabled: false }] }), /&lt;digest&gt;.*every 1h · paused · never run/s);
+  assert.doesNotMatch(V.routinesHtml({ status: 'down', checks: [], routines: null }), /No routine/);
+});

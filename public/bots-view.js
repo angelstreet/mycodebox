@@ -37,13 +37,35 @@ export function listHtml(bots, sel, { creating = false, newOpen = false } = {}) 
   return groups + form;
 }
 
-export function chatHeadHtml(b, models, { asCard = false } = {}) {
+const HEALTH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg>';
+export const HEALTH_LABEL = { ok: 'Healthy', warn: 'Needs attention', down: 'Down' };
+
+export function healthBtnHtml(h) {
+  const bad = (h?.checks || []).filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`).join(' · ');
+  const title = h ? `${HEALTH_LABEL[h.status] || h.status}${bad ? ` · ${bad}` : ''}` : 'Checking health…';
+  return `<button class="bt-ico bt-health s-${esc(h?.status || 'unknown')}" data-health aria-label="Bot health: ${esc(title)}" title="${esc(title)}">${HEALTH_SVG}</button>`;
+}
+
+const when = (iso) => { const t = new Date(iso || ''); return Number.isNaN(t.getTime()) ? '' : t.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+
+export function routinesHtml(h) {
+  if (!h) return '<div class="bt-dim">Loading…</div>';
+  const checks = `<div class="bt-checks s-${esc(h.status)}"><b>${esc(HEALTH_LABEL[h.status] || h.status)}</b>${(h.checks || []).map((c) => `<div class="bt-check${c.ok ? '' : ' bad'}"><span>${esc(c.label)}</span><span>${esc(c.detail)}</span></div>`).join('')}</div>`;
+  if (!h.routines) return checks;
+  const rows = h.routines.map((r) => {
+    const facts = [r.schedule, r.enabled ? (r.nextRunAt && `next ${when(r.nextRunAt)}`) : 'paused', r.lastRunAt ? `last ${when(r.lastRunAt)}${r.lastStatus ? ` (${r.lastStatus})` : ''}` : 'never run'].filter(Boolean);
+    return `<div class="bt-routine"><b>${esc(r.name)}</b><div class="bt-dim">${esc(facts.join(' · '))}</div>${r.lastError ? `<div class="bt-rerr">${esc(r.lastError)}</div>` : ''}</div>`;
+  }).join('');
+  return checks + (rows || '<div class="bt-dim">No routine yet.</div>');
+}
+
+export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) {
   if (!b) return '';
   // a bot opened from the session list is a card (TASK-280): bot icon, status dot, chips, a gear for the panel and a close
   // card head (owner 2026-12-06): no bot icon, no Hermes chip; the thread chips sit in the slot on this same row
   if (asCard) return `<span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
     ${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
-    <span class="bt-thslot" data-thslot></span><button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
+    <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
     ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
     <span class="grow"></span><button class="bt-ghost bt-panelbtn" data-panel-toggle aria-label="Bot settings">Settings</button>`;
@@ -241,7 +263,7 @@ export function sharedHtml(d, { tab = 'settings', skills = null, sync = null } =
 const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3.5" r="1"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><line x1="9" y1="17" x2="15" y2="17"/>');
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
-export const PANEL_TABS = [['settings', 'Settings'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+export const PANEL_TABS = [['settings', 'Settings'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
 export const SHARED_ID = 'shared';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -263,7 +285,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
+    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -297,7 +319,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     root.classList.toggle('has-bot', !!b);
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
-    setHead(b ? chatHeadHtml(b, v.models, { asCard }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
+    setHead(b ? chatHeadHtml(b, v.models, { asCard, health: v.health }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
     const thBox = $('[data-threads]');
     const slot = asCard && b ? $('[data-thslot]') : null;
     if (slot && thBox.parentNode !== slot) slot.appendChild(thBox);       // same node: a rename input survives the head repaint
@@ -325,7 +347,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
-    pb.innerHTML = v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
+    pb.innerHTML = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
       : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
   }
   const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
@@ -375,11 +397,24 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     catch (er) { toast(er.message, 5000); }
     v.shSig = ''; paintChat();
   }
+  // Health + routines of the open bot: one ssh call on the server, so at most once a minute unless asked for.
+  async function loadHealth(force = false) {
+    const b = bot();
+    if (!b || b.disabled || (!force && Date.now() - v.healthAt < 60000)) return;
+    v.healthAt = Date.now();
+    let h;
+    try { h = await api(`/api/bots/${b.id}/health`); }
+    catch (e) { h = { status: 'down', checks: [{ label: 'Health check', ok: false, detail: e.message }], routines: null }; }
+    if (v.dead || v.sel !== b.id) return;
+    v.health = h;
+    paintChat(); paintPanel();
+  }
   const loadEff = async (b) => { v.eff = await api(`/api/bots/${b.id}/effective`); };
   async function loadPanel(force = false) {
     if (isShared()) return loadShared(force);
     const b = bot();
     if (!b || b.disabled) return;
+    if (v.tab === 'routines') return loadHealth(force);
     try {
       if (['settings', 'tools', 'connectors'].includes(v.tab) && (force || !v.eff)) await loadEff(b);
       if (v.tab === 'memory' && (force || !v.mem)) { v.mem = null; paintPanel(); v.mem = await api(`/api/bots/${b.id}/memory`); }
@@ -389,12 +424,12 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     paintPanel();
   }
   async function refresh() {
-    try { await loadBots(); await loadThreads(); await markSeen(); paint(); }
+    try { await loadBots(); await loadThreads(); await markSeen(); paint(); loadHealth(); }
     catch (e) { toast(e.message, 3000); }
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
-    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
+    v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.panelOpen = !!openPanel; v.renaming = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -457,6 +492,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if ('back' in t.dataset) { v.sel = null; history.replaceState(null, '', '/?bots=1'); return paint(); }
     if ('new' in t.dataset) { v.newOpen = true; paintList(); return root.querySelector('[data-new-form] input')?.focus(); }
     if ('newCancel' in t.dataset) { v.newOpen = false; return paintList(); }
+    if ('health' in t.dataset) { v.tab = 'routines'; v.panelOpen = true; paintPanel(); return loadHealth(true); }
     if ('panelToggle' in t.dataset) { v.panelOpen = !v.panelOpen; return paintPanel(); }
     if (t.dataset.thClose !== undefined) {
       try {
