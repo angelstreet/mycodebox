@@ -4282,8 +4282,8 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
 - **Asked for from the start** (owner 2026-12-05): the initial prompt of every session (`scripts/cbsession`, every provider, `-H`, `-f`, `-t`)
   names the closing block — `Summary:`, `Verification:`, the reflection answer, the STATUS line — and asks for the `Suggestions:` block (the
   improvements the session recommends: a verification it did not do, a bug worth fixing, a follow-up session idea) or the single line
-  `no suggestions`. The shared closing checklist (`closing-checklist.js`) carries the same item, so a rewrite after any push keeps it and the
-  separate reflection round never opens.
+  `no suggestions`. The shared closing checklist (`closing-checklist.js`) carries the same item, so a rewrite after a closing check push
+  keeps it and the separate reflection round never opens.
 - **Once** per session and task (`reflect` in `<state>/goal-check.json`). After it, no goal question and no second reflection, also when the
   session fixes a leftover and writes the done line again. A new session under the name, or a new stored goal, starts again. A failed send is
   retried on the next tick. A done turn older than the rollout (`reflectSince`) is never woken.
@@ -4696,8 +4696,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   recorded, cites evidence (file path, run / integration id, commit, URL, screenshot, KPI number with unit, n/N
   tests) and does not say a part is not reached. When the first prompt has a numbered list (`taskPartsOf`: the first list 1..n, 2 to 8 items,
   not the cbsession preamble's steps; stored as `parts` with the goal), the question lists the parts and each one needs its own reply line with
-  evidence (named by its number or two of its words, `partsWithoutEvidence`). Otherwise it is bounced with what is missing. Every send-back
-  in the goal, closing and status checks also carries the one shared `closing-checklist.js` list, so one rewrite answers all of them.
+  evidence (named by its number or two of its words, `partsWithoutEvidence`). Otherwise it is bounced with what is missing. The closing
+  check's send-backs also carry the one shared `closing-checklist.js` list so one rewrite answers all of them; the status, bugs and goal
+  checks name only their own missing field (owner-approved suggestion 1 of session harness, 2026-12-06).
 - **Caps**: a bounce is a fix-first push or a rejected reply (the question itself is not one); at most 2 per session per day (`BOUNCES_PER_DAY`),
   then one manager event `goal-check-cap:<session>` and silence until the next day. Never closes a session.
 - **Mac**: the gate answers the stop itself at once (no countdown; the manager journals the stop but schedules no answer). The reply arrives with
@@ -5024,13 +5025,15 @@ status is not `done`, see "Done only with nothing open").
   field when that is missing too, so one push covers both): once per session turn (signature of the done line), at most
   `REVIEW_PUSHES_PER_DAY` (3) per session per day, only for a done turn younger than 6 h (`REVIEW_MAX_AGE_MS`: the rollout does not wake old idle sessions), not while working, with a draft in the input box, paused or a manager session,
   not when the host is busy, and not when a git finding or a leftovers push for the same session comes first. Dry mode journals only.
-- **One closing checklist** (triage 2026-12-05, suggestion 1 of too-ping-pong-duplicated): a session was sent back five times in a row
-  because the goal check, the closing check and the status check each named only its own missing piece; fixing one brought the next.
-  `closing-checklist.js` holds the shared seven-item list (STATUS word, `Summary:`, `Verification:` rows, the reflection answer, closing review, `bugs:` field,
-  goal restatement) and `withChecklist` appends it to every send-back that reads a closing message (`closingReviewMessage`,
-  `summaryMessage`, `leftoversMessage`, `evidenceGapMessage`, `goalQuestion`, `replyBounceMessage`, `fixFirstMessage`, `doneWithOpenMessage`,
-  `verificationMessage`, `doneButFailedMessage`, `proofWithoutEvidenceMessage`, `doneWithoutGoalMessage`). The block says one rewrite answers
-  them all; the closing-review push leaves out the `bugs:` item when the done line already carries it. Test: `test/closing-checklist.test.js`.
+- **One closing checklist, on the closing check** (triage 2026-12-05, suggestion 1 of too-ping-pong-duplicated; narrowed 2026-12-06,
+  owner-approved suggestion 1 of session harness): a session was sent back five times in a row because the goal check, the closing check
+  and the status check each named only its own missing piece; fixing one brought the next. `closing-checklist.js` holds the shared
+  seven-item list (STATUS word, `Summary:`, `Verification:` rows, the reflection answer, closing review, `bugs:` field, goal restatement)
+  and `withChecklist` appends it to the closing check's send-backs (`closingReviewMessage`, `summaryMessage`, `leftoversMessage`). The block
+  says one rewrite answers them all; the closing-review push leaves out the `bugs:` item when the done line already carries it.
+  The status, bugs and goal checks (`status-honesty.js`, `evidenceGapMessage`, `goal-check.js`) name only their own missing field: on
+  2026-12-06 one turn went through the bug record and the goal check in a row, each pasting the whole list again, and the repeat was the
+  noise. Test: `test/closing-checklist.test.js`.
 - **An answer-only turn may explain its `none`** (suggestion 3, session harness-ping, 2026-12-06): `unverified none (<note>)` holds a
   done line only when the turn did work; on an answer-only turn (`goal-check.js` `answersOnlyOf`: the goal asks for an answer and the
   turn cites no commit or run id) the note is an explanation, not an open item, and is accepted whatever it says, e.g.

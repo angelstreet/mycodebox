@@ -24,7 +24,6 @@ import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf, roundLineOf, declaredAnswer } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
-import { withChecklist } from './closing-checklist.js';
 
 export const BOUNCES_PER_DAY = 2;
 const DONE_KINDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
@@ -354,17 +353,17 @@ export function reflectionEligible(text, { goal = '', parts = [], elsewhere = nu
 
 // ---- messages ----
 export function goalQuestion(goal, parts = []) {
-  return withChecklist(`Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
+  return (`Goal check: ${goal ? `Goal as given: "${goal.slice(0, 240)}".` : 'No goal was recorded for this session: state it from your first prompt or task doc.'}${parts.length ? ` Parts: ${parts.map((p, i) => `${i + 1}. ${p.slice(0, 80)}`).join(' ')}.` : ''} Did you reach it? `
     + 'Quote the evidence for each part (file:line, test run, integration id, commit, report link, screenshot, KPI number). If not, continue the work now. '
     + 'Reply by restating the goal, one line per part with its evidence, then your STATUS line (done only when every part is reached; else failed / blocked / waiting).');
 }
 export function replyBounceMessage(goal, r) {
-  return withChecklist(`Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
+  return (`Goal check: your reply is not accepted, it lacks ${r.missing.join('; ')}. ${goal ? `Goal as given: "${goal.slice(0, 240)}". ` : ''}`
     + 'Continue the work until each part is reached, then restate the goal with the evidence for each part. If it cannot be reached, end with `STATUS: failed — goal not achieved: <why> · tried: <list>`.');
 }
 export function fixFirstMessage(items) {
   const list = items.slice(0, 6).map((b) => `${b.id} (why-not-fixed: ${b.why}${b.reason ? ` — "${b.reason}"` : ''}${b.title ? `; ${b.title}` : ''})`).join('; ');
-  return withChecklist(`Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
+  return (`Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
     + 'is fixed now when it is small and you have the repro; run `found-bug --claim <id>`, fix it in your worktree, ship it with `integrate request`, then `found-bug --resolve <id> --commit <sha|integration id>`. '
     + 'Keep a bug filed only when its --why-not-fixed reason really holds (large, another host / device / credentials, owner floor, a live session\'s task): say why per bug. Then rewrite the done line. '
     + DECIDED_RULE);
