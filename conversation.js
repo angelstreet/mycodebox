@@ -57,11 +57,18 @@ function cutClosing(piece) {
   const at = lines.findIndex((l) => CLOSING_START.test(l.trim()));
   return at < 0 ? piece : lines.slice(0, at).join('\n').replace(/\s+$/, '');
 }
+// Where a check followed a summary, a note stays in its place: with the summary cut, the check read as coming before the agent had
+// answered (session botbug-sug1685, 2026-12-06: summary 19:39, check 19:41).
+export const REPLACED_NOTE = '(summary sent here before the check; the newer one is below)';
+const cutForCheck = (piece) => [cutClosing(piece), REPLACED_NOTE].filter(Boolean).join('\n\n');
 // Newest first: once a closing section has been seen, an older reply's section is a draft it supersedes. A check prompt does not reset
 // that; any other prompt opens a new turn, where an earlier turn's closing section is kept.
 function dropOlderClosing(piece, state) {
-  if (isPromptPiece(piece)) { if (!isCheckPrompt(piece)) state.seen = false; return piece; }
-  if (isClosingPiece(piece)) { if (state.seen) return cutClosing(piece); state.seen = true; }
+  if (isPromptPiece(piece)) { if (isCheckPrompt(piece)) state.checked = state.seen; else state.seen = state.checked = false; return piece; }
+  if (isClosingPiece(piece)) {
+    if (state.seen) { const noted = state.checked; state.checked = false; return noted ? cutForCheck(piece) : cutClosing(piece); }
+    state.seen = true;
+  }
   return piece;
 }
 
@@ -103,15 +110,16 @@ const worth = (line) => line.includes('"queued_command"') || line.includes('"typ
 export function renderConversation(jsonl) {
   const out = [];
   let closingAt = -1;   // index in out of this turn's closing section kept so far
+  let checked = false;  // a check prompt came after it
   for (const line of String(jsonl).split('\n')) {
     if (!line.trim() || !worth(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
     for (const piece of renderRecord(o)) {
       // a check prompt does not open a new turn: the agent's next closing section replaces the one before it
-      if (isPromptPiece(piece)) { if (!isCheckPrompt(piece)) closingAt = -1; out.push(piece); continue; }
+      if (isPromptPiece(piece)) { if (isCheckPrompt(piece)) checked = closingAt >= 0; else { closingAt = -1; checked = false; } out.push(piece); continue; }
       if (isClosingPiece(piece)) {
-        if (closingAt >= 0) out[closingAt] = cutClosing(out[closingAt]);
-        closingAt = out.length;
+        if (closingAt >= 0) out[closingAt] = (checked ? cutForCheck : cutClosing)(out[closingAt]);
+        closingAt = out.length; checked = false;
       }
       out.push(piece);
     }

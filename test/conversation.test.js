@@ -45,7 +45,7 @@ test('a check prompt is not a new turn, a new owner prompt is: the reader keeps 
     L({ type: 'user', message: { content: 'a new task' } }),
     L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nSecond.\n\nSTATUS: done — two' }] } }),
   ].join('\n');
-  assert.equal(renderConversation(jsonl), 'Work one.\n\n> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nFirst, corrected.\n\nSTATUS: done — one again\n\n> a new task\n\nSummary:\nSecond.\n\nSTATUS: done — two');
+  assert.equal(renderConversation(jsonl), 'Work one.\n\n(summary sent here before the check; the newer one is below)\n\n> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nFirst, corrected.\n\nSTATUS: done — one again\n\n> a new task\n\nSummary:\nSecond.\n\nSTATUS: done — two');
 });
 test('the backwards reader cuts the same duplicate closing block (the reader tail path)', async () => {
   const root = fs.realpathSync(makeTmp('convo-'));
@@ -55,7 +55,7 @@ test('the backwards reader cuts the same duplicate closing block (the reader tai
     L({ type: 'user', message: { content: '\n\n<pasted_content id="1">\nDone check: rewrite the done line.\n</pasted_content id="1">' } }),
     L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Summary:\nReal.\n\nSTATUS: done — real' }] } }),
   ].join('\n') + '\n');
-  assert.equal(await readConversation(f), '> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nReal.\n\nSTATUS: done — real');
+  assert.equal(await readConversation(f), '(summary sent here before the check; the newer one is below)\n\n> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nReal.\n\nSTATUS: done — real');
   fs.rmSync(root, { recursive: true });
 });
 
