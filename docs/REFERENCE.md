@@ -1680,6 +1680,14 @@ Develop / test the plugin: `claude plugin validate claude-plugin/ghosty-reporter
 `claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`, which
 also runs the plugin tests when a plugin file changed (see "Changed-only selection", plugin tests).
 
+**One STATUS parser (2026-12-06, session conflictharness):** the plugin's Stop hook reads the server's STATUS parser and vocabulary
+(`public/status-line.js`: `lastStatus`, `STATUS_WORDS`, `isStatusWord`), the same ones the done-check (`status-honesty.js`) and the
+closing guard hook (`scripts/closing-guard-hook.js`) read. Claude Code loads a plugin only from its own folder ("cannot import ...: it
+is outside the plugin's folder"), so the file is copied into the plugin folder (`claude-plugin/ghosty-reporter/hooks/status-line.js`, a
+generated copy) and refreshed with `node scripts/sync-plugin-status.js`; `test/stop-hook-status.test.js` fails when the copy drifts.
+The plugin kept a shorter word list of its own until then: it sent a valid `STATUS: running` back to a session the done-check had just
+asked to write it, and the session ended on a made-up `handoff` to satisfy both checks.
+
 ## Central lease service (round 10, owner 2026-10-14)
 
 "We need to rethink the lease process and make sure our new codebox centralises it, because it is a main point of
