@@ -72,12 +72,12 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Rules** (`/rules.html`): each closing check's switch (on, dry run, off), per-line On / Off, and Drop / Change; `/?switches=1` opens it.
 - **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the rules page (`/rules.html`: each closing check, its rules, its file, and a switch to turn it off). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
 - **Session log** (top of More > History, collapsed, owner 2026-12-06: no own menu entry): the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).
+- **Usage & cost** (`/?usage-page=1`, alias `/?usage=1`): tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
 - **Pages**: the pages, mockups and reports agents published with `page publish` (`/p/`), newest first; each opens at its own `/p/<slug>/` link, on a phone too. `page rm <slug>` on codebox takes one down.
 - **Notifications**: turns the phone / browser alert on; the bell shows the feed.
 
 The entries the owner took out of the More menu (owner 2026-12-06) open by their address:
 
-- **Usage & cost** (`/?usage-page=1`, alias `/?usage=1`): tokens and API-equivalent cost per agent, project, model, day and session; "classic view" opens the compact sheet.
   The MiniMax spend per **lane** (a family of sessions: the dated runs of one job, e.g. `rtsp-nightly` or `coc-daily`) is a
   report on the host: `node scripts/lane-spend-report.js` prints the lane table ([REFERENCE](REFERENCE.md#per-lane-minimax-spend-report-owner-2026-12-03-suggestion-1)).
 - **Voice mode** (`/?voice=1`): the hands-free page, also opened by the notification's **Speak it** button ([VOICE](VOICE.md)).
