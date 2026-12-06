@@ -3479,10 +3479,10 @@ body.fv-page{ margin:0; background:var(--bg); }
 .lsum{ display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; background:none; color:var(--ink-2); border:1px solid rgba(232,154,74,.55); border-radius:999px; padding:3px 10px; font:inherit; font-size:11.5px; cursor:pointer; white-space:nowrap; }
 
 /* Session log sheet */
-.tl-facts{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-bottom:14px; }
-.tl-facts div{ background:var(--bg-2, #1d1d1d); border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; min-width:0; }
-.tl-facts i{ display:block; font-style:normal; font-size:11px; color:var(--ink-3); }
-.tl-facts b{ font-weight:600; font-size:13px; overflow-wrap:anywhere; }
+.tl-facts{ display:flex; flex-wrap:wrap; gap:2px 16px; margin-bottom:6px; padding:0 4px; font-size:11px; }
+.tl-facts span{ min-width:0; overflow-wrap:anywhere; }
+.tl-facts i{ font-style:normal; color:var(--ink-3); }
+.tl-facts b{ font-weight:600; }
 .tl-row{ border-top:1px solid var(--line-2); font-size:11px; }
 .tl-row summary{ display:grid; grid-template-columns:86px 150px minmax(0,1fr); gap:8px; padding:3px 4px; list-style:none; cursor:pointer; }
 .tl-row summary::-webkit-details-marker{ display:none; }

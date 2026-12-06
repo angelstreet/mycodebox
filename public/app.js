@@ -7004,10 +7004,10 @@ async function sessionLogHtml(n) {
   const facts = [
     ['agent', agentOf(n)], ['model', [st.model, st.effort].filter(Boolean).join(' · ')], ['state', listStateOf(n)],
     ['project', [st.repo, st.branch].filter(Boolean).join(' / ')], ['context left', st.contextLeft != null ? `${Math.round(st.contextLeft)}%` : ''],
-    ['turns', u ? u.turns : ''], ['tokens', u ? fmtTok(u.total) : ''], ['cost (API-equivalent)', u && u.cost != null ? fmtUsd(u.cost) : ''],
+    ['turns', u ? u.turns : ''], ['tokens', u ? fmtTok(u.total) : ''], ['API cost', u && u.cost != null ? fmtUsd(u.cost) : ''],
   ].filter(([, v]) => v !== '' && v != null);
   const rows = hv.logRowsHtml((tl.items || []).slice().reverse());
-  return `<div class="tl-facts">${facts.map(([k, v]) => `<div><i>${escapeHtml(k)}</i><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
+  return `<div class="tl-facts">${facts.map(([k, v]) => `<span><i>${escapeHtml(k)}</i> <b>${escapeHtml(String(v))}</b></span>`).join('')}</div>`
     + `<div class="tl-list">${rows || '<div class="sheet-empty">no events found for this session (only Claude sessions have a conversation file)</div>'}</div>`;
 }
 
