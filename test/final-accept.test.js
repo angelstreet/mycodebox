@@ -208,15 +208,11 @@ test('server.js: every harness reopen of a task goes through unmuteOnReopen', ()
   assert.equal(src.match(/tasks\.reopen\(/g).length, 1, 'only the wrapped one');
 });
 
-import { acceptNoticeOf, shouldTellAccepted } from '../final-accept.js';
-test('the manager\'s recorded acceptance is told to the session once, never over a draft, never to a remote session', () => {
-  assert.match(acceptNoticeOf({ by: 'manager-agent' }), /accepted as final by the manager.*no reply/);
-  assert.equal(shouldTellAccepted({ by: 'manager-agent' }), true);
-  assert.equal(shouldTellAccepted({ by: 'manager-agent', already: true }), false, 'a second record types nothing more');
-  assert.equal(shouldTellAccepted({ by: 'manager-agent', draft: true }), false, 'a person\'s unsent text is never typed over');
-  assert.equal(shouldTellAccepted({ by: 'manager-agent', remote: true }), false);
-  assert.equal(shouldTellAccepted({ by: 'manager-agent', notify: false }), false);
-  assert.equal(shouldTellAccepted({ by: 'owner' }), false, 'the owner sees their own click');
+test('an acceptance types nothing to the session (owner 2026-12-06: one ping-pong, no notice)', async () => {
+  const mod = await import('../final-accept.js');
+  assert.equal(mod.acceptNoticeOf, undefined); assert.equal(mod.shouldTellAccepted, undefined);
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Nothing more is needed from you/);
 });
 
 // owner 2026-12-04: the session's own live starter may record / reopen its acceptance; any other session may not.
@@ -232,8 +228,6 @@ test('mayAcceptFinal: owner, manager or the session\'s starter; another session 
   assert.throws(() => fa.accept('kid', { by: 'peer', starter: 'lead' }), /session that started kid/);
   assert.equal(fa.accept('kid', { by: 'lead', starter: 'lead' }).by, 'lead');
   assert.match(acceptedLine(fa.get('kid')), /session that started it \(lead\)/);
-  assert.equal(shouldTellAccepted({ by: 'lead', starter: 'lead' }), true);
-  assert.equal(shouldTellAccepted({ by: 'lead' }), false);
 });
 
 test('self acceptance (owner 2026-12-05): only the session itself, only when the server says no manager can answer', () => {

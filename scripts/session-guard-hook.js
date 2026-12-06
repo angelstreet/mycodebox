@@ -20,7 +20,11 @@
 //                 override name send-keys (scripts/send-keys-guard.js)
 //   (g) kill-search `killall`, an unscoped `pkill`, and a kill of pids found by a host-wide search (`for p in $(pgrep ..); do kill $p`,
 //                 `pgrep .. | xargs kill`); checked first; override name kill-search (scripts/kill-search-guard.js)
-// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|live-checkout-write|send-keys|kill-search|all in the SESSION's environment (the owner starts it so). An override typed
+//   (h) integrate-pipe  `integrate request ... | grep|head|tail|...` or `> file`: the filter hides what the call printed after the id: a
+//                 docs-only branch is merged in that same call ("end STATUS: done") and a refusal says why. gro-bot-review piped it
+//                 through `grep -o "int-..." | head -1`, saw only the id, ended `STATUS: waiting` on a docs merge that had landed 22 s
+//                 earlier and paid a second woken turn for it (2026-12-06). Override name integrate-pipe
+// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|live-checkout-write|send-keys|kill-search|ledger-write|integrate-pipe|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py, the backup). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
@@ -51,6 +55,22 @@ export function sqlWrite(cmd, { readFile = (p) => readFileSync(p, 'utf8') } = {}
     + 'Write through the platform routes instead: a tree node / edge with its PUT route (the save the editor uses), host settings with the settings routes, '
     + 'a KPI reference with the edge PUT. Reads (SELECT) are fine. If no route exists, say so in a STATUS: needs-manager line with the exact statement and its rollback; '
     + 'the owner can allow it with GHOSTY_GUARD_OVERRIDE=sql in the session environment.');
+}
+
+// ---- (h) a filtered `integrate request` ----
+// a pipe out of `integrate request` (not `||`, not into `tee`), or its stdout sent to a file
+const INTEGRATE_REQ = /(?:^|[\s;&|('"`])(?:\S*\/)?integrate\s+request\b((?:>&|&>|\|&|[^;&\n])*)/;
+export function integratePipe(cmd) {
+  const m = INTEGRATE_REQ.exec(withoutHeredocs(cmd));
+  if (!m) return null;
+  const rest = m[1].replace(/\|\|.*$/, '');
+  const pipe = /\|&?\s*(\S+)/.exec(rest);
+  const piped = pipe && pipe[1] !== 'tee';
+  const redirect = /(?<![0-9&])>{1,2}\s*(?!&)(?!\/dev\/(?:stdout|stderr)\b)\S/.test(rest);
+  if (!piped && !redirect) return null;
+  return deny('integrate-pipe', `\`integrate request\` ${piped ? `piped into \`${pipe[1]}\`` : 'sent to a file'} hides the lines after the id. A docs-only branch is merged `
+    + 'in this same call and the output says so (end STATUS: done, never waiting); a refusal or an approval hold says what to do. Its output is a few lines: '
+    + 'run it without a filter (`2>&1` is fine) and read all of it.');
 }
 
 // ---- (g) kill of searched pids ----
@@ -234,6 +254,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   if (on('live-checkout-write')) { const w = liveCheckoutWriteCmd(c, { cwd, live }); if (w) return w; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
   if (on('ledger-write')) { const r = rawLedgerWrite(c); if (r) return r; }
+  if (on('integrate-pipe')) { const r = integratePipe(c); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
   if (on('restart') && RESTART.test(c)) {

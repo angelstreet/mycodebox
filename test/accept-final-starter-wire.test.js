@@ -74,13 +74,13 @@ while next_message; do [ -n "$line" ] && printf '%s\\n' "$line" >> "$1"; done
     assert.equal((await accepted()).kid, undefined);
   }
 
-  // the starter records it: ok, recorded as lead's, and kid is told once
+  // the starter records it: ok, recorded as lead's; nothing is typed to kid (owner 2026-12-06)
   const ok = await call('POST', '/api/manager/accept-final/kid', { by: 'lead', note: 'partial result accepted' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal(ok.body.ok, true); assert.equal(ok.body.accepted.by, 'lead');
   assert.equal((await accepted()).kid.by, 'lead');
-  for (let i = 0; i < 40 && !(existsSync(kidLog) && /session that started it \(lead\)/.test(readFileSync(kidLog, 'utf8'))); i++) await sleep(250);
-  assert.match(readFileSync(kidLog, 'utf8'), /accepted as final by the session that started it \(lead\)/);
+  await sleep(1000);
+  assert.doesNotMatch(existsSync(kidLog) ? readFileSync(kidLog, 'utf8') : '', /accepted as final/);
 
   // reopen: refused for another session, ok for the starter
   assert.equal((await call('DELETE', '/api/manager/accept-final/kid?by=peer')).status, 403);
