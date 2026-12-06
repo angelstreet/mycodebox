@@ -274,7 +274,12 @@ async function main() {
         check(`${label}: accepted detail shows evidence SHA, unknown cost, the not-integrated label, runs/roles/allowed actions, no approve button`, /sha b2c3d4e5f607/.test(dtxt) && /cost unknown/.test(dtxt) && /not integrated/i.test(dtxt) && /runs/i.test(dtxt) && /Roles/i.test(dtxt) && /Allowed actions/i.test(dtxt) && !(await page.$('.sheet.tasks [data-tk-approve]')));
         await page.keyboard.press('Escape');
         check(`${label}: Escape closes the view`, await page.waitForSelector('.sheet.tasks', { state: 'detached', timeout: 3000 }).then(() => true, () => false));
-        // ---- History view: rows, filter, detail sheet, both colour schemes ----
+        // ---- History view: one line per row, expandable in place, both colour schemes ----
+        // the filters are dropdowns now (the native select is hidden): open the combo, pick the row
+        const hsPick = async (k, value) => {
+          await page.click(`.sheet.history .hs-f:has(select[data-hs-f="${k}"]) .ddb`);
+          await page.click(`.sheet.history .hs-f:has(select[data-hs-f="${k}"]) .ddrow:text-is("${value}")`);
+        };
         for (const scheme of ['dark', 'light']) {
           const tag = `${label}-${scheme}`;
           await page.emulateMedia({ colorScheme: scheme });
@@ -287,31 +292,57 @@ async function main() {
           const txt = await page.innerText('.sheet.history');
           check(`${tag}: subscription and unknown costs are labelled, no $0 for unknown`, /subscription/.test(txt) && /unknown/.test(txt));
           check(`${tag}: no horizontal overflow in the History sheet`, await page.evaluate(() => { const b = document.querySelector('.sheet.history'); return b.scrollWidth <= b.clientWidth + 1; }));
+          // one line per row: the cells sit next to each other and truncate, nothing wraps onto a second line
+          const lines = await page.evaluate(() => {
+            const rows = [...document.querySelectorAll('.sheet.history .hs-row')];
+            if (!rows.length) return { ok: false, why: 'no rows' };
+            const wrapped = rows.filter((r) => {
+              const cs = [...r.querySelectorAll('.hs-c')].map((c) => c.getBoundingClientRect().height);
+              const h = r.getBoundingClientRect().height;
+              return h > Math.max(...cs) + 24 || h > 52;
+            });
+            const cells = rows.every((r) => r.querySelectorAll('.hs-c').length === 11);
+            return { ok: !wrapped.length && cells, why: `${wrapped.length} rows wrap, 11 cells: ${cells}` };
+          });
+          check(`${tag}: every row is one line (11 cells side by side, nothing wraps)`, lines.ok, lines.why);
           await page.click('.sheet.history [data-hs-more]');
           await page.waitForFunction(() => document.querySelectorAll('.sheet.history .hs-row').length > 50, null, { timeout: 5000 });
           check(`${tag}: load more appends the remaining rows`, (await page.$$('.sheet.history .hs-row')).length === 59);
-          await page.selectOption('.sheet.history [data-hs-f="provider"]', 'minimax');
+          await hsPick('provider', 'minimax');
           await page.waitForFunction(() => document.querySelectorAll('.sheet.history .hs-row').length === 1, null, { timeout: 5000 });
           await page.waitForTimeout(200);
           await page.screenshot({ path: join(out, `${tag}-history-filtered.png`) });
           check(`${tag}: provider filter narrows to the one minimax row, shown as subscription`, /synthetic-minimax/.test(await page.innerText('.sheet.history .hs-row')) && /subscription/.test(await page.innerText('.sheet.history .hs-row')));
           await page.click('.sheet.history [data-hs-clear]');
-          await page.selectOption('.sheet.history [data-hs-f="status"]', 'running');
+          await hsPick('status', 'running');
           await page.waitForFunction(() => document.querySelectorAll('.sheet.history .hs-row').length === 1, null, { timeout: 5000 });   // the nocard run was ended by the server's sync (no tmux session)
-          await page.selectOption('.sheet.history [data-hs-f="status"]', 'ended');
+          await hsPick('status', 'ended');
           await page.fill('.sheet.history [data-hs-f="from"]', '2000-01-01'); await page.fill('.sheet.history [data-hs-f="to"]', '2999-01-01');
           await page.waitForFunction(() => /synthetic-running-nocard/.test(document.querySelector('.sheet.history .hs-out').textContent), null, { timeout: 5000 });
+          // a row expands in place: the list stays visible, the panel opens under the row
           await page.click('.sheet.history .hs-row:has-text("synthetic-running-nocard")');
-          await page.waitForSelector('.sheet.history .hs-detail');
+          await page.waitForSelector('.sheet.history details.hs-item[open] .hs-detail', { timeout: 5000 });
           await page.waitForTimeout(200);
           await page.screenshot({ path: join(out, `${tag}-history-detail.png`) });
+          const exp = await page.evaluate(() => {
+            const det = document.querySelector('.sheet.history details.hs-item[open]');
+            return { open: !!det, panel: !!det?.querySelector('.hs-detail'), rows: document.querySelectorAll('.sheet.history .hs-row').length, sheet: !!document.querySelector('.sheet.history') };
+          });
+          check(`${tag}: a row expands in place and the list stays visible`, exp.open && exp.panel && exp.rows > 1 && exp.sheet, JSON.stringify(exp));
           const dt = await page.innerText('.sheet.history');
-          check(`${tag}: an ended row opens the detail sheet`, /synthetic-running-nocard/.test(dt) && /cbsession/.test(dt) && /usage per day/i.test(dt));
-          await page.click('.sheet.history [data-hs-back]');
-          await page.selectOption('.sheet.history [data-hs-f="status"]', 'running');
+          check(`${tag}: the expanded panel shows the session, its folder and the usage per day`, /synthetic-running-nocard/.test(dt) && /synthetic\/work/.test(dt) && /usage per day/i.test(dt), dt.slice(0, 120).replace(/\n/g, ' '));
+          // the same row closes again, in place
+          await page.click('.sheet.history .hs-row:has-text("synthetic-running-nocard")');
+          await page.waitForFunction(() => !document.querySelector('.sheet.history details.hs-item[open]'), null, { timeout: 5000 });
+          check(`${tag}: the same row closes again`, true);
+          // a running row with a card: the panel offers to open its session
+          await hsPick('status', 'running');
           await page.waitForFunction(() => document.querySelectorAll('.sheet.history .hs-row').length === 1, null, { timeout: 5000 });
           await page.click('.sheet.history .hs-row:has-text("synthetic-demo")');
-          check(`${tag}: a running row with a card closes the sheet and focuses that card`, await page.waitForSelector('.sheet.history', { state: 'detached', timeout: 3000 }).then(() => true, () => false)
+          await page.waitForSelector('.sheet.history details.hs-item[open] [data-hs-open]', { timeout: 5000 });
+          check(`${tag}: the panel of a running row offers to open its session`, await page.evaluate(() => !!document.querySelector('.sheet.history details.hs-item[open] [data-hs-open]')));
+          await page.click('.sheet.history [data-hs-open]');
+          check(`${tag}: "open session" closes the sheet and focuses that card`, await page.waitForSelector('.sheet.history', { state: 'detached', timeout: 3000 }).then(() => true, () => false)
             && await page.evaluate(() => /synthetic-demo/.test(document.getElementById('appTitle')?.textContent + ' ' + (document.querySelector('.cell.active, .cell.focus, [data-session].active')?.dataset.session || '') + ' ' + localStorage.getItem('ghosty.active'))));
           await page.screenshot({ path: join(out, `${tag}-history-focused-card.png`) });
         }

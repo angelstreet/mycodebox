@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fmtDuration, fmtTokens, fmtCost, fmtWhen, fmtModel, buildQuery, rowHtml, listHtml, detailHtml, filtersHtml } from '../public/history-view.js';
+import { fmtDuration, fmtTokens, fmtCost, fmtWhen, fmtModel, buildQuery, rowHtml, listHtml, detailHtml, filtersHtml, keyOf } from '../public/history-view.js';
 
 const row = (o = {}) => ({ name: 'demo', provider: 'claude', model: 'm1', started_by: 'dashboard', cwd: '/x', prompt_ref: '/p/h.md', handover_ref: null, start: 1e12, end: 1e12 + 60000,
   elapsed_ms: 60000, active_ms: 30000, turns: 2, tokens: { input: 1500, output: 300, cache_read: 4000, cache_write: 1000 }, billing: 'metered', cost_usd: 1.234, days: [], ...o });
@@ -34,24 +34,43 @@ test('filters map to the API query', () => {
   assert.ok(Number(q.get('to')) - Number(q.get('from')) >= 86400000 && Number(q.get('to')) - Number(q.get('from')) < 2 * 86400000);
   assert.equal(new URLSearchParams(buildQuery({})).has('from'), false);
 });
-test('rows: running vs ended, escaping, refs are not links', () => {
+test('rows: one line, running vs ended, escaping, refs are not links', () => {
   const run = rowHtml(row({ end: null, name: '<b>x</b>', prompt_ref: 'say "hi" <i>' }), 3);
   assert.match(run, /running/); assert.match(run, /data-hs-i="3"/); assert.doesNotMatch(run, /<b>x<\/b>/); assert.doesNotMatch(run, /<i>/); assert.doesNotMatch(run, /<a /);
   assert.match(rowHtml(row(), 0), /ended/);
+  // one line: the row is a summary of one row of cells, no path and no second line of refs
+  assert.match(run, /<summary class="hs-sum"/);
+  assert.doesNotMatch(run, /say "hi"/);            // the prompt path is in the expanded panel only
+  assert.doesNotMatch(run, /hs-refs/);
+  assert.equal(run.replace(/\n/g, '').split('<span class="hs-c').length - 1, 11);   // 11 cells, no full-width extra line
+});
+test('list: rows are expandable in place, one details per row', () => {
+  const rows = [row(), row({ name: 'other', start: 1e12 + 1 })];
+  const l = listHtml(rows, 2, { openKeys: new Set([keyOf(rows[1])]) });
+  assert.match(l, /<details class="hs-item[^"]*" data-hs-item="0"/);
+  assert.match(l, /<div class="hs-exp" data-hs-exp="0"><\/div>/);
+  assert.match(l, /data-hs-item="1" open>/);      // the row that was open stays open
+  assert.equal(l.match(/<details /g).length, 2);
 });
 test('list: empty state and load more only when more remain', () => {
   assert.match(listHtml([], 0), /No sessions match/);
   assert.match(listHtml([row()], 5), /data-hs-more/); assert.doesNotMatch(listHtml([row()], 1), /data-hs-more/);
 });
-test('detail shows per-day usage; filters keep the selection', () => {
+test('detail shows per-day usage; the row fields are not repeated; filters keep the selection', () => {
   const d = detailHtml(row({ days: [{ day: '2026-10-01', turns: 2, tokens: 5000, cost_usd: null }] }));
   assert.match(d, /2026-10-01/); assert.match(d, /5k/); assert.match(d, /unknown/);
+  assert.match(d, /class="hs-kv hs-dup" data-hs-k="provider \/ model"/);   // the one-line row already shows it
+  assert.match(d, /class="hs-kv hs-dupw" data-hs-k="turns"/);              // shown in the panel on the phone only
+  assert.match(d, /\/p\/h\.md/);                                  // the paths live in the panel
   assert.match(filtersHtml({ provider: 'codex' }), /<option value="codex" selected>/);
 });
 test('static: wired in the More menu, precached, icon from icons.js, no emoji', () => {
   assert.match(readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), /id="historyBtn"/);
   assert.match(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), /'\/history-view\.js'/);
-  assert.match(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /historyBtn'\)\.onclick = \(\) => openSessionHistory\(\)/);
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  // the More-menu button opens the page pane, which hosts the History sheet
+  assert.match(app, /historyBtn'\)\.onclick = \(\) => openPageById\('history'\)/);
+  assert.match(app, /\{ id: 'history', label: 'History', open: \(\) => openSessionHistory\(\) \}/);
   assert.doesNotMatch(readFileSync(new URL('../public/history-view.js', import.meta.url), 'utf8'), /\p{Extended_Pictographic}/u);
 });
 
