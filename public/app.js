@@ -5656,8 +5656,9 @@ function openSheet(title, build) {
   sheetEl = back;
   const api = { close: closeSheet, body: back.querySelector('.sheet-body'), foot: back.querySelector('.sheet-foot'), title: back.querySelector('.sheet-title') };
   build(api);
-  // house rule: every popup has a visible frame (CSS) and a bordered close button
-  if (api.foot.classList.contains('hidden') && !api.foot.children.length) {
+  // house rule: every popup has a visible frame (CSS) and a bordered close button; a sheet that already
+  // carries a close button of its own (api.noFootClose) keeps its footer hidden.
+  if (!api.noFootClose && api.foot.classList.contains('hidden') && !api.foot.children.length) {
     api.foot.classList.remove('hidden');
     api.foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     api.foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) closeSheet(); };
@@ -6183,16 +6184,21 @@ function onDockKey(e) {
 function openPicker() {
   openSheet('Send to', (api) => {
     let q = '';
-    // Replace the bare title with a flex row: title on the left, search input on the right.
-    // (QF-01: chat-raised 2026-10-09 — "need a search bar next right to sent to".)
+    // Replace the bare title with a flex row: title on the left, search input, then the close x on the right.
+    // (QF-01: chat-raised 2026-10-09 — "need a search bar next right to sent to". Owner 2026-12-06: the close
+    // button moves to an x at the top right of this header, on the search's right, not the footer.)
     api.title.outerHTML = `<div class="sheet-head">
       <span class="sheet-htitle" id="pickerTitle">Send to</span>
       <label class="sheet-hsearch" for="pickerSearch">${icon('search', 14)}
         <input type="search" id="pickerSearch" placeholder="search sessions" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="search">
       </label>
+      <button class="sbtn sheet-x" data-a="close" aria-label="Close" title="Close">${icon('x', 16)}</button>
     </div>`;
+    api.noFootClose = true;   // the header x is this sheet's close button
+    const headEl = api.body.parentElement.querySelector('.sheet-head');
     const titleEl = api.body.parentElement.querySelector('.sheet-htitle');
     const searchEl = api.body.parentElement.querySelector('#pickerSearch');
+    headEl.querySelector('.sheet-x').onclick = () => api.close();
     const matches = () => {
       const needle = q.trim().toLowerCase();
       if (!needle) return sortedByNeed();

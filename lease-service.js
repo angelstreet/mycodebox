@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
-import { planCatchUps, gitContains } from './catchup-supersede.js';
+import { planCatchUps, gitContains, deployRepoDir } from './catchup-supersede.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Resources and the conflict matrix (design section 3)
@@ -204,7 +204,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     // Hard cap (owner 2026-10-27): no claim or renewal of a non-system lease gets more than `maxClaimMin`, and while anyone waits the continuous hold
     // (since the claim began) may not pass it either. System leases (deploy runner, `exempt`) keep their own limits.
     maxClaimMin: 60, overCapGraceMs: 10 * MIN, keepFinished: 50, deployTtlMin: 360, maxEvents: 5000, readonly: false, io: defaultIo,
-    isAncestor: gitContains(process.env.DEPLOY_REPO_DIR || ''),   // (newer, older) => true|false|null; unknown never cancels a catch-up
+    isAncestor: gitContains(deployRepoDir()),   // (newer, older) => true|false|null; unknown never cancels a catch-up
     ...config,
     idleMs: { env: 20 * MIN, server: 20 * MIN, frontend: 20 * MIN, host: 20 * MIN, device: 20 * MIN, ...(config.idleMs || {}) },
   };

@@ -22,6 +22,7 @@ import { readRequests } from '../integration-log.js';
 import { SAFE_IGNORED_FILE } from '../worktree-cleanup.js';
 import { usedNames, planTmp, stillUnused, planTrash, planTaskLogs } from './tmp-cleanup.js';
 import { plan, apply, writePlan, listWorktrees, inUse, usedCwds, liveRefs, lastChangeMs, fetchOrigin } from './worktree-prune.js';
+import { maybeStartDiskAgent, quotaPctOf } from './disk-agent.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GB = (b) => `${(b / 2 ** 30).toFixed(2)}G`, MB = (b) => `${(b / 2 ** 20).toFixed(0)}M`;
@@ -420,8 +421,10 @@ async function main() {
   const live = isLive() && !argv.includes('--dry-run');
   const policy = loadPolicy(arg('--policy') && expand(arg('--policy')));
   const before = diskUsedPct();
+  // A sweep also starts the disk agent (scripts/disk-agent.js) once / reaches policy.agent.atPct: one MiniMax session, cooldown, same live switch.
+  const agent = async () => { if (sweep && policy.agent) { const r = maybeStartDiskAgent({ pct: diskUsedPct(), cfg: policy.agent, live, quotaPct: await quotaPctOf(policy.agent.provider || 'minimax') }); console.log(`disk agent: ${r.start ? `started ${r.session}` : 'not started'}: ${r.error || r.why}`); } };
   if (sweep && arg('--above') != null && before != null && before <= Number(arg('--above'))) {
-    console.log(`disk sweep: / at ${before}%, not above ${arg('--above')}%: nothing to do`); return;
+    console.log(`disk sweep: / at ${before}%, not above ${arg('--above')}%: nothing to do`); await agent(); return;
   }
   const minAgeH = arg('--min-age-h') != null ? Number(arg('--min-age-h')) : undefined;
   const res = await runCleanup({ live, policy, noFetch: argv.includes('--no-fetch'), minAgeH, worktreesOnly: sweep });
@@ -431,5 +434,6 @@ async function main() {
   if (sweep && arg('--journal') && live) {
     try { fs.mkdirSync(path.dirname(expand(arg('--journal'))), { recursive: true }); fs.appendFileSync(expand(arg('--journal')), journalText({ res, before, after: diskUsedPct() })); } catch { /* report only */ }
   }
+  await agent();
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
