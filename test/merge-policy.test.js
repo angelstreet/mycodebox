@@ -561,6 +561,14 @@ test('R2-6: scripts under docs/ are not docs', async () => {
   assert.equal(isDocFile('docs/guide.txt'), true);
 });
 
+test('the generated agent docs index manifest is a doc (owner 2026-12-06)', async () => {
+  const { isDocFile, isDocsIndexManifest } = await import('../merge-policy.js');
+  assert.equal(isDocsIndexManifest('docs/agent/INDEX.json'), true);
+  assert.equal(isDocFile('docs/agent/INDEX.json'), true);
+  // every other JSON under docs/ stays code-like: the product reads some of them at run time
+  for (const f of ['docs/requirements/tv-catalog.json', 'docs/videos/videos.json', 'docs/agent/other.json']) assert.equal(isDocFile(f), false, f);
+});
+
 test('infra paths: an explicit allowlist, tests and docs never count', async () => {
   const { sensitivePath, mergeFloor } = await import('../merge-policy.js');
   for (const f of ['test/foo-deploy.test.js', 'test/integration-self-deploy.test.js', 'docs/deploy.md', 'docs/v2/DEPLOY-NOTES.txt', 'README-deploy.md', 'integration-deploys.js', 'public/deployed.js', 'test/fixtures/Dockerfile', 'test/safe-restart.test.js', 'scripts/render-deploy-skill.md']) assert.equal(sensitivePath(f), null, f);
