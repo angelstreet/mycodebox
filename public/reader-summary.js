@@ -71,6 +71,20 @@ export function closingKind(line) {
   return null;
 }
 
+// A `Goal:` written right before the closing block belongs inside the reader's frame (owner 2026-12-06). blocks: the HTML rendered
+// so far -> the index where that frame opens: the Goal paragraph when only goal-header paragraphs (Done when, Time box, their list)
+// follow it, else the end. Work, a prompt or other prose in between leaves the Goal where it is.
+const P = '^<p>(?:[⏺●•]\\s+)?(?:<(?:b|strong)>)?';
+const GOAL_P = new RegExp(P + 'Goal\\s*(?:<\\/(?:b|strong)>)?\\s*:', 'i');
+const GOAL_TAIL_P = new RegExp(`${P}(?:Done when|Time box)\\b|^<p>(?:[-•]|\\(?\\d+[.)])\\s`, 'i');
+export function goalStart(blocks) {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    if (GOAL_P.test(blocks[i])) return i;
+    if (!GOAL_TAIL_P.test(blocks[i])) break;
+  }
+  return blocks.length;
+}
+
 // What the play button reads when a summary exists: its lines as sentences, '' otherwise.
 export function spokenSummaryOf(lines) {
   if (!Array.isArray(lines) || !lines.length) return '';
