@@ -53,7 +53,7 @@ import { createJevBreaker } from './jev-breaker.js';
 import { createJevSwitch, isDisabledReply, DISABLED } from './jev-switch.js';
 import { createWakeAnnotator, dueOutcomes, OUTCOME_BY, CAP_MS } from './wake-shadow.js';
 import { classifyKey, FILE_NAME as EVENTS_FILE } from './manager-events.js';
-import { isHardwareAsk, readyReply } from './ready-window.js';
+import { isHardwareAsk, asksOwnerHands, readyReply } from './ready-window.js';
 import { createJudgeAlarm } from './judge-alarm.js';
 import { createFallbackDecider, FALLBACK_MODES, FALLBACK_SOURCE, OPENCODE_SOURCE } from './minimax-fallback.js';
 import { decisionFromJev } from './decision-schema.js';
@@ -1705,7 +1705,8 @@ export function observe(s) {
       // auto mode: an owner-free, confident, non-forbidden proposal goes through the same countdown / cap / fire-time gates.
       const a = tri?.ai;
       if (config.aiTriage === 'auto' && !ownChoice && a && !a.owner_needed && a.proposed_reply && !a.forbidden && !final.forbidden && !stall.draft
-          && !forbiddenMatch(a.proposed_reply) && !AI_NEVER_CASES.includes(final.case) && !aiBlock(s.name, final.case, a.confidence)) {
+          && !forbiddenMatch(a.proposed_reply) && !AI_NEVER_CASES.includes(final.case) && !aiBlock(s.name, final.case, a.confidence)
+          && !asksOwnerHands({ kase: final.case, action: final.action, question: final.question, excerpt: stall.excerpt })) {
         const pending = { id, hash: h, answer: { text: a.proposed_reply }, case: final.case, source: 'ai', confidence: a.confidence };
         const pol = policyOf(s.name, s.agent);
         if (pol.action === 'hold') { applyHold(s.name, w, pending, pol); return; }
