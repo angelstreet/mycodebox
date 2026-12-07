@@ -187,8 +187,15 @@ export function branchOk(branch, botId) {
   return new RegExp(`^bot/${botId}-[a-z0-9][a-z0-9._-]{0,60}$`).test(branch || '') && !/\.\.|\.lock$|\.$/.test(branch);
 }
 
+// The integrate call a ship makes. It names the bot as the caller: the lane refuses a request with no identity
+// ("cannot identify the caller: set MYCODEBOX_SESSION"), and a bare ssh forced command has no TMUX_PANE to fall back on.
+export function shipRequestArgs(e, branch, note) {
+  return ['integrate', ['request', branch, '--repo', e.lane, '--for', `bot-${e.id}`, '--note', note],
+    { cwd: e.mirror, env: { ...process.env, MYCODEBOX_SESSION: `bot-${e.id}` } }];
+}
+
 async function ship(e, req, run, laneIn = laneRegistered) {
-  if (!branchOk(req.branch, e.id)) throw bad(`ship: your branch is named bot/${e.id}-<topic>`);
+  if (!branchOk(req.branch, e.id)) throw bad(`ship: your branch is named bot/${e.id}-<topic> (got ${JSON.stringify(String(req.branch || '').slice(0, 80))})`);
   if (!e.lane) throw bad('ship: this bot has no integration lane');
   // The lane must be registered first: the push would leave a branch the lane cannot take.
   if (laneIn(e.lane) === false) return { rc: 1, out: '', err: `ship: the integration lane "${e.lane}" is not in integration.json; it must be registered before this bot can ship` };
@@ -200,7 +207,7 @@ async function ship(e, req, run, laneIn = laneRegistered) {
   r = await run('git', ['-C', e.mirror, 'push', 'origin', `refs/heads/${req.branch}:refs/heads/${req.branch}`]);   // never forced
   if (r.rc) return r;
   const note = String(req.note || '').replace(/\s+/g, ' ').slice(0, 500);
-  return run('integrate', ['request', req.branch, '--repo', e.lane, '--for', `bot-${e.id}`, '--note', `from bot ${e.id}: ${note}`], { cwd: e.mirror });
+  return run(...shipRequestArgs(e, req.branch, `from bot ${e.id}: ${note}`));
 }
 
 async function session(e, req, run) {
