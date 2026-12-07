@@ -116,10 +116,11 @@ function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.help || o.bad) {
     console.error('usage: agent-skills-link.js [--check|--apply] [--replace] [--from DIR] [--to DIR ...]');
-    process.exit(o.bad ? 2 : 0);
+    process.exitCode = o.bad ? 2 : 0;
+    return;
   }
   const skills = skillsIn(o.from);
-  if (!skills.length) { console.error(`agent-skills-link: no skill (folder with a SKILL.md) under ${o.from}`); process.exit(2); }
+  if (!skills.length) { console.error(`agent-skills-link: no skill (folder with a SKILL.md) under ${o.from}`); process.exitCode = 2; return; }
   const targets = o.targets || defaultTargets();
   let bad = 0;
   for (const t of targets) {
@@ -137,7 +138,7 @@ function main() {
     if (r.kept.length) console.log(`  in the way (use --replace): ${r.kept.map((x) => `${x.name} (${x.kind})`).join(', ')}`);
     if (r.failed.length) { for (const f of r.failed) console.error(`  failed ${f.name}: ${f.error}`); bad++; }
   }
-  process.exit(bad ? 1 : 0);
+  process.exitCode = bad ? 1 : 0;
 }
 
 // The installed copy is one file (~/.local/bin/agent-skills-link.mjs), so the entry guard lives here rather than in
