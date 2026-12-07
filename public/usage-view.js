@@ -591,10 +591,30 @@ export function trendHtml(u) {
 
 // ---------- projects and sessions: one row per thing, expandable, clickable to the live session ----------
 
+// Projects under this many tokens are folded into one "others" row (owner 2026-12-07: "under 10M tokens
+// should be other grouped"): the long 0% tail hid the few projects that hold the tokens.
+const PROJECT_FOLD = 10e6;
+const FOLD_KEYS = [['input', 'in'], ['output', 'out'], ['cache_read', 'cr'], ['cache_creation', 'cw']];
+const foldProjects = (list) => {
+  const sum = { total: 0 };
+  for (const [k] of FOLD_KEYS) sum[k] = 0;
+  for (const p of list) {
+    sum.total += num(p.total);
+    for (const [k, alt] of FOLD_KEYS) sum[k] += num(p[k] ?? p[alt]);
+  }
+  return { name: `others (${list.length} projects)`, ...sum };
+};
+
 export function projectsHtml(u, tab, rows, ui) {
   const isOpen = (ui.open?.has('projects') ?? true);
   const src = tab === 'today' ? u.today : u;
-  const list = (ui.f.agent || ui.f.q ? groupRows(rows, 'project') : topEntries(src?.perProject)).filter((p) => !ui.f.project || p.name === ui.f.project).sort(byTok).slice(0, 25);
+  const ranked = (ui.f.agent || ui.f.q ? groupRows(rows, 'project') : topEntries(src?.perProject)).filter((p) => !ui.f.project || p.name === ui.f.project).sort(byTok);
+  // A named project keeps its row (the filter already picked it); below the fold, one fold row only when
+  // there is more than one small project to fold.
+  const keep = ranked.filter((p) => ui.f.project || num(p.total) >= PROJECT_FOLD).slice(0, 25);
+  const tail = ranked.filter((p) => !keep.includes(p));
+  const folded = tail.length > 1;
+  const list = folded ? [...keep, foldProjects(tail)] : [...keep, ...tail].slice(0, 25);
   const grand = list.reduce((s, p) => s + num(p.total), 0);
   const body = list.map((p) => {
     const pct = grand ? (num(p.total) / grand) * 100 : 0;
@@ -602,7 +622,7 @@ export function projectsHtml(u, tab, rows, ui) {
       <div class="uv-bar"><i style="width:${pct.toFixed(1)}%;background:${PAL[Math.min(PAL.length - 1, Math.floor(pct / 20))]}"></i></div>
       <div class="uv-prs">${tokLine(p)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no project matches</div>';
-  return `${sectionStart('projects', 'Per Projects', `${esc(fmtTok(grand))} across ${list.length}`, isOpen)}${body}</section>`;
+  return `${sectionStart('projects', 'Per Projects', `${esc(fmtTok(grand))} across ${folded ? ranked.length : list.length}`, isOpen)}${body}</section>`;
 }
 
 export function sessionsHtml(rows, ui, live) {

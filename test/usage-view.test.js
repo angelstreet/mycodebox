@@ -110,6 +110,34 @@ test('projects: a share bar per project that adds up to the shown total', () => 
   assert.match(h, /100%/, 'a single project is 100% of the total');
 });
 
+test('projects under 10M tokens fold into one others row with their summed split', () => {
+  const u = usage();
+  u.today.perProject = {
+    big: { total: 12000000, input: 1, output: 2, cache_read: 3, cache_creation: 4 },
+    small1: { total: 4000000, input: 10, output: 20, cache_read: 30, cache_creation: 40 },
+    small2: { total: 1000000, input: 100, output: 200, cache_read: 300, cache_creation: 400 },
+  };
+  const h = projectsHtml(u, 'today', [], ui());
+  assert.match(h, />big</);
+  assert.doesNotMatch(h, />small1</);
+  assert.doesNotMatch(h, />small2</);
+  assert.match(h, /others \(2 projects\)/);
+  assert.match(h, /5\.0M/, 'the folded row shows the summed total');
+  assert.match(h, /in 110/, 'the folded row sums the token split');
+  assert.match(h, /across 3/, 'the header counts the real projects');
+});
+
+test('a single small project stays a row, and a project filter is never folded', () => {
+  const u = usage();
+  u.today.perProject = { big: { total: 12000000 }, only: { total: 5000000, input: 1, output: 2, cache_read: 3, cache_creation: 4 } };
+  const h = projectsHtml(u, 'today', [], ui());
+  assert.match(h, />only</);
+  assert.doesNotMatch(h, /others \(1 project\)/);
+  const filtered = projectsHtml(u, 'today', [], ui({ f: { agent: '', project: 'only', q: '' } }));
+  assert.match(filtered, />only</);
+  assert.doesNotMatch(filtered, /others/);
+});
+
 test('providers: rolls up per-model usage by provider', () => {
   const h = providersHtml(usage(), 'today', [], ui());
   assert.match(h, /Per Providers/);
