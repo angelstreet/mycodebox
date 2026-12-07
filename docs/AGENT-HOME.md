@@ -32,6 +32,23 @@ symlink into another repo the host lacks: openclaw has no `~/virtualpytest` chec
 installed copy (`~/.local/bin/agent-skills-link.mjs`) after every sync, so the links stay current by themselves;
 on a host without that file the sync script runs the same simple loop itself.
 
+## Shared skills and project skills (2026-12-07)
+
+Claude Code lists every skill of `~/.claude/skills` in each session, inside a budget (about 1% of the context;
+`skillListingBudgetFraction: 0.02` in `~/.claude/settings.json` doubles it on the Mac and codebox). Past it, the
+descriptions are dropped and those skills never trigger. So the skills repo has two kinds:
+
+| Kind | Where in the skills repo | Listed to Claude |
+|---|---|---|
+| Shared (harness, infra, deploy, media, UI rules) | top level, `<skill>/SKILL.md` | every session, on every host |
+| Project | `.projects/<repo>/<skill>/SKILL.md` | only in a session started in `~/<repo>` or one of its git worktrees |
+
+Today: 20 shared skills; 32 under `.projects/virtualpytest`, one each under `.projects/konto` and `.projects/kozy`.
+Each sync links every project skill into `<checkout>/.claude/skills/` of the main checkout and of every worktree
+(untracked: the repo's own ignore, else its local `info/exclude`) and drops links that no longer resolve. Codex,
+MiniMax and Hermes have no listing budget, so they still get every skill. The full per-skill list is in the skills
+repo's `.sync/README.md` (and on the agent-home page).
+
 ## Sync hosts
 
 The skills repo syncs every 30 min on the Mac (launchd), codebox (systemd user `skills-sync.timer`, remote =
