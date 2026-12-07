@@ -666,3 +666,25 @@ test('parallel threads: a second thread is taken while the first answers, the sa
   assert.equal(svc.inflight.has('ops'), false);
   for (const t of [a, b]) assert.deepEqual(svc.thread('ops', t.thread).map((m) => m.from), ['owner', 'bot']);
 });
+
+test('a dashboard restart with two threads running reattaches both: one reply each, nothing sent again', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const a = svc.send('ops', { text: 'one' }), b = svc.send('ops', { text: 'two' });
+  await svc.inflight.get('ops');
+  // what a dashboard killed mid-turn leaves: both turns started, their replies not yet stored
+  const dir = path.join(state, 'bots', 'ops');
+  const kept = fs.readFileSync(path.join(dir, 'messages.jsonl'), 'utf8').split('\n').filter((l) => l && JSON.parse(l).from === 'owner');
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), kept.join('\n') + '\n');
+  const deadline = new Date(Date.now() + 600000).toISOString();
+  const running = [a, b].map((r) => ({ thread: r.thread, msgId: r.msg.id, at: r.msg.at, started: true, deadline, parallel: true }));
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running }));
+  f.set((cmd) => (/__MCB_TURN/.test(cmd) ? { stdout: '__MCB_TURN=done\nback\n__MCB_RC=0\n{"session_id":"s1"}\n', stderr: '', sshCode: 0, timedOut: false } : null));
+  const before = f.calls.length;
+  const next = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host', sleep: async () => {} });
+  next.recover();
+  await next.inflight.get('ops');
+  for (const r of [a, b]) assert.deepEqual(next.thread('ops', r.thread).map((m) => m.from), ['owner', 'bot']);
+  assert.deepEqual(next.list().bots[0].runningThreads, []);
+  assert.equal(f.calls.slice(before).some((c) => /__MCB_STARTED/.test(c.cmd)), false);
+});
