@@ -97,13 +97,13 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
   assert.doesNotMatch(c, /whatsapp|--resume/);
   assert.match(c, /-z "\$\(cat\)"/);
   assert.match(c, /HERMES_HOME="\$HOME"\/'hermes\/home'/);
-  assert.match(c, /timeout 300 /);
+  assert.match(c, /timeout -k 30 300 /);
   assert.match(c, / --provider 'minimax' -m '[^']+' -t /);
   const r = M.turnCommand({ id: 'ops', sessionId: 'local-d813', model: 'MiniMax-M2.7-highspeed', timeoutS: 60 });
   assert.match(r, / --resume 'local-d813' /);
   // Hermes refuses a resume that passes a creation flag differing from the launch (exit 2): a resume passes none
   assert.doesNotMatch(r, / -m | -t |--provider/);
-  assert.match(r, /timeout 60 /);
+  assert.match(r, /timeout -k 30 60 /);
   assert.throws(() => M.turnCommand({ id: 'ops', sessionId: "x'; rm -rf ~" }), /invalid session id/);
   assert.throws(() => M.turnCommand({ id: 'Ops;ls' }), /invalid bot id/);
   assert.throws(() => M.turnCommand({ id: 'ops', model: "a'b" }), /invalid model/);

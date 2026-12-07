@@ -40,6 +40,7 @@ A bot turn does not live in the dashboard process, the same way a session lives 
 2. **Prepare** (`turn`): the profile is synced once per server process, attached uploads are copied to the host, and
    the Hermes command is built (`turnCommand`: cwd, `-p`, `--resume` or launch flags, `--usage-file`, `-z "$(cat)"`,
    then `__MCB_RC`, the usage JSON and `__MCB_TOOLS` + the tool log).
+   The turn runs under `timeout -k 30`: a Hermes that outlives its time limit is killed 30 s later, dashboard up or not.
 3. **Start** (`turnStartCommand`): one short ssh writes the message to `turns/<turnId>/in` and runs the command under
    `setsid nohup sh -c ...`, its output going to `out.tmp`, renamed to `out` when it ends (`out` is the done mark). The
    ssh prints `__MCB_STARTED=<pid>` and closes; the turn keeps running on its own. `state.json` gets `started: true`
