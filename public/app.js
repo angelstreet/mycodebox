@@ -6859,6 +6859,7 @@ const PAGES = [
   { id: 'usage', label: 'Usage & cost', open: () => openUsagePage() },
   { id: 'alerts', label: 'Alerts', open: () => openAlerts() },
   { id: 'pages', label: 'Pages', url: '/p/' },
+  { id: 'agenthome', label: 'Shared repo', url: '/p/agent-home/' },   // the agent-home repo explorer, republished by codebox's skills sync (owner 2026-12-07)
   { id: 'tasks', label: 'V2 tasks', open: () => openTasks() },
   { id: 'platforms', label: 'Platforms', open: () => openPlatforms() },
   { id: 'decisions', label: 'Jev decisions', open: () => openDecisions() },
@@ -7034,6 +7035,7 @@ function openMapFile(project, path) {
 $('#mapBtn').onclick = () => openPageById('map');
 $('#hermesBtn').onclick = () => openPageById('hermes');   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => openPageById('pages');   // shared pages (pages.js): agents' pages, any Claude account
+$('#agentHomeBtn').onclick = () => openPageById('agenthome');   // the shared repo page (agent-home)
 
 // ----- Session log (top of Sessions, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
 // the manager's events in time order. -> HTML, kept per session so reopening the view shows it at once -----
