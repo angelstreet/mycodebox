@@ -172,20 +172,17 @@ test('speedProvider: the five providers of the speed chart, read from the model 
   for (const [m, p] of Object.entries(cases)) assert.equal(speedProvider(m), p, m);
 });
 
-test('speed chart, provider view: the five providers always show, each with its models, never "Other"', () => {
+test('speed chart, provider view: the five providers always show in the key, never "Other"', () => {
   const day = new Date().toISOString().slice(0, 10);
   const e = (calls, tokens, genMs) => ({ calls, tokens, genMs, avg: Math.round(tokens / (genMs / 1000)) });
   const u = { speed: { unit: 'tok/s', minOutput: 50, byAgent: {}, byModel: {}, perDay: { [day]: { overall: e(4, 4000, 40000),
     byAgent: { claude: e(3, 3000, 30000), opencode: e(1, 1000, 10000) },
     byModel: { 'claude-opus-5-5': e(1, 1000, 10000), 'MiniMax-M3': e(1, 1000, 5000), 'opencode/nemotron-3.5-lightning-free': e(1, 1000, 20000), unknown: e(1, 1000, 5000) } } } } };
   const html = speedTimeHtml(u, 'today', { range: 14, dimSpeed: 'provider' });
-  for (const l of ['Claude', 'Codex', 'MiniMax', 'OpenCode', 'OpenRouter']) assert.match(html, new RegExp(`<span>${l}</span>`), l);
+  for (const l of ['Claude', 'Codex', 'MiniMax', 'OpenCode', 'OpenRouter']) assert.match(html, new RegExp(`title="${l}"`), l);
   assert.doesNotMatch(html, /Other/);
-  assert.match(html, />opus-5-5 <b>100<\/b>/, 'Claude lists its model (short name) with its speed');
-  assert.match(html, />nemotron-3\.5-lightning-free <b>50<\/b>/, 'OpenCode lists nemotron without its path');
-  assert.match(html, /title="claude-opus-5-5 · 1 call"/, 'the full model name stays in the tooltip');
-  assert.doesNotMatch(html, /output tokens<\/span>/, 'the row holds no long words (owner 2026-12-04)');
-  assert.equal((html.match(/no call/g) || []).length, 2, 'Codex and OpenRouter show with no call');
+  // the per-model speeds moved to the usage-and-speed table under both charts (owner 2026-12-07); the bar tooltip keeps them
+  assert.match(html, /title="[^"]*Claude 100 · MiniMax 200 · OpenCode 50"/);
 });
 
 test('managerTiming / marksToSave: the call time of a manager row; only recent Claude marks are kept', () => {

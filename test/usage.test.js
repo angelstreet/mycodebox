@@ -4,7 +4,7 @@ import http from 'node:http';
 import { promises as fs } from 'node:fs';
 
 import { join } from 'node:path';
-import { parseManagerLine, langfuseEvents, createIngester, defaults, priceFor, costOf, buildSummary, genIdOf, traceIdOf } from '../usage/ingest.js';
+import { parseManagerLine, langfuseEvents, createIngester, defaults, priceFor, costOf, priceLater, buildSummary, genIdOf, traceIdOf } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -47,6 +47,29 @@ async function fixture(lf) {
 }
 const hooks = { projectOf: async (cwd) => (cwd === '/work/demo-repo' ? 'demo-repo' : null), tmuxPanes: async () => [] };
 const gens = (batches) => batches.flatMap((b) => b.body.batch).filter((e) => e.type === 'generation-create').map((e) => e.body);
+
+test('estimated prices: the unpriced models of 2026-12 get an OpenRouter list price, the longest prefix still wins', async () => {
+  const prices = JSON.parse(await fs.readFile(defaults().pricesFile, 'utf8'));
+  assert.equal(priceFor(prices, 'MiniMax-M3').output, 1.2);
+  assert.equal(priceFor(prices, 'MiniMax-M3.1-Flash').output, 0.3, 'the Flash model is not priced as M3');
+  assert.equal(priceFor(prices, 'minimax/MiniMax-M3.1-Flash').output, 0.3);
+  assert.equal(priceFor(prices, 'opencode-go/deepseek-v4.1-flash').output, 0.48);
+  assert.equal(priceFor(prices, 'claude-haiku-5-5').input, 0.1);
+  assert.equal(priceFor(prices, 'gpt-6.1-sol').input, 2);
+  assert.equal(priceFor(prices, 'gpt-6-luna').input, 0.1);
+  assert.match(priceFor(prices, 'MiniMax-M4').source, /^ESTIMATE/);
+  assert.equal(priceFor(prices, 'opencode/big-pickle'), null, 'a model with no list price stays unpriced');
+});
+
+test('priceLater: a stored record with no cost is priced from the table; a provider or manager cost is left alone', () => {
+  const prices = { models: { 'm-1': { input: 1, output: 2, cache_write: 1, cache_read: 0.1 } } };
+  const usage = { input: 1e6, output: 1e6, cache_read: 1e6, cache_write_5m: 0, cache_write_1h: 0 };
+  assert.equal(priceLater(prices, { agent: 'minimax', model: 'm-1', usage, cost: null }).cost.total, 3.1);
+  assert.equal(priceLater(prices, { agent: 'manager', model: 'm-1', usage, cost: null }).cost, null);
+  const billed = { total: 9 };
+  assert.equal(priceLater(prices, { agent: 'opencode', model: 'm-1', usage, cost: billed, cost_source: 'provider' }).cost, billed);
+  assert.equal(priceLater(prices, { agent: 'x', model: 'unknown-2', usage, cost: null }).cost, null);
+});
 
 test('cost: opus 5.5 with 5m and 1h cache writes', () => {
   const c = costOf(priceFor(prices, 'claude-opus-5-5'), { input: 1000, output: 2000, cache_read: 10000, cache_write_5m: 1000, cache_write_1h: 1000 });
@@ -156,14 +179,14 @@ test('codex rollout: one generation per token_usage_record, cached tokens split 
   const g = gens(lf.batches);
   const g1 = g.find((x) => x.id === genIdOf('codex:resp_1'));
   assert.deepEqual(g1.usageDetails, { input: 5000, output: 300, cache_read: 15000, cache_creation: 0 });
-  assert.equal(g1.costDetails?.total, undefined); // ChatGPT-account price is unknown
+  assert.equal(g1.costDetails?.total, 0.0145); // the OpenRouter list-price estimate (owner 2026-12-07): 5000*2 + 300*10 + 15000*0.1 per 1M
   assert.equal(g1.model, 'gpt-6.1-sol');
   assert.equal(g1.metadata.agent, 'codex');
   const s = await ing.summary();
   assert.equal(s.perAgent.codex.turns, 2);
   assert.equal(s.perModel['gpt-6.1-sol'].output, 400);
-  assert.equal(s.perAgent.codex.cost, 0);
-  assert.equal(s.perAgent.codex.unpriced, 2);
+  assert.equal(s.perAgent.codex.cost, 0.0195);   // two calls at the estimated gpt-6.1-sol list price
+  assert.equal(s.perAgent.codex.unpriced, 0);
 });
 
 test('summary: totals by day and outlier rule (>3x project median per active hour, >= 3 sessions)', () => {
@@ -210,8 +233,8 @@ test('minimax runtime sqlite: rows become generations, subagent sessions roll up
   const g = gens(lf.batches);
   assert.equal(new Set(g.map((x) => x.traceId)).size, 1);
   assert.equal(g[0].model, 'MiniMax-M3');
-  assert.equal(g[0].costDetails, undefined);          // no known price -> cost unknown, not guessed
-  assert.equal((await ing.summary()).perAgent.minimax.unpriced, 2);
+  assert.ok(g[0].costDetails?.total > 0, 'MiniMax-M3 carries its estimated list price (owner 2026-12-07)');
+  assert.equal((await ing.summary()).perAgent.minimax.unpriced, 0);
 });
 
 test('streamed message: output_tokens grows across lines with the same message.id; the largest wins, also across passes', async () => {
