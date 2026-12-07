@@ -1732,7 +1732,7 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 /* "more" menu: AI manager, usage, alerts, install/APK, text size */
 #moreBtn.badge{ position:relative; }
 #moreBtn.badge::after{ content:''; position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background:#d6a32b; }
-.morepop{ position:absolute; right:8px; top:calc(100% + 4px); z-index:70; min-width:230px; display:flex; flex-direction:column; gap:2px;
+.morepop{ position:fixed; right:8px; top:calc(var(--top-h, 44px) + env(safe-area-inset-top) + 4px); z-index:75; min-width:230px; display:flex; flex-direction:column; gap:2px;
   background:var(--bg-2); border:1px solid var(--line-2); border-radius:12px; padding:6px; box-shadow:0 10px 28px rgba(0,0,0,.6); }
 .morepop.hidden{ display:none; }
 .morepop .icon-btn{ width:100%; height:40px; justify-content:flex-start; gap:12px; padding:0 10px; border-radius:8px; color:var(--ink); }
@@ -4056,7 +4056,10 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .pp-tab{ color:var(--ink-3); font-size:13px; }
 .pp-frame{ flex:1; width:100%; border:0; background:var(--bg); }
 .pp-x{ font:inherit; font-size:15px; font-weight:700; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--ink-3); border-radius:8px; padding:6px 14px; cursor:pointer; }
-.pp-x:hover{ border-color:var(--accent); color:var(--accent); }
+.pp-x:active{ border-color:var(--accent); color:var(--accent); }
+@media (hover:hover) and (pointer:fine){
+  .pp-x:hover{ border-color:var(--accent); color:var(--accent); }
+}
 
 /* a More-menu page hosted in the page pane: the sheet fills the pane (owner 2026-12-06) */
 .pp-sel{ margin-right:auto; }
