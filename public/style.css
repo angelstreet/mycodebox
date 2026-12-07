@@ -2427,7 +2427,7 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess #nsAgent{ grid-template-columns:repeat(5,minmax(0,1fr)); }
 .newsess #nsAgent button.on.openrouter{ color:var(--accent); border-color:var(--accent); background:rgba(232,154,74,.14); }
 .newsess .nsmodelrow{ display:flex; align-items:center; gap:8px; }
-.newsess .nsmodelrow .nsmodels{ flex:1 1 auto; min-width:0; }
+.newsess .nsmodelrow .nsmodels{ flex:0 1 280px; width:280px; min-width:0; margin-right:auto; }   /* a fixed, narrow model field: the ticks keep their place on the right */
 .newsess .nsmodelrow.nomodel .nsmodels{ display:none; }
 .newsess .nsmodelrow.nomodel{ justify-content:flex-end; }
 .newsess .nsprojectrow{ display:flex; align-items:center; gap:8px; }
@@ -3716,6 +3716,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .newsess .nscloud input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
 .newsess .nscloud.hidden{ display:none; }
 .newsess .nsmodelrow .nscloud{ align-self:center; flex:0 0 auto; }
+.newsess .nsmodelrow .nsfree{ align-self:center; flex:0 0 auto; }   /* the free tick sits on the same line as cloud and harness */
 /* a cloud card has no terminal, rename, priority or pause (cloud-remote.js); a cloud or Mac session cannot be rotated (no pane here) */
 .cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio, .cell.cloudcell .rot,
 [data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz, [data-session^="cloud:"] .rot,
