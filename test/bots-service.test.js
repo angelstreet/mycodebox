@@ -7,16 +7,26 @@ import path from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createBotsService } from '../bots-service.js';
 
+// The Hermes host as the fake sees it: a started turn (detached) keeps its output in `turns` until the dashboard's wait
+// reads it and its ack removes it, like <turns>/<turnId>/out on the real host.
+const turnIdOf = (cmd) => (/^D="\$HOME"\/'hermes\/turns'\/'([^']+)'/.exec(cmd) || [])[1];
 function fakeRun() {
   const calls = [];
+  const turns = new Map();
   let next = null;
   const run = async (host, cmd, opts = {}) => {
     calls.push({ host, cmd, input: opts.input });
     if (next) { const r = next(cmd, opts); if (r) return r; }
-    if (/ -z /.test(cmd)) {
+    if (/__MCB_STARTED/.test(cmd)) {
       const sid = (/--resume '([^']+)'/.exec(cmd) || [])[1] || `local-${calls.length}`;
-      return { stdout: `echo: ${opts.input}\n\n__MCB_RC=0\n${JSON.stringify({ session_id: sid, completed: true, failed: false, model: 'MiniMax-M3', input_tokens: 9 })}`, stderr: '', sshCode: 0, timedOut: false };
+      turns.set(turnIdOf(cmd), `echo: ${opts.input}\n\n__MCB_RC=0\n${JSON.stringify({ session_id: sid, completed: true, failed: false, model: 'MiniMax-M3', input_tokens: 9 })}`);
+      return { stdout: '__MCB_STARTED=4242\n', stderr: '', sshCode: 0, timedOut: false };
     }
+    if (/__MCB_TURN=/.test(cmd)) {
+      const out = turns.get(turnIdOf(cmd));
+      return { stdout: out === undefined ? '__MCB_TURN=unknown\n' : `__MCB_TURN=done\n${out}`, stderr: '', sshCode: 0, timedOut: false };
+    }
+    if (/^rm -rf "\$HOME"\/'hermes\/turns'/.test(cmd)) { turns.delete((/'hermes\/turns'\/'([^']+)'/.exec(cmd) || [])[1]); return { stdout: '', stderr: '', sshCode: 0 }; }
     if (/__MCB_FILE/.test(cmd)) return { stdout: '__MCB_FILE=MEMORY.md\nOwner is in France.\n__MCB_FILE=USER.md\n', stderr: '', sshCode: 0 };
     if (/-name SKILL.md/.test(cmd)) return { stdout: './creative/p5js\n./research/arxiv\n', stderr: '', sshCode: 0 };
     if (/mcb_profile_apply\.py/.test(cmd)) {   // the host says which token names are set: here only MCB_RO_SET
@@ -27,7 +37,8 @@ function fakeRun() {
     if (/head -c 20000 .*SOUL.md/.test(cmd)) return { stdout: 'Short answers.', stderr: '', sshCode: 0 };
     return { stdout: '', stderr: '', sshCode: 0, timedOut: false };
   };
-  return { run, calls, set: (f) => { next = f; } };
+  return { run, calls, turns, set: (f) => { next = f; }, // the last turn started, its Hermes command unquoted once (the start command passes it to `sh -c` in single quotes)
+    turn: () => { const c = calls.filter((x) => /__MCB_STARTED/.test(x.cmd)).at(-1); return c && { ...c, cmd: c.cmd.split(`'\\''`).join(`'`) }; } };
 }
 
 function setup(extra = {}) {
@@ -97,7 +108,7 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   await svc.inflight.get('ops');
   let b = svc.list().bots[0];
   assert.equal(b.status, 'done'); assert.equal(b.unread, 1);
-  const first = f.calls.at(-1);
+  const first = f.turn();
   assert.match(first.cmd, / -p 'mcb-ops' /); assert.match(first.cmd, / -t 'todo,memory,session_search,skills,vision,mcp-housedocs' /);
   assert.doesNotMatch(first.cmd, /--resume/);
   assert.equal(first.input, 'disk left?');
@@ -117,18 +128,18 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   // next turn in the same thread resumes the session Hermes returned
   svc.send('ops', { text: 'and now?', thread: r.thread });
   await svc.inflight.get('ops');
-  assert.match(f.calls.at(-1).cmd, /--resume 'local-\d+'/);
-  assert.doesNotMatch(f.calls.at(-1).cmd, / -m | -t |--provider/);   // Hermes refuses creation flags on resume (exit 2)
+  assert.match(f.turn().cmd, /--resume 'local-\d+'/);
+  assert.doesNotMatch(f.turn().cmd, / -m | -t |--provider/);   // Hermes refuses creation flags on resume (exit 2)
   // a toolset of the thread's launch switched off: the next turn starts a new session with the narrowed list
   await svc.updateSettings('ops', { toolsets: ['todo', 'session_search', 'skills', 'vision'] });
   svc.send('ops', { text: 'without memory', thread: r.thread });
   await svc.inflight.get('ops');
-  assert.doesNotMatch(f.calls.at(-1).cmd, /--resume/);
-  assert.match(f.calls.at(-1).cmd, / -t 'todo,session_search,skills,vision,mcp-housedocs' /);
+  assert.doesNotMatch(f.turn().cmd, /--resume/);
+  assert.match(f.turn().cmd, / -t 'todo,session_search,skills,vision,mcp-housedocs' /);
   // a new thread starts a new session
   const r2 = svc.send('ops', { text: 'weekly report' });
   await svc.inflight.get('ops');
-  assert.doesNotMatch(f.calls.at(-1).cmd, /--resume/);
+  assert.doesNotMatch(f.turn().cmd, /--resume/);
   assert.notEqual(r2.thread, r.thread);
   assert.deepEqual(svc.threads('ops').map((t) => t.id), [r2.thread, r.thread]);
   assert.equal(svc.list().bots[0].unread, 4);
@@ -150,7 +161,7 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   await svc.inflight.get('ops');
   const copy = f.calls.find((c) => /__MCB_UP=/.test(c.cmd));
   assert.ok(Buffer.isBuffer(copy.input)); assert.equal(copy.input.length, 4);
-  assert.equal(f.calls.at(-1).input, `what is this? /home/h/hermes/work/ops/uploads/${name}`);
+  assert.equal(f.turn().input, `what is this? /home/h/hermes/work/ops/uploads/${name}`);
   assert.equal(svc.thread('ops', r.thread)[0].text, `what is this? @${file}`);
   // a server start (a deploy) has not written the profile yet: the first attached turn syncs it before copying
   const n2 = f.calls.length;
@@ -244,7 +255,7 @@ test('settings: only allowed keys are stored, tools as own switches on the share
   const apply = f.calls.filter((c) => /mcb_profile_apply/.test(c.cmd) && !/"read":true/.test(c.input || '')).at(-1);
   assert.equal(JSON.parse(apply.input).set.model.default, 'MiniMax-M2.7-highspeed');
   svc.send('ops', { text: 'x' }); await svc.inflight.get('ops');
-  assert.match(f.calls.at(-1).cmd, / -m 'MiniMax-M2.7-highspeed' -t 'todo,web,mcp-housedocs' /);
+  assert.match(f.turn().cmd, / -m 'MiniMax-M2.7-highspeed' -t 'todo,web,mcp-housedocs' /);
   const eff = await svc.effective('ops');
   assert.deepEqual(eff.toolsets.filter((t) => t.id === 'terminal' || t.id === 'web' || t.id === 'memory').map((t) => [t.id, t.on, t.source]),
     [['memory', false, 'own'], ['web', true, 'own'], ['terminal', false, 'blocked']]);
@@ -287,12 +298,12 @@ test('a turn starts inside the bot\'s repo copy, so the repo rules load (TASK-28
   // no repo yet: the turn runs in the work folder
   svc.send('ops', { text: 'hello' });
   await svc.inflight.get('ops');
-  assert.match(f.calls.at(-1).cmd, /&& cd "\$HOME"\/'hermes\/work'\/'ops' &&/);
+  assert.match(f.turn().cmd, /&& cd "\$HOME"\/'hermes\/work'\/'ops' &&/);
   // the bot gets a repo: the next turn starts inside its copy of the repo
   await svc.updateSettings('ops', { repo: { github: 'acme/mycodebox', clone: '~/hermes/work/repos/mycodebox' } });
   svc.send('ops', { text: 'read the rules' });
   await svc.inflight.get('ops');
-  const cmd = f.calls.at(-1).cmd;
+  const cmd = f.turn().cmd;
   assert.match(cmd, /cd "\$HOME"\/'hermes\/work\/repos\/mycodebox'/);
   assert.match(cmd, /2>\/dev\/null \|\| cd "\$HOME"\/'hermes\/work'\/'ops'/);
 });
@@ -303,7 +314,7 @@ test('the repo copy and the integration lane are checked before relying on them 
   const codebox = { id: 'codebox', label: 'Codebox tools', kind: 'codebox', target: 'user@codebox' };
   await svc.updateSettings('voicebox', { repo: { github: 'angelstreet/voicebox', clone: '~/hermes/work/repos/voicebox' }, connectors: [codebox] });
   // the host says the copy is not there; bots-gate names the lane, integration.json does not register it
-  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
+  f.set((c) => (/\[ -d /.test(c) && !/__MCB_TURN/.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
   fs.writeFileSync(path.join(state, 'bots-gate.json'), JSON.stringify({ bots: { voicebox: { checkout: '~/voicebox', lane: 'voicebox' } } }));
   fs.writeFileSync(path.join(state, 'integration.json'), JSON.stringify({ repos: { mycodebox: {} } }));
   let eff = await svc.effective('voicebox');
@@ -314,7 +325,7 @@ test('the repo copy and the integration lane are checked before relying on them 
   assert.equal(tools.on, true);
   assert.match(tools.warn, /ship is refused until the lane "voicebox" is in integration\.json/);
   // the copy appears and the lane is registered: both checks pass, no warning, nothing to say on the connector
-  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
+  f.set((c) => (/\[ -d /.test(c) && !/__MCB_TURN/.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
   fs.writeFileSync(path.join(state, 'integration.json'), JSON.stringify({ repos: { voicebox: {} } }));
   eff = await svc.effective('voicebox');
   assert.equal(eff.repo.cloneExists, true);
@@ -328,11 +339,11 @@ test('a turn does not hand the repo connector to Hermes while its copy is missin
   await svc.create({ label: 'Ops' });
   const repo = { id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true };
   await svc.updateSettings('ops', { repo: { github: 'acme/x', clone: '~/hermes/work/repos/x' }, connectors: [repo] });
-  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
+  f.set((c) => (/\[ -d /.test(c) && !/__MCB_TURN/.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
   svc.send('ops', { text: 'read it' });
   await svc.inflight.get('ops');
   assert.doesNotMatch(f.calls.filter((c) => / -z /.test(c.cmd)).at(-1).cmd, /mcp-repo/);
-  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
+  f.set((c) => (/\[ -d /.test(c) && !/__MCB_TURN/.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
   svc.send('ops', { text: 'read it again' });
   await svc.inflight.get('ops');
   assert.match(f.calls.filter((c) => / -z /.test(c.cmd)).at(-1).cmd, /mcp-repo/);
@@ -389,6 +400,72 @@ test('restart: the lost turn is failed, never left working forever, when there i
   assert.equal(svc2.list().bots[0].status, 'working');
   svc2.recover();
   assert.equal(svc2.list().bots[0].status, 'failed');
+});
+
+test('a dashboard restart mid-turn reattaches: the reply lands once, nothing is sent again (owner 2026-12-07)', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  // the old process starts the turn, then its wait never returns (the process died)
+  let release;
+  const held = new Promise((r) => { release = r; });
+  f.set((cmd) => (/__MCB_TURN=/.test(cmd) ? held.then(() => ({ stdout: '__MCB_TURN=unknown\n', stderr: '', sshCode: 0 })) : null));
+  const r = svc.send('ops', { text: 'long job' });
+  while (!f.turn()) await new Promise((res) => setImmediate(res));
+  await new Promise((res) => setTimeout(res, 10));
+  const st = JSON.parse(fs.readFileSync(path.join(state, 'bots', 'ops', 'state.json'), 'utf8'));
+  assert.equal(st.running.started, true); assert.ok(st.running.deadline);
+  // the new process: the turn is still on the host, so it is collected, not failed
+  f.set(null);
+  const starts = f.calls.filter((c) => /__MCB_STARTED/.test(c.cmd)).length;
+  const svc2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host' });
+  assert.equal(svc2.list().bots[0].status, 'working');
+  svc2.recover();
+  await svc2.inflight.get('ops');
+  assert.equal(svc2.list().bots[0].status, 'done');
+  assert.deepEqual(svc2.thread('ops', r.thread).map((m) => [m.from, m.text]), [['owner', 'long job'], ['bot', 'echo: long job']]);
+  assert.equal(f.calls.filter((c) => /__MCB_STARTED/.test(c.cmd)).length, starts, 'nothing started again');
+  await new Promise((res) => setImmediate(res));
+  assert.ok(f.calls.some((c) => /^rm -rf "\$HOME"\/'hermes\/turns'\/'/.test(c.cmd)), 'the host folder is removed');
+  assert.equal(svc2.threads('ops')[0].resumable, true);   // the session id came back through the recovered reply
+  // the old wait coming back late adds nothing
+  release();
+  await svc.inflight.get('ops');
+  assert.equal(svc2.thread('ops', r.thread).length, 2);
+});
+
+test('recover: a lost turn, a turn that never started, a turn past its deadline (killed)', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const msgOf = (thread) => svc.thread('ops', thread).at(-1).text;
+  const running = (extra) => {
+    f.set(null);
+    const r = svc.send('ops', { text: 'x' });
+    return svc.inflight.get('ops').then(() => {
+      const id = svc.thread('ops', r.thread)[0].id;
+      fs.writeFileSync(path.join(state, 'bots', 'ops', 'state.json'), JSON.stringify({ unread: 0, running: { thread: r.thread, msgId: id, at: new Date().toISOString(), ...extra } }));
+      fs.writeFileSync(path.join(state, 'bots', 'ops', 'messages.jsonl'), fs.readFileSync(path.join(state, 'bots', 'ops', 'messages.jsonl'), 'utf8').split('\n').filter((l) => !/"turnId"/.test(l)).join('\n'));
+      return r.thread;
+    });
+  };
+  const again = async () => { const s2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host', sleep: async () => {} }); s2.recover(); await s2.inflight.get('ops'); return s2; };
+  // the host lost it (rebooted)
+  let t = await running({ started: true, deadline: new Date(Date.now() + 600000).toISOString() });
+  f.set((cmd) => (/__MCB_TURN=/.test(cmd) ? { stdout: '__MCB_TURN=lost\n', stderr: '', sshCode: 0 } : null));
+  let s2 = await again();
+  assert.equal(s2.list().bots[0].status, 'failed'); assert.match(msgOf(t), /^Failed: the Hermes host lost the turn/);
+  // the restart hit before the start: nothing ran there, so the message is sent again once (no acting connector on)
+  t = await running({});
+  s2 = await again();
+  await s2.inflight.get('ops');
+  assert.equal(msgOf(t), 'echo: x');
+  assert.equal(s2.list().bots[0].status, 'done');
+  // host unreachable and the deadline passed: killed there, failed here
+  t = await running({ started: true, deadline: new Date(Date.now() - 1000).toISOString() });
+  f.set((cmd) => (/__MCB_TURN=/.test(cmd) ? { stdout: '', stderr: 'No route to host', sshCode: 255 } : null));
+  const n = f.calls.length;
+  s2 = await again();
+  assert.match(msgOf(t), /^Failed: timeout/);
+  assert.ok(f.calls.slice(n).some((c) => /pkill -KILL -s/.test(c.cmd)));
 });
 
 test('a second restart during the resent turn fails it with Retry, never a restart loop', async () => {

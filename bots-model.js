@@ -94,6 +94,7 @@ export const canAutoResend = (running, connectors = []) => canResend(running) &&
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
   if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 } };
+  if (ev.type === 'started') return s.running ? { ...s, running: { ...s.running, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null } } : s;
   if (ev.type === 'reply') return { ...s, running: null, unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: null, unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
   if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(s.running ? {} : { lastError: null, lastErrorAt: null }) };
@@ -264,6 +265,51 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
 }
 export const TOOL_LOG_MAX = 200000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Detached turns (owner 2026-12-07: a bot is not tied to the dashboard, like a session). The turn runs on the Hermes
+// host in its own session (setsid), its output goes to <turns>/<turnId>/out, and the dashboard only reads that file: a
+// dashboard restart reattaches instead of losing the turn. Files: in (the message), pid, out.tmp -> out (renamed last,
+// so `out` is the done mark), err. The dashboard deletes the folder once the reply is stored; a week-old one is swept.
+// ---------------------------------------------------------------------------------------------------------------
+export const TURN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;   // the owner message id (a UUID)
+export const TURNS_DIR = '~/hermes/turns';
+const turnDir = (turnId, h) => { need(TURN_ID_RE.test(turnId || ''), 'turn id'); return `${remotePath(h.turns || TURNS_DIR)}/${sq(turnId)}`; };
+// `body` = turnCommand(): it reads the message on stdin and prints reply, __MCB_RC, usage, __MCB_TOOLS. -> prints
+// `__MCB_STARTED=<pid>` once the turn runs on its own; the ssh can then close without touching it.
+export function turnStartCommand(turnId, body, h = HERMES_DEFAULTS) {
+  const d = turnDir(turnId, h), root = remotePath(h.turns || TURNS_DIR);
+  const inner = `D="$1"; cat /proc/sys/kernel/random/boot_id > "$D/boot" 2>/dev/null; echo $$ > "$D/pid"; ( ${body} ) < "$D/in" > "$D/out.tmp" 2> "$D/err"; mv -f "$D/out.tmp" "$D/out"`;
+  return `D=${d}; mkdir -p ${root} && chmod 700 ${root} && find ${root} -mindepth 1 -maxdepth 1 -mmin +10080 -exec rm -rf {} + 2>/dev/null; `
+    + `mkdir -p "$D" && cat > "$D/in" || exit 1; (setsid nohup sh -c ${sq(inner)} sh "$D" </dev/null >/dev/null 2>&1 &); `
+    + `i=0; while [ ! -s "$D/pid" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done; [ -s "$D/pid" ] || exit 1; echo "__MCB_STARTED=$(cat "$D/pid")"`;
+}
+export const turnStarted = (stdout) => /^__MCB_STARTED=\d+$/m.test(String(stdout || ''));
+// Waits up to `waitS` for the turn, then prints `__MCB_TURN=<done|running|lost|unknown>`; `done` is followed by the
+// turn output. `lost` = the process is gone with no output (the Hermes host rebooted); `unknown` = no such turn there.
+export const WAIT_S = 50;
+const SAME_BOOT = '[ "$(cat "$D/boot" 2>/dev/null)" = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" ]';
+export function turnWaitCommand(turnId, waitS = WAIT_S, h = HERMES_DEFAULTS) {
+  need(Number.isInteger(waitS) && waitS >= 0 && waitS <= 600, 'wait');
+  const d = turnDir(turnId, h);
+  // a pid from before a host reboot may belong to another process now: the boot id says the turn is gone
+  return `D=${d}; [ -d "$D" ] || { echo __MCB_TURN=unknown; exit 0; }; ${SAME_BOOT} || { [ -f "$D/out" ] || { echo __MCB_TURN=lost; exit 0; }; }; i=0; `
+    + `while [ ! -f "$D/out" ]; do kill -0 "$(cat "$D/pid" 2>/dev/null)" 2>/dev/null || { [ -f "$D/out" ] && break; echo __MCB_TURN=lost; exit 0; }; `
+    + `[ $i -ge ${waitS * 2} ] && { echo __MCB_TURN=running; exit 0; }; sleep 0.5; i=$((i+1)); done; echo __MCB_TURN=done; cat "$D/out"`;
+}
+// -> {state, stdout} | {state:'error', reason} when the ssh itself failed (the turn may still be running).
+export function parseWait({ stdout = '', stderr = '', sshCode = 0, timedOut = false } = {}) {
+  const s = String(stdout || '');
+  const m = /^__MCB_TURN=(done|running|lost|unknown)\n?/m.exec(s);
+  if (!m || timedOut || sshCode !== 0) return { state: 'error', reason: timedOut ? 'timeout' : lastLine(stderr) || `exit ${sshCode}` };
+  return { state: m[1], stdout: m[1] === 'done' ? s.slice(m.index + m[0].length) : '' };
+}
+// Kills the whole turn (its session: `timeout` puts Hermes in a process group of its own, so a group kill would miss it).
+export function turnKillCommand(turnId, h = HERMES_DEFAULTS) {
+  const d = turnDir(turnId, h);
+  return `D=${d}; ${SAME_BOOT} || exit 0; P=$(cat "$D/pid" 2>/dev/null); [ -n "$P" ] && pkill -KILL -s "$P" 2>/dev/null; true`;
+}
+export function turnAckCommand(turnId, h = HERMES_DEFAULTS) { return `rm -rf ${turnDir(turnId, h)}`; }
 // Same closing (Phase A step 4): a turn that changed something ends with a STATUS line. The calls that certainly do:
 // a branch shipped, a session started, a lease taken, a commit. A turn that did and says nothing gets a line that says so.
 export function changedBy(tools = []) {

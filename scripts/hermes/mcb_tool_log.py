@@ -3,7 +3,7 @@
 
 The log is <shared>/toollog/<profile>.jsonl, next to this script's bin/. A turn runs inside Hermes's long-lived gateway,
 so nothing from the turn command's environment reaches this hook; a bot runs one turn at a time, so its profile is enough.
-The turn command empties the log, runs the turn and hands the file back to mycodebox over the same ssh channel, which redacts the arguments and sends one
+The turn command empties the log, runs the turn and appends the file to the turn's output, which mycodebox reads back, redacts and sends one
 span per call to Langfuse. So no Langfuse key lives on this host. Prints nothing and never fails the tool call.
 """
 import json
