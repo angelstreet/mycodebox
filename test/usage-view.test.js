@@ -321,6 +321,10 @@ test('the page wires the tabs, the nav and the filters', () => {
   assert.match(h, /uv-root/);
   assert.match(h, /data-tab="today".*?data-tab="14d"/s);
   for (const v of ['overview', 'time', 'trend', 'sessions']) assert.match(h, new RegExp(`data-view="${v}"`));
+  assert.doesNotMatch(h, /data-view="minimax"/, 'the MiniMax tab is gone');
+  const stale = pageHtml({ usage: usage(), tab: 'today', score, jev: null, quota: null, ui: ui({ view: 'minimax' }), rows: [row()], live: () => false });
+  assert.match(stale, /data-view="overview"[^>]*>Overview/, 'a stored MiniMax view falls back to the overview');
+  assert.doesNotMatch(stale, /MiniMax usage/);
   assert.match(h, />Tokens</, 'the tab reads Tokens');
   assert.doesNotMatch(h, /Over time/, 'the old name is gone');
   assert.match(h, /data-f="agent"/); assert.match(h, /data-f="project"/); assert.match(h, /data-f="q"/);

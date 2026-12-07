@@ -714,15 +714,17 @@ export function wasteHtml(u) {
 
 // ui = { tab, view, dim, dimSpeed, range, selDay, f: {agent, project, q}, openAgents: Set, langfuse }
 export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota = null, ui = {}, rows = [], live = () => false, links = {} }) {
-  const today = tab === 'today' && !['minimax', 'waste'].includes(ui.view || 'overview');
+  const today = tab === 'today' && ui.view !== 'waste';
   if (today && !usage) return '<div class="uv-empty">loading…</div>';
   if (today && usage && !summaryFresh(usage, Date.now())) return '<div class="uv-empty">no usage today yet — the summary is from an earlier day</div>';
   if (today && usage && !usage.today) return '<div class="uv-empty">today needs the updated ghosty-usage tailer (restart the unit)</div>';
 
-  const view = ui.view || 'overview';
+  // The MiniMax meter had its own tab; it is gone (owner 2026-12-07: "remove the minimax tab we should not have one").
+  // A view stored before the removal falls back to the overview.
+  const view = ['overview', 'time', 'trend', 'sessions', 'waste'].includes(ui.view) ? ui.view : 'overview';
   const head = `<div class="uv-head">
     <div class="uv-tabs">${[['today', 'Today'], ['14d', '14 days']].map(([k, l]) => `<button class="uv-tab${tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
-    <div class="uv-nav">${[['overview', 'Overview'], ['time', 'Tokens'], ['trend', 'Trending'], ['sessions', 'Sessions'], ['waste', 'Waste'], ['minimax', 'MiniMax']].map(([k, l]) => `<button class="uv-navb${view === k ? ' on' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
+    <div class="uv-nav">${[['overview', 'Overview'], ['time', 'Tokens'], ['trend', 'Trending'], ['sessions', 'Sessions'], ['waste', 'Waste']].map(([k, l]) => `<button class="uv-navb${view === k ? ' on' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
   </div>`;
 
   const filters = ['overview', 'sessions'].includes(view) ? `<div class="uv-filters">
@@ -733,7 +735,6 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
 
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
-  else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
   else if (view === 'time') bodyHtml = `<div class="uv-cols">${volumeHtml(usage, tab, ui, rows)}${speedTimeHtml(usage, tab, ui)}</div>`;
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
