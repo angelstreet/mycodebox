@@ -459,6 +459,34 @@ export function sharedSkillsCommand(h = HERMES_DEFAULTS) {
 export function applyCommand(h = HERMES_DEFAULTS) {
   return `${env(h)} ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_profile_apply.py`;
 }
+// A text file a bot named in its reply, for the file panel (owner 2026-12-07: links and files in a bot reply open like a
+// session's). The bot's files are on the Hermes host, so the host reads it: stdin {path, dirs, max} -> one JSON line,
+// {path, name, b64, size} or {status, error}. A relative path is tried in each folder of `dirs` (the folder of the open
+// document, the bot's repo copy, its work folder). Only a regular file under the home folder, in no hidden folder; the
+// name rules (text file, no secret-like name) are checked by the dashboard before and after (file-view.js viewNameError).
+const FILE_READ_PY = [
+  'import json,os,sys,base64',
+  'a=json.load(sys.stdin);h=os.path.realpath(os.path.expanduser("~"))',
+  'def out(o):print(json.dumps(o));sys.exit(0)',
+  'p=a["path"]',
+  'p=os.path.join(h,p[2:]) if p.startswith("~/") else p',
+  'c=[p] if os.path.isabs(p) else [os.path.join(os.path.expanduser(d),p) for d in a["dirs"] if d]',
+  'f=next((x for x in c if os.path.isfile(x)),None)',
+  'f or out({"status":404,"error":"no such file on the bot host"})',
+  'f=os.path.realpath(f)',
+  'f.startswith(h+"/") or out({"status":403,"error":"outside the home folder"})',
+  'any(x.startswith(".") for x in f[len(h)+1:].split("/")) and out({"status":403,"error":"hidden folder"})',
+  'os.path.isfile(f) or out({"status":404,"error":"not a file"})',
+  'fh=open(f,"rb");b=fh.read(int(a["max"]));fh.close()',
+  'out({"path":f,"name":os.path.basename(f),"b64":base64.b64encode(b).decode(),"size":os.stat(f).st_size})',
+].join('\n');
+export function fileReadCommand(h = HERMES_DEFAULTS) { return `${remotePath(h.python)} -c ${sq(FILE_READ_PY)}`; }
+// The folders a relative path is looked for in, first match wins.
+export function fileDirs(id, { repo = null, base = '' } = {}, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  return [String(base || '').startsWith('/') ? base : '', repo && CLONE_RE.test(repo) ? repo : '', `${h.work}/${id}`].filter(Boolean);
+}
+
 // The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
 export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py'];
 export function installCommand(name, h = HERMES_DEFAULTS) {

@@ -4918,6 +4918,10 @@ async function handleHttp(req, res) {
         return json(res, r.path ? 200 : r.status, { ok: !!r.path, ...r });
       } catch (e) { return json(res, e.status || 502, { ok: false, error: 'The cloud file is unavailable. Reopen its conversation and try again.' }); }
     }
+    if (session.startsWith('bot:')) {   // a file a bot named: read on the Hermes host (bots-service.js readFile)
+      const r = await boardsBotsRoutes.bots.readFile(session.slice(4), path, url.searchParams.get('b') || '');
+      return json(res, r.path ? 200 : r.status, { ok: !!r.path, ...r });
+    }
     let cwd = '';
     if (session && !session.startsWith('mac:')) {
       try { cwd = (await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}'])).stdout.trim(); } catch { /* no session */ }

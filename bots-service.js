@@ -19,6 +19,7 @@ import * as S from './bots-shared.js';
 import { validateBots } from './boards-config.js';
 import { leaseAgent } from './bot-guard.js';
 import { gateConfig, gateLane, laneRegistered } from './scripts/bot-gate.js';
+import { viewNameError, MAX_BYTES } from './file-view.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -594,6 +595,22 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `Hermes host: ${redact(lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`))}`);
     return r.stdout;
   }
+  // A text file the bot named, read on its host (M.fileReadCommand), for the file panel: the same answer as GET /api/file
+  // gives for a session -> { path, name, text, size, truncated } or { status, error }. Never throws.
+  async function readFile(id, p, base = '') {
+    let b; try { b = hermesBot(id); } catch (e) { return { status: e.status || 404, error: e.message }; }
+    const want = String(p || '').trim().replace(/^\.\//, '');
+    if (!want || want.includes('\0')) return { status: 400, error: 'no path' };
+    const bad = viewNameError(want); if (bad) return bad;
+    const r = await run(hostOf(b), M.fileReadCommand(hermes), { input: JSON.stringify({ path: want, dirs: M.fileDirs(id, { repo: b.repo?.clone || null, base }, hermes), max: MAX_BYTES }), timeoutMs: 15000 });
+    if (r.timedOut || r.sshCode !== 0) return { status: 502, error: `Hermes host: ${redact(lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`))}` };
+    let o; try { o = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop()); } catch { return { status: 502, error: 'Hermes host: no answer' }; }   // not lastLine(): it cuts at 200 characters
+    if (!o.path) return { status: o.status || 502, error: o.error || 'unreadable' };
+    const bad2 = viewNameError(o.path); if (bad2) return bad2;
+    const buf = Buffer.from(o.b64 || '', 'base64');
+    if (buf.includes(0)) return { status: 415, error: 'binary file' };
+    return { path: o.path, name: o.name, text: redact(buf.toString('utf8')), size: o.size, truncated: o.size > MAX_BYTES };
+  }
   const memory = async (id) => M.parseMemory(redact(await remote(id, M.memoryReadCommand)));
   const clearMemory = async (id) => { await remote(id, M.memoryClearCommand); return memory(id); };
   const skills = async (id) => M.parseSkills(await remote(id, M.skillsListCommand));
@@ -622,7 +639,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return soul(id);
   }
 
-  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 
