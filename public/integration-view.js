@@ -7,6 +7,7 @@
 import { icon } from './icons.js';
 import { esc } from './escape.js';
 import { fmtMin } from './format.js';
+import { tap } from './two-tap.js';
 export { fmtMin };
 export { esc };
 
@@ -158,8 +159,7 @@ export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focu
   }).join('');
 }
 
-// the two-tap rule: a tap arms the button, the same button tapped again fires. -> { arm, fire } (request id)
-export function tap(armed, id) { return armed === id ? { arm: null, fire: id } : { arm: id, fire: null }; }
+export { tap };   // the two-tap rule (two-tap.js)
 export function approveRequest(id, sha) {
   return actionRequest(id) && /^[0-9a-f]{40,64}$/.test(String(sha || '')) ? { url: `/api/integration/requests/${encodeURIComponent(id)}/owner-approve`, body: { sha } } : null;
 }

@@ -71,6 +71,7 @@ import { mountSidePanel } from '/side-panel.js';
 import { findPrompt } from '/side-panel-model.js';
 import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
+import { armTap } from '/two-tap.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
@@ -2024,8 +2025,16 @@ function renderSuggBar() {
   syncAlertRowVisibility();
 }
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js): a yes / no each, sent to POST /api/suggestions/owner
+// the lists that hang under a tile or chip (parked, needs you, owner asks): one open at a time
+function closeListPops() { for (const id of ['attnPop', 'askListPop', 'parkPop']) document.getElementById(id)?.remove(); }
+// put `pop` on the page under `anchor`, kept `room` px from the right edge
+function placeUnder(pop, anchor, room) {
+  const r = anchor.getBoundingClientRect();
+  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - room))}px`;
+  document.body.appendChild(pop);
+}
 function showParked(anchor) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
+  closeListPops();
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
   const project = tileProject('sg');
@@ -2033,9 +2042,7 @@ function showParked(anchor) {
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
     ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 440);
   wireProjectBar(pop, 'sg', () => {
     renderSuggBar();
     const head = anchor.isConnected ? anchor : $('#suggBar .th');   // the tile redraws its head; the phone chip stays
@@ -2157,7 +2164,7 @@ function askRowsHtml(qs, { copy = true } = {}) {
 // questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
 // its own session (manager-ask.js answerTarget).
 function showNeedsList(anchor) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
+  closeListPops();
   const n = state.needs || { mgrAsks: [], groups: new Map(), waiting: [], projects: [] };
   const project = tileProject('ny');
   const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
@@ -2172,9 +2179,7 @@ function showNeedsList(anchor) {
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
       + (x.qs.length ? askRowsHtml(x.qs) : needsDetailHtml(needsDetail(state.status[x.sess], { name: displayName }).map((r) => ({ ...r, text: namedDevices(r.text) })), x.sub || 'Stopped: needs your answer in the session'))).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 600))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 600);
   const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
   wireProjectBar(pop, 'ny', () => {
     els.attention.dataset.key = ''; renderAttention();   // a new tile head: the list reopens under it
@@ -2188,7 +2193,7 @@ function showNeedsList(anchor) {
   wireAudioChips(pop);
 }
 function showOwnerAsks(anchor, sess, qs, presetAudioText) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
+  closeListPops();
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop';
   const exists = state.sessions.some((s) => s.name === sess);
@@ -2207,9 +2212,7 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audioText, label: `Read ${displayName(sess)} questions aloud` })}${lone ? copyBtn(qs[0], 0) : ''}</div>`
     + askRowsHtml(qs, { copy: !lone })
     + (exists ? `<button class="qgo" data-session="${escapeHtml(sess)}">Open ${escapeHtml(displayName(sess))}</button>` : '');
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 440);
   pop.querySelector('.qgo')?.addEventListener('click', () => { pop.remove(); openAtQuestion(sess, qs); });
   // postSend throws when the server refuses; unlike askSend it does not move the view away from what the owner reads
   wireAskOptions(pop, qs, { statuses: () => state.status, sent: askSent, send: (n, text) => postSend(n, { keys: sanitizeForAgent(text) }),
@@ -5461,7 +5464,6 @@ async function openDecidedView() {
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
     const v = { hours: 24, data: null, armed: null, err: null };
-    let timer = null;
     const paint = () => {
       body.innerHTML = dv.hoursHtml(v.hours) + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.data ? dv.viewHtml(v.data, v.armed) : '<div class="sheet-empty">loading…</div>');
     };
@@ -5488,8 +5490,7 @@ async function openDecidedView() {
         setTimeout(() => { els.sendInput.value = it.revert.text; autoGrow(); els.sendInput.focus(); }, 150);
         return;
       }
-      if (v.armed !== it.id) { v.armed = it.id; clearTimeout(timer); timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, 4000); paint(); return; }
-      v.armed = null; clearTimeout(timer);
+      if (armTap(v, it.id, 4000, () => { if (body.isConnected) paint(); }).arm) { paint(); return; }
       try {
         const r = await sendJson(`/api/manager/decided/${encodeURIComponent(it.id)}/revert`, { by: 'owner' });
         const j = await readJson(r);
@@ -5522,10 +5523,8 @@ async function openLeasesView() {
       if (o) { e.preventDefault(); clearInterval(v.poll); close(); openCard(o.dataset.lvOpen); return; }
       const b = e.target.closest('[data-lv-act]');
       if (!b) return;
-      const t = lv.tap(v.armed, b.dataset.lvAct);
-      clearTimeout(v.timer);
-      v.armed = t.arm;
-      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, 4000); paint(); return; }
+      const t = armTap(v, b.dataset.lvAct, 4000, () => { if (body.isConnected) paint(); });
+      if (t.arm) { paint(); return; }
       const req = lv.actionRequest(t.fire);
       if (!req) return;
       try {
@@ -5593,10 +5592,8 @@ async function openIntegrationView(focus = null) {
       if (f) { v.focus = f.dataset.ivFocus || null; paint(); body.scrollTop = 0; return; }
       if (!b) return;
       const approve = b.dataset.ivApprove, sha = b.dataset.ivSha;   // the commit on screen at this tap
-      const t = iv.tap(v.armed, approve ? `approve:${approve}` : b.dataset.ivCancel);
-      clearTimeout(v.timer);
-      v.armed = t.arm;
-      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, approve ? 10000 : 4000); paint(); return; }
+      const t = armTap(v, approve ? `approve:${approve}` : b.dataset.ivCancel, approve ? 10000 : 4000, () => { if (body.isConnected) paint(); });
+      if (t.arm) { paint(); return; }
       const req = approve ? iv.approveRequest(approve, sha) : iv.actionRequest(t.fire);
       if (!req) return;
       try {

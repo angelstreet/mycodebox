@@ -6,6 +6,7 @@
 import { icon } from './icons.js';
 import { esc } from './escape.js';
 import { fmtMin } from './format.js';
+import { tap } from './two-tap.js';
 export { fmtMin };
 export { esc };
 
@@ -98,8 +99,7 @@ export function viewHtml(data, { now = Date.now(), armed = null } = {}) {
   return head + body + shadowHtml(data.shadow);
 }
 
-// the two-tap rule: a tap on a button arms it, the same button tapped again fires. -> { arm, fire } ('release:<id>' | 'pin:<id>')
-export function tap(armed, key) { return armed === key ? { arm: null, fire: key } : { arm: key, fire: null }; }
+export { tap };   // the two-tap rule (two-tap.js)
 export function actionRequest(key) {
   const i = key.indexOf(':');
   const act = key.slice(0, i), id = key.slice(i + 1);
