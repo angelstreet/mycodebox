@@ -217,10 +217,18 @@ export function settingsHtml(b, models, soul, chain = null, colors = null) {
     <button class="bt-danger" data-delete>Delete bot</button>`;
 }
 
-// The bot's own goals, one bullet per line (at most 10; the server checks).
+// The bot's own goals as a shopping list: one row per goal, an × to remove it and "+ Add a goal" for another
+// (at most 10; the server checks).
+export const MAX_GOALS = 10;
+export function goalRowHtml(g, num = 1) {
+  return `<div class="bt-goal" data-goal-row><input name="goal" value="${esc(g)}" maxlength="200" placeholder="Write a goal" aria-label="Goal ${num}"><button type="button" class="bt-ico" data-goal-del aria-label="Remove goal ${num}" title="Remove">×</button></div>`;
+}
 export function goalsHtml(b) {
+  const goals = b.goals || [];
+  const rows = (goals.length ? goals : ['']).map((g, i) => goalRowHtml(g, i + 1)).join('');
   return `<form class="bt-settings" data-goals>
-    <textarea class="bt-goals" name="goals" rows="14" aria-label="Goals, one per line, at most 10" placeholder="- one goal per line, at most 10">${esc((b.goals || []).map((g) => `- ${g}`).join('\n'))}</textarea>
+    <div class="bt-f"><label>Goals</label><div class="bt-glist" data-goal-rows>${rows}</div>
+    <button type="button" class="bt-ghost bt-goal-add" data-goal-add ${goals.length >= MAX_GOALS ? 'disabled' : ''}>+ Add a goal</button></div>
     <button class="bt-btn">Save</button></form>`;
 }
 
@@ -515,6 +523,25 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       const add = box.querySelector('[data-fb-add]'); if (add) add.disabled = left.length >= 5;
       return;
     }
+    // the goals list: add an empty row, or remove one, keeping at least one row (values are read on Save)
+    if (!isShared() && ('goalAdd' in t.dataset || 'goalDel' in t.dataset)) {
+      const box = t.closest('[data-goals]'); if (!box) return;
+      const rows = () => [...box.querySelectorAll('[data-goal-row]')];
+      if ('goalAdd' in t.dataset) {
+        if (rows().length >= MAX_GOALS) return toast(`at most ${MAX_GOALS} goals`, 2500);
+        box.querySelector('[data-goal-rows]').insertAdjacentHTML('beforeend', goalRowHtml('', rows().length + 1));
+        rows().at(-1)?.querySelector('input')?.focus();
+      } else {
+        t.closest('[data-goal-row]')?.remove();
+        if (!rows().length) box.querySelector('[data-goal-rows]').insertAdjacentHTML('beforeend', goalRowHtml('', 1));
+      }
+      rows().forEach((r, i) => {
+        r.querySelector('input')?.setAttribute('aria-label', `Goal ${i + 1}`);
+        r.querySelector('[data-goal-del]')?.setAttribute('aria-label', `Remove goal ${i + 1}`);
+      });
+      const add = box.querySelector('[data-goal-add]'); if (add) add.disabled = rows().length >= MAX_GOALS;
+      return;
+    }
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
     if ('back' in t.dataset && asCard) return handle.close();
@@ -631,7 +658,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if ('goals' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { goals: f.goals.value.split('\n') } })).bot); toast('goals saved', 1500); document.activeElement?.blur(); v.pbHtml = null; paint(); }
+      const goals = [...f.querySelectorAll('[data-goal-row] input')].map((i) => i.value);
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { goals } })).bot); toast('goals saved', 1500); document.activeElement?.blur(); v.pbHtml = null; paint(); }
       catch (er) { toast(er.message, 4000); }
     }
   });

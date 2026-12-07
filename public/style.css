@@ -3983,7 +3983,11 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-base summary{ cursor:pointer; color:var(--ink-2); margin-bottom:4px; }
 .bt-base textarea{ width:100%; font-family:ui-monospace, monospace; font-size:12px; }
 .bt-own textarea{ box-sizing:border-box; font-size:11px; line-height:1.45; }
-.bots-view .bt-goals{ width:100%; box-sizing:border-box; font-size:12px; line-height:1.6; resize:vertical; }
+.bt-glist{ display:flex; flex-direction:column; gap:6px; }
+.bt-goal{ display:flex; align-items:center; gap:6px; }
+.bt-goal input{ flex:1; min-width:0; width:auto; }
+.bt-goal .bt-ico{ width:28px; height:28px; font-size:16px; }
+.bt-goal-add{ align-self:flex-start; margin-top:6px; }
 .bt-chip.shadowed{ text-decoration:line-through; opacity:.6; }
 .bt-warn{ color:var(--waiting); }
 .bt-shared{ max-width:720px; }

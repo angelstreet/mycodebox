@@ -96,7 +96,15 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(st, /Fallbacks .*MiniMax M3.1 Flash<\/div>/s); assert.doesNotMatch(st, /waits for a key|Hermes profile|Save personality|data-soul/);
   assert.equal(st.match(/class="bt-btn"/g).length, 1); assert.match(st, /<details class="bt-base bt-own"/);
   assert.deepEqual(V.PANEL_TABS.slice(0, 2).map((t) => t[1]), ['General', 'Goals']);
-  assert.match(V.goalsHtml({ goals: ['Keep <it> green', 'Two'] }), /- Keep &lt;it&gt; green\n- Two<\/textarea>/); assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
+  // the goals tab is a shopping list: one input per goal, an × each, "+ Add a goal", Save (owner 2026-12-07)
+  const gh = V.goalsHtml({ goals: ['Keep <it> green', 'Two'] });
+  assert.match(gh, /data-goal-row><input name="goal" value="Keep &lt;it&gt; green".*data-goal-row><input name="goal" value="Two"/s);
+  assert.match(gh, /data-goal-del aria-label="Remove goal 1"/); assert.match(gh, /data-goal-del aria-label="Remove goal 2"/);
+  assert.match(gh, /data-goal-add[^>]*>\+ Add a goal<[\s\S]*class="bt-btn">Save/);
+  assert.doesNotMatch(gh, /textarea/);
+  assert.match(V.goalsHtml({ goals: [] }), /data-goal-rows><div class="bt-goal" data-goal-row><input name="goal" value=""/);
+  assert.match(V.goalsHtml({ goals: Array.from({ length: 10 }, (_, i) => `g${i}`) }), /data-goal-add disabled/);
+  assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
 });
 
 test('the Shared row editor: tabs, personality + model chain, tools with read-only, connectors, sync result', () => {
