@@ -176,6 +176,24 @@ function loadRenames() {
   catch { state.rename = {}; }
 }
 function saveRenames() { lsSet(LS_RENAMES, JSON.stringify(state.rename)); }
+// A typed name lives in the server layout so every device shows it; localStorage is only a cache.
+async function putRenames(renames) {
+  const r = await fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ renames }) }).catch(() => null);
+  return !!r?.ok;
+}
+async function syncRenames(server) {
+  let next = server;
+  if (!lsGet('ghosty.renamesShared', '')) {   // once per browser: hand over the names typed before they were shared (the server's wins)
+    const mine = Object.fromEntries(Object.entries(state.rename).filter(([n]) => !server[n]));
+    if (Object.keys(mine).length && !await putRenames(mine)) return;
+    lsSet('ghosty.renamesShared', '1');
+    next = { ...mine, ...server };
+  }
+  if (JSON.stringify(next) === JSON.stringify(state.rename)) return;
+  state.rename = { ...next };
+  saveRenames();
+  sortSessions(); renderAll();
+}
 function customFor(name) { return state.rename[name] || ''; }
 function displayName(name) { return customFor(name) || name; }
 
@@ -219,7 +237,9 @@ async function loadLayout() {
   try {
     const r = await fetch('/api/layout');
     if (!r.ok) return;
-    const j = normLayout(await r.json());
+    const raw = await r.json();
+    if (raw.renames) await syncRenames(raw.renames);   // kept apart from state.layout: saveLayout never writes names
+    const j = normLayout(raw);
     const empty = !j.order.length && !j.pins.length && !Object.keys(j.groups).length && !j.groupNames.length;
     if (empty && (state.layout.order.length || state.layout.pins.length || Object.keys(state.layout.groups).length)) { saveLayout(); return; }   // first run: seed the file from this browser
     if (JSON.stringify(j) === JSON.stringify(state.layout)) return;
@@ -2868,6 +2888,7 @@ function applyRename(name, v) {
   if (v && v !== name) state.rename[name] = v;
   else delete state.rename[name];
   saveRenames();
+  putRenames({ [name]: state.rename[name] || '' }).then((ok) => { if (!ok) toast('name not saved'); });
   sortSessions();
   renderAll();
   toast(v && v !== name ? `renamed to "${v}"` : 'name reset');
