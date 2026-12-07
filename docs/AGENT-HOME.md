@@ -27,7 +27,8 @@ node scripts/agent-skills-link.js --apply --replace   # also move a real folder 
 ```
 
 A target whose agent home is absent is skipped (that agent is not on this host). `skills-sync.sh` calls the
-installed copy (`~/.local/bin/agent-skills-link.mjs`) after every sync, so the links stay current by themselves.
+installed copy (`~/.local/bin/agent-skills-link.mjs`) after every sync, so the links stay current by themselves;
+on a host without that file the sync script runs the same simple loop itself.
 
 ## Sync hosts
 
