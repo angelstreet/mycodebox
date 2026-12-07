@@ -201,6 +201,11 @@ button{ font-family:inherit; cursor:pointer; }
   100% { box-shadow:0 0 0 7px currentColor; opacity:0; }
 }
 .dot.working{ color:var(--working); }
+/* without the harness: a triangle. The clip would cut the ring, so a busy one blinks instead. */
+.dot.dot.bare{ width:10px; height:9px; border:0; border-radius:0; clip-path:polygon(50% 0, 100% 100%, 0 100%); }
+.dot.bare.offline{ background:var(--offline); }
+.dot.bare::after{ content:none; }
+.dot.bare.working, .dot.bare.waiting{ animation:blink 1.4s ease-in-out infinite; }
 .dot.waiting{ color:var(--waiting); }
 
 /* ------------ Badges ------------ */
