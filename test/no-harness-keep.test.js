@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BARE_FLAGS, BARE_PROMPT_FILE } from '../bare-mode.js';
+import { BARE_FLAGS, BARE_PROMPT_FILE, BARE_SHIP_LINE, bareShip } from '../bare-mode.js';
 
 const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 
@@ -29,4 +29,22 @@ test('the light mode: safe mode, Bash only, and a short descriptive system promp
   const prompt = readFileSync(BARE_PROMPT_FILE, 'utf8');
   assert.ok(prompt.split(/\s+/).length < 250, 'the prompt stays short');
   assert.match(prompt, /one tool, Bash/);
+});
+
+test('a light session on a repo auto ship covers carries the one ship line on its first message', () => {
+  const line = 'ship it: commit by path, push the branch, end STATUS: done';
+  assert.equal(BARE_SHIP_LINE, line);
+  assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'], prompt: 'fix the row' }), { prompt: `fix the row\n\n${line}` });
+  assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'] }), { note: line });
+  assert.deepEqual(bareShip({ bare: true, repo: 'voicebox', repos: ['mycodebox'], prompt: 'x' }), {});
+  assert.deepEqual(bareShip({ bare: false, repo: 'mycodebox', repos: ['mycodebox'], prompt: 'x' }), {});
+  assert.deepEqual(bareShip({ bare: true, repo: null, repos: ['mycodebox'], prompt: 'x' }), {});
+});
+
+test('the server asks the lane which repo the session is in, then appends the line or parks it as a note', () => {
+  assert.match(src, /import \{ BARE_FLAGS, bareShip \} from '\.\/bare-mode\.js';/);
+  assert.match(src, /repo = await integrationLane\.repoForCwd\(dir\)/);
+  assert.match(src, /ship = bareShip\(\{ bare, repo, repos, prompt \}\);/);
+  assert.match(src, /if \(ship\.prompt\) prompt = ship\.prompt;/);
+  assert.match(src, /if \(ship\.note\) sessionNotes\.put\(real, 'bare-ship', ship\.note\);/);
 });

@@ -37,6 +37,9 @@ It stays on our Claude subscriptions: no API key, no per-token billing.
 ## Rules that still apply
 
 - Without the hooks and the automatic checks, nothing the session says is checked: read its work yourself.
+- **Shipping:** a light session has no AGENTS.md, so on a repo auto ship covers (mycodebox) the server puts one line on it
+  (owner 2026-12-07): `ship it: commit by path, push the branch, end STATUS: done`. It is appended to the first message,
+  or parked as a note for the next real turn when the session starts without one. Nothing else from AGENTS.md is added.
 - Commands run with the session user's permissions. The mode adds no sandbox.
 - The setting follows the session: a park and resume, a rotation or a move onto a gateway seat restart it in the
   same light mode.
