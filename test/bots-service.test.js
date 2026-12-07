@@ -55,6 +55,32 @@ test('create runs profile create with mcb-<id>, stores the record (no secret), d
   assert.deepEqual(svc.list().bots.map((x) => x.id), ['ops-assistant-2']);
 });
 
+test('create reloads the gateway\'s connectors at once, and says the codebox connector is inert until the bot is gated', async () => {
+  const { state, f, svc } = setup();
+  const shared = {
+    version: 1, skillsDir: '~/hermes/shared/skills', readOnly: true, toolsets: ['todo'], soul: 'House rules.',
+    connectors: [{ id: 'codebox', label: 'codebox (run, lease, ship)', kind: 'codebox', target: 'user@host' }],
+    models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, retriesBeforeFallback: 1,
+  };
+  fs.writeFileSync(path.join(state, 'bots-shared.json'), JSON.stringify(shared));
+  fs.writeFileSync(path.join(state, 'bots-gate.json'), JSON.stringify({ sshHosts: [], bots: { vpt: { checkout: '~/vpt', lane: 'vpt' } } }));
+  const b = await svc.create({ label: 'Ops' });
+  // the profile was written, then the gateway told to reconcile its MCP servers now, not on its next tick
+  const applyAt = f.calls.findIndex((c) => /mcb_profile_apply\.py$/.test(c.cmd) && !/"read":true/.test(c.input || ''));
+  const reloadAt = f.calls.findIndex((c) => / -p 'mcb-ops' -z '\/reload mcp'/.test(c.cmd));
+  assert.ok(applyAt >= 0 && reloadAt > applyAt, 'the reload follows the profile write');
+  assert.deepEqual([b.reload.ok, typeof b.reload.detail], [true, 'string']);
+  assert.match(b.warn, /codebox connector does nothing until the bot "ops" is listed in bots-gate\.json/);
+  assert.equal(JSON.parse(f.calls[applyAt].input).set['approvals.mcp_reload_confirm'], false);
+  // the effective view tells the same story, and follows the gate file without another save
+  const eff = async () => (await svc.effective('ops')).connectors.find((c) => c.id === 'codebox');
+  assert.deepEqual([(await eff()).on, (await eff()).inert], [true, 'gate']);
+  fs.writeFileSync(path.join(state, 'bots-gate.json'), JSON.stringify({ sshHosts: [], bots: { vpt: { checkout: '~/vpt', lane: 'vpt' }, ops: { checkout: '~/ops', lane: 'codebox' } } }));
+  assert.equal((await eff()).inert, undefined);
+  // each new bot is warned for itself: adding one bot to the gate does not gate the next
+  assert.match((await svc.create({ label: 'Docs' })).warn, /the codebox connector does nothing until the bot "docs" is listed/);
+});
+
 test('create fails cleanly when the host refuses: nothing stored', async () => {
   const { state, f, svc } = setup();
   f.set(() => ({ stdout: '', stderr: 'ssh: connect to host: No route to host', sshCode: 255 }));

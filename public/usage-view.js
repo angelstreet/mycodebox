@@ -28,10 +28,11 @@ const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencod
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
 
 const num = (x) => (Number.isFinite(x) ? x : 0);
-// A cost cell: — when the model has no list price (never $0), and a "lower bound" marker when only some turns were priced.
-export const usdCell = (c, partial = false) => (c == null
+// A cost cell: — when the model has no list price (never $0), a "lower bound" marker when only some turns were
+// priced, and "~est." when the cost includes a price estimated from another source (an OpenRouter list price).
+export const usdCell = (c, partial = false, estimated = false) => (c == null
   ? `<span class="dim" title="unpriced: no list price for this model">&mdash;</span>`
-  : `${esc(fmtUsd(c))}${partial ? '<sup class="uvp" title="only some turns had a list price: lower bound">~</sup>' : ''}`);
+  : `${esc(fmtUsd(c))}${partial ? '<sup class="uvp" title="only some turns had a list price: lower bound">~</sup>' : ''}${estimated ? '<sup class="uvp uvest" title="includes a cost estimated from an OpenRouter list price, not a billed price">~est.</sup>' : ''}`);
 
 const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([name, e]) => ({ name, ...e })).sort(byTok).slice(0, n);
 
@@ -40,11 +41,11 @@ const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([n
 export const isFiltered = (ui) => !!(ui?.f && (ui.f.agent || ui.f.project || ui.f.q));
 // Sum the token split of a set of session rows into the shape the sections read.
 const sumRows = (rows) => {
-  const t = { total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, turns: 0, unpriced: 0, cost: 0 };
+  const t = { total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, turns: 0, unpriced: 0, est: 0, cost: 0 };
   for (const r of rows || []) {
     t.total += num(r.tokens); t.input += num(r.in); t.output += num(r.out);
     t.cache_read += num(r.cr); t.cache_creation += num(r.cw); t.turns += num(r.turns);
-    t.unpriced += num(r.unpriced); t.cost += num(r.cost);
+    t.unpriced += num(r.unpriced); t.est += num(r.est); t.cost += num(r.cost);
   }
   return t;
 };
@@ -114,7 +115,7 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
     : '';
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
-    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
+    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0, num(total.est) > 0), '<span class="dim">list prices, not money spent</span>')}
     ${tile('Cache hit', esc(fmtTok(total.cache_read)), `<span class="dim">read ${esc(fmtTok(total.cache_read))} &middot; write ${esc(fmtTok(total.cache_creation))}</span>`)}
     ${tile('Sessions', esc(String(sessionCount)), `<span class="dim">${num(total.turns)} turns &middot; ${perM == null ? 'cost/M unpriced' : `$${perM.toFixed(2)} per M tokens`}</span>`)}
     ${speedTile}
@@ -211,8 +212,8 @@ export function agentsHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="out">${esc(fmtTok(a.output))}</div>
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(a.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(a.cache_creation))}</div>
-      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0)}</div>
-      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m))}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
+      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0, num(a.est) > 0)}</div>
+      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m), false, num(m.est) > 0)}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
@@ -226,17 +227,17 @@ export function providersHtml(u, tab, rows, ui) {
   const src = tab === 'today' ? u.today : u;
   const byProv = new Map();
   const add = (prov, e, models) => {
-    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, modelNames: new Set() };
+    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, est: 0, modelNames: new Set() };
     g.total += e.total; g.input += e.input; g.output += e.output;
     g.cache_read += e.cache_read; g.cache_creation += e.cache_creation;
-    g.unpriced += num(e.unpriced);
+    g.unpriced += num(e.unpriced); g.est += num(e.est);
     g.cost = g.cost == null || e.cost == null ? null : g.cost + e.cost;
     for (const m of models) g.modelNames.add(m);
     byProv.set(prov, g);
   };
   if (isFiltered(ui)) {
     // a filter narrows the whole page: roll the (already filtered) session rows up by provider
-    for (const r of rows || []) add(providerOfRow(r), { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced }, r.models || []);
+    for (const r of rows || []) add(providerOfRow(r), { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced, est: r.est }, r.models || []);
   } else {
     for (const m of topEntries(src?.perModel)) add(providerKey(m.name), m, [m.name]);
   }
@@ -251,7 +252,7 @@ export function providersHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="out">${esc(fmtTok(p.output))}</div>
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(p.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(p.cache_creation))}</div>
-      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0)}</div></div>`;
+      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0, p.est > 0)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no provider data</div>';
   return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
 }
@@ -690,15 +691,17 @@ export function wasteHtml(u) {
 
 // ui = { tab, view, dim, dimSpeed, range, selDay, f: {agent, project, q}, openAgents: Set, langfuse }
 export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota = null, ui = {}, rows = [], live = () => false, links = {} }) {
-  const today = tab === 'today' && !['minimax', 'waste'].includes(ui.view || 'overview');
+  const today = tab === 'today' && ui.view !== 'waste';
   if (today && !usage) return '<div class="uv-empty">loading…</div>';
   if (today && usage && !summaryFresh(usage, Date.now())) return '<div class="uv-empty">no usage today yet — the summary is from an earlier day</div>';
   if (today && usage && !usage.today) return '<div class="uv-empty">today needs the updated ghosty-usage tailer (restart the unit)</div>';
 
-  const view = ui.view || 'overview';
+  // The MiniMax meter had its own tab; it is gone (owner 2026-12-07: "remove the minimax tab we should not have one").
+  // A view stored before the removal falls back to the overview.
+  const view = ['overview', 'time', 'trend', 'sessions', 'waste'].includes(ui.view) ? ui.view : 'overview';
   const head = `<div class="uv-head">
     <div class="uv-tabs">${[['today', 'Today'], ['14d', '14 days']].map(([k, l]) => `<button class="uv-tab${tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
-    <div class="uv-nav">${[['overview', 'Overview'], ['time', 'Tokens'], ['trend', 'Trending'], ['sessions', 'Sessions'], ['waste', 'Waste'], ['minimax', 'MiniMax']].map(([k, l]) => `<button class="uv-navb${view === k ? ' on' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
+    <div class="uv-nav">${[['overview', 'Overview'], ['time', 'Tokens'], ['trend', 'Trending'], ['sessions', 'Sessions'], ['waste', 'Waste']].map(([k, l]) => `<button class="uv-navb${view === k ? ' on' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
   </div>`;
 
   const filters = ['overview', 'sessions'].includes(view) ? `<div class="uv-filters">
@@ -709,7 +712,6 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
 
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
-  else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
   else if (view === 'time') bodyHtml = tokensHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);

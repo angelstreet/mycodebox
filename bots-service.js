@@ -59,6 +59,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   scriptsDir = SCRIPTS_DIR } = {}) {
   const botsFile = path.join(stateDir, 'bots.json');
   const sharedFile = path.join(stateDir, 'bots-shared.json');
+  const gateFile = path.join(stateDir, 'bots-gate.json');
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
@@ -76,6 +77,13 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const errors = validateBots(cfg);
     if (errors.length) throw httpErr(422, errors.join('; '));
     writeJson(botsFile, cfg);
+  }
+  // The ids scripts/bot-gate.js clears for the codebox connector (a listed bot still needs a checkout folder: the gate
+  // refuses without one). Read on every use, so adding the bot to the file shows up in the panel at once.
+  function codeboxGate() {
+    const cfg = readJson(gateFile, null);
+    const bots = cfg && typeof cfg.bots === 'object' && cfg.bots ? cfg.bots : {};
+    return new Set(Object.keys(bots).filter((id) => bots[id] && typeof bots[id] === 'object' && bots[id].checkout));
   }
   function hermesBot(id) {
     const b = config().bots.find((x) => x.id === id);
@@ -191,7 +199,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const seen = envSeen.get(b.id);
     const cloneExists = await repoOnHost(b), lane = laneState(b);
     const laneWarn = lane.lane && lane.registered === false ? `ship is refused until the lane "${lane.lane}" is in integration.json` : null;
-    const connectors = S.connectorView(shared, b, { repoReady: cloneExists !== false }).map((c) => {
+    const connectors = S.connectorView(shared, b, codeboxGate(), { repoReady: cloneExists !== false }).map((c) => {
       const row = c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c;
       return c.kind === 'codebox' && laneWarn ? { ...row, warn: laneWarn } : row;
     });
@@ -310,7 +318,24 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     if (r.timedOut || r.sshCode !== 0) throw httpErr(502, `could not create the Hermes profile ${M.profileOf(id)}: ${redact(lastLine(r.stderr) || lastLine(r.stdout) || `exit ${r.sshCode}`)}`);
     saveConfig({ ...cfg, bots: [...cfg.bots, bot] });
     const sync = await syncBot(bot);
-    return { ...publicBot(bot), sync };
+    // The gateway keeps a profile's connectors in memory and picks new ones up on its own tick (up to two minutes); issue
+    // the reload now so the bot's first message already has its tools. Informational: a failed reload never undoes the bot.
+    const reload = await reloadConnectors(bot);
+    const gate = S.connectorView(sharedCfg(), bot, codeboxGate()).filter((c) => c.inert === 'gate');
+    const warn = gate.length ? `the ${gate.map((c) => c.id).join(', ')} connector does nothing until the bot "${bot.id}" is listed in bots-gate.json` : null;
+    return { ...publicBot(bot), sync, ...(reload ? { reload } : {}), ...(warn ? { warn } : {}) };
+  }
+
+  // One `/reload mcp` on the new profile: the gateway reconciles the profile's live MCP servers with the config mycodebox
+  // just wrote, instead of waiting for its housekeeping tick. -> {ok, detail} | null (no connector on: nothing to do).
+  async function reloadConnectors(b) {
+    const on = S.connectorView(sharedCfg(), b).filter((c) => c.on);
+    if (!on.length) return null;
+    try {
+      const r = await run(hostOf(b), M.mcpReloadCommand(b.id, hermes), { timeoutMs: 150000 });
+      const res = M.reloadResult(r);
+      return { ...res, detail: redact(res.detail) };
+    } catch (e) { return { ok: false, detail: redact(String(e.message || e)) }; }
   }
 
   async function remove(id) {
@@ -396,7 +421,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
       const repoReady = await repoOnHost(b);
-      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
+      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
       const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
       res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000 }));

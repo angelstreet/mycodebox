@@ -381,7 +381,7 @@ async function newBot() {
     const r = await sendJson('/api/bots', { label, ...(project ? { project } : {}) }, { credentials: 'same-origin' });
     const j = await readJson(r);
     if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
-    toast(`${j.bot.label} created`, 2000);
+    toast(j.bot.warn ? `${j.bot.label} created — ${j.bot.warn}` : `${j.bot.label} created`, j.bot.warn ? 6000 : 2000);
     onBots([...state.bots, j.bot]);
     openBotCard(j.bot.id);
   } catch (e) { toast(`bot not created: ${e.message}`, 5000); }

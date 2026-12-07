@@ -154,10 +154,10 @@ export function sessionRows(summary, tab, now = Date.now()) {
     const hours = tab === 'today' ? e.hours : s.activeHours;
     rows.push({
       id: s.id, session: s.session, project: s.project, agent: s.agent, models: s.models || [],
-      cost, tokens: num(e.total), turns: num(e.turns),
+      cost, tokens: num(e.total), turns: num(e.turns), est: num(e.est),
       rate: cost != null && hours > 0 ? Math.round((cost / hours) * 100) / 100 : null,
       outlier: fresh && reasons.has(s.id) ? reasons.get(s.id) || 'outlier' : null,
-      in: num(e.input), out: num(e.output), cr: num(e.cache_read), cw: num(e.cache_creation),
+      in: num(e.input), out: num(e.output), cr: num(e.cache_read), cw: num(e.cache_creation), unpriced: num(e.unpriced),
     });
   }
   rows.sort((a, b) => (!!b.outlier - !!a.outlier) || ((b.cost ?? -1) - (a.cost ?? -1)) || (b.tokens - a.tokens));
@@ -372,6 +372,7 @@ export function groupRows(rows, key) {
     name: g.name,
     cost: sumCost(g.list),
     unpriced: g.list.reduce((s, r) => s + num(r.unpriced), 0),
+    est: g.list.reduce((s, r) => s + num(r.est), 0),
     total: g.list.reduce((s, r) => s + r.tokens, 0),
     input: g.list.reduce((s, r) => s + r.in, 0),
     output: g.list.reduce((s, r) => s + r.out, 0),

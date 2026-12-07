@@ -36,11 +36,40 @@ test('escaping and date helpers', () => {
   assert.equal(modelAgent('something-else'), 'other');
 });
 
-test('cost is never shown as $0 for an unpriced model, and a partial price is marked', () => {
+test('cost is never shown as $0 for an unpriced model, a partial price is marked, and an estimate is tagged', () => {
   assert.match(usdCell(null), /&mdash;/);
   assert.equal(usdCell(12.5), '$12.50');
   assert.match(usdCell(4.5, true), /~\<\/sup>/);   // lower bound
   assert.doesNotMatch(usdCell(4.5), /~/);
+  assert.match(usdCell(4.5, false, true), /~est\./);
+  assert.match(usdCell(4.5, false, true), /OpenRouter list price/);
+  assert.doesNotMatch(usdCell(4.5), /~est\./);
+  assert.match(usdCell(4.5, true, true), /~\<\/sup>.*~est\./);   // both markers can show
+});
+
+test('an estimated cost carries ~est. next to it in the tiles, the agent/model rows and the providers', () => {
+  const u = usage();
+  u.today.total.est = 3;
+  u.today.perAgent.claude.est = 2;
+  u.today.perModel['claude-opus-5'].est = 2;
+  u.today.perModel['gpt-6.1-sol'] = { agent: 'codex', total: 1000, cost: 0.5, input: 1, output: 2, cache_read: 3, cache_creation: 4, est: 1 };
+  assert.match(tilesHtml(u, 'today', score, [row()]), /\$4\.50<sup[^>]*>~est\./);
+  const open = agentsHtml(u, 'today', [row()], ui({ openAgents: new Set(['claude']) }));
+  assert.match(open, /\$4\.20<sup[^>]*>~est\./);
+  assert.match(open, /claude-opus-5[\s\S]*?~est\./);
+  const prov = providersHtml(u, 'today', [], ui());
+  assert.match(prov, /\$4\.20<sup[^>]*>~est\./);
+  // a cost with no estimated turn keeps the plain cell
+  const clean = usage();
+  clean.today.total.est = 0;
+  assert.doesNotMatch(tilesHtml(clean, 'today', score, [row()]), /~est\./);
+});
+
+test('a filtered page keeps the ~est. tag of the remaining session rows', () => {
+  const rows = [row({ agent: 'minimax', session: 'm1', cost: 2, est: 2 })];
+  const h = tilesHtml(usage(), 'today', score, rows, ui({ f: { agent: 'minimax', project: '', q: '' } }));
+  assert.match(h, /\$2\.00<sup[^>]*>~est\./);
+  assert.match(providersHtml(usage(), 'today', rows, ui({ f: { agent: 'minimax', project: '', q: '' } })), /~est\./);
 });
 
 test('headline tiles: tokens, cost, cache, sessions, each with its own sub-line', () => {
@@ -344,6 +373,10 @@ test('the page wires the tabs, the nav and the filters', () => {
   assert.match(h, /uv-root/);
   assert.match(h, /data-tab="today".*?data-tab="14d"/s);
   for (const v of ['overview', 'time', 'trend', 'sessions']) assert.match(h, new RegExp(`data-view="${v}"`));
+  assert.doesNotMatch(h, /data-view="minimax"/, 'the MiniMax tab is gone');
+  const stale = pageHtml({ usage: usage(), tab: 'today', score, jev: null, quota: null, ui: ui({ view: 'minimax' }), rows: [row()], live: () => false });
+  assert.match(stale, /data-view="overview"[^>]*>Overview/, 'a stored MiniMax view falls back to the overview');
+  assert.doesNotMatch(stale, /MiniMax usage/);
   assert.match(h, />Tokens</, 'the tab reads Tokens');
   assert.doesNotMatch(h, /Over time/, 'the old name is gone');
   assert.match(h, /data-f="agent"/); assert.match(h, /data-f="project"/); assert.match(h, /data-f="q"/);

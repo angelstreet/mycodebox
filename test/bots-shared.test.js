@@ -18,12 +18,29 @@ test('the seed is valid, read-only, and holds the model chain with the Sonnet sl
   assert.doesNotMatch(JSON.stringify(s), /\d+\.\d+\.\d+\.\d+|ts\.net|key=|sk-[a-z0-9]/i);
 });
 
+test('codebox connector: inert until the bot is listed in bots-gate.json; a listed bot is not, and the server is written anyway', () => {
+  const s = shared();
+  s.connectors = [...s.connectors, { id: 'codebox', label: 'codebox (run, lease, ship)', kind: 'codebox', target: 'user@host' }];
+  const row = (b, gate) => S.connectorView(s, b, gate).find((c) => c.id === 'codebox');
+  assert.equal(row({ id: 'ops' }, null).inert, undefined);   // not checked (a pure caller without the gate file)
+  assert.equal(row({ id: 'ops' }, new Set(['codebox', 'vpt'])).inert, 'gate');
+  assert.deepEqual([row({ id: 'ops' }, new Set(['ops'])).on, row({ id: 'ops' }, new Set(['ops'])).inert], [true, undefined]);
+  assert.equal(row({ id: 'vpt' }, ['vpt']).inert, undefined);   // an array works too
+  // an own codebox connector is marked the same way, and an off one keeps its own reason
+  const own = { id: 'codebox', label: 'own', kind: 'codebox', target: 'user@host' };
+  assert.equal(S.connectorView(s, { id: 'ops', connectors: [own] }, new Set()).find((c) => c.id === 'codebox').inert, 'gate');
+  assert.deepEqual(['on', 'off', 'inert'].map((k) => S.connectorView(s, { id: 'ops', connectorsOff: ['codebox'] }, new Set()).find((c) => c.id === 'codebox')[k]), [false, 'bot', 'gate']);
+  // the profile still gets the server: the gate, not the setup, is what refuses a call
+  assert.ok(S.profileApply(s, { id: 'ops' }).set.mcp_servers.codebox);
+});
+
 test('model chain: main, then enabled fallbacks only; the bot model replaces main and is marked own', () => {
   const s = shared();
   const a = S.profileApply(s, repoBot());
   assert.deepEqual(a.set.model, { default: 'MiniMax-M3', provider: 'minimax' });
   assert.deepEqual(a.set.fallback_providers, [{ provider: 'minimax', model: 'MiniMax-M3.1-Flash' }]);
   assert.equal(a.set['agent.api_max_retries'], 1);
+  assert.equal(a.set['approvals.mcp_reload_confirm'], false);   // mycodebox issues /reload mcp itself, without a prompt
   assert.equal(S.modelChain(s, repoBot()).source, 'shared');
   assert.equal(S.modelChain(s, repoBot({ model: 'MiniMax-M3' })).source, 'shared');
   const own = S.modelChain(s, repoBot({ model: 'MiniMax-M2.7-highspeed' }));

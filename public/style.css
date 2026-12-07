@@ -3130,7 +3130,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-v{ font-size:24px; line-height:1.2; color:var(--ink); }
 .uv-s{ font-size:11px; color:var(--ink-2); display:flex; gap:6px; flex-wrap:wrap; align-items:baseline; }
 .uv-d{ font-size:11px; } .uv-d.up{ color:var(--waiting); } .uv-d.dn{ color:var(--working); }
-.uvvp{ color:var(--accent); }
+.uvp{ color:var(--accent); font-size:9px; margin-left:2px; cursor:help; }
+.uvest{ color:var(--ink-2); }
 
 /* sections */
 /* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both
@@ -4024,8 +4025,11 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
-/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, the sessions it started carry a line in its colour before the name */
-.session-list li.bot-row:not(.bot-shared) .dot{ border-radius:2px; }
+/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, and a session it started wears the same
+   square (owner 2026-12-07) plus a line in its colour before the name */
+.session-list li.bot-row:not(.bot-shared) .dot,
+.session-list li.thr .dot{ border-radius:2px; }
+.session-list li.bot-row .dot::after, .session-list li.thr .dot::after{ border-radius:2px; }
 .session-list li.thr .meta{ border-left:2px solid var(--bot, var(--hermes, #c08cf0)); padding-left:8px; }
 .session-list li.bot-new{ padding:4px 6px; }
 .session-list li.bot-new button{ width:100%; background:transparent; border:1px dashed var(--line-2); color:var(--hermes, #c08cf0); border-radius:8px; padding:7px; font:inherit; font-size:12px; cursor:pointer; }
