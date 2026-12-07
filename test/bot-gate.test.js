@@ -65,11 +65,23 @@ test('only a listed bot has the tools; a refused request runs nothing', async ()
   assert.deepEqual(ran, []);
   assert.equal(briefGuard('fix the flaky test and ship it'), null);
   await assert.rejects(G.handle({ bot: 'vpt', op: 'ship', branch: 'main' }, deps), /bot\/vpt-/);
+  await assert.rejects(G.handle({ bot: 'vpt', op: 'ship', branch: 'bot/mcb-vpt-x' }, deps), /got "bot\/mcb-vpt-x"/);
 });
 
 test('ship: only the bot\'s own branch names', () => {
   assert.equal(G.branchOk('bot/vpt-fix-1', 'vpt'), true);
   for (const b of ['main', 'bot/codebox-x', 'bot/vpt-../main', 'bot/vpt-x.lock', 'bot/vpt-x/y', '+bot/vpt-x']) assert.equal(G.branchOk(b, 'vpt'), false, b);
+});
+
+// A bare ssh forced command has no TMUX_PANE: without MYCODEBOX_SESSION the lane refuses the request
+// ("cannot identify the caller") after the branch is already pushed, and the bot retries into the void (2026-12-07).
+test('ship: the integrate request names the bot as its caller', () => {
+  const e = G.botEntry(cfg, 'vpt');
+  const [cmd, args, opts] = G.shipRequestArgs(e, 'bot/vpt-fix', 'from bot vpt: a note');
+  assert.equal(cmd, 'integrate');
+  assert.deepEqual(args, ['request', 'bot/vpt-fix', '--repo', 'k', '--for', 'bot-vpt', '--note', 'from bot vpt: a note']);
+  assert.equal(opts.env.MYCODEBOX_SESSION, 'bot-vpt');
+  assert.equal(opts.cwd, '/tmp/bw/vpt/mirror.git');
 });
 
 test('ship: a lane integration.json does not register is refused before anything is pushed (2026-12-07)', async () => {
