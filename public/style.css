@@ -4019,8 +4019,11 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
-/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, the sessions it started carry a line in its colour before the name */
-.session-list li.bot-row:not(.bot-shared) .dot{ border-radius:2px; }
+/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, and a session it started wears the same
+   square (owner 2026-12-07) plus a line in its colour before the name */
+.session-list li.bot-row:not(.bot-shared) .dot,
+.session-list li.thr .dot{ border-radius:2px; }
+.session-list li.bot-row .dot::after, .session-list li.thr .dot::after{ border-radius:2px; }
 .session-list li.thr .meta{ border-left:2px solid var(--bot, var(--hermes, #c08cf0)); padding-left:8px; }
 .session-list li.bot-new{ padding:4px 6px; }
 .session-list li.bot-new button{ width:100%; background:transparent; border:1px dashed var(--line-2); color:var(--hermes, #c08cf0); border-radius:8px; padding:7px; font:inherit; font-size:12px; cursor:pointer; }
