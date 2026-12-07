@@ -20,6 +20,8 @@ test('dry run per provider writes the launch file and starts nothing', () => {
   assert.equal(r.status, 0, r.stderr);
   const c = launch('cb-claude');
   assert.match(c, /--dangerously-skip-permissions --remote-control cb-claude -n cb-claude --model haiku/);
+  assert.match(c, /\[ -r "\$HOME\/\.config\/agent-home\/secrets\.env" \] && \. "\$HOME\/\.config\/agent-home\/secrets\.env"/,
+    'the agent-home secrets are sourced, so the MCP header reference resolves');
   assert.match(c, new RegExp(`cd ${work}`));
   const pr = fs.readFileSync(path.join(home, 'handovers', 'cb-claude.prompt.md'), 'utf8');
   assert.match(pr, /^Ship rule \(owner 2026-11-11/, 'the ship rule comes first');
