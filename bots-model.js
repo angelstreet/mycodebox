@@ -262,7 +262,7 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
   // The tool log (scripts/hermes/mcb_tool_log.py, a post_tool_call hook) is emptied first and handed back after the usage.
   const log = `${remotePath(h.shared)}/toollog/${sq(`${profileOf(id)}.jsonl`)}`;
-  return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
+  return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout -k 30 ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
 }
 export const TOOL_LOG_MAX = 200000;
 
