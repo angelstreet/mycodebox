@@ -27,10 +27,15 @@ const AUTO_RE = /^(?:the owner's rule \(\d{4}-\d{2}-\d{2}\): |merges are not you
 // tmux, nothing recorded a sender, the reader showed it as the owner's). Claude Code's own placeholders ("[Image #1]", "[Pasted text #2 ...]")
 // are not tags. Only a send the owner made from the dashboard with that text (by 'owner' in `ai`) keeps it the owner's.
 const TAG_RE = /^\[(?!image #|pasted text|request interrupted)([a-z][^\]\n]{1,60})\]/i;
+// Ghosty's own harness texts open with a bracket too ("[mycodebox: shared-ui-vpt (you started it) needs you: ...", "[mycodebox] Your queued
+// message ..."). A starter's ask runs to many hundreds of characters, so its "] " sits far past TAG_RE's short-tag limit and the reader took
+// it for the owner's (owner 2026-12-07: the harness text showed owner-blue). Recognised by the opening alone; the owner's own dashboard send
+// with that text still wins (the by:'owner' proof is checked before this in aiSenderOf).
+const HARNESS_RE = /^\[(mycodebox|ghosty)\b/i;
 export function taggedSender(text) {
   const t = String(text || '').replace(/\x1b\[[0-9;:]*[A-Za-z]/g, '').replace(/^\s*[❯>]\s?/, '').replace(/^\s*<pasted_content\b[^>]*>\s*/, '').trimStart();
   const m = TAG_RE.exec(t);
-  if (!m) return null;
+  if (!m) { const h = HARNESS_RE.exec(t); return h ? h[1].toLowerCase() : null; }   // a long harness text: its "]" is past the short tag's limit
   const name = m[1].replace(/^(?:a\s+)?(?:note|message|reply)?\s*from\s+/i, '').split(',')[0].trim().slice(0, 40);
   return name.length >= 2 ? name : null;
 }
