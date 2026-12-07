@@ -27,8 +27,8 @@ test('status: working while a turn runs, done with unread, failed until seen, id
   s = M.nextState(M.nextState({}, { type: 'send', thread: 't', at: 'a' }), { type: 'seen', at: 'b' });
   assert.equal(M.statusOf(s), 'working');
   // a turn cut off by a server restart is sent again once (attempt 0 -> 1), never in a loop
-  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a' }).running.attempt, 0);
-  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a', attempt: 1 }).running.attempt, 1);
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a' }).running[0].attempt, 0);
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a', attempt: 1 }).running[0].attempt, 1);
   assert.equal(M.canResend({ thread: 't', attempt: 0 }), true);
   assert.equal(M.canResend({ thread: 't' }), true);
   assert.equal(M.canResend({ thread: 't', attempt: 1 }), false);
@@ -364,8 +364,8 @@ test('resume: a thread keeps its session unless a toolset of its launch is now o
 test('tool log: the turn hands it back, one redacted span per call under the turn (TASK-280 Phase A, step 2)', () => {
   const cmd = M.turnCommand({ id: 'vpt', toolsets: ['todo'] });
   assert.match(cmd, /HERMES_ACCEPT_HOOKS=1 timeout/);
-  assert.match(cmd, /rm -f \S*toollog\/'mcb-vpt\.jsonl' && /);          // emptied before the turn
-  assert.match(cmd, /echo "__MCB_TOOLS"; tail -c 200000 /);
+  assert.match(cmd, /rm -rf \S*toollog\/'mcb-vpt' && /);          // emptied before the turn
+  assert.match(cmd, /echo "__MCB_TOOLS"; cat \S+\*\.jsonl 2>\/dev\/null \| tail -c 200000;/);
   const log = [
     'cut off line"}',
     JSON.stringify({ tool: 'todo_list', args: '{"token":"s3cret"}', argsBytes: 18, resultBytes: 171, ms: 40, status: 'ok', error: null, end: 5000 }),
@@ -393,17 +393,18 @@ test('tool log: the turn hands it back, one redacted span per call under the tur
   assert.notEqual(a.body.id, b.body.id);
 });
 
-test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a foreign profile writes nothing', async () => {
+test('tool log hook: one line per call in <shared>/toollog/<profile>/<session>.jsonl; a foreign profile writes nothing', async () => {
   const { execFileSync } = await import('node:child_process');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const root = makeTmp('mcb-hook-');
   fs.mkdirSync(path.join(root, 'bin'));
   const hook = path.join(root, 'bin', 'mcb_tool_log.py');
   fs.copyFileSync(new URL('../scripts/hermes/mcb_tool_log.py', import.meta.url), hook);
-  const fire = (profile) => execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'todo_list', tool_input: { a: 1 }, profile, extra: { result: 'abcd', duration_ms: 7, status: 'ok' } }) });
+  const fire = (profile) => execFileSync('python3', [hook], { input: JSON.stringify({ tool_name: 'todo_list', tool_input: { a: 1 }, profile, session_id: 's-1', extra: { result: 'abcd', duration_ms: 7, status: 'ok' } }) });
   fire('mcb-vpt'); fire('mcb-vpt'); fire('default'); fire('../x');
-  assert.deepEqual(fs.readdirSync(path.join(root, 'toollog')), ['mcb-vpt.jsonl']);
-  const calls = M.parseToolLog(fs.readFileSync(path.join(root, 'toollog', 'mcb-vpt.jsonl'), 'utf8'));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'toollog')), ['mcb-vpt']);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'toollog', 'mcb-vpt')), ['s-1.jsonl']);
+  const calls = M.parseToolLog(fs.readFileSync(path.join(root, 'toollog', 'mcb-vpt', 's-1.jsonl'), 'utf8'));
   assert.equal(calls.length, 2);
   assert.deepEqual([calls[0].tool, calls[0].args, calls[0].resultBytes, calls[0].ms, calls[0].error], ['todo_list', '{"a": 1}', 4, 7, null]);
   fs.rmSync(root, { recursive: true, force: true });
@@ -411,7 +412,9 @@ test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a fo
 
 test('live progress: the turn clock and the last tool call, args never leave the host', () => {
   const cmd = M.progressCommand('vpt');
-  assert.match(cmd, /tail -c 40000 "\$HOME"\/'hermes\/shared'\/toollog\/'mcb-vpt\.jsonl'/);
+  assert.match(cmd, /cat "\$HOME"\/'hermes\/shared'\/toollog\/'mcb-vpt'\/\*\.jsonl 2>\/dev\/null \| tail -c 40000/);
+  assert.match(M.progressCommand('vpt', { parallel: true, sessionId: 's-1' }), /tail -c 40000 \S+\/'s-1\.jsonl'/);
+  assert.match(M.progressCommand('vpt', { parallel: true, turnId: 'm1', others: ['s-2'] }), /-newer \S+\/'m1'\/in ! -name 's-2\.jsonl'/);
   assert.throws(() => M.progressCommand("x'; rm -rf ~"), /invalid bot id/);
   const lines = [
     JSON.stringify({ tool: 'skills_list', args: '{}', ms: 4, status: 'ok', end: 1000 }),
@@ -442,4 +445,33 @@ test('a bot with the codebox tools gets a longer turn', () => {
   assert.equal(M.turnTimeout([{ kind: 'fs' }], 300), 300);
   assert.equal(M.turnTimeout([{ kind: 'codebox' }], 300), M.ACT_TIMEOUT_S);
   assert.equal(M.turnTimeout([{ kind: 'codebox' }], 1200), 1200);
+});
+
+test('parallel turns: one entry per thread, an event touches its own; the old one-turn state still reads', () => {
+  let s = M.nextState(M.nextState({}, { type: 'send', thread: 'a', msgId: 'm1', at: 'x' }), { type: 'send', thread: 'b', msgId: 'm2', at: 'y' });
+  s = M.nextState(s, { type: 'started', thread: 'b', deadline: 'd', sessionId: 's-1', parallel: true });
+  assert.deepEqual(M.runsOf(s).map((r) => [r.thread, !!r.started]), [['a', false], ['b', true]]);
+  s = M.nextState(s, { type: 'reply', thread: 'a', at: 'z' });
+  assert.deepEqual([M.statusOf(s), M.runsOf(s).map((r) => r.thread), s.unread], ['working', ['b'], 1]);
+  assert.equal(M.nextState(s, { type: 'fail', thread: 'b', reason: 'x', at: 'z' }).running, null);
+  assert.deepEqual(M.runsOf({ running: { thread: 'old' } }), [{ thread: 'old' }]);
+  assert.deepEqual([M.maxTurnsOf([{ kind: 'fs' }]), M.maxTurnsOf([{ kind: 'codebox' }])], [3, 1]);
+});
+
+test('parallel tool log in a real shell: a turn hands back only its own session\'s calls', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const dir = tmp('bots-partool-');
+  const bin = path.join(dir, 'fake-hermes'), logs = path.join(dir, 'toollog', 'mcb-mcbtestshell');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const fs = require('fs'), a = process.argv.slice(2), u = a[a.indexOf('--usage-file') + 1];
+fs.mkdirSync('${logs}', { recursive: true });
+fs.writeFileSync('${logs}/s-new.jsonl', JSON.stringify({ tool: 'mine' }) + '\\n');
+fs.writeFileSync('${logs}/s-other.jsonl', JSON.stringify({ tool: 'theirs' }) + '\\n');
+fs.writeFileSync(u, JSON.stringify({ session_id: 's-new', failed: false }));
+console.log('ok');
+`, { mode: 0o755 });
+  const cmd = M.turnCommand({ id: 'mcbtestshell', toolsets: ['todo'], parallel: true }, { home: dir, bin, work: dir, shared: dir });
+  const p = M.parseTurn({ stdout: execFileSync('bash', ['-c', cmd], { input: 'hi', encoding: 'utf8' }), sshCode: 0 });
+  assert.deepEqual(p.tools.map((c) => c.tool), ['mine']);
+  assert.deepEqual(fs.readdirSync(logs), ['s-other.jsonl']);
 });

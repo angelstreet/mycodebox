@@ -308,6 +308,7 @@ function openBotCard(bot = null, { panel = false } = {}) {
   botsView = mountBots({ toast: (m, ms) => toast(m, ms), onClose: () => { botsView = null; syncBotRows(); syncDock(); }, onUnread: setBotsBadge, onBots,
     onSelect: () => { syncBotRows(); syncDock(); }, initialBot: bot, asCard: true, parent: els.main, panel,
     onUsage: () => syncDockModel('', botDockInfo()),
+    onThread: () => { if (botsView) syncDock(); },
     focusInput: () => els.sendInput.focus(), chip: botReplyChip, wireChips: wireAudioChips });
   syncBotRows();
   syncDock();
@@ -5913,7 +5914,7 @@ function syncDock() {
   const n = state.active;
   for (const s of Array.from(dock.sel)) if (!state.status[s]) dock.sel.delete(s);
   const tg = dockTargets();
-  const bb = barBot(), bf = bb ? botBar(bb) : null;
+  const bb = barBot(), bf = bb ? botBar(bb, botsView.thread()) : null;
   // a bot target greys what it cannot take (owner 2026-12-06: greyed, no extra text): the terminal keys, multi-send, a file without its tools, Send while it answers
   els.attachBtn.disabled = !!bf && !bf.attach;
   els.micBtn.disabled = !!bf && !bf.voice;

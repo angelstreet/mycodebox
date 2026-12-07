@@ -89,7 +89,7 @@ export function slugOf(label, taken = []) {
 // last turn failed and nothing newer; idle otherwise.
 // ---------------------------------------------------------------------------------------------------------------
 export function statusOf(st = {}) {
-  if (st.running) return 'working';
+  if (runsOf(st).length) return 'working';
   if (st.lastError && !(st.lastSeenAt && st.lastSeenAt >= st.lastErrorAt)) return 'failed';
   if ((st.unread || 0) > 0) return 'done';
   return 'idle';
@@ -105,14 +105,24 @@ export const canResend = (running) => !!running && (Number(running.attempt) || 0
 export const isWriteConnector = (c) => c?.kind === 'codebox';
 export const canAutoResend = (running, connectors = []) => canResend(running) && !(Array.isArray(connectors) ? connectors : []).some(isWriteConnector);
 
-// The state after an event. Pure: returns a new object. Events: send, reply, fail, seen.
+// Parallel turns (owner 2026-12-07): one running turn per thread, up to MAX_PARALLEL_TURNS per bot. A bot with an
+// acting connector keeps one at a time: its threads share the repo copy and its leases.
+export const MAX_PARALLEL_TURNS = 3;
+export const maxTurnsOf = (connectors = []) => (connectors.some(isWriteConnector) ? 1 : MAX_PARALLEL_TURNS);
+// The running turns of a state. A state written before parallel turns holds one object instead of a list.
+export const runsOf = (st) => (Array.isArray(st?.running) ? st.running : st?.running ? [st.running] : []);
+
+// The state after an event. Pure: returns a new object. Events: send, started, reply, fail, seen. An event with a
+// `thread` touches only that thread's turn.
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
-  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 } };
-  if (ev.type === 'started') return s.running ? { ...s, running: { ...s.running, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null } } : s;
-  if (ev.type === 'reply') return { ...s, running: null, unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
-  if (ev.type === 'fail') return { ...s, running: null, unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
-  if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(s.running ? {} : { lastError: null, lastErrorAt: null }) };
+  const mine = (r) => ev.thread === undefined || r.thread === ev.thread;
+  const left = () => { const l = runsOf(s).filter((r) => !mine(r)); return l.length ? l : null; };
+  if (ev.type === 'send') return { ...s, running: [...runsOf(s).filter((r) => r.thread !== ev.thread), { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 }] };
+  if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel } : r)) } : s;
+  if (ev.type === 'reply') return { ...s, running: left(), unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
+  if (ev.type === 'fail') return { ...s, running: left(), unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
+  if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(runsOf(s).length ? {} : { lastError: null, lastErrorAt: null }) };
   return s;
 }
 
@@ -257,7 +267,7 @@ export function resumeSessionId(thread, toolsets) {
 // A turn that runs commands is longer than one that only reads (a live device probe took 400 s).
 export const ACT_TIMEOUT_S = 900;
 export const turnTimeout = (connectors = [], base) => (connectors.some((c) => c.kind === 'codebox') ? Math.max(base, ACT_TIMEOUT_S) : base);
-export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null }, h = HERMES_DEFAULTS) {
+export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null, parallel = false }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
   need(PROVIDER_RE.test(provider), 'provider');
@@ -275,10 +285,17 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   // is honoured by resumeSessionId(), which starts a new session instead of resuming.
   const launch = sessionId ? ['--resume', sq(sessionId)] : ['--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(','))];
   const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
-  // The tool log (scripts/hermes/mcb_tool_log.py, a post_tool_call hook) is emptied first and handed back after the usage.
-  const log = `${remotePath(h.shared)}/toollog/${sq(`${profileOf(id)}.jsonl`)}`;
-  return `U=$(mktemp) && rm -f ${log} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout -k 30 ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; rm -f "$U"; echo; echo "__MCB_TOOLS"; tail -c ${TOOL_LOG_MAX} ${log} 2>/dev/null; rm -f ${log}`;
+  // The tool log (scripts/hermes/mcb_tool_log.py, a post_tool_call hook) is one file per Hermes session in the profile's
+  // folder, handed back after the usage. A bot that runs one turn at a time owns the whole folder (subagent calls are in
+  // it too); a parallel turn touches only its own session's file, whose id a new session reports in the usage file.
+  const dir = toolLogDir(id, h);
+  const before = parallel ? `{ find ${dir} -type f -mmin +1440 -delete 2>/dev/null; ${sessionId ? `rm -f ${dir}/${sq(`${sessionId}.jsonl`)}` : 'true'}; }` : `rm -rf ${dir}`;
+  const sid = parallel ? `S=$(grep -o '"session_id": *"[A-Za-z0-9._-]*"' "$U" 2>/dev/null | head -n 1 | cut -d '"' -f 4); S=\${S:-${sessionId ? sq(sessionId) : ''}}; ` : '';
+  const after = parallel ? `[ -n "$S" ] && { tail -c ${TOOL_LOG_MAX} ${dir}/"$S".jsonl; rm -f ${dir}/"$S".jsonl; } 2>/dev/null; true`
+    : `cat ${dir}/*.jsonl 2>/dev/null | tail -c ${TOOL_LOG_MAX}; rm -rf ${dir}`;
+  return `U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout -k 30 ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}`;
 }
+const toolLogDir = (id, h) => `${remotePath(h.shared)}/toollog/${sq(profileOf(id))}`;
 export const TOOL_LOG_MAX = 200000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -325,14 +342,18 @@ export function turnKillCommand(turnId, h = HERMES_DEFAULTS) {
   return `D=${d}; ${SAME_BOOT} || exit 0; P=$(cat "$D/pid" 2>/dev/null); [ -n "$P" ] && pkill -KILL -s "$P" 2>/dev/null; true`;
 }
 export function turnAckCommand(turnId, h = HERMES_DEFAULTS) { return `rm -rf ${turnDir(turnId, h)}`; }
-// Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs, and the
-// file is emptied when the next turn starts, so its tail is this turn's work. Args stay on the host: the dashboard only
-// gets the tool name, its status and its timing.
+// Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs. Args stay
+// on the host: the dashboard only gets the tool name, its status and its timing. A parallel turn reads its session's
+// file; a new session has no id yet, so it reads the files written since the turn started, minus the other threads'.
 export const PROGRESS_LOG_MAX = 40000;
-export function progressCommand(id, h = HERMES_DEFAULTS) {
+export function progressCommand(id, { parallel = false, sessionId = null, turnId = null, others = [] } = {}, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
-  const log = `${remotePath(h.shared)}/toollog/${sq(`${profileOf(id)}.jsonl`)}`;
-  return `tail -c ${PROGRESS_LOG_MAX} ${log} 2>/dev/null; true`;
+  need([sessionId, ...others].every((x) => x === null || isSessionId(x)), 'session id');
+  const dir = toolLogDir(id, h), tail = `tail -c ${PROGRESS_LOG_MAX}`;
+  if (!parallel) return `cat ${dir}/*.jsonl 2>/dev/null | ${tail}; true`;
+  if (sessionId) return `${tail} ${dir}/${sq(`${sessionId}.jsonl`)} 2>/dev/null; true`;
+  const skip = others.map((x) => ` ! -name ${sq(`${x}.jsonl`)}`).join('');
+  return `find ${dir} -name '*.jsonl' -newer ${turnDir(turnId, h)}/in${skip} -exec cat {} + 2>/dev/null | ${tail}; true`;
 }
 // Same closing (Phase A step 4): a turn that changed something ends with a STATUS line. The calls that certainly do:
 // a branch shipped, a session started, a lease taken, a commit. A turn that did and says nothing gets a line that says so.
@@ -364,7 +385,8 @@ export function parseToolLog(text) {
     let c; try { c = JSON.parse(line); } catch { continue; }
     if (typeof c?.tool === 'string') out.push(c);
   }
-  return out;
+  // several session files (subagents) are concatenated: back in the order the calls ended
+  return out.sort((a, b) => (Number(a.end) || 0) - (Number(b.end) || 0));
 }
 // The log tail -> what the working bubble shows: the last tool call, how long since it, the turn's clock and its margin
 // before the host's timeout. Unknown values are null, never guessed (a turn that has not called a tool yet has no lastAt).

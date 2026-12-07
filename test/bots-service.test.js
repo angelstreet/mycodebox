@@ -446,7 +446,7 @@ test('restart during a turn: the owner message is sent again once and its reply 
   assert.equal(svc2.list().bots[0].status, 'working');
   // the lost turn's ssh is stopped before the resend (it would run the same turn beside it), which carries attempt 1
   assert.deepEqual(stopped, [[4242, 'mcb-ops']]);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).running.attempt, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).running[0].attempt, 1);
   await svc2.inflight.get('ops');
   const b = svc2.list().bots[0];
   assert.equal(b.status, 'done'); assert.equal(b.unread, 1); assert.equal(b.error, null);
@@ -477,7 +477,7 @@ test('a dashboard restart mid-turn reattaches: the reply lands once, nothing is 
   while (!f.turn()) await new Promise((res) => setImmediate(res));
   await new Promise((res) => setTimeout(res, 10));
   const st = JSON.parse(fs.readFileSync(path.join(state, 'bots', 'ops', 'state.json'), 'utf8'));
-  assert.equal(st.running.started, true); assert.ok(st.running.deadline);
+  assert.equal(st.running[0].started, true); assert.ok(st.running[0].deadline);
   // the new process: the turn is still on the host, so it is collected, not failed
   f.set(null);
   const starts = f.calls.filter((c) => /__MCB_STARTED/.test(c.cmd)).length;
@@ -650,4 +650,19 @@ test('health: gateway status, scheduler heartbeat and jobs; a silent host reads 
   h = await svc.health('ops');
   assert.equal(h.status, 'down');
   assert.equal(h.routines, null);
+});
+
+test('parallel threads: a second thread is taken while the first answers, the same thread and a fourth are refused', async () => {
+  const { svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const a = svc.send('ops', { text: 'one' }), b = svc.send('ops', { text: 'two' });
+  assert.deepEqual(svc.list().bots[0].runningThreads, [a.thread, b.thread]);
+  assert.throws(() => svc.send('ops', { text: 'again', thread: a.thread }), (e) => e.status === 409 && /this thread/.test(e.message));
+  svc.send('ops', { text: 'three' });
+  assert.throws(() => svc.send('ops', { text: 'four' }), (e) => e.status === 409 && /already answering 3 threads/.test(e.message));
+  assert.equal(svc.threads('ops').length, 3);
+  await svc.inflight.get('ops');
+  assert.deepEqual(svc.list().bots[0].runningThreads, []);
+  assert.equal(svc.inflight.has('ops'), false);
+  for (const t of [a, b]) assert.deepEqual(svc.thread('ops', t.thread).map((m) => m.from), ['owner', 'bot']);
 });
