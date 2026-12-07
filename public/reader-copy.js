@@ -2,8 +2,8 @@
 // clipboard write inside a fresh user gesture (needed by Safari), and never copies a cached partial conversation.
 import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
+import { esc } from './escape.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LABELS = { reply: 'reply', full: 'full session', summary: 'summary' };
 export function copyPayloads({ reply = '', full = '', summary = [] } = {}) {
   return { reply: String(reply ?? '').trim(), full: String(full ?? '').trim(), summary: Array.isArray(summary) ? summary.join('\n').trim() : '' };

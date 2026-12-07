@@ -14,6 +14,7 @@
 //   - the optional signal aborts the current attempt; subsequent attempts
 //     are not started after an external abort
 //   - the optional fetchImpl lets tests inject a fake fetch
+import { sendJson, readJson } from './http.js';
 
 // The content type to send for a picked / dropped file, or '' when /api/upload does not take it (upload-kind.js on the server).
 // A Mac browser often gives a .md or .txt no type at all (owner 2026-11-23: "I cannot share .md and .txt"): name it by extension.
@@ -66,7 +67,7 @@ export async function shrinkImage(file) {
 // arrived (offline, a VPN blip, a timeout) leaves no server line. A report that cannot be sent waits in localStorage for the next page load.
 const QUEUE_KEY = 'ghosty.uploadReports';
 const lsq = (fn) => { try { return fn(globalThis.localStorage); } catch { return undefined; } };
-const post = (rec) => fetch('/api/upload-report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rec) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); });
+const post = (rec) => sendJson('/api/upload-report', rec).then((r) => { if (!r.ok) throw new Error(String(r.status)); });
 export async function flushUploadReports() {
   const q = lsq((l) => JSON.parse(l.getItem(QUEUE_KEY) || '[]')) || [];
   if (!q.length) return;
@@ -110,7 +111,7 @@ async function uploadAttempts(file, opts = {}) {
       const headers = { 'content-type': uploadType(file) || file.type || 'application/octet-stream' };
       if (file.name) headers['x-upload-name'] = encodeURIComponent(file.name);   // the saved copy keeps the name (upload-kind.js)
       const r = await fetchImpl('/api/upload', { method: 'POST', headers, body: file, signal: ac.signal });
-      const j = await r.json().catch(() => ({}));
+      const j = await readJson(r);
       if (!r.ok) throw new HttpError(j.error || `HTTP ${r.status}`, r.status);
       return j;
     } catch (err) {

@@ -1,6 +1,8 @@
 // Usage view helpers (TASK-44 phase 3 UI). Pure: no I/O, shared by the server (status payload, /api/usage) and the UI.
 // Input is usage-summary.json as written by usage/ingest.js. All costs are API-equivalent (list prices), not money
 // spent; a total that was never priced (MiniMax) has cost null, never 0.
+import { escNumeric as attr } from './escape.js';
+import { utcDay as dayOf } from './format.js';
 
 const DAY_MS = 86400000;
 const num = (x) => (Number.isFinite(x) ? x : 0);
@@ -52,7 +54,6 @@ export function costOrNull(e) {
 // True when only some of an entry's turns were priced (the cost is a lower bound).
 export const isPartial = (e) => !!e && e.unpriced > 0 && !(e.cost === 0);
 
-const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // Is the summary's "today" still today (the tailer rewrites it every minute; a dead tailer leaves it stale)?
 export const summaryFresh = (summary, now) => !!summary && !!summary.generatedAt && dayOf(Date.parse(summary.generatedAt)) === dayOf(now);
@@ -309,7 +310,6 @@ export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs
 
 // Top bar (owner 2026-11-28): every Claude account, not only the one in use. A used-up account says when it is back instead of
 // its percentages. The default seat is called "claude", the others by their id. Windows are shown as read; a standby reading can be old.
-const attr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const accountName = (a) => (a.id === 'default' ? 'claude' : a.id);
 export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
   const at = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
@@ -345,4 +345,89 @@ export function dockUsageHtml(u) {
   parts.push(part('out', fmtTok(u.total.output), ''));
   if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, ''));
   return `<span class="du">${parts.join('')}</span>`;
+}
+
+// ---------- shared by the two Usage views (the page, usage-view.js, and the classic sheet in app.js) ----------
+// The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
+export const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
+export const OTHER_C = '#8a8d96';
+export const OTHERS = '\u0000others';
+export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
+// agent of a model name (perModel is global, but every model belongs to exactly one agent)
+export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
+export const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
+// ioOnly leaves the two cache figures out (the classic sheet's "in/out only" toggle)
+export const tokLine = (e, ioOnly = false) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}${ioOnly ? '' : ` &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}`}</span>`;
+// The summed cost, or null when every row is unpriced (never $0 for a plan with no list price).
+export const sumCost = (rows) => (rows?.length && rows.every((r) => r.cost == null) ? null : (rows || []).reduce((s, r) => s + (r.cost || 0), 0));
+// group session rows by one key, summing tokens and cost
+export function groupRows(rows, key) {
+  const m = new Map();
+  for (const r of rows) {
+    const g = m.get(r[key]) || { name: r[key], list: [] };
+    g.list.push(r);
+    m.set(r[key], g);
+  }
+  return [...m.values()].map((g) => ({
+    name: g.name,
+    cost: sumCost(g.list),
+    unpriced: g.list.reduce((s, r) => s + num(r.unpriced), 0),
+    total: g.list.reduce((s, r) => s + r.tokens, 0),
+    input: g.list.reduce((s, r) => s + r.in, 0),
+    output: g.list.reduce((s, r) => s + r.out, 0),
+    cache_read: g.list.reduce((s, r) => s + r.cr, 0),
+    cache_creation: g.list.reduce((s, r) => s + r.cw, 0),
+    turns: g.list.reduce((s, r) => s + num(r.turns), 0),
+    models: [...new Set(g.list.flatMap((r) => r.models || []))],
+  })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || byTok(x, y));
+}
+// day -> key -> {total, cost}, for the chosen split. perDayModel is tailer-owned; project/agent come from the session rows.
+// The provider split is the model split rolled up by provider (owner 2026-12-03: volume and speed per provider/model).
+export function dimData(u, dim, rows) {
+  if (dim === 'model') return u.perDayModel || null;
+  if (dim === 'provider') {
+    const src = u.perDayModel || null;
+    if (!src) return null;
+    const out = {};
+    for (const [d, models] of Object.entries(src)) {
+      for (const [m, e] of Object.entries(models || {})) {
+        const v = ((out[d] ||= {})[providerOfModel(m)] ||= { total: 0, cost: 0 });
+        v.total += num(e.total);
+        v.cost += num(e.cost);
+      }
+    }
+    return out;
+  }
+  const out = {};
+  for (const r of rows || []) {
+    const key = dim === 'project' ? r.project : r.agent;
+    for (const [d, v] of Object.entries(r.days || {})) {
+      const e = ((out[d] ||= {})[key] ||= { total: 0, cost: 0 });
+      e.total += num(v.total);
+      e.cost += num(v.cost);
+    }
+  }
+  return out;
+}
+// the next round chart maximum above v
+export const niceMax = (v) => {
+  if (v <= 0) return 1;
+  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+};
+export function sparkSvg(vals, color, { w = 120, h = 30, stroke = '1.8' } = {}) {
+  const max = Math.max(...vals, 0) || 1;
+  const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
+}
+// Trending rows: tokens per model over 14 days, the last 7 against the 7 before, biggest first.
+export function modelTrend(dm, days) {
+  const models = new Set();
+  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
+  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  return [...models].map((m) => {
+    const series = days.map((d) => num((dm[d] || {})[m]?.total));
+    const cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
+    return { m, agent: modelAgent(m), series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
+  }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
 }

@@ -2,8 +2,9 @@
 // rules that matter are unit-testable: only an accepted task is ever labelled "done"; waiting, needs-owner and unknown are
 // distinct, and unknown usage is shown as "unknown", never 0.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const words = (s) => String(s || '').replace(/_/g, ' ');
 const shortSha = (s) => (s ? String(s).slice(0, 12) : 'none');
 

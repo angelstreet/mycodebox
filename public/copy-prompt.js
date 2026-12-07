@@ -9,8 +9,8 @@
 // every current and future .copy-prompt — no per-render wiring needed.
 
 import { icon } from './icons.js';
+import { esc as escAttr } from './escape.js';
 
-const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Returns the button HTML. Pass the raw markdown the user wants to copy; the
 // wireCopyPrompt() handler reads it back from the data-copy attribute.

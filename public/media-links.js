@@ -2,6 +2,7 @@
 // A file an agent sent (SendUserFile -> a "![](path)" line, conversation.js) or an absolute path it wrote in its reply is served by
 // the dashboard at /files/<path> (files-route.js): a picture shows inline (click: full size in a new tab), a page / PDF / video
 // gets an "open" link that opens it in a new tab. Pure: shared by the reader and the tests.
+import { escStr as esc } from './escape.js';
 export const MEDIA_LINE = /^!\[[^\]]*\]\(([^)\s]+)\)$/;
 const EXT = /\.(png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm)$/i;
 const PATH_RE = /(?:^|[\s`'"(@\]│])((?:~|\/(?:home|tmp))\/[^\s`'"()<>│]+?\.(?:png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm))(?=$|[\s`'"),;:│]|\.(?:\s|$))/gi;
@@ -63,7 +64,6 @@ export function mediaSpansIn(text, { relative = false } = {}) {
   }
   return out.sort((a, b) => a.start - b.start);
 }
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function mediaHtml(path, session = '') {
   const k = kindOf(path); if (!k) return '';
   const url = fileUrl(path, session); if (!url) return '';

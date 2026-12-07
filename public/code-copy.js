@@ -15,9 +15,9 @@
 
 import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
+import { esc } from './escape.js';
+import { sendJson, readJson } from './http.js';
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 // The button markup. The label is what the owner reads on the button (aria + tooltip);
 // the icon inside is decorative (the aria-hidden svg of public/icons.js).
@@ -90,8 +90,8 @@ async function reviewBlock(btn) {
   out.hidden = false;
   out.innerHTML = '<p class="cr-note">Reviewing…</p>';
   try {
-    const res = await fetch('/api/code-review/block', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
-    out.innerHTML = reviewHtml(await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` })));
+    const res = await sendJson('/api/code-review/block', { code });
+    out.innerHTML = reviewHtml(await readJson(res, { ok: false, error: `HTTP ${res.status}` }));
   } catch (err) { out.innerHTML = reviewHtml({ ok: false, error: err.message }); }
   btn.disabled = false;
 }

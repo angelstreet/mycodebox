@@ -5,20 +5,18 @@
 //                    endedAt ISO (final), createdAt/startedAt/updatedAt ISO, live { step, tail } while running, tail (final) };
 // the helpers below call `normRequest` so HTML builders see `deploy`, `version`, `env`, `finishedAt`, numeric timestamps and the live tail.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+import { fmtMin } from './format.js';
+import { tap } from './two-tap.js';
+export { fmtMin };
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const FINAL = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
 export const LABEL = { queued: 'queued', running: 'running', merged: 'merged', deployed: 'deployed', returned: 'returned', merged_ci_red: 'merged, CI red', merged_ci_superseded: 'merged, CI superseded', deploy_failed: 'merged, deploy failed', cancelled: 'cancelled', returned_after_deploy: 'returned after deploy' };
 const BAD = ['returned', 'returned_after_deploy', 'merged_ci_red', 'deploy_failed'];   // a superseded run is not a failure: nothing to fix
 const TAIL_LINES = 12;
 const toMs = (s) => { const n = Date.parse(String(s || '')); return Number.isFinite(n) ? n : null; };
 
-export function fmtMin(min) {
-  if (min == null || !Number.isFinite(min)) return '—';
-  if (min < 1) return '<1m';
-  if (min < 60) return `${Math.round(min)}m`;
-  return `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}`;
-}
 export const fmtAgo = (ms, now) => (ms == null || !Number.isFinite(Number(ms)) ? '—' : `${fmtMin(Math.max(0, (now - Number(ms)) / 60000))} ago`);
 const sha12 = (s) => String(s || '').slice(0, 12);
 // Duplicated from integration-notify.js (the browser cannot import Node modules): keep in sync.
@@ -161,8 +159,7 @@ export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focu
   }).join('');
 }
 
-// the two-tap rule: a tap arms the button, the same button tapped again fires. -> { arm, fire } (request id)
-export function tap(armed, id) { return armed === id ? { arm: null, fire: id } : { arm: id, fire: null }; }
+export { tap };   // the two-tap rule (two-tap.js)
 export function approveRequest(id, sha) {
   return actionRequest(id) && /^[0-9a-f]{40,64}$/.test(String(sha || '')) ? { url: `/api/integration/requests/${encodeURIComponent(id)}/owner-approve`, body: { sha } } : null;
 }

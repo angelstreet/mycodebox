@@ -12,9 +12,9 @@
   <script type="module">
     // a file from the panel's "open in a new tab" (file-panel.js): /view.html?s=<session>&p=<path>&l=<line>&b=<folder>; its file links open here
     import { fetchFile, linkedBodyHtml, headHtml, flashCopy, scrollToLine } from '/file-panel.js';
+    import { escStr as esc } from '/escape.js';
     const q = new URLSearchParams(location.search), s = q.get('s') || '', p = q.get('p') || '', l = Number(q.get('l')) || 0, b = q.get('b') || '';
     const main = document.querySelector('main');
-    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     try {
       const j = await fetchFile(s, p, b);
       document.title = `${j.name} · mycodebox`;

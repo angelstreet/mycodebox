@@ -1,5 +1,6 @@
 // What a waiting session is asking, cut from its terminal (owner 2026-11-29: "this reader is not updating": a question box was open and the
 // reader ended on the tool's name, because the session file holds no readable question and the whole-conversation view dropped the pane tail).
+import { esc as escHtml } from './escape.js';
 
 const OPTION_RE = /^\s*[❯›>]?\s*(\d{1,2})\.\s+\S/;
 const CURSOR_RE = /^\s*[❯›]\s*\d{1,2}\.\s+\S/;
@@ -35,7 +36,6 @@ export function promptBoxOf(pane) {
 const TAB_RE = /^\s*(?:[□☐▢☒☑✔▣←→])/;
 const OPTION_LINE_RE = /^(\s*)([❯›>])?\s*(\d{1,2})\.\s+(.*)$/;
 const HINT_RE = /(?:Enter to select|Esc to cancel|Tab\/Arrow|↑\/↓|\bctrl\b)/i;
-const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The same box as a pane transcript writes it (server.js transcriptOf): the cursor line becomes the owner's "**You:**" line.
 // A session with no conversation file has its whole reply cut from the pane, so the box is already in the reader text; the

@@ -4,8 +4,9 @@
 // repo and base branch, who started it, when, the task's first line, "open" for one that has a card here (never a link to claude.ai,
 // owner 2026-12-01), and the hand-off (the integration request queued with --mac cloud-<label>) when there is one.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BAD = ['returned', 'returned_after_deploy', 'merged_ci_red', 'deploy_failed', 'cancelled'];
 
 export function fmtAgo(iso, now) {

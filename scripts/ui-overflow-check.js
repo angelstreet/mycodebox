@@ -9,13 +9,13 @@
 // never touches the live socket, layout or sessions. Output: PASS/FAIL lines, then ONE JSON line { summary, report, findings }
 // (the daily-checks.js result shape). Exit 1 when a page overflows.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { createServer } from 'node:net';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { makeTmp } from './tmp-mark.js';
 import { isEntry } from './is-entry.js';
+import { freePort, headlessShell, launchChromium, sandbox, serverEnv, startServer, waitUp } from './ui-check-lib.js';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const loadMap = () => JSON.parse(readFileSync(join(ROOT, 'scripts/ui-pages.json'), 'utf8'));
@@ -63,16 +63,6 @@ export function syntheticSummary(now) {
     loops: [{ session: 'synthetic-session', kind: 'wait-loop', count: 80, sample: '~/synthetic/scripts/a-long-command-name-that-goes-on-and-on.sh --with --flags', label: 'synthetic' }],
     wasteLine: 'waste (48 h): 4 findings (synthetic)' };
 }
-const freePort = () => new Promise((res, rej) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); s.on('error', rej); });
-function headlessShell(pwPath) {
-  let want = null;
-  try { want = JSON.parse(readFileSync(join(pwPath, 'browsers.json'), 'utf8')).browsers.find((b) => b.name === 'chromium-headless-shell')?.revision; } catch { /* any revision */ }
-  const base = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
-  const dirs = existsSync(base) ? readdirSync(base).filter((d) => d.startsWith('chromium_headless_shell-')).sort() : [];
-  const pick = dirs.find((d) => d.endsWith(`-${want}`)) || dirs.at(-1);
-  if (!pick) throw new Error(`no chromium_headless_shell in ${base}`);
-  return join(base, pick, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-}
 const findPw = () => [process.env.PLAYWRIGHT_CORE, join(homedir(), 'virtualpytest/tests/e2e/playwright/node_modules/playwright-core')].find((p) => p && existsSync(join(p, 'index.mjs')));
 const emit = (o) => console.log(JSON.stringify(o));
 
@@ -80,8 +70,7 @@ async function main() {
   const pwPath = findPw();
   if (!pwPath) { console.log('SKIPPED: set PLAYWRIGHT_CORE to a playwright-core directory to run the 390 px overflow check'); emit({ summary: 'skipped: no playwright-core on this host', report: '', findings: [] }); return 0; }
   const map = loadMap();
-  const work = makeTmp('ui-overflow-'), stateDir = join(work, 'state'), home = join(work, 'home');
-  mkdirSync(stateDir, { recursive: true }); mkdirSync(home, { recursive: true });
+  const box = sandbox(makeTmp('ui-overflow-'), `uiov-${process.pid}`), { stateDir, wrapper } = box;
   writeFileSync(join(stateDir, 'usage-summary.json'), JSON.stringify(syntheticSummary(Date.now())));
   // the Waste tab's advisory lines read the manager feed: a long session name on one kind, none on the others
   // the Cloud view (/?cloud=1): one row with a long label and task that must wrap, one with no hand-off
@@ -90,18 +79,12 @@ async function main() {
     { at: new Date(Date.now() - 9 * 6e4).toISOString(), id: 'session_02Synthetic', url: 'https://claude.ai/code/session_02Synthetic', repo: 'demo', base: 'main', label: 'fix-b', by: 'cli', task: 'Fix b' },
   ].map((o) => JSON.stringify(o)).join('\n') + '\n');
   writeFileSync(join(stateDir, 'manager-events.jsonl'), `${JSON.stringify({ at: new Date(Date.now() - 5 * 36e5).toISOString(), key: 's:context-advisory', kind: 'context-advisory', session: 'synthetic-session-with-a-really-long-name-that-must-wrap', priority: 'low' })}\n`);
-  const wrapper = join(work, 'tmux-wrapper.sh');   // a private tmux server: never the live one
-  const realTmux = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find(existsSync) || 'tmux';
-  writeFileSync(wrapper, `#!/bin/sh\nexec ${realTmux} -L uiov-${process.pid} "$@"\n`); chmodSync(wrapper, 0o755);
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
-  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: stateDir, TMUX_BIN: wrapper, TLS_KEY: join(work, 'none.pem'), TLS_CERT: join(work, 'none.pem') };
-  const server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = ''; server.stdout.on('data', (d) => { log += d; }); server.stderr.on('data', (d) => { log += d; });
+  const { server, log } = startServer(ROOT, serverEnv(box, port));
   const fails = [], lines = [];
   try {
-    for (let i = 0; i < 150; i++) { try { if ((await fetch(`${base}/api/sessions`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 100)); if (i === 149) throw new Error(`server did not start:\n${log.slice(-500)}`); }
-    const pw = (await import(pathToFileURL(join(pwPath, 'index.mjs')))).default ?? (await import(pathToFileURL(join(pwPath, 'index.mjs'))));
-    const browser = await pw.chromium.launch({ executablePath: headlessShell(pwPath), headless: true });
+    if (!await waitUp(`${base}/api/sessions`, 150)) throw new Error(`server did not start:\n${log().slice(-500)}`);
+    const browser = await launchChromium(pwPath, headlessShell(pwPath));
     try {
       const ctx = await browser.newContext({ viewport: map.viewport, serviceWorkers: 'block', isMobile: true, hasTouch: true });
       for (const pg of map.pages) {
