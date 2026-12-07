@@ -3636,7 +3636,8 @@ body.has-ask-pill .main:not(.sp-open):not(.sp-closed) .reader .rd-actions{ justi
 @media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
 body:has(.main.sp-open) #dock{ margin-right:var(--sp-w); }
 body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
-#sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; flex:1; }
+/* min-width:0: a long link is nowrap, and its min-content width must not widen the panel past 320px and push the rail off-screen */
+#sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; min-width:0; flex:1; }
 #sidePanel.closed .sp-full{ display:none; }
 #sidePanel.closed{ border-left:0; }
 /* the section rail, as the bot panel's (.bt-rail) */
