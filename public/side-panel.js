@@ -1,7 +1,7 @@
 // The right panel of a single card on a computer (owner 2026-11-30): the last reply's summary, every manager decision, the owner's
 // prompts (click: the reader moves there), the session's files (click: the file panel, as in the reader) and its links.
 // Its sections sit on an icon rail on the right edge, one shown at a time, like the bot panel (owner 2026-12-07); closed, only
-// the rail is left. The chevron at the rail's foot shows the names. What is open is remembered in this browser.
+// the rail is left. The chevron at the rail's top shows the names. What is open is remembered in this browser.
 import { icon } from './icons.js';
 import { askSummary, askOptions } from '/manager-ask.js';
 import { kindOf, fileUrl } from './media-links.js';
@@ -33,7 +33,7 @@ export function mountSidePanel(ctx) {
   el.innerHTML = `<div class="sp-full"><div class="sp-head"><span class="sp-title"></span><b class="sp-count"></b><button type="button" class="sp-btn" data-act="close" title="Close the panel" aria-label="Close the panel">${icon('chevron-right', 15)}</button></div>
     <div class="sp-scroll">${SECTIONS.map(([k]) => `<section data-sec="${k}" hidden><div class="sp-body"></div></section>`).join('')}</div></div>
     <button type="button" class="sp-rshade" data-act="names" tabindex="-1" aria-hidden="true"></button>
-    <nav class="sp-rail" aria-label="Session panel sections">${SECTIONS.map(([k, title, ico]) => `<button type="button" class="sp-ri" data-go="${k}" title="${title}" aria-label="${title}">${icon(ico, 17)}<span>${title}</span><small></small></button>`).join('')}<button type="button" class="sp-ri sp-rtog" data-act="names">${icon('chevron-left', 17)}<span>Collapse</span></button></nav>`;
+    <nav class="sp-rail" aria-label="Session panel sections"><button type="button" class="sp-ri sp-rtog" data-act="names">${icon('chevron-left', 17)}<span>Collapse</span></button>${SECTIONS.map(([k, title, ico]) => `<button type="button" class="sp-ri" data-go="${k}" title="${title}" aria-label="${title}">${icon(ico, 17)}<span>${title}</span><small></small></button>`).join('')}</nav>`;
   ctx.main.appendChild(el);
   const sec = (k) => el.querySelector(`section[data-sec="${k}"]`);
   // the rail and the header follow prefs.tab / prefs.open / wide

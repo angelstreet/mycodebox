@@ -185,4 +185,5 @@ test('panel sections are an icon rail: every section a named icon, the active on
   assert.equal((closed.match(/ on"/g) || []).length, 1);
   assert.match(closed, /data-rail-toggle title="Show names"[^>]*aria-expanded="false"/);
   assert.match(V.railHtml('goals', true), /data-rail-toggle title="Collapse"[^>]*aria-expanded="true"/);
+  assert.match(closed, /^<button class="bt-ri bt-rtog" data-rail-toggle/);   // at the top: at the foot nobody found it (owner 2026-12-07)
 });

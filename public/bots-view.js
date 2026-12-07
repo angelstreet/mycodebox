@@ -288,7 +288,7 @@ const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l
 
 export const PANEL_TABS = [['settings', 'General'], ['goals', 'Goals'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
 // The panel's sections as an icon rail on its right edge (owner 2026-12-07: seven top tabs crushed into 340px). Hover names an
-// icon (title); the chevron at the bottom widens the rail over the form with the full words, and picking a section folds it back.
+// icon (title); the chevron at the top (owner 2026-12-07: at the foot nobody found it) widens the rail over the form with the full words, and picking a section folds it back.
 const PANEL_ICONS = {
   settings: GEAR_SVG,
   goals: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
@@ -302,7 +302,7 @@ const CHEV_L = svg('<path d="M15 6l-6 6 6 6"/>'), CHEV_R = svg('<path d="M9 6l6 
 // -> the rail's buttons; wide shows the labels beside the icons
 export function railHtml(tab, wide = false) {
   const items = PANEL_TABS.map(([k, l]) => `<button class="bt-ri${tab === k ? ' on' : ''}" data-ptab="${k}" title="${l}" aria-label="${l}"${tab === k ? ' aria-current="page"' : ''}>${PANEL_ICONS[k]}<span>${l}</span></button>`).join('');
-  return `${items}<button class="bt-ri bt-rtog" data-rail-toggle title="${wide ? 'Collapse' : 'Show names'}" aria-label="${wide ? 'Collapse' : 'Show names'}" aria-expanded="${wide}">${wide ? CHEV_R : CHEV_L}<span>Collapse</span></button>`;
+  return `<button class="bt-ri bt-rtog" data-rail-toggle title="${wide ? 'Collapse' : 'Show names'}" aria-label="${wide ? 'Collapse' : 'Show names'}" aria-expanded="${wide}">${wide ? CHEV_R : CHEV_L}<span>Collapse</span></button>${items}`;
 }
 export const SHARED_ID = 'shared';
 
