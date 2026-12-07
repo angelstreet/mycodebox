@@ -80,10 +80,15 @@ export function statusOf(st = {}) {
   return 'idle';
 }
 
+// A turn a server restart cut off is sent again once (owner-approved suggestion 2026-12-07): the owner message is kept,
+// so a reply is not lost like the 18:53 one; a second cut fails it with Retry instead of looping.
+export const MAX_TURN_RESENDS = 1;
+export const canResend = (running) => !!running && (Number(running.attempt) || 0) < MAX_TURN_RESENDS;
+
 // The state after an event. Pure: returns a new object. Events: send, reply, fail, seen.
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
-  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at } };
+  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 } };
   if (ev.type === 'reply') return { ...s, running: null, unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: null, unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
   if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(s.running ? {} : { lastError: null, lastErrorAt: null }) };

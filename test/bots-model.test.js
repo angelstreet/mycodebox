@@ -26,6 +26,14 @@ test('status: working while a turn runs, done with unread, failed until seen, id
   // seen while running keeps it working
   s = M.nextState(M.nextState({}, { type: 'send', thread: 't', at: 'a' }), { type: 'seen', at: 'b' });
   assert.equal(M.statusOf(s), 'working');
+  // a turn cut off by a server restart is sent again once (attempt 0 -> 1), never in a loop
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a' }).running.attempt, 0);
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a', attempt: 1 }).running.attempt, 1);
+  assert.equal(M.canResend({ thread: 't', attempt: 0 }), true);
+  assert.equal(M.canResend({ thread: 't' }), true);
+  assert.equal(M.canResend({ thread: 't', attempt: 1 }), false);
+  assert.equal(M.canResend(null), false);
+  assert.equal(M.MAX_TURN_RESENDS, 1);
 });
 
 test('threads: new thread first, touch stores a valid session id only, sorted by last activity', () => {

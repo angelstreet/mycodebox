@@ -5,7 +5,8 @@
 // bot's personality writes the merge into the Hermes profile (scripts/hermes/mcb_profile_apply.py on the host).
 //
 // A send returns at once with the bot `working`; the ssh child runs in the background and its exit turns the bot `done`
-// (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn marks it failed.
+// (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn sends the
+// owner's message again once, so its reply is not lost (a second cut fails it, and the bubble offers Retry).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -23,11 +24,13 @@ const hash = (s) => createHash('sha1').update(s).digest('hex');
 const SCRIPTS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scripts', 'hermes');
 
 // ssh <host> <cmd> with stdin. -> {stdout, stderr, sshCode, timedOut}. Never throws.
+// `onChild` hands the spawned ssh to the caller (a turn keeps its pid, so a restart can stop the orphan it leaves).
 export function sshRunner({ connectTimeoutS = 8 } = {}) {
-  return (host, cmd, { input = '', timeoutMs = 60000 } = {}) => new Promise((resolve) => {
+  return (host, cmd, { input = '', timeoutMs = 60000, onChild = null } = {}) => new Promise((resolve) => {
     if (!SSH_HOST_RE.test(host || '')) return resolve({ stdout: '', stderr: 'bad ssh host', sshCode: 255, timedOut: false });
     let out = '', err = '', timedOut = false, done = false;
     const ch = spawn('ssh', ['-o', `ConnectTimeout=${connectTimeoutS}`, '-o', 'BatchMode=yes', host, cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
+    if (onChild) { try { onChild(ch); } catch { /* a caller's bookkeeping never breaks the call */ } }
     const t = setTimeout(() => { timedOut = true; ch.kill('SIGKILL'); }, timeoutMs);
     ch.stdout.on('data', (d) => { if (out.length < 400000) out += d; });
     ch.stderr.on('data', (d) => { if (err.length < 20000) err += d; });
@@ -48,13 +51,24 @@ function writeJson(file, v) {
 }
 const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
+// The ssh child of a turn whose server process died (systemd KillMode=process leaves it running, and it would run the
+// same Hermes turn beside the resent one). /proc confirms the pid is still our ssh for this profile before the signal,
+// so a pid the kernel has reused for another process is left alone. False: nothing to stop.
+export function stopOrphanProcess(pid, profile) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  let argv;
+  try { argv = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean); } catch { return false; }
+  if (!/(^|\/)ssh$/.test(argv[0] || '') || !argv.some((a) => a.includes(profile))) return false;
+  try { process.kill(pid, 'SIGKILL'); return true; } catch { return false; }
+}
+
 const releaseBotLeases = (id) => new Promise((resolve, reject) => {
   // the service's PATH has no ~/.local/bin
   execFile(path.join(os.homedir(), '.local/bin/vpt-lease'), ['release', '--agent', leaseAgent(id)], { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
 });
 
 export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
-  uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'),
+  uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'), stopOrphan = stopOrphanProcess,
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
   scriptsDir = SCRIPTS_DIR } = {}) {
   const botsFile = path.join(stateDir, 'bots.json');
@@ -242,16 +256,31 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return out;
   }
 
-  // A turn the server lost (restart while running) is failed, never left `working` forever.
+  // A turn the old process left running is not lost (owner-approved suggestion 2026-12-07: the 18:53 reply). The ssh
+  // child it left behind is stopped, then the owner's message is sent again in the same thread, once. A second cut, a
+  // closed thread or a message that is gone falls back to the failure whose bubble offers Retry.
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
     for (const b of cfg.bots) {
       const s = stateOf(b.id);
-      if (s.running && !inflight.has(b.id)) {
-        appendMsg(b.id, { thread: s.running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
-        setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
-      }
+      if (s.running && !inflight.has(b.id)) recoverTurn(b, s.running);
     }
+  }
+  function recoverTurn(b, running) {
+    try { if (M.canResend(running) && resendLostTurn(b, running)) return; }
+    catch (e) { console.error(`[bots] resend ${b.id}:`, e.message); }
+    appendMsg(b.id, { thread: running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
+    setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
+  }
+  // -> true when the turn is running again; false when it cannot be (no owner message to resend, thread closed).
+  function resendLostTurn(b, running) {
+    const src = running.msgId ? messagesOf(b.id, running.thread).find((m) => m.id === running.msgId) : null;
+    if (!src || src.from !== 'owner') return false;
+    const th = M.findThread(threadsOf(b.id), running.thread);
+    if (!th || th.closedAt) return false;
+    if (stopOrphan(running.pid, M.profileOf(b.id))) console.log(`[bots] stopped the ssh of ${b.id}'s lost turn (pid ${running.pid})`);
+    launch(b, th, src.text, src, (Number(running.attempt) || 0) + 1);
+    return true;
   }
 
   function publicBot(b) {
@@ -373,6 +402,15 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return { ...publicBot(b), sync: await syncBot(b) };
   }
 
+  // Start a turn in the background and record it as `running`; `msg` is the owner message it answers (send draws one,
+  // recover reuses the one on disk). `attempt` counts the automatic resends, so a restart can never loop.
+  function launch(b, th, text, msg, attempt = 0) {
+    setState(b.id, { type: 'send', thread: th.id, msgId: msg.id, at: msg.at, attempt });
+    const p = turn(b, th, text, msg).finally(() => inflight.delete(b.id));
+    inflight.set(b.id, p);
+    return p;
+  }
+
   // send -> {msg, thread}; the reply lands later in the thread.
   function send(id, { text, thread: threadId = null } = {}) {
     const b = hermesBot(id);
@@ -385,10 +423,15 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: t, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
     const msg = appendMsg(id, { thread: th.id, from: 'owner', text: t });
     setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
-    setState(id, { type: 'send', thread: th.id, msgId: msg.id, at: msg.at });
-    const p = turn(b, th, t, msg).finally(() => inflight.delete(id));
-    inflight.set(id, p);
+    launch(b, th, t, msg);
     return { msg, thread: th.id };
+  }
+
+  // The turn's ssh pid, kept with its running state: after a restart it names the orphan left behind.
+  function setTurnPid(id, thread, pid) {
+    const s = stateOf(id);
+    if (!s.running || s.running.thread !== thread) return;
+    writeJson(path.join(dirOf(id), 'state.json'), { ...s, running: { ...s.running, pid } });
   }
 
   // The files the message attaches (`@<codebox upload>`), copied to the Hermes host: the bot gets their path there.
@@ -424,7 +467,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
       const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
-      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000 }));
+      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000, onChild: (ch) => setTurnPid(b.id, th.id, ch.pid) }));
       if (!sessionId) res.launchToolsets = all;
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
     const end = now();
