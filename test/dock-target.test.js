@@ -6,7 +6,7 @@ import * as T from '../public/dock-target.js';
 
 const bots = [
   { id: 'ops', label: 'Ops', type: 'hermes', status: 'idle', toolsets: ['todo', 'memory', 'vision'] },
-  { id: 'busy', label: 'Busy', type: 'hermes', status: 'working', toolsets: ['todo'] },
+  { id: 'busy', label: 'Busy', type: 'hermes', status: 'working', toolsets: ['todo'], runningThreads: ['t1'], maxTurns: 1 },
   { id: 'oc', label: 'OpenClaw', type: 'remote-cli', status: 'idle', disabled: true },
 ];
 
@@ -25,6 +25,8 @@ test('bar for a bot: name, keys and multi greyed, attach only with Vision or Fil
   assert.deepEqual(T.botBar(bots[0]), { name: 'Ops', send: true, attach: true, voice: true, keys: false, multi: false });
   const b = T.botBar(bots[1]);
   assert.equal(b.send, false); assert.equal(b.attach, false); assert.equal(b.voice, true);
+  const par = { label: 'P', runningThreads: ['t1'], maxTurns: 3 };
+  assert.deepEqual(['t1', 't2', null].map((th) => T.botBar(par, th).send), [false, true, true]);
   assert.equal(T.botReadsFiles({ toolsets: ['file'] }), true);
   assert.equal(T.botReadsFiles({ toolsets: [] }), false);
   assert.equal(T.botReadsFiles(null), false);

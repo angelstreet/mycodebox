@@ -20,7 +20,12 @@ export const totalUnread = (bots) => (bots || []).reduce((n, b) => n + (b.disabl
 // Bots whose status moved to done/failed since the last poll (they get a toast unless the owner is looking at them).
 export function newlyFinished(prev, next) {
   const was = new Map((prev || []).map((b) => [b.id, b]));
-  return (next || []).filter((b) => (b.status === 'done' || b.status === 'failed') && was.get(b.id) && was.get(b.id).status === 'working');
+  return (next || []).filter((b) => {
+    const a = was.get(b.id);
+    if (!a || a.status !== 'working') return false;
+    // a bot still working has finished one of its parallel threads when its unread count grew
+    return b.status === 'done' || b.status === 'failed' || (b.status === 'working' && b.unread > a.unread);
+  });
 }
 
 export function listHtml(bots, sel, { creating = false, newOpen = false } = {}) {
@@ -339,7 +344,7 @@ export const SHARED_ID = 'shared';
 // No input of its own (owner 2026-12-06): the dashboard's message bar sends through handle.send(); focusInput puts the
 // cursor there; chip / wireChips are the reader's play button for each reply.
 export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () => {}, onBots = () => {}, onSelect = () => {}, initialBot = null, asCard = false, parent = null, panel = false,
-  focusInput = () => {}, chip = null, wireChips = () => {}, onUsage = () => {} } = {}) {
+  focusInput = () => {}, chip = null, wireChips = () => {}, onUsage = () => {}, onThread = () => {} } = {}) {
   const root = document.createElement('div');
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
@@ -391,8 +396,10 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (slot && thBox.parentNode !== slot) slot.appendChild(thBox);       // same node: a rename input survives the head repaint
     const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
-    const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
+    const working = !!b && !!v.thread && (b.runningThreads || []).includes(v.thread);
     const progress = working && v.progress?.running && (!v.thread || v.progress.thread === v.thread) ? v.progress : null;
+    const barKey = `${v.thread || ''}|${(b?.runningThreads || []).join()}`;   // what the bar's Send depends on
+    if (barKey !== v.barKey) { v.barKey = barKey; onThread(); }
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress, bot: b.id });
@@ -499,13 +506,14 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   // bot and thread on screen. A failed read leaves the plain "Working…" bubble; the turn itself is unaffected.
   async function loadProgress() {
     const b = bot();
-    const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
+    const working = !!b && !!v.thread && (b.runningThreads || []).includes(v.thread);
     if (!working) { if (v.progress) { v.progress = null; paintChat(); } return; }
     if (Date.now() - v.progressAt < 4000) return;
     v.progressAt = Date.now();
     try {
-      const p = await api(`/api/bots/${b.id}/progress`);
-      if (v.dead || v.sel !== b.id) return;
+      const thread = v.thread;
+      const p = await api(`/api/bots/${b.id}/progress?thread=${encodeURIComponent(thread)}`);
+      if (v.dead || v.sel !== b.id || v.thread !== thread) return;
       v.progress = p;
       paintChat();
     } catch { /* the bubble keeps "Working…" */ }
@@ -736,6 +744,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     select,
     selected: () => v.sel,
     usage: () => v.usage,
+    thread: () => v.thread || null,
     // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
     async send(text) { return sendText(text); },
   };

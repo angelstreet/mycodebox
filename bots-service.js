@@ -5,7 +5,7 @@
 // bot's personality writes the merge into the Hermes profile (scripts/hermes/mcb_profile_apply.py on the host).
 //
 // A send returns at once with the bot `working`; the ssh child runs in the background and its exit turns the bot `done`
-// (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn sends the
+// (reply, unread, push) or `failed` (reason). One turn per thread, several threads in parallel (maxTurnsOf). A server restart during a turn sends the
 // owner's message again once (only when no acting connector was on), so its reply is not lost; otherwise the cut turn
 // fails and the bubble offers Retry.
 import fs from 'node:fs';
@@ -78,8 +78,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   const gateFile = path.join(stateDir, 'bots-gate.json');
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
-  const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
-  const progressCache = new Map();   // bot id -> { key, at, data }: the dashboard polls faster than a live host read should
+  const inflight = new Map();   // bot id -> promise of all its running turns (tests await it)
+  const live = new Set();   // `<bot id>/<thread id>` of the turns this process runs or collects
+  const syncing = new Map();   // bot id -> the profile write in progress, so parallel turns share it
+  const progressCache = new Map();   // `<bot id>/<thread id>` -> { key, at, data }: the dashboard polls faster than a live host read should
   const PROGRESS_CACHE_MS = 4000;
   const GRACE_S = 120;   // past the turn's own timeout, the time left for its output to come back before it is killed
   const syncedProfiles = new Set();   // bot ids whose profile this process has written (the uploads root is in it)
@@ -163,7 +165,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       b = pl.bot;
       await ensureInstalled(hostOf(b));
       const r = await run(hostOf(b), M.applyCommand(hermes), { input: JSON.stringify(S.profileApply(shared, b)), timeoutMs: 30000 });
-      let out = null; try { out = JSON.parse(lastLine(r.stdout)); } catch {}
+      let out = null; try { out = JSON.parse(String(r.stdout || '').trim().split('\n').filter(Boolean).pop()); } catch {}   // not lastLine(): a new profile's `changed` list is over 200 characters
       if (r.sshCode === 3) return { id: b.id, ok: false, error: `the Hermes profile ${M.profileOf(b.id)} is missing on the host` };
       if (r.timedOut || r.sshCode !== 0 || !out?.ok) return { id: b.id, ok: false, error: redact(out?.error || lastLine(r.stderr) || (r.timedOut ? 'timeout' : `exit ${r.sshCode}`)) };
       envSeen.set(b.id, { ...(out.env || {}) });
@@ -281,25 +283,41 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
     for (const b of cfg.bots) {
-      const s = stateOf(b.id);
-      if (!s.running || inflight.has(b.id)) continue;
-      const running = s.running, { thread: threadId, msgId, at, deadline, launchToolsets = null } = running;
-      // not started on the host (the restart hit while preparing, or a turn from before detached turns): nothing to reattach
-      if (b.type !== 'hermes' || !running.started || !msgId || !M.TURN_ID_RE.test(msgId)) { recoverTurn(b, running); continue; }
-      const text = (messagesOf(b.id, threadId).find((m) => m.id === msgId) || {}).text || '';
-      const start = Date.parse(at) || now();
-      const p = collect(b, msgId, deadline)
-        .then((res) => finishTurn(b, threadId, msgId, text, res, start, launchToolsets))
-        .catch((e) => finishTurn(b, threadId, msgId, text, { ok: false, reason: `could not collect the turn: ${e.message}`, reply: '', usage: null }, start, launchToolsets))
-        .finally(() => inflight.delete(b.id));
-      inflight.set(b.id, p);
+      for (const running of M.runsOf(stateOf(b.id))) {
+        if (live.has(`${b.id}/${running.thread}`)) continue;
+        const { thread: threadId, msgId, at, deadline, launchToolsets = null } = running;
+        // not started on the host (the restart hit while preparing, or a turn from before detached turns): nothing to reattach
+        if (b.type !== 'hermes' || !running.started || !msgId || !M.TURN_ID_RE.test(msgId)) { recoverTurn(b, running); continue; }
+        const text = (messagesOf(b.id, threadId).find((m) => m.id === msgId) || {}).text || '';
+        const start = Date.parse(at) || now();
+        const p = collect(b, msgId, deadline)
+          .then((res) => finishTurn(b, threadId, msgId, text, res, start, launchToolsets))
+          .catch((e) => finishTurn(b, threadId, msgId, text, { ok: false, reason: `could not collect the turn: ${e.message}`, reply: '', usage: null }, start, launchToolsets));
+        track(b.id, threadId, p);
+      }
     }
+  }
+  // Follow one turn of a bot: inflight.get(id) settles when all of them have.
+  function track(id, thread, promise) {
+    const key = `${id}/${thread}`;
+    live.add(key);
+    const one = promise.finally(() => {
+      live.delete(key);
+      if (![...live].some((k) => k.startsWith(`${id}/`))) inflight.delete(id);
+    });
+    inflight.set(id, Promise.all([inflight.get(id), one]));
+  }
+  const maxTurns = (b) => { try { return M.maxTurnsOf(S.connectorView(sharedCfg(), b).filter((c) => c.on)); } catch { return 1; } };
+  function ensureSynced(b) {
+    if (syncedProfiles.has(b.id)) return Promise.resolve({ ok: true });
+    if (!syncing.has(b.id)) syncing.set(b.id, syncBot(b).finally(() => syncing.delete(b.id)));
+    return syncing.get(b.id);
   }
   function recoverTurn(b, running) {
     try { if (M.canAutoResend(running, S.connectorView(sharedCfg(), b).filter((c) => c.on)) && resendLostTurn(b, running)) return; }
     catch (e) { console.error(`[bots] resend ${b.id}:`, e.message); }
     appendMsg(b.id, { thread: running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
-    setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
+    setState(b.id, { type: 'fail', thread: running.thread, reason: 'server restarted during the turn', at: iso() });
   }
   // -> true when the turn is running again; false when it cannot be (no owner message to resend, thread closed).
   function resendLostTurn(b, running) {
@@ -318,7 +336,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
       usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
-      toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThread: s.running?.thread || null };
+      toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: maxTurns(b) };
   }
 
   function safeToolsets(b) { try { return S.toolsetView(sharedCfg(), b).filter((t) => t.on).map((t) => t.id); } catch { return M.allowedToolsets(b.toolsets); } }
@@ -435,9 +453,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   // recover reuses the one on disk). `attempt` counts the automatic resends, so a restart can never loop.
   function launch(b, th, text, msg, attempt = 0) {
     setState(b.id, { type: 'send', thread: th.id, msgId: msg.id, at: msg.at, attempt });
-    const p = turn(b, th, text, msg).finally(() => inflight.delete(b.id));
-    inflight.set(b.id, p);
-    return p;
+    track(b.id, th.id, turn(b, th, text, msg));
   }
 
   // send -> {msg, thread}; the reply lands later in the thread.
@@ -445,7 +461,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const b = hermesBot(id);
     const raw = String(text ?? '').trim();
     if (!raw) throw httpErr(400, 'empty message');
-    if (inflight.has(id) || stateOf(id).running) throw httpErr(409, `${b.label} is still answering; wait for the reply`, { code: 'busy' });
+    const runs = M.runsOf(stateOf(id)), max = maxTurns(b);
+    const busy = (why) => httpErr(409, why, { code: 'busy' });
+    if (threadId && (live.has(`${id}/${threadId}`) || runs.some((r) => r.thread === threadId))) throw busy(`${b.label} is still answering in this thread; wait for the reply`);
+    if (runs.length >= max) throw busy(max === 1 ? `${b.label} answers one thread at a time (it can change things); wait for the reply` : `${b.label} is already answering ${max} threads; wait for a reply`);
     // A long message goes as a text file the bot reads, like a session's long prompt: the uploads folder is copied to the
     // Hermes host before the turn (withUploads), so `Read <path>` is one line in the thread instead of a 200-line paste.
     let t = raw;
@@ -474,7 +493,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   async function withUploads(b, text) {
     const list = M.attachedUploads(text, uploadsDir);
     if (list.length && !syncedProfiles.has(b.id)) {
-      const r = await syncBot(b);
+      const r = await ensureSynced(b);
       if (!r.ok) throw new Error(`could not prepare the bot profile: ${r.error}`);
     }
     let out = text;
@@ -496,13 +515,14 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     let res, launchToolsets = null;
     try {
       // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
-      if (!syncedProfiles.has(b.id)) await syncBot(b);
+      await ensureSynced(b);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
       const repoReady = await repoOnHost(b);
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
-      const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
+      const parallel = M.maxTurnsOf(on) > 1;
+      const cmd = M.turnCommand({ parallel, id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
       if (!sessionId) launchToolsets = all;
       const r = await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input: await withUploads(b, text), timeoutMs: 60000 });
       if (!M.turnStarted(r.stdout)) {
@@ -512,7 +532,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
         if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});
       } else {
         const deadline = new Date(start + (turnS + GRACE_S) * 1000).toISOString();
-        setState(b.id, { type: 'started', deadline, launchToolsets });
+        setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
         res = await collect(b, msg.id, deadline);
       }
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
@@ -544,21 +564,22 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     if (messagesOf(b.id, threadId).some((m) => m.turnId === turnId)) return;
     const end = now();
     const at = new Date(end).toISOString();
-    // a lease never outlives the turn that took it
-    if (S.connectorView(sharedCfg(), b).some((c) => c.on && c.kind === 'codebox')) {
+    // a lease never outlives the turn that took it (the leases are the bot's: wait for its last turn)
+    const others = M.runsOf(stateOf(b.id)).some((r) => r.thread !== threadId);
+    if (!others && S.connectorView(sharedCfg(), b).some((c) => c.on && c.kind === 'codebox')) {
       Promise.resolve().then(() => releaseLeases(b.id)).catch((e) => console.error(`[bots] lease release for ${b.id}:`, e.message));
     }
     if (res.ok) {
       res.reply = M.closeReply(res.reply, res.tools);
       appendMsg(b.id, { thread: threadId, turnId, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
-      setState(b.id, { type: 'reply', at });
+      setState(b.id, { type: 'reply', thread: threadId, at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {
       const reason = redact(res.reason);
       appendMsg(b.id, { thread: threadId, turnId, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
-      setState(b.id, { type: 'fail', reason, at });
+      setState(b.id, { type: 'fail', thread: threadId, reason, at });
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     }
     Promise.resolve().then(() => run(hostOf(b), M.turnAckCommand(turnId, hermes), { timeoutMs: 30000 })).catch(() => {});
@@ -568,21 +589,28 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     }
   }
 
-  // Live progress of the running turn: its start (elapsed, time left) and the last tool call read from the host's tool
-  // log. A host that does not answer is reported (`hostOk: false`), not thrown: the turn may still be running there.
-  async function progress(id) {
+  // Live progress of a thread's running turn (no thread = the first one running): its start (elapsed, time left) and the
+  // last tool call read from the host's tool log. A host that does not answer is reported (`hostOk: false`), not thrown:
+  // the turn may still be running there.
+  async function progress(id, threadId = null) {
     const b = hermesBot(id);
-    const s = stateOf(id);
-    if (!s.running) return { running: false };
-    const key = `${s.running.msgId || ''}|${s.running.at || ''}|${s.running.started ? 1 : 0}`;
-    const hit = progressCache.get(id);
+    const runs = M.runsOf(stateOf(id));
+    const run1 = threadId ? runs.find((r) => r.thread === threadId) : runs[0];
+    if (!run1) return { running: false };
+    const slot = `${id}/${run1.thread}`;
+    const key = `${run1.msgId || ''}|${run1.at || ''}|${run1.started ? 1 : 0}`;
+    const hit = progressCache.get(slot);
     if (hit && hit.key === key && now() - hit.at < PROGRESS_CACHE_MS) return hit.data;
-    const startedAt = Date.parse(s.running.at), deadline = Date.parse(s.running.deadline);
-    const r = await run(hostOf(b), M.progressCommand(b.id, hermes), { timeoutMs: 10000 });
+    const startedAt = Date.parse(run1.at), deadline = Date.parse(run1.deadline);
+    const rest = runs.filter((r) => r !== run1);
+    // two new sessions at once cannot be told apart before they report their ids: the clock only, no tool line
+    const unknown = run1.parallel && !run1.sessionId && (!run1.started || rest.some((r) => !r.sessionId));
+    const cmd = unknown ? 'true' : M.progressCommand(b.id, { parallel: run1.parallel, sessionId: run1.sessionId || null, turnId: run1.msgId, others: rest.map((r) => r.sessionId).filter(Boolean) }, hermes);
+    const r = await run(hostOf(b), cmd, { timeoutMs: 10000 });
     const hostOk = !r.timedOut && r.sshCode === 0;
-    const data = { running: true, started: !!s.running.started, thread: s.running.thread || null, startedAt: s.running.at || null,
-      deadline: s.running.deadline || null, hostOk, ...M.progressOf(hostOk ? r.stdout : '', { now: now(), startedAt, deadline }) };
-    progressCache.set(id, { key, at: now(), data });
+    const data = { running: true, started: !!run1.started, thread: run1.thread || null, startedAt: run1.at || null,
+      deadline: run1.deadline || null, hostOk, ...M.progressOf(hostOk ? r.stdout : '', { now: now(), startedAt, deadline }) };
+    progressCache.set(slot, { key, at: now(), data });
     return data;
   }
 

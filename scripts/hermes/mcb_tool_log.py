@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Hermes post_tool_call hook: one JSON line per tool call into the bot's log (TASK-280 Phase A step 2).
 
-The log is <shared>/toollog/<profile>.jsonl, next to this script's bin/. A turn runs inside Hermes's long-lived gateway,
-so nothing from the turn command's environment reaches this hook; a bot runs one turn at a time, so its profile is enough.
-The turn command empties the log, runs the turn and appends the file to the turn's output, which mycodebox reads back, redacts and sends one
+The log is <shared>/toollog/<profile>/<session_id>.jsonl, next to this script's bin/. A turn runs inside Hermes's
+long-lived gateway, so nothing from the turn command's environment reaches this hook; the payload's profile and session id
+tell parallel turns apart. The turn command runs the turn and appends the file to the turn's output, which mycodebox reads back, redacts and sends one
 span per call to Langfuse. So no Langfuse key lives on this host. Prints nothing and never fails the tool call.
 """
 import json
@@ -36,16 +36,19 @@ def record(payload):
     }
 
 
-def log_path(profile, root=None):
+def log_path(profile, session, root=None):
     if not re.fullmatch(r"(mcb-|mcbtest)[a-z0-9-]{0,40}", profile or ""):
         return None
     root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, "toollog", f"{profile}.jsonl")
+    # one file per session: parallel turns of one bot keep their own calls
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", session or ""):
+        session = "unknown"
+    return os.path.join(root, "toollog", profile, f"{session}.jsonl")
 
 
 def main():
     payload = json.load(sys.stdin)
-    path = log_path(payload.get("profile"))
+    path = log_path(payload.get("profile"), str(payload.get("session_id") or ""))
     if not path:
         return
     line = json.dumps(record(payload), ensure_ascii=False) + "\n"

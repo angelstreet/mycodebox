@@ -18,12 +18,19 @@ How the Bots tab works: what a bot is, where it runs, and how one turn goes from
   (`mcb_ro_mcp.py`), except `codebox`, which acts only through the gate on codebox (`scripts/bot-gate.js`,
   `<state>/bots-gate.json`). A lease a turn took is released when the turn ends.
 
+## Parallel threads (owner 2026-12-07)
+
+A bot answers several threads at once: one running turn per thread, at most 3 (`MAX_PARALLEL_TURNS`). A second message in
+a thread that is still being answered is refused. A bot with the `codebox` connector runs one turn at a time, because its
+threads share the repo copy and its leases. The tool log is one file per Hermes session; while two brand-new threads run
+together their live bubble shows the clock without a tool line.
+
 ## Files
 
 | Where | File | Holds |
 |---|---|---|
 | codebox `<state>/` | `bots.json`, `bots-shared.json`, `bots-gate.json` | bot records, shared layer, gate list |
-| codebox `<state>/bots/<id>/` | `state.json` | unread count, last error, `running` (the turn in progress) |
+| codebox `<state>/bots/<id>/` | `state.json` | unread count, last error, `running` (the turns in progress, one per thread) |
 | | `threads.json` | threads: title, `sessionId`, launch toolsets |
 | | `messages.jsonl` | every message: owner, bot, system; a reply carries its `turnId` |
 | Hermes host `~/hermes/shared/bin/` | `mcb_*.py` | host scripts, pushed once per dashboard process |
@@ -35,7 +42,7 @@ A bot turn does not live in the dashboard process, the same way a session lives 
 2026-12-07 a turn was a foreground ssh child of the server: a dashboard restart lost the reply and the thread said
 "Send again". Now:
 
-1. **Send** (`send`): the owner message is stored, `state.json` gets `running: {thread, msgId, at}`. `msgId` is the
+1. **Send** (`send`): the owner message is stored, `state.json` gets a `running` entry `{thread, msgId, at}`. `msgId` is the
    turn id from here on.
 2. **Prepare** (`turn`): the profile is synced once per server process, attached uploads are copied to the host, and
    the Hermes command is built (`turnCommand`: cwd, `-p`, `--resume` or launch flags, `--usage-file`, `-z "$(cat)"`,
