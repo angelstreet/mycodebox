@@ -53,6 +53,14 @@ test('the harness opens as a shared page over the session area, not as a copy th
   assert.match(app, /harnessBtn'\)\.onclick = \(\) => openPageById\('harness'\)/, 'it opens in the page pane, over the session area');
 });
 
+test('the More menu opens the shared repo page (agent-home) in the page pane', () => {
+  const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
+  const html = readFileSync(join(ROOT, 'public/index.html'), 'utf8');
+  assert.match(html, /id="agentHomeBtn"[\s\S]{0,300}<span class="ml">Shared repo<\/span>/, 'the menu row is there');
+  assert.match(app, /id: 'agenthome', label: 'Shared repo', url: '\/p\/agent-home\/'/, 'it is the published page');
+  assert.match(app, /agentHomeBtn'\)\.onclick = \(\) => openPageById\('agenthome'\)/, 'it opens over the session area');
+});
+
 test('the map sheet keeps one fixed height, so it does not flash open small and jump once drawn', () => {
   const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
   const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
