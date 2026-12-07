@@ -6361,7 +6361,7 @@ function openNewSession(want) {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let harness = true;   // harness tick (owner 2026-12-06): unticked = Claude Code in --safe-mode, no automatic checks; on again each new dialog
+  let harness = true;   // harness tick (owner 2026-12-06): unticked = light Claude Code (bare-mode.js), no automatic checks; on again each new dialog
   let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
@@ -6383,7 +6383,7 @@ function openNewSession(want) {
         <div class="ucpanel hidden" id="nsModelPanel" role="listbox" aria-label="Model"></div></div>
         <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
         <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
-        <label class="nscloud" id="nsHarness" title="Untick to start Claude Code without the harness: --safe-mode (no CLAUDE.md / AGENTS.md, hooks, plugins, skills, MCP) and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
+        <label class="nscloud" id="nsHarness" title="Untick for a light Claude Code: no CLAUDE.md / AGENTS.md, hooks, plugins, skills or MCP, only the Bash tool and a short descriptive prompt, and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>

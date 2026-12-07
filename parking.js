@@ -18,6 +18,7 @@
 import { readdir, readFile, writeFile, rename, mkdir, open, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isPriority } from './public/prio.js';
+import { BARE_FLAGS } from './bare-mode.js';
 
 export const SESSION_CAP = 10;
 const DIR_TTL_MS = 5000;
@@ -538,9 +539,9 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       await validate(rec);
       if (await tmux.exists(name)) throw err(409, 'a tmux session with that name already exists');
       // A session started without the harness (session-meta noHarness) keeps it across park/resume: Claude Code comes back
-      // with --safe-mode, so the resumed conversation still runs without CLAUDE.md, hooks, plugins, skills or MCP.
+      // in the light mode of bare-mode.js, so the resumed conversation still runs without our layer or Claude Code's own.
       let baseCmd = base;
-      if (rec.noHarness === true && !rec.agent && !/\s--safe-mode\b/.test(baseCmd)) baseCmd += ' --safe-mode';
+      if (rec.noHarness === true && !rec.agent && !/\s--safe-mode\b/.test(baseCmd)) baseCmd += BARE_FLAGS;
       let cmd;
       if (rec.agent === 'minimax') cmd = `${base} -c`;
       else if (rec.agent === 'opencode') { if (!/^ses_[A-Za-z0-9]{6,60}$/.test(rec.sessionId || '')) throw err(400, 'this parked OpenCode session has no valid conversation id to resume'); cmd = `${base} -s ${rec.sessionId}`; }

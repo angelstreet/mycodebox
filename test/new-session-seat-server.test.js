@@ -126,14 +126,14 @@ test('an OpenRouter start runs Claude Code on the openrouter:main seat with the 
   assert.match(no.body.error, /openrouter starts on Claude Code \(seat openrouter:main\), and seat openrouter:main is not ready/);
 });
 
-test('the harness tick: harness:false starts Claude Code with --safe-mode and marks the session; another CLI refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
+test('the harness tick: harness:false starts the light Claude Code and marks the session; another CLI refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
   const r = await s.api('POST', '/api/sessions', { name: 'bare-cc', agent: 'claude', cwd: s.home, prompt: 'no harness', harness: false });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.harness, false);
   const got = await s.ran('claude');
   assert.ok(got, `the fake claude never ran\n${s.log()}`);
-  assert.match(got, /--safe-mode/);
+  assert.match(got, /--safe-mode --tools Bash --system-prompt-file \S*bare-mode\.md/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.state, 'sessions.json'), 'utf8'))['bare-cc'].noHarness, true);
   const legacy = await s.api('POST', '/api/sessions', { name: 'bare-mm', agent: 'minimax', cwd: s.home, legacyAgent: true, harness: false });
   assert.equal(legacy.status, 400);
@@ -149,6 +149,6 @@ test('a default start keeps the harness: no --safe-mode, no mark', { skip: !hasT
   assert.equal(r.body.harness, undefined);
   const got = await s.ran('claude');
   assert.ok(got);
-  assert.doesNotMatch(got, /--safe-mode/);
+  assert.doesNotMatch(got, /--safe-mode|--system-prompt-file/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.state, 'sessions.json'), 'utf8'))['with-cc'].noHarness, undefined);
 });
