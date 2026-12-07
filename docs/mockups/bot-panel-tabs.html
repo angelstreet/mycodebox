@@ -1,0 +1,116 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot panel — tab layout options</title>
+<style>
+:root{--bg:#191919;--bg-2:#1f1f1f;--bg-3:#2b2b2a;--bg-in:#141414;--line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.15);
+--ink:#e3e1d8;--ink-2:#aeaca3;--ink-3:#85837b;--accent:#e89a4a;--waiting:#ff5f5f;--hermes:#c08cf0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;padding:24px}
+h1{font-size:16px;margin:0 0 18px}
+.opts{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.opt h2{font-size:13px;color:var(--accent);margin:0 0 4px}
+.opt .sub{font-size:12px;color:var(--ink-3);margin:0 0 10px}
+/* the panel frame, same width as the live panel */
+.panel{width:340px;height:560px;background:var(--bg-2);border:1px solid var(--line);border-radius:8px;display:flex;overflow:hidden;position:relative}
+.body{flex:1;min-width:0;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.ttl{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--ink);padding-bottom:10px;border-bottom:1px solid var(--line)}
+.ttl b{font-weight:600}.x{color:var(--ink-3)}
+.lbl{font-size:11px;letter-spacing:.06em;color:var(--ink-3);text-transform:uppercase;display:flex;gap:6px;align-items:center}
+.in{background:var(--bg-in);border:1px solid var(--line-2);border-radius:8px;padding:8px 10px}
+.pill{font-size:10px;letter-spacing:0;text-transform:none;border:1px solid var(--hermes);color:var(--hermes);border-radius:9px;padding:0 6px}
+.dots{display:flex;gap:7px}.dots i{width:22px;height:22px;border-radius:50%;display:block}
+.save{background:var(--accent);color:#1a1a1a;border-radius:8px;text-align:center;padding:9px;font-weight:600;margin-top:auto}
+/* option A: icon rail on the right */
+.rail{width:46px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px;background:var(--bg)}
+.ri{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);position:relative}
+.ri.on{background:var(--bg-3);color:var(--ink);box-shadow:inset 2px 0 var(--accent)}
+.ri svg{width:17px;height:17px}
+.ri.tog{margin-top:auto}
+.ri .tooltip{position:absolute;right:42px;background:var(--bg-3);border:1px solid var(--line-2);border-radius:6px;padding:3px 8px;font-size:12px;color:var(--ink);white-space:nowrap}
+/* option A expanded: rail grows into a labelled list over the body */
+.rail.wide{width:150px;align-items:stretch;padding:8px 6px}
+.rail.wide .ri{width:auto;justify-content:flex-start;gap:10px;padding:0 10px;font-size:13px}
+.shade{position:absolute;inset:0 150px 0 0;background:rgba(0,0,0,.35)}
+/* option B: section picker */
+.pick{display:flex;align-items:center;justify-content:space-between;background:var(--bg-in);border:1px solid var(--line-2);border-radius:8px;padding:7px 10px}
+.menu{position:absolute;top:58px;left:14px;right:14px;background:var(--bg-3);border:1px solid var(--line-2);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.menu div{padding:7px 10px;border-radius:6px;color:var(--ink-2);display:flex;gap:10px;align-items:center}
+.menu div.on{background:var(--bg-2);color:var(--ink)}
+.menu svg{width:15px;height:15px}
+.pick-me{border-color:var(--accent)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-gen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+<symbol id="i-goal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-rout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-mem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></symbol>
+<symbol id="i-skill" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></symbol>
+<symbol id="i-conn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 7V2M15 7V2M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+<symbol id="i-exp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-col" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></symbol>
+</defs></svg>
+
+<h1>Bot panel: where the 7 tabs go</h1>
+<div class="opts">
+
+<div class="opt"><h2>A1 · Icon rail (closed)</h2><p class="sub">Recommended. Hover shows the name.</p>
+<div class="panel">
+ <div class="body">
+  <div class="ttl"><b>General</b><span class="x">✕</span></div>
+  <div><div class="lbl">Name</div><div class="in">Codebox bot</div></div>
+  <div><div class="lbl">Project</div><div class="in">mycodebox</div></div>
+  <div><div class="lbl">Model <span class="pill">Shared</span></div><div class="in">MiniMax M3 ▾</div></div>
+  <div><div class="lbl">Colour</div><div class="dots"><i style="background:#c08cf0"></i><i style="background:#6aa8ff"></i><i style="background:#4fd6c8"></i><i style="background:#e070a0"></i><i style="background:#9fd36a"></i><i style="background:#88d0ff;outline:2px solid #e3e1d8;outline-offset:2px"></i></div></div>
+  <div class="save">Save</div>
+ </div>
+ <nav class="rail">
+  <span class="ri on"><svg><use href="#i-gen"/></svg></span>
+  <span class="ri"><svg><use href="#i-goal"/></svg><span class="tooltip">Goals</span></span>
+  <span class="ri"><svg><use href="#i-rout"/></svg></span>
+  <span class="ri"><svg><use href="#i-mem"/></svg></span>
+  <span class="ri"><svg><use href="#i-skill"/></svg></span>
+  <span class="ri"><svg><use href="#i-tool"/></svg></span>
+  <span class="ri"><svg><use href="#i-conn"/></svg></span>
+  <span class="ri tog"><svg><use href="#i-exp"/></svg></span>
+ </nav>
+</div></div>
+
+<div class="opt"><h2>A2 · Icon rail (open)</h2><p class="sub">Arrow at the bottom shows full names.</p>
+<div class="panel">
+ <div class="body">
+  <div class="ttl"><b>General</b><span class="x">✕</span></div>
+  <div><div class="lbl">Name</div><div class="in">Codebox bot</div></div>
+  <div><div class="lbl">Project</div><div class="in">mycodebox</div></div>
+ </div>
+ <div class="shade"></div>
+ <nav class="rail wide">
+  <span class="ri on"><svg><use href="#i-gen"/></svg>General</span>
+  <span class="ri"><svg><use href="#i-goal"/></svg>Goals</span>
+  <span class="ri"><svg><use href="#i-rout"/></svg>Routines</span>
+  <span class="ri"><svg><use href="#i-mem"/></svg>Memory</span>
+  <span class="ri"><svg><use href="#i-skill"/></svg>Skills</span>
+  <span class="ri"><svg><use href="#i-tool"/></svg>Tools</span>
+  <span class="ri"><svg><use href="#i-conn"/></svg>Connectors</span>
+  <span class="ri tog"><svg><use href="#i-col"/></svg>Collapse</span>
+ </nav>
+</div></div>
+
+<div class="opt"><h2>B · Section picker</h2><p class="sub">Fallback for phones. One line, no rail.</p>
+<div class="panel">
+ <div class="body">
+  <div class="ttl"><b>Codebox bot</b><span class="x">✕</span></div>
+  <div class="pick pick-me"><span>General</span><svg width="15" height="15"><use href="#i-down"/></svg></div>
+ </div>
+ <div class="menu">
+  <div class="on"><svg><use href="#i-gen"/></svg>General</div>
+  <div><svg><use href="#i-goal"/></svg>Goals</div>
+  <div><svg><use href="#i-rout"/></svg>Routines</div>
+  <div><svg><use href="#i-mem"/></svg>Memory</div>
+  <div><svg><use href="#i-skill"/></svg>Skills</div>
+  <div><svg><use href="#i-tool"/></svg>Tools</div>
+  <div><svg><use href="#i-conn"/></svg>Connectors</div>
+ </div>
+</div></div>
+
+</div></body></html>

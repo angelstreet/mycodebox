@@ -287,6 +287,23 @@ const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
 export const PANEL_TABS = [['settings', 'General'], ['goals', 'Goals'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+// The panel's sections as an icon rail on its right edge (owner 2026-12-07: seven top tabs crushed into 340px). Hover names an
+// icon (title); the chevron at the bottom widens the rail over the form with the full words, and picking a section folds it back.
+const PANEL_ICONS = {
+  settings: GEAR_SVG,
+  goals: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
+  routines: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  memory: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>'),
+  skills: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>'),
+  tools: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
+  connectors: svg('<path d="M9 7V2M15 7V2M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>'),
+};
+const CHEV_L = svg('<path d="M15 6l-6 6 6 6"/>'), CHEV_R = svg('<path d="M9 6l6 6-6 6"/>');
+// -> the rail's buttons; wide shows the labels beside the icons
+export function railHtml(tab, wide = false) {
+  const items = PANEL_TABS.map(([k, l]) => `<button class="bt-ri${tab === k ? ' on' : ''}" data-ptab="${k}" title="${l}" aria-label="${l}"${tab === k ? ' aria-current="page"' : ''}>${PANEL_ICONS[k]}<span>${l}</span></button>`).join('');
+  return `${items}<button class="bt-ri bt-rtog" data-rail-toggle title="${wide ? 'Collapse' : 'Show names'}" aria-label="${wide ? 'Collapse' : 'Show names'}" aria-expanded="${wide}">${wide ? CHEV_R : CHEV_L}<span>Collapse</span></button>`;
+}
 export const SHARED_ID = 'shared';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -302,13 +319,13 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
     <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div></section>
-    <aside class="bt-panel" data-panel><div class="bt-ptabs" data-ptabs></div><div class="bt-pb" data-pb></div></aside>`;
+    <aside class="bt-panel" data-panel><div class="bt-pmain"><div class="bt-phead" data-phead></div><div class="bt-pb" data-pb></div></div><button class="bt-rshade" data-rail-toggle tabindex="-1" aria-hidden="true"></button><nav class="bt-rail" data-ptabs aria-label="Bot settings sections"></nav></aside>`;
   root.innerHTML = SHELL;
   (parent || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
+    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -365,8 +382,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     panel.classList.toggle('hidden', !b || !!b.disabled);
     if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
-    $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
-      + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
+    panel.classList.toggle('rail-wide', !!v.railWide);
+    $('[data-ptabs]').innerHTML = railHtml(v.tab, v.railWide);
+    $('[data-phead]').innerHTML = `<b>${esc((PANEL_TABS.find(([k]) => k === v.tab) || PANEL_TABS[0])[1])}</b><button class="bt-pclose" data-panel-toggle aria-label="Close settings">×</button>`;
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
     const html = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'goals' ? goalsHtml(b) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
@@ -574,7 +592,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       catch (er) { toast(er.message, 4000); t.disabled = false; t.textContent = 'Retry'; }
       return;
     }
-    if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
+    if ('railToggle' in t.dataset) { v.railWide = !v.railWide; return paintPanel(); }
+    if (t.dataset.ptab) { v.tab = t.dataset.ptab; v.railWide = false; paintPanel(); return loadPanel(); }
     if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }
     if ('openShared' in t.dataset) return select(SHARED_ID);
     if ('memClear' in t.dataset && b) {

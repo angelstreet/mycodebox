@@ -177,3 +177,12 @@ test('health button sits left of the gear; the Routines tab lists checks and job
 test('the More menu keeps its Hermes button (the panel link is gone, owner 2026-12-06)', () => {
   assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
 });
+
+test('panel sections are an icon rail: every section a named icon, the active one marked, a toggle that shows the names', () => {
+  const closed = V.railHtml('goals', false);
+  for (const [k, l] of V.PANEL_TABS) assert.match(closed, new RegExp(`data-ptab="${k}" title="${l}"[^>]*>\\s*<svg`));
+  assert.match(closed, /class="bt-ri on" data-ptab="goals"[^>]*aria-current="page"/);
+  assert.equal((closed.match(/ on"/g) || []).length, 1);
+  assert.match(closed, /data-rail-toggle title="Show names"[^>]*aria-expanded="false"/);
+  assert.match(V.railHtml('goals', true), /data-rail-toggle title="Collapse"[^>]*aria-expanded="true"/);
+});

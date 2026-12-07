@@ -3955,6 +3955,23 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-pt{ flex:1 1 auto; background:transparent; border:0; border-bottom:2px solid transparent; color:var(--ink-2); padding:10px 1px; font:inherit; font-size:10.5px; }
 .bt-pt.on{ color:var(--ink); border-bottom-color:var(--accent); }
 .bt-pb{ padding:12px; }
+/* the bot panel: the form scrolls on the left, the section rail stays on the right (owner 2026-12-07) */
+.bt-panel:has(> .bt-rail){ flex-direction:row; overflow:hidden; position:relative; }
+.bt-pmain{ flex:1; min-width:0; overflow-y:auto; display:flex; flex-direction:column; }
+.bt-phead{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 12px 10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg-2); z-index:1; font-size:13px; }
+.bt-phead .bt-pclose{ background:transparent; border:0; color:var(--ink-3); font:inherit; font-size:18px; line-height:1; padding:0 2px; cursor:pointer; }
+.bt-rail{ flex:0 0 46px; width:46px; display:flex; flex-direction:column; align-items:center; gap:4px; padding:8px 0; border-left:1px solid var(--line); background:var(--bg); overflow-y:auto; overflow-x:hidden; }
+.bt-ri{ width:34px; height:34px; flex:none; display:flex; align-items:center; justify-content:center; gap:10px; border:0; border-radius:8px; background:transparent; color:var(--ink-3); font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+.bt-ri svg{ width:17px; height:17px; flex:none; }
+.bt-ri span{ display:none; }
+.bt-ri:hover{ color:var(--ink); background:var(--bg-3); }
+.bt-ri.on{ color:var(--ink); background:var(--bg-3); box-shadow:inset 2px 0 var(--accent); }
+.bt-rtog{ margin-top:auto; }
+.bt-rshade{ display:none; }
+.bt-panel.rail-wide .bt-rail{ position:absolute; top:0; right:0; bottom:0; width:156px; align-items:stretch; padding:8px 6px; z-index:3; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
+.bt-panel.rail-wide .bt-ri{ width:auto; justify-content:flex-start; padding:0 10px; }
+.bt-panel.rail-wide .bt-ri span{ display:inline; }
+.bt-panel.rail-wide .bt-rshade{ display:block; position:absolute; inset:0; border:0; padding:0; cursor:default; background:rgba(0,0,0,.35); z-index:2; }
 .bt-settings{ display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
 .bt-f{ display:flex; flex-direction:column; gap:4px; margin-bottom:6px; }
 .bt-f label{ font-size:11px; color:var(--ink-3); text-transform:uppercase; letter-spacing:.06em; }
