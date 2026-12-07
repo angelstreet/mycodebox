@@ -25,11 +25,14 @@ test('top bar: sessions waiting on the manager have their own count button', () 
   assert.match(fn('renderSummary'), /\['manager', counts\.manager, 'waiting on the manager'\]/);
 });
 
-test('S / M / L: card header on phones, composer on desktop', () => {
+test('S / M / L: in the dock on desktop, in the card header on a touch tablet, nowhere on a phone', () => {
   assert.match(app, /<button class="fsz" aria-label="Text size: medium"/);
   assert.match(app, /cell\.querySelector\('\.fsz'\)\.onclick = [^\n]*cycleSize\(\)[^\n]*\n  syncSizeBtn\(cell\);/);
-  assert.match(css, /\n\.cell \.h \.fsz\{ display:none; \}\n@media \(max-width: 720px\), \(hover: none\) and \(pointer: coarse\)\{\n  \.dock \.row > #sizeBtn\{ display:none; \}\n  \.cell \.h \.fsz\{ display:inline-block;/);
-  assert.match(app, /const phoneView = matchMedia\('\(max-width: 720px\), \(hover: none\) and \(pointer: coarse\)'\)/, 'same query as the CSS');
+  assert.match(css, /\.cell \.h \.fsz\{ display:none; \}/, 'the card header hides it unless a rule below shows it');
+  // a phone's card header has no buttons at all (owner 2026-12-05): the size button is hidden in the dock and not shown in the header
+  assert.match(css, /@media \(max-width: 720px\)\{\n  \.dock \.row > #sizeBtn\{ display:none; \}\n\}/);
+  assert.match(css, /@media \(min-width: 721px\) and \(hover: none\) and \(pointer: coarse\)\{\n  \.dock \.row > #sizeBtn\{ display:none; \}\n  \.cell \.h \.fsz\{ display:inline-block;/, 'a touch tablet takes it in the card header');
+  assert.match(app, /const phoneView = matchMedia\('\(max-width: 720px\), \(hover: none\) and \(pointer: coarse\)'\)/, 'the script calls a touch tablet a phone, as the CSS does');
 });
 
 test('composer on phones: send, mic and attach always sit right of the session selector, whatever the box holds', () => {
