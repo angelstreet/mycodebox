@@ -4,8 +4,9 @@
 import { icon } from './icons.js';
 import { fmtTok, fmtUsd } from './usage.js';
 import { rowHtml as cloudRowHtml } from './cloud-view.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const PAGE = 50;
 export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
 export const PROVIDERS = ['claude', 'codex', 'minimax', 'opencode'];

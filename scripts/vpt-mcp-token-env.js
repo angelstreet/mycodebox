@@ -136,7 +136,7 @@ function main() {
   const home = process.env.HOME || os.homedir();
   let cj;
   try { cj = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')); } catch (e) {
-    console.error(`vpt-mcp-token-env: cannot read ${path.join(home, '.claude.json')}: ${e.message}`); process.exit(0);
+    console.error(`vpt-mcp-token-env: cannot read ${path.join(home, '.claude.json')}: ${e.message}`); return;
   }
   const todo = plan(cj);
   if (!todo.length) { console.log('vpt-mcp-token-env: every virtualpytest entry already uses an environment reference'); return; }
@@ -157,7 +157,7 @@ function main() {
     if (r === true) console.log(`reference set: ${t.dir} (${t.name})`);
     else { failed++; console.error(`vpt-mcp-token-env: ${t.dir} (${t.name}): ${r.error}`); }
   }
-  if (failed) process.exit(1);
+  if (failed) process.exitCode = 1;
 }
 
 if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) main();

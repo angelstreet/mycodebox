@@ -27,7 +27,7 @@ test('the feature flag comes from GET /api/providers and is off on any error', (
 test('the move posts expectedRevision and an idempotency key to the move route', () => {
   const fn = app.slice(app.indexOf('async function openMoveSheet'));
   assert.match(fn, /\/api\/sessions\/\$\{encodeURIComponent\(name\)\}\/move-options/);
-  assert.match(fn, /\/move`, \{ method: 'POST'/);
+  assert.match(fn, /sendJson\(`\/api\/sessions\/\$\{encodeURIComponent\(name\)\}\/move`, payload\)/);
   assert.match(fn, /expectedRevision: rev/);
   assert.match(fn, /idempotencyKey: key/);
 });

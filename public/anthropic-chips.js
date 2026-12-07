@@ -3,8 +3,8 @@
 // once an org has reached its monthly limit (its API calls stop until the 1st) the value is spent / limit, red. Without a credit reading:
 // spent / limit, or spent alone without a limit. Red also with no credit left, amber at 80 % of the limit. The org and the cents are in
 // each value's title. An org never read shows "?"; the popup says how to add its key.
+import { escNoApos as esc } from './escape.js';
 const level = (usedPct) => (usedPct >= 95 ? 'crit' : usedPct >= 80 ? 'warn' : 'ok');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const amount = (x) => (x == null ? '?' : String(Math.round(Number(x))));
 const exact = (x) => `$${Number(x).toFixed(2)}`;
 const KNOWN = ['max', 'team'];   // shown (with "?") even before their first reading

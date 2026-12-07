@@ -15,6 +15,7 @@ import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmp } from './tmp-mark.js';
+import { freePort, headlessShell, serverEnv, tmuxWrapper } from './ui-check-lib.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // the service worker's current shell cache: read, not hardcoded, so a cache bump never breaks this check
@@ -28,13 +29,11 @@ const work = makeTmp('v2-ui-work-');
 const stateDir = join(work, 'state'), home = join(work, 'home');
 mkdirSync(stateDir, { recursive: true }); mkdirSync(home, { recursive: true });
 const sock = `v2ui-${randomBytes(4).toString('hex')}`;
-const realTmux = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find(existsSync) || 'tmux';
-const wrapper = join(work, 'tmux-wrapper.sh');
-writeFileSync(wrapper, `#!/bin/sh\nexec ${realTmux} -L ${sock} "$@"\n`); chmodSync(wrapper, 0o755);
+const wrapper = tmuxWrapper(work, sock);
+const box = { work, home, wrapper, stateDir };
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
-const freePort = () => new Promise((res, rej) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); s.on('error', rej); });
 
 // ---- seed: one synthetic task per outcome -------------------------------------------------------------------
 async function seed() {
@@ -106,16 +105,6 @@ function seedHistory() {
 }
 
 // ---- helpers ------------------------------------------------------------------------------------------------
-function headlessShell(pw) {
-  let want = null;
-  try { want = JSON.parse(readFileSync(join(pwPath, 'browsers.json'), 'utf8')).browsers.find((b) => b.name === 'chromium-headless-shell')?.revision; } catch { /* any revision */ }
-  const base = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
-  const dirs = existsSync(base) ? readdirSync(base).filter((d) => d.startsWith('chromium_headless_shell-')).sort() : [];
-  const pick = dirs.find((d) => d.endsWith(`-${want}`)) || dirs.at(-1);
-  if (!pick) throw new Error(`no chromium_headless_shell in ${base}`);
-  return join(base, pick, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-}
-
 const CONTRAST = () => {
   const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return [0, 0, 0, 0]; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; };
   const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
@@ -141,8 +130,7 @@ async function offCheck() {
   const port = await freePort();
   const off = join(work, 'state-off');
   mkdirSync(off, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: off,
-    TMUX_BIN: wrapper, TLS_KEY: join(work, 'none.pem'), TLS_CERT: join(work, 'none.pem') };
+  const env = serverEnv({ ...box, stateDir: off }, port);
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: 'ignore' });
   try {
     const base = `http://127.0.0.1:${port}`;
@@ -164,9 +152,7 @@ async function controlCheck() {
   writeFileSync(scripts, '{}');
   const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid', GIT_COMMITTER_NAME: 'fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid' };
   for (const a of [['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'init']]) execFileSync('git', a, { cwd: ctlRepo, env: gitEnv, stdio: 'ignore' });
-  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', GHOSTY_V2: '1', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: st,
-    GHOSTY_V2_WORK_ROOT: wr, GHOSTY_V2_REPOS: ctlRepo, GHOSTY_V2_TEST_FAKE_ADAPTER: scripts,
-    TMUX_BIN: wrapper, TLS_KEY: join(work, 'none.pem'), TLS_CERT: join(work, 'none.pem') };
+  const env = serverEnv({ ...box, stateDir: st }, port, { GHOSTY_V2: '1', GHOSTY_V2_WORK_ROOT: wr, GHOSTY_V2_REPOS: ctlRepo, GHOSTY_V2_TEST_FAKE_ADAPTER: scripts });
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: 'ignore' });
   try {
     const base = `http://127.0.0.1:${port}`;
@@ -196,7 +182,7 @@ async function main() {
   try {
     for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base}/api/sessions`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 100)); if (i === 99) throw new Error(`server did not start:\n${log}`); }
     const pw = (await import(pathToFileURL(join(pwPath, 'index.mjs')))).default ?? (await import(pathToFileURL(join(pwPath, 'index.mjs'))));
-    const browser = await pw.chromium.launch({ executablePath: headlessShell(pw), headless: true });
+    const browser = await pw.chromium.launch({ executablePath: headlessShell(pwPath), headless: true });
     try {
       // API sanity first: the page is only as honest as the data under it.
       const api = await (await fetch(`${base}/api/v2/tasks`)).json();

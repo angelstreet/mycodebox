@@ -1,6 +1,6 @@
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js, owner 2026-11-27): one chip in the NEEDS YOU strip and a popup with a
 // yes / no per item. The session never waits on them; the owner answers at any time. Pure HTML builders; app.js polls and wires the buttons.
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from './escape.js';
 
 // items: GET /api/suggestions/owner .items -> the strip chip, or '' when none.
 export function parkedChipHtml(items = []) {

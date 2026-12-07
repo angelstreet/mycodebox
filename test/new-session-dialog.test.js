@@ -40,7 +40,7 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
   assert.doesNotMatch(app, /class="nsmodellabel"/);
   assert.match(app, /class="nsprojectrow"/);
   assert.match(app, /class="nsmodelrow"><div class="ucombo nsmodels">[\s\S]*?<label class="nsfree"/);
-  assert.match(app, /body: JSON\.stringify\(\{ name, agent, cwd, priority,/);
+  assert.match(app, /sendJson\('\/api\/sessions', \{ name, agent, cwd, priority,/);
 });
 
 test('the cloud toggle is offered to Codex too, with its own wording', () => {

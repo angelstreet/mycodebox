@@ -2,7 +2,7 @@
 // could land over the top bar. A select marked data-dd stays in the page but is hidden; a button and a panel take its place, and the
 // panel always opens downwards, under the field. The native select keeps the code that fills it (innerHTML) and reads it
 // (.value, 'change') working unchanged, so a view only has to mark its selects.
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { escNoApos as esc } from './escape.js';
 
 // The button needs a name of its own: the select's aria-label, or the text of the label that wraps it ("provider", "model"...).
 const fieldName = (sel) => {

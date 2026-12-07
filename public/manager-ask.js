@@ -1,5 +1,6 @@
 // A manager question in the ask popup (a ledger ask): tappable options instead of a read-only list, the recommended one highlighted in place
 // instead of a separate "Recommends" box. The ledger writes options as "1 yes, add it" (number included) and the recommendation as "1" or "1 — why".
+import { esc } from './escape.js';
 
 // -> [{ n, label, rec, why }]; `rec` marks the recommended one. Options without a number are numbered by position.
 export function askOptions(ask) {
@@ -31,7 +32,6 @@ export function answerTarget(ask, statuses) {
   return ask?.session && statuses?.[ask.session] ? ask.session : (statuses?.manager ? 'manager' : null);
 }
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The options of one row in the strip's question list, as buttons (owner, 2026-11-28: "i should be able to click to select a
 // decision"). `picked` is the number already sent: it stays marked and the row takes no second answer. Its colour says so, with
 // no "Sent" line under it (owner 2026-11-29); .qsent holds only "Sending…" and a failure.

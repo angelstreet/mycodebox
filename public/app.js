@@ -50,7 +50,7 @@ import { spokenSummaryOf, closingKind, goalStart, repeatedStatus } from '/reader
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
@@ -69,6 +69,10 @@ import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 import { mountSidePanel } from '/side-panel.js';
 import { findPrompt } from '/side-panel-model.js';
+import { escNoApos as escapeHtml } from '/escape.js';
+import { clockOf } from '/format.js';
+import { armTap } from '/two-tap.js';
+import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
@@ -178,7 +182,7 @@ function loadRenames() {
 function saveRenames() { lsSet(LS_RENAMES, JSON.stringify(state.rename)); }
 // A typed name lives in the server layout so every device shows it; localStorage is only a cache.
 async function putRenames(renames) {
-  const r = await fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ renames }) }).catch(() => null);
+  const r = await sendJson('/api/layout', { renames }, { method: 'PUT' }).catch(() => null);
   return !!r?.ok;
 }
 async function syncRenames(server) {
@@ -219,7 +223,7 @@ function saveLayout() {
   layoutDirty = true;
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
-    fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...state.layout, favDirs: undefined }) })   // favorites have their own PUT: an old tab must not undo them
+    sendJson('/api/layout', { ...state.layout, favDirs: undefined }, { method: 'PUT' })   // favorites have their own PUT: an old tab must not undo them
       .then((r) => { if (r.ok) layoutDirty = false; }).catch(() => {});
   }, 400);
 }
@@ -229,7 +233,7 @@ async function toggleFavDir(path, redraw) {
   const before = state.layout.favDirs;
   const next = before.includes(path) ? before.filter((p) => p !== path) : [...before, path];
   put(next);
-  const r = await fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favDirs: next }) }).catch(() => null);
+  const r = await sendJson('/api/layout', { favDirs: next }, { method: 'PUT' }).catch(() => null);
   if (!r?.ok) { put(before); toast('favorite not saved'); }
 }
 async function loadLayout() {
@@ -374,10 +378,10 @@ async function newBot() {
   if (!label) return;
   const project = (prompt('Project (empty for none)', listBots()[0]?.project || '') || '').trim();
   try {
-    const r = await fetch('/api/bots', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ label, ...(project ? { project } : {}) }) });
-    const j = await r.json().catch(() => ({}));
+    const r = await sendJson('/api/bots', { label, ...(project ? { project } : {}) }, { credentials: 'same-origin' });
+    const j = await readJson(r);
     if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
-    toast(`${j.bot.label} created`, 2000);
+    toast(j.bot.warn ? `${j.bot.label} created — ${j.bot.warn}` : `${j.bot.label} created`, j.bot.warn ? 6000 : 2000);
     onBots([...state.bots, j.bot]);
     openBotCard(j.bot.id);
   } catch (e) { toast(`bot not created: ${e.message}`, 5000); }
@@ -581,8 +585,8 @@ function openAccountSheet(name) {
       b.disabled = true;
       toast(`moving ${name}…`, 4000);
       try {
-        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/claude-account`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: b.dataset.acct }) });
-        const j = await r.json().catch(() => ({}));
+        const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/claude-account`, { account: b.dataset.acct });
+        const j = await readJson(r);
         if (r.ok && j.removed) toast(`${name} removed from the list`, 2500);
     else if (r.ok) { const n = killedNote(j); if (n) topToast(`${name} now on ${b.dataset.acct}${n}`, 9000); else toast(`${name} now on ${b.dataset.acct}`, 2400); close(); }
         else topToast(parkRefusal(name, j, r.status).replace("Can't park", "Can't move"), 9000);
@@ -636,8 +640,8 @@ async function openMoveSheet(name) {
         const key = `move:${name}:${Date.now()}:${b.dataset.seat}`;
         const pick = b.closest('.prow-s')?.querySelector('[data-model]');
         const payload = { to: b.dataset.seat, expectedRevision: rev, idempotencyKey: key, ...(pick?.value ? { model: pick.value } : {}) };
-        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-        const out = await r.json().catch(() => ({}));
+        const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/move`, payload);
+        const out = await readJson(r);
         if (r.ok && out.state === 'noop') toast(`${name} is already there`, 2500);
         // The moved session resumes the same conversation, so its pane looks unchanged and can end on the old turn's
         // errors (a 429 from the seat it left): say it moved and that it waits for a new message (owner 2026-12-05).
@@ -659,8 +663,8 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const body = b.dataset.acctUse ? { active: b.dataset.acctUse } : { auto: b.dataset.acctAuto === 'on' };
   try {
-    const r = await fetch('/api/claude-accounts/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
+    const r = await sendJson('/api/claude-accounts/settings', body);
+    const j = await readJson(r);
     toast(r.ok ? (body.active ? `new Claude sessions use ${body.active}` : `automatic account choice ${body.auto ? 'on' : 'off'}`) : (j.error || `HTTP ${r.status}`), 2400);
   } catch (err) { toast(err.message); }
 });
@@ -875,10 +879,8 @@ async function sendFit(session) {
   entry.asked = true;
   entry.reqKey = key; entry.reqAt = Date.now();   // the previous grant stays until the new answer: the text must not jump back to full size meanwhile
   try {
-    const res = await fetch(`/api/resize/${encodeURIComponent(session)}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cols, rows }),
-    });
-    if (res.ok) { const g = await res.json().catch(() => null); if (g && g.ok) entry.granted = { cols: g.cols, rows: g.rows, askedCols: cols, askedRows: rows }; }
+    const res = await sendJson(`/api/resize/${encodeURIComponent(session)}`, { cols, rows });
+    if (res.ok) { const g = await readJson(res, null); if (g && g.ok) entry.granted = { cols: g.cols, rows: g.rows, askedCols: cols, askedRows: rows }; }
     // The server's pane stream only reports the new width on its next tick (up to a second away): take the grant at its word and fetch the
     // repainted pane ourselves once the agent has had a moment to redraw at the new size. The card stays hidden until then (entry.awaitPane).
     const g = entry.granted;
@@ -976,7 +978,7 @@ function altScroll(session, dir, n = 1) {
   altPump(session);
 }
 function altPost(session, dir, n) {
-  return fetch(`/api/scroll/${encodeURIComponent(session)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir, n }) }).catch(() => {});
+  return sendJson(`/api/scroll/${encodeURIComponent(session)}`, { dir, n }).catch(() => {});
 }
 const ALT_MAX_NOTCHES = 60;   // = MAX_NOTCHES in alt-scroll.js
 async function altPump(session) {
@@ -1315,7 +1317,7 @@ function connectSession(session) {
         }   // alternate screen, no scrollback: the wheel goes to the app (altScroll)
         if (entry?.historyLines > 1000) {
           fetch(`/api/pane/${encodeURIComponent(msg.session)}?lines=${entry.historyLines}`)
-            .then((r) => r.ok ? r.json() : null).then((d) => { if (d) writeToTerm(msg.session, d.pane, { cols: msg.cols, rows: msg.rows }); }).catch(() => {});
+            .then(jsonOrNull).then((d) => { if (d) writeToTerm(msg.session, d.pane, { cols: msg.cols, rows: msg.rows }); }).catch(() => {});
         } else writeToTerm(msg.session, msg.pane, { cols: msg.cols, rows: msg.rows });
       } else if (msg.type === 'transcript') {   // the session file was just written: the reader follows it now (transcript-watch.js)
         if (visibleReader(msg.session)) liveReader.poke(msg.session);
@@ -1683,7 +1685,7 @@ async function fetchInitial() {
   }
   fetchLeases();
   fetch('/api/deploys').then((r) => r.json()).then(onDeploys).catch(() => {});
-  fetch('/api/disk').then((r) => r.ok ? r.json() : null).then(onDisk).catch(() => {});
+  fetch('/api/disk').then(jsonOrNull).then(onDisk).catch(() => {});
 }
 
 // ----- session cap + parked sessions -----
@@ -1779,8 +1781,8 @@ function killedNote(j) {
 async function parkSession(name) {
   toast(`parking ${name}…`, 4000);
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/park`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ force: true }) });
-    const j = await r.json().catch(() => ({}));
+    const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/park`, { force: true });
+    const j = await readJson(r);
     // The session is gone from tmux once parked, but the status frame that removes it can lag over a slow link: drop it here at once, or it stays
     // listed and a second Park says "no such session" (owner 2026-11-23). "no such session" means the same: it is not running.
     const gone = r.ok || r.status === 404 || /no such session|invalid session name/.test(String(j?.error || ''));   // a row the server cannot park at all is removed from the list too (owner 2026-11-25)
@@ -1796,8 +1798,8 @@ async function parkSession(name) {
 async function rotateSession(name) {
   toast(`rotating ${name} into a fresh session…`, 5000);
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/rotate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const j = await r.json().catch(() => ({}));
+    const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/rotate`, {});
+    const j = await readJson(r);
     if (!r.ok) { topToast(`Can't rotate ${name}: ${j.error || `HTTP ${r.status}`}`, 9000); return; }
     if (state.status[name]) { delete state.status[name]; onStatus(); }
     topToast(`${name} rotated into ${j.name}: its long conversation is parked`, 9000);
@@ -1814,7 +1816,7 @@ async function rotateSession(name) {
 async function forgetParked(name, btn) {
   if (btn) btn.disabled = true;
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/forget-parked`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/forget-parked`, {});
     toast(r.ok || r.status === 404 ? `${name} removed from Parked` : `could not remove ${name}: HTTP ${r.status}`, r.ok || r.status === 404 ? 1800 : 6000);
   } catch (err) { toast(`could not remove ${name}: ${err.message}`, 6000); }
   fetchParking();
@@ -1822,7 +1824,7 @@ async function forgetParked(name, btn) {
 async function resumeParked(name, btn) {
   if (btn) btn.disabled = true;
   try {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/resume`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await sendJson(`/api/sessions/${encodeURIComponent(name)}/resume`, {});
     const j = await r.json();
     toast(r.ok ? `${name} resumed` : (j.error || `resume failed: HTTP ${r.status}`), r.ok ? 1800 : 6000);
   } catch (err) { toast(`resume failed: ${err.message}`); }
@@ -2023,8 +2025,16 @@ function renderSuggBar() {
   syncAlertRowVisibility();
 }
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js): a yes / no each, sent to POST /api/suggestions/owner
+// the lists that hang under a tile or chip (parked, needs you, owner asks): one open at a time
+function closeListPops() { for (const id of ['attnPop', 'askListPop', 'parkPop']) document.getElementById(id)?.remove(); }
+// put `pop` on the page under `anchor`, kept `room` px from the right edge
+function placeUnder(pop, anchor, room) {
+  const r = anchor.getBoundingClientRect();
+  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - room))}px`;
+  document.body.appendChild(pop);
+}
 function showParked(anchor) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
+  closeListPops();
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
   const project = tileProject('sg');
@@ -2032,9 +2042,7 @@ function showParked(anchor) {
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
     ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 440);
   wireProjectBar(pop, 'sg', () => {
     renderSuggBar();
     const head = anchor.isConnected ? anchor : $('#suggBar .th');   // the tile redraws its head; the phone chip stays
@@ -2047,8 +2055,8 @@ function showParked(anchor) {
       const row = b.closest('.prk, .und'), review = row.classList.contains('und');
       row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
       try {
-        const res = await fetch('/api/suggestions/owner', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: row.dataset.s, n: Number(row.dataset.n), answer: b.dataset.a }) });
-        const j = await res.json().catch(() => ({}));
+        const res = await sendJson('/api/suggestions/owner', { session: row.dataset.s, n: Number(row.dataset.n), answer: b.dataset.a });
+        const j = await readJson(res);
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
         const same = (i) => i.session === row.dataset.s && String(i.n) === row.dataset.n;
         if (review) {   // either answer settles it: a yes makes it the owner's own, which is not listed; a no drops it
@@ -2156,7 +2164,7 @@ function askRowsHtml(qs, { copy = true } = {}) {
 // questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
 // its own session (manager-ask.js answerTarget).
 function showNeedsList(anchor) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
+  closeListPops();
   const n = state.needs || { mgrAsks: [], groups: new Map(), waiting: [], projects: [] };
   const project = tileProject('ny');
   const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
@@ -2171,9 +2179,7 @@ function showNeedsList(anchor) {
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
       + (x.qs.length ? askRowsHtml(x.qs) : needsDetailHtml(needsDetail(state.status[x.sess], { name: displayName }).map((r) => ({ ...r, text: namedDevices(r.text) })), x.sub || 'Stopped: needs your answer in the session'))).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 600))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 600);
   const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
   wireProjectBar(pop, 'ny', () => {
     els.attention.dataset.key = ''; renderAttention();   // a new tile head: the list reopens under it
@@ -2187,7 +2193,7 @@ function showNeedsList(anchor) {
   wireAudioChips(pop);
 }
 function showOwnerAsks(anchor, sess, qs, presetAudioText) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
+  closeListPops();
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop';
   const exists = state.sessions.some((s) => s.name === sess);
@@ -2206,9 +2212,7 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audioText, label: `Read ${displayName(sess)} questions aloud` })}${lone ? copyBtn(qs[0], 0) : ''}</div>`
     + askRowsHtml(qs, { copy: !lone })
     + (exists ? `<button class="qgo" data-session="${escapeHtml(sess)}">Open ${escapeHtml(displayName(sess))}</button>` : '');
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
-  document.body.appendChild(pop);
+  placeUnder(pop, anchor, 440);
   pop.querySelector('.qgo')?.addEventListener('click', () => { pop.remove(); openAtQuestion(sess, qs); });
   // postSend throws when the server refuses; unlike askSend it does not move the view away from what the owner reads
   wireAskOptions(pop, qs, { statuses: () => state.status, sent: askSent, send: (n, text) => postSend(n, { keys: sanitizeForAgent(text) }),
@@ -2424,7 +2428,7 @@ function probeTaskDoc(cell, n) {
   if (!d || (!d.busy && Date.now() - d.at > 120000)) {
     d = d || { files: [], at: 0 };
     d.busy = true; state.taskDocs.set(n, d);
-    fetch(`/api/taskdocs/${encodeURIComponent(n)}`).then((r) => r.ok ? r.json() : Promise.reject(r.status))
+    fetch(`/api/taskdocs/${encodeURIComponent(n)}`).then(okJson)
       .then((j) => { d.files = j.files || []; })
       .catch(() => {})
       .finally(() => { d.busy = false; d.at = Date.now(); const c = document.querySelector(`.cell[data-session="${cssEscape(n)}"]`); if (c) probeTaskDoc(c, n); });
@@ -3201,7 +3205,7 @@ async function askSend(n, id, b, via) {
     else await postSend(n, { keys: sanitizeForAgent(b.text) });
     if (navigator.vibrate) navigator.vibrate(10);
     toast(`sent \u2192 ${displayName(n)}`, 900);
-    if (id && via) fetch('/api/manager/triage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, action: via, session: n }) }).catch(() => {});
+    if (id && via) sendJson('/api/manager/triage', { id, action: via, session: n }).catch(() => {});
   } catch (err) { toast(`send failed: ${err.message}`); }
 }
 // A reply on a sensitive topic (deploy, push, delete, credentials, money, customer) needs a second tap within 4 s:
@@ -3227,7 +3231,7 @@ function ownerChoicePost({ name, id, kind, button, text, aiButtonId, aiConfidenc
   if (Number.isFinite(aiConfidence)) body.aiConfidence = aiConfidence;
   if (jev?.choice) body.jev = jev.choice;
   if (jev?.probabilities) body.jevProbabilities = jev.probabilities;
-  fetch('/api/manager/choice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  sendJson('/api/manager/choice', body).catch(() => {});
 }
 function mountPopup() {
   popupApi = mountAskPopup({ state, openCard: (n, qs) => openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))), prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost });
@@ -3373,7 +3377,7 @@ function sendersOf(n) {
   if (!c) { c = { ai: [], at: 0, busy: false }; state.senders.set(n, c); }
   if (!c.busy && Date.now() - c.at > 15000) {
     c.busy = true;
-    fetch(`/api/senders/${encodeURIComponent(n)}`).then((r) => r.ok ? r.json() : null).then((d) => { if (d && Array.isArray(d.ai)) c.ai = d.ai; })
+    fetch(`/api/senders/${encodeURIComponent(n)}`).then(jsonOrNull).then((d) => { if (d && Array.isArray(d.ai)) c.ai = d.ai; })
       .catch(() => {}).finally(() => { c.busy = false; c.at = Date.now(); });
   }
   return c.ai;
@@ -3402,7 +3406,7 @@ const TAIL_CHARS = 40000;
 // and never asks again (owner 2026-11-23). The answer is dropped after `ms` and counts as a failure, so the next tick retries.
 function getJson(url, ms, signal = null) {
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms);
-  return fetch(url, { signal: signal ? AbortSignal.any([signal, ac.signal]) : ac.signal }).then((r) => r.ok ? r.json() : Promise.reject(r.status)).finally(() => clearTimeout(timer));
+  return fetch(url, { signal: signal ? AbortSignal.any([signal, ac.signal]) : ac.signal }).then(okJson).finally(() => clearTimeout(timer));
 }
 function loadTranscript(n, c, opts) {
   const tail = opts?.full ? false : c.full == null ? !(c.wantFull || state.terms.get(n)?.alt) : !!c.fullPartial;
@@ -4089,7 +4093,7 @@ async function openAtQuestion(n, qs) {
   const mine = () => [...el.querySelectorAll('.rq.me')];
   let target = null;
   if (ask) {
-    const prompts = (await fetch(`/api/session-panel/${encodeURIComponent(n)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null))?.prompts || [];
+    const prompts = (await fetch(`/api/session-panel/${encodeURIComponent(n)}`).then(jsonOrNull).catch(() => null))?.prompts || [];
     const before = () => promptBlockBefore(prompts, mine().map((x) => x.textContent), ask.at);
     const mention = (after) => [...el.querySelectorAll('p, li, tr, h1, h2, h3, h4, .rq')].find((x) => !x.closest('.rd-tools') && (!after || after.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) && namesAsk(x.textContent, ask.id));
     let i = before();
@@ -4389,8 +4393,8 @@ function syncPrioPause(el, n) {
   syncPill(el.querySelector('.pp'), n);
 }
 async function metaPost(n, body) {
-  const r = await fetch(`/api/session-meta/${encodeURIComponent(n)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
+  const r = await sendJson(`/api/session-meta/${encodeURIComponent(n)}`, body);
+  const j = await readJson(r);
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   if (state.status[n]) { state.status[n].priority = j.priority; state.status[n].paused = j.paused; state.status[n].held = j.held || null; }
   return j;
@@ -4531,14 +4535,14 @@ document.addEventListener('click', async (e) => {
   const n = b.dataset.cancel;
   b.disabled = true;
   try {
-    const r = await fetch(`/api/manager/cancel/${encodeURIComponent(n)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const r = await sendJson(`/api/manager/cancel/${encodeURIComponent(n)}`, {});
     toast(r.ok ? `auto answer cancelled — ${displayName(n)}` : 'too late, already sent');
     if (r.ok && state.status[n]) { state.status[n].auto = null; syncAll(); }
   } catch { toast('cancel failed'); }
 }, true);
 
 async function mgrPost(body) {
-  const r = await fetch('/api/manager', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await sendJson('/api/manager', body);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
@@ -4555,7 +4559,7 @@ const CASE_LABEL = { continue: 'Agent asks to continue', menu_recommended: 'Agen
 const CASE_REPLY = { continue: 'Sends: “Yes, continue.”', menu_recommended: 'Chooses the recommended option', stopped_short: 'Sends: “Yes, continue.”', ask_status: 'Asks what is done, tested and left' };
 const firstLine = (t) => (String(t || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(-1)[0] || '').slice(0, 140);
 let mgrUnlabelled = false;   // panel filter: only stops the owner has not labelled yet
-const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toTimeString().slice(0, 5); };
+const hhmm = clockOf;
 function logLine(r) {
   const sess = displayName(r.session || '');
   if (r.type === 'stall') {
@@ -4659,7 +4663,7 @@ function openPlatforms(focus) {
       const db = e.target.closest('[data-dep]');
       if (db) {
         db.disabled = true;
-        try { const r = await fetch(`/api/deploys/${db.dataset.id}/${db.dataset.dep}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); if (!r.ok) toast((await r.json()).error || 'failed'); } catch { toast('failed'); }
+        try { const r = await sendJson(`/api/deploys/${db.dataset.id}/${db.dataset.dep}`, {}); if (!r.ok) toast((await r.json()).error || 'failed'); } catch { toast('failed'); }
         fetch('/api/deploys').then((r) => r.json()).then(onDeploys).catch(() => {});
       }
     };
@@ -4691,7 +4695,7 @@ async function loadMgrCost() {
 }
 loadMgrCost();
 setInterval(loadMgrCost, 60000);
-const actTime = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toTimeString().slice(0, 5); };
+const actTime = clockOf;
 const actKey = (a) => `${a.at}|${a.session}`;
 // `wrong` = Set of actKey()s the owner already marked wrong (G8 regret ground truth). One tap marks, a second tap withdraws.
 const actRow = (a, wrong = new Set()) => `<div class="ml act"><span class="t">${actTime(a.at)}</span><span class="x"><b>${escapeHtml([a.trigger, a.session].filter(Boolean).join(' / '))}</b> ${a.decision ? `&middot; ${escapeHtml(String(a.decision).slice(0, 120))}` : ''}${a.action ? ` &rarr; ${escapeHtml(String(a.action).slice(0, 120))}` : ''}${a.reason ? `<br><span class="dim">${escapeHtml(String(a.reason).slice(0, 200))}</span>` : ''}${a.at && a.session ? `<br><button class="sbtn regret${wrong.has(actKey(a)) ? ' on' : ''}" data-regret="1" data-at="${escapeHtml(a.at)}" data-session="${escapeHtml(a.session)}" data-decision="${escapeHtml(String(a.decision || '').slice(0, 120))}" data-undo="${wrong.has(actKey(a)) ? '1' : ''}" title="the manager got this wrong (counts as regret in the G8 measure)">${wrong.has(actKey(a)) ? 'marked wrong &middot; undo' : 'wrong'}</button>` : ''}</span></div>`;
@@ -4803,7 +4807,7 @@ function openManager() {
       const rg = e.target.closest('[data-regret]');
       if (rg) {
         try {
-          const r = await fetch('/api/manager/regret', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ at: rg.dataset.at, session: rg.dataset.session, decision: rg.dataset.decision, undo: rg.dataset.undo === '1' }) });
+          const r = await sendJson('/api/manager/regret', { at: rg.dataset.at, session: rg.dataset.session, decision: rg.dataset.decision, undo: rg.dataset.undo === '1' });
           if (!r.ok) throw new Error(r.status);
         } catch { toast('could not save'); }
         draw(); return;
@@ -4813,7 +4817,7 @@ function openManager() {
         const id = lb.dataset.id;
         const note = body.querySelector(`[data-note="${CSS.escape(id)}"]`)?.value.trim() || undefined;
         try {
-          const r = await fetch('/api/manager/label', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, label: lb.dataset.label, note }) });
+          const r = await sendJson('/api/manager/label', { id, label: lb.dataset.label, note });
           if (!r.ok) throw new Error(r.status);
         } catch { toast('label failed'); }
         draw(); return;
@@ -4830,7 +4834,7 @@ function openManager() {
         if (i.dataset.wrong !== undefined) {
           if (!i.value) return;
           const note = body.querySelector(`[data-note="${CSS.escape(i.dataset.wrong)}"]`)?.value.trim() || undefined;
-          const r = await fetch('/api/manager/label', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: i.dataset.wrong, label: 'wrong_case', correctCase: i.value, note }) });
+          const r = await sendJson('/api/manager/label', { id: i.dataset.wrong, label: 'wrong_case', correctCase: i.value, note });
           if (!r.ok) throw new Error(r.status);
           draw(); return;
         }
@@ -4861,9 +4865,7 @@ $('#hiddenBtn').onclick = openHiddenSheet;
 }
 
 // ---------- usage view (TASK-44 phase 3): API-equivalent cost, never money spent ----------
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 const usd = (c, unit = '') => (c == null ? '<span class="dim" title="unpriced: no list price for this model">&mdash;</span>' : escapeHtml(fmtUsd(c)) + unit);
-const tokLine = (e, ioOnly = false) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}${ioOnly ? '' : ` &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}`}</span>`;
 function quotaOfAgent(a) {
   if (a === 'manager') return '<span class="dim">no quota</span>';
   const p = state.quota?.plans?.find((x) => x.plan === a);
@@ -4872,25 +4874,8 @@ function quotaOfAgent(a) {
     ? `<span class="qi na">${winShort(w.name)} ${w.unlimited ? '&infin;' : '?'}</span>`
     : `<span class="qi ${qLevel(w.usedPercent)}${p.stale ? ' old' : ''}">${winShort(w.name)} ${Math.round(w.usedPercent)}%</span>`).join(' ');
 }
-// agent of a model name (perModel is global, but every model belongs to exactly one agent)
-const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 const ioLine = (e) => `in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}`;
 const tokIO = (e) => `${fmtTok(e.total ?? e.tokens)} tok &middot; in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}`;
-const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
-const sumCost = (list) => (list.length && list.every((r) => r.cost == null) ? null : list.reduce((s, r) => s + (r.cost || 0), 0));
-function groupRows(rows, key) {
-  const m = new Map();
-  for (const r of rows) {
-    const g = m.get(r[key]) || { name: r[key], list: [] };
-    g.list.push(r); m.set(r[key], g);
-  }
-  return [...m.values()].map((g) => ({
-    name: g.name, cost: sumCost(g.list), total: g.list.reduce((s, r) => s + r.tokens, 0),
-    input: g.list.reduce((s, r) => s + r.in, 0), output: g.list.reduce((s, r) => s + r.out, 0),
-    cache_read: g.list.reduce((s, r) => s + r.cr, 0), cache_creation: g.list.reduce((s, r) => s + r.cw, 0),
-    models: [...new Set(g.list.flatMap((r) => r.models))],
-  })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || (y.total - x.total));
-}
 // Burn-rate projection for one quota window: where usage lands at the reset if it keeps this pace.
 const WIN_MIN = { '5h': 300, week: 10080, month: 43200 };
 const fmtMin = (m) => { m = Math.max(0, Math.round(m)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
@@ -4927,25 +4912,10 @@ function accountsHtml(accts) {
   }).join('')}<div class="dim">New sessions take the first account with headroom; a session stopped on a limit moves to the next. "Use" pins one account; <button class="sbtn" data-acct-auto="on">Auto</button> goes back to rotating.</div></div>`;
 }
 // ---- usage views: Over time (stacked bars) and Trending (sparklines) ----
-const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'], OTHER_C = '#8a8d96', OTHERS = '\u0000others';
-const lastDays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
-// day -> key -> { total, cost } for the chosen split (model comes from the tailer's perDayModel; project / agent from the sessions)
-function dimData(u, dim) {
-  if (dim === 'model') return u.perDayModel || null;
-  const out = {};
-  for (const s of u.perSession || []) {
-    const key = dim === 'project' ? s.project : s.agent;
-    for (const [d, v] of Object.entries(s.days || {})) {
-      const e = ((out[d] ||= {})[key] ||= { total: 0, cost: 0 });
-      e.total += v.total || 0; e.cost += v.cost || 0;
-    }
-  }
-  return out;
-}
-const niceMax = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
+const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'];
 const chip = (attr, val, cur, label) => `<button class="mchip${val === cur ? ' on' : ''}" data-${attr}="${val}">${label}</button>`;
 function overTimeHtml(u, tab, ui) {
-  const dm = dimData(u, ui.dim);
+  const dm = dimData(u, ui.dim, u.perSession);
   if (!dm) return '<div class="sheet-empty">model split needs the updated ghosty-usage tailer (restart the unit)</div>';
   const val = (e) => e.total || 0, fmtV = fmtTok;   // tokens only: cost lives in Jev (real money) and the subscriptions
   const today = tab === 'today';
@@ -4982,25 +4952,13 @@ function overTimeHtml(u, tab, ui) {
   const legend = `<div class="clegend">${[...top, ...(ranked.length > top.length ? [OTHERS] : [])].map((k) => `<span class="lg"><i style="background:${colorOf(k)}"></i>${escapeHtml(nameOf(k))}</span>`).join('')}</div>`;
   return `<div class="ot">${ctrl}<div class="ohead"><b>${fmtV([...totals.values()].reduce((s, v) => s + v, 0))}</b><span class="dim">${today ? 'today (UTC)' : `last ${days.length} days`}</span></div>${chart}${legend}${panel}</div>`;
 }
-function sparkSvg(vals, color) {
-  const w = 84, h = 26, max = Math.max(...vals, 0) || 1;
-  const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
-}
 function trendHtml(u, tab, ui) {
   const dm = u.perDayModel;
   if (!dm) return '<div class="sheet-empty">needs the updated ghosty-usage tailer (restart the unit)</div>';
   const val = (e) => e.total || 0, fmtV = fmtTok;   // trending is by tokens only, never price (unpriced models count too)
-  const days = lastDays(14), models = new Set();
-  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
-  const rows = [...models].map((m) => {
-    const series = days.map((d) => val((dm[d] || {})[m] || {}));
-    const sum = (arr) => arr.reduce((s, v) => s + v, 0), cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
-    const agent = modelAgent(m);
-    return { m, agent, series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
-  }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
+  const rows = modelTrend(dm, lastDays(14));
   const ctrl = '<div class="octrl"><span class="dim">tokens &middot; last 7 days vs the 7 before</span></div>';
-  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? '#8a8d96' : '#6ed1c0')}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
+  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0', { w: 84, h: 26, stroke: '1.6' })}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
 }
 // Output speed (owner 2026-12-03): output tok/s of one API call, per provider and per model, from the tailer's
 // stored speed block (usage/speed.js). sp = speedRows(summary, tab) or null (an older tailer).
@@ -5133,8 +5091,8 @@ function openUsage() {
       body.querySelector('.ufilters').classList.toggle('hidden', !['overview', 'sessions'].includes(ui.view));
       content.innerHTML = data ? usageHtml(data, tab, ui) : '<div class="sheet-empty">loading…</div>';
     };
-    const loadScore = () => fetch('/api/manager/scorecard?days=7').then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((sc) => { ui.score = sc; }).catch(() => {}).finally(() => draw());
-    const loadJev = () => fetch('/api/jev-ai').then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((jv) => { ui.jev = jv; }).catch(() => {}).finally(() => draw());
+    const loadScore = () => fetch('/api/manager/scorecard?days=7').then(okJson).then((sc) => { ui.score = sc; }).catch(() => {}).finally(() => draw());
+    const loadJev = () => fetch('/api/jev-ai').then(okJson).then((jv) => { ui.jev = jv; }).catch(() => {}).finally(() => draw());
     body.onclick = (e) => {
       const cb = e.target.closest('[data-combo]');
       if (cb) {
@@ -5174,7 +5132,7 @@ function openUsage() {
     loadJev();
     loadScore();
     if (openUsage.tab === 'jev') { ui.view = 'overview'; ui.openAgents.add('jev'); draw(); }
-    fetch('/api/usage').then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((j) => { data = j; fillOptions(); draw(); })
+    fetch('/api/usage').then(okJson).then((j) => { data = j; fillOptions(); draw(); })
       .catch(() => { content.innerHTML = '<div class="sheet-empty">no usage summary yet (is the ghosty-usage unit running?)</div>'; });
   });
 }
@@ -5302,7 +5260,7 @@ function openDecisions() {
       const q = new URLSearchParams({ limit: '100', offset: more ? String(d.rows.length) : '0' });
       if (f.usage) q.set('usage', f.usage); if (f.ok) q.set('ok', f.ok); if (f.hasOutcome) q.set('has_outcome', f.hasOutcome); if (f.minConf) q.set('min_conf', f.minConf);
       try {
-        const j = await fetch(`/api/decisions?${q}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status)));
+        const j = await fetch(`/api/decisions?${q}`).then(okJson);
         d = more && d ? { ...j, rows: d.rows.concat(j.rows) } : j; err = null;
         for (const r of j.rows) if (r.usage && !usages.includes(r.usage)) usages.push(r.usage);
         usages.sort();
@@ -5335,7 +5293,7 @@ function openTasks() {
     const v = { page: 'list', id: null, tasks: null, approvals: [], task: null, err: null, last: '' };
     const api = async (path, opt) => {
       const r = await fetch(path, opt && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(opt) });
-      const j = await r.json().catch(() => ({}));
+      const j = await readJson(r);
       if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status });
       return j;
     };
@@ -5461,7 +5419,7 @@ function openSessionHistory(start = {}) {
       if (!more) v.openKeys.clear();   // a new filter starts with no expanded row
       try {
         const r = await fetch(`/api/history?${hv.buildQuery(v.f, more ? v.rows.length : 0)}`);
-        const j = await r.json().catch(() => ({}));
+        const j = await readJson(r);
         if (my !== seq) return;
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         const key = (x) => `${x.name}|${x.start}`, have = new Set(more ? v.rows.map(key) : []);
@@ -5506,14 +5464,13 @@ async function openDecidedView() {
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     foot.onclick = (e) => { if (e.target.closest('[data-a="close"]')) close(); };
     const v = { hours: 24, data: null, armed: null, err: null };
-    let timer = null;
     const paint = () => {
       body.innerHTML = dv.hoursHtml(v.hours) + (v.err ? `<div class="sheet-empty" role="alert">${escapeHtml(v.err)}</div>` : v.data ? dv.viewHtml(v.data, v.armed) : '<div class="sheet-empty">loading…</div>');
     };
     const load = async () => {
       try {
         const r = await fetch(`/api/manager/decided?hours=${v.hours}&limit=200`);
-        const j = await r.json().catch(() => ({}));
+        const j = await readJson(r);
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         v.data = j; v.err = null;
       } catch (e) { v.err = `decided list unavailable: ${e.message}`; }
@@ -5533,11 +5490,10 @@ async function openDecidedView() {
         setTimeout(() => { els.sendInput.value = it.revert.text; autoGrow(); els.sendInput.focus(); }, 150);
         return;
       }
-      if (v.armed !== it.id) { v.armed = it.id; clearTimeout(timer); timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, 4000); paint(); return; }
-      v.armed = null; clearTimeout(timer);
+      if (armTap(v, it.id, 4000, () => { if (body.isConnected) paint(); }).arm) { paint(); return; }
       try {
-        const r = await fetch(`/api/manager/decided/${encodeURIComponent(it.id)}/revert`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'owner' }) });
-        const j = await r.json().catch(() => ({}));
+        const r = await sendJson(`/api/manager/decided/${encodeURIComponent(it.id)}/revert`, { by: 'owner' });
+        const j = await readJson(r);
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         toast(`${it.revert.label} sent to ${it.session}`, 3000);
       } catch (er) { toast(`not sent: ${er.message}`, 4000); }
@@ -5567,15 +5523,13 @@ async function openLeasesView() {
       if (o) { e.preventDefault(); clearInterval(v.poll); close(); openCard(o.dataset.lvOpen); return; }
       const b = e.target.closest('[data-lv-act]');
       if (!b) return;
-      const t = lv.tap(v.armed, b.dataset.lvAct);
-      clearTimeout(v.timer);
-      v.armed = t.arm;
-      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, 4000); paint(); return; }
+      const t = armTap(v, b.dataset.lvAct, 4000, () => { if (body.isConnected) paint(); });
+      if (t.arm) { paint(); return; }
       const req = lv.actionRequest(t.fire);
       if (!req) return;
       try {
-        const r = await fetch(req.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req.body) });
-        const j = await r.json().catch(() => ({}));
+        const r = await sendJson(req.url, req.body);
+        const j = await readJson(r);
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         toast('done', 2000);
       } catch (er) { toast(`not done: ${er.message}`, 4000); }
@@ -5638,15 +5592,13 @@ async function openIntegrationView(focus = null) {
       if (f) { v.focus = f.dataset.ivFocus || null; paint(); body.scrollTop = 0; return; }
       if (!b) return;
       const approve = b.dataset.ivApprove, sha = b.dataset.ivSha;   // the commit on screen at this tap
-      const t = iv.tap(v.armed, approve ? `approve:${approve}` : b.dataset.ivCancel);
-      clearTimeout(v.timer);
-      v.armed = t.arm;
-      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, approve ? 10000 : 4000); paint(); return; }
+      const t = armTap(v, approve ? `approve:${approve}` : b.dataset.ivCancel, approve ? 10000 : 4000, () => { if (body.isConnected) paint(); });
+      if (t.arm) { paint(); return; }
       const req = approve ? iv.approveRequest(approve, sha) : iv.actionRequest(t.fire);
       if (!req) return;
       try {
-        const r = await fetch(req.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req.body) });
-        const j = await r.json().catch(() => ({}));
+        const r = await sendJson(req.url, req.body);
+        const j = await readJson(r);
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
         toast(approve ? `approved, queued as ${j.id}` : 'cancelled', approve ? 4000 : 2000);
       } catch (er) { toast(`not ${approve ? 'approved' : 'cancelled'}: ${er.message}`, approve ? 8000 : 4000); }
@@ -5743,11 +5695,7 @@ function sanitizeForAgent(text) {
   return s;
 }
 async function postSend(name, body) {
-  const r = await fetch(`/api/send/${encodeURIComponent(name)}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  const r = await sendJson(`/api/send/${encodeURIComponent(name)}`, body);
   if (!r.ok) throw await sendError(r);
   state.sentAt[name] = Date.now();
   // a send to a session answers its stop; the text is already delivered, so a throw here must not report the send as failed
@@ -5756,7 +5704,7 @@ async function postSend(name, body) {
 
 // The server's own words for a refused send, not only the status code.
 async function sendError(r) {
-  const j = await r.json().catch(() => null);
+  const j = await readJson(r, null);
   return Object.assign(new Error(j?.error || `HTTP ${r.status}`), { reason: j?.reason });
 }
 
@@ -5764,13 +5712,10 @@ async function sendError(r) {
 async function postMany(targets, keys) {
   let r = null;
   try {
-    r = await fetch('/api/send-many', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessions: targets, keys }),
-    });
+    r = await sendJson('/api/send-many', { sessions: targets, keys });
   } catch { r = null; }
   if (r && r.ok) {
-    const j = await r.json().catch(() => null);
+    const j = await readJson(r, null);
     const now = Date.now();
     for (const n of targets) state.sentAt[n] = now;
     const res = j && (j.results || j);
@@ -5793,7 +5738,7 @@ async function dispatch(text, targets, isRetry) {
   // scrollback stays one line instead of a 200-line paste (chat-raised 2026-10-09).
   if ((text.length > 1000 || text.split('\n').length > 50) && !targets.some(isCloud)) {   // a cloud VM cannot read a codebox file
     try {
-      const r = await fetch('/api/inputs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+      const r = await sendJson('/api/inputs', { text });
       if (r.ok) { const j = await r.json(); if (j && j.path) text = `Read ${j.path}`; }
     } catch { /* network error: fall through, send the text inline */ }
   }
@@ -6593,8 +6538,8 @@ function openNewSession(want) {
         if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
         go.disabled = true; go.textContent = 'starting in cloud…';
         try {
-          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent, cwd, ...(agent === 'claude' ? { model } : {}), prompt, label: name }) });
-          const j = await r.json().catch(() => ({}));
+          const r = await sendJson('/api/cloud-sessions', { agent, cwd, ...(agent === 'claude' ? { model } : {}), prompt, label: name });
+          const j = await readJson(r);
           if (!r.ok || !j.ok) { toast(`cloud start failed: ${j.error || r.status}`, 8000); return; }
           addRecentDir(cwd);
           if (model) models[agent] = model;
@@ -6612,7 +6557,7 @@ function openNewSession(want) {
       go.disabled = true; go.textContent = name || !prompt ? 'creating…' : 'naming…';
       try {
         if (!name) {   // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03)
-          const j = prompt ? await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+          const j = prompt ? await sendJson('/api/new-session/name', { prompt }).then(jsonOrNull).catch(() => null) : null;
           const b = safeName(j?.name || '') || safeName(baseName(cwd)) || agent;   // no answer: never "undefined", the project
           name = b; for (let i = 2; taken(name); i++) name = safeName(`${b.slice(0, 28)}-${i}`);
           nameIn.value = name; go.textContent = 'creating…';
@@ -6622,19 +6567,19 @@ function openNewSession(want) {
         let r;
         try {
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
-          try { r = await fetch('/api/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }) }); }
+          try { r = await sendJson('/api/sessions', { name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }, { signal: ac.signal }); }
           finally { clearTimeout(timer); }
         } catch {
           go.textContent = 'checking…';
           for (let i = 0; i < 5 && !r; i++) {
             await new Promise((ok) => setTimeout(ok, 1500));
-            const list = await fetch('/api/sessions').then((x) => (x.ok ? x.json() : null)).catch(() => null);
+            const list = await fetch('/api/sessions').then(jsonOrNull).catch(() => null);
             if ((list?.sessions || list || []).some?.((x) => x.name === name)) r = { ok: true, status: 200, json: async () => ({ ok: true, name }) };
           }
           if (!r) { toast('no answer from the server — check the session list before trying again', 6000); return; }
         }
         if (r.status === 404 || r.status === 405) { toast("server doesn't support this yet"); return; }
-        const j = await r.json().catch(() => ({}));
+        const j = await readJson(r);
         const refused = createRefusal(r.status, j, name);
         if (refused) { toast(refused, 8000); return; }
         addRecentDir(cwd);
@@ -6660,7 +6605,7 @@ function openNewSession(want) {
     drawMedia();
     drawModels();
     suggest();
-    fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
+    fetch('/api/new-session/models').then(jsonOrNull).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
     loadLayout().then(drawDirs);                // stars set on another device
     // the project the owner tapped + on, else the last project (when it is still a main checkout), else virtualpytest
@@ -6699,7 +6644,7 @@ function confirmKill(name) {
       try {
         const r = await fetch(`/api/sessions/${encodeURIComponent(name)}?confirm=${encodeURIComponent(name)}&by=owner`, { method: 'DELETE' });
         if (r.status === 404 || r.status === 405) {
-          const j = await r.json().catch(() => null);
+          const j = await readJson(r, null);
           toast(j && j.error ? j.error : "server doesn't support this yet");
           return;
         }
@@ -7096,8 +7041,8 @@ function paintBell() {
   }
 }
 async function postJson(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  const r = await sendJson(url, body);
+  if (!r.ok) throw new Error((await readJson(r)).error || `HTTP ${r.status}`);
 }
 async function pushSubscribe(reg) {
   const { key } = await (await fetch('/api/push/key')).json();
@@ -7140,12 +7085,12 @@ async function toggleNotify() {
     const p = await Notification.requestPermission();
     if (p !== 'granted') {
       // Tell the server what this browser reports, so a blocked bell in the APK can be diagnosed.
-      fetch('/api/push/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      sendJson('/api/push/diag', {
         before, after: p, now: Notification.permission, secure: window.isSecureContext,
         standalone: matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches,
         referrer: document.referrer, ua: navigator.userAgent, origin: location.origin,
         push: pushSupported(), sw: !!navigator.serviceWorker?.controller,
-      }) }).catch(() => {});
+      }).catch(() => {});
       toast(!window.isSecureContext ? `needs ${httpsHint()}`
         : Notification.permission === 'denied' ? 'notifications are off for this app - Android: App info > Notifications > allow, then tap the bell again'
         : 'permission not given - tap the bell again', 5000);
@@ -7244,9 +7189,6 @@ function wireCardSwipe() {
 }
 
 // ---------- helpers ----------
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
 function cssEscape(s) { return (window.CSS?.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
 
 // ---------- wire up ----------
@@ -7660,7 +7602,7 @@ if ('serviceWorker' in navigator) {
   $('#sideBotsBtn')?.classList.toggle('on', state.fBots);
   $('#sideBotsBtn')?.setAttribute('aria-pressed', String(state.fBots));
   // the bot rows of the list: status, unread, project; read every 20 s while the page shows (an open bot card polls faster itself)
-  const botsTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {}); };
+  const botsTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then(jsonOrNull).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {}); };
   botsTick(); setInterval(botsTick, 20000);
   document.addEventListener('visibilitychange', botsTick);
   if (new URLSearchParams(location.search).get('bots')) openBotCard(new URLSearchParams(location.search).get('bot'));
@@ -7692,7 +7634,7 @@ if ('serviceWorker' in navigator) {
     return ` <span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '\u2212'}${Math.abs(d)}%</span>`;
   };
   const row = (label, a, b) => `<span class="td-lbl">${label}</span><span class="td-val"><b>${fmtTok(a)}</b><span class="dim"> vs ${fmtTok(b)}</span>${pct(a, b)}</span>`;
-  const tick = () => { if (document.hidden) return; fetch('/api/token-days').then((r) => (r.ok ? r.json() : null)).then((d) => {
+  const tick = () => { if (document.hidden) return; fetch('/api/token-days').then(jsonOrNull).then((d) => {
     if (!d || d.today == null) { el.classList.add('hidden'); return; }
     el.innerHTML = row('day', d.today, d.yesterday) + row('week', d.week, d.lastWeek);
     el.classList.remove('hidden');

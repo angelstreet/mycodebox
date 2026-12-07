@@ -20,7 +20,8 @@ test('the client drops a row the server calls an invalid session name, like "no 
 test('the X on a Parked row posts JSON (the server refuses a POST without a JSON content-type)', () => {
   const i = app.indexOf('/forget-parked`');
   assert.ok(i > 0);
-  assert.match(app.slice(i, i + 160), /'content-type': 'application\/json'/);
+  assert.match(app.slice(i - 80, i + 40), /sendJson\(`\/api\/sessions\/\$\{encodeURIComponent\(name\)\}\/forget-parked`, \{\}\)/);
+  assert.match(fs.readFileSync(new URL('../public/http.js', import.meta.url), 'utf8'), /'content-type': 'application\/json'/);
 });
 
 test('Parked lists only the idlest live candidates: as many as are over the limit, none idle under 10 min, none pinned', () => {

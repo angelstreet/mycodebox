@@ -38,8 +38,8 @@
 </main>
 <script type="module">
   import { uploadOne, uploadType, HttpError } from '/upload.js';
+  import { esc } from '/escape.js';
   const $ = (s) => document.querySelector(s);
-  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const kb = (n) => (n == null ? '' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB');
   const c = navigator.connection;
   $('#env').textContent = [`browser   ${navigator.userAgent}`, `online    ${navigator.onLine}`, `network   ${c ? `${c.effectiveType} · rtt ${c.rtt} ms · ${c.downlink} Mb/s${c.saveData ? ' · data saver on' : ''}` : 'not reported by this browser'}`,

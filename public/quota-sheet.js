@@ -13,8 +13,11 @@
 // so it is unit tested in node like usage-view.js. No DOM, no fetch.
 import { isFull, qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
 import { USAGE_NAMES, PAY_AS_YOU_GO } from './account-names.js';
+import { esc } from './escape.js';
+import { signedUsd as usd } from './format.js';
+export { usd };
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The providers the plans belong to, in the order they are read. claude/codex/minimax are the three the quota poll
 // reads; an unknown plan still gets its own section (labelled by its own label) rather than being dropped.
@@ -27,7 +30,6 @@ export const PROVIDERS = [
 const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax', opencode: 'opencode' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-export const usd = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)).toFixed(2)}`);
 // A rate of money over time: $1.25/h, $0.003/h -- cents are not enough when the burn is slow.
 export const usdRate = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)) < 1 ? Number(v).toFixed(3) : Number(v).toFixed(2)}`);
 // How long a balance lasts at the current rate: "51 days" or "6 h".

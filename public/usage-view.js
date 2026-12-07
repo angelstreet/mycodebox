@@ -8,21 +8,16 @@
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
 import { planFull } from './quota-level.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from './usage.js';
+export { lastDays, modelAgent, OTHERS };
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const DAY_MS = 86400000;
-const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
-export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
 
-// The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 // The chart palette: five slots checked for colour-blind separation on the dark surface (the two warm hues
 // of the old palette were hard to tell apart once the bars sat side by side), plus a grey for the rest.
 const PAL = ['#c678dd', '#00a888', '#d28e05', '#338ced', '#eb6263'];
-const OTHER_C = '#8a8d96';
-export const OTHERS = '\u0000others';
 // The providers in a fixed order, so a provider keeps its color when the range or the split changes. A provider is
 // the API that served the call (usage.js `providerOfModel`), not the CLI that ran it: one Claude Code seat serves
 // Anthropic, MiniMax, OpenRouter and OpenAI models at once.
@@ -32,14 +27,12 @@ const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencod
 // A speed is a rate, not a count: it is never shortened ("2k" would read as a token count).
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
 
-export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 const num = (x) => (Number.isFinite(x) ? x : 0);
-const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
-const tokLine = (e) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)} &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}</span>`;
-// A cost cell: — when the model has no list price (never $0), and a "lower bound" marker when only some turns were priced.
-export const usdCell = (c, partial = false) => (c == null
+// A cost cell: — when the model has no list price (never $0), a "lower bound" marker when only some turns were
+// priced, and "~est." when the cost includes a price estimated from another source (an OpenRouter list price).
+export const usdCell = (c, partial = false, estimated = false) => (c == null
   ? `<span class="dim" title="unpriced: no list price for this model">&mdash;</span>`
-  : `${esc(fmtUsd(c))}${partial ? '<sup class="uvp" title="only some turns had a list price: lower bound">~</sup>' : ''}`);
+  : `${esc(fmtUsd(c))}${partial ? '<sup class="uvp" title="only some turns had a list price: lower bound">~</sup>' : ''}${estimated ? '<sup class="uvp uvest" title="includes a cost estimated from an OpenRouter list price, not a billed price">~est.</sup>' : ''}`);
 
 const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([name, e]) => ({ name, ...e })).sort(byTok).slice(0, n);
 
@@ -48,44 +41,20 @@ const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([n
 export const isFiltered = (ui) => !!(ui?.f && (ui.f.agent || ui.f.project || ui.f.q));
 // Sum the token split of a set of session rows into the shape the sections read.
 const sumRows = (rows) => {
-  const t = { total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, turns: 0, unpriced: 0, cost: 0 };
+  const t = { total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, turns: 0, unpriced: 0, est: 0, cost: 0 };
   for (const r of rows || []) {
     t.total += num(r.tokens); t.input += num(r.in); t.output += num(r.out);
     t.cache_read += num(r.cr); t.cache_creation += num(r.cw); t.turns += num(r.turns);
-    t.unpriced += num(r.unpriced); t.cost += num(r.cost);
+    t.unpriced += num(r.unpriced); t.est += num(r.est); t.cost += num(r.cost);
   }
   return t;
 };
-// The summed cost, or null when every row is unpriced (never $0 for a plan with no list price).
-const sumCost = (rows) => (rows?.length && rows.every((r) => r.cost == null) ? null : (rows || []).reduce((s, r) => s + (r.cost || 0), 0));
 
 // Collapsible section chrome: a section key tracked in ui.open (persisted to ghosty.usageOpen).
 // Default open; clicking the header toggles. sectionEnd closes the .uv-sec-body + </section>.
 const sectionStart = (key, title, dim, isOpen) =>
   `<section class="uv-sec${isOpen ? '' : ' collapsed'}"><h2 data-section="${key}" aria-expanded="${isOpen}"><span class="uch${isOpen ? ' on' : ''}"></span>${esc(title)}${dim ? `<span class="dim">${esc(dim)}</span>` : ''}</h2><div class="uv-sec-body">`;
 const sectionEnd = () => '</div></section>';
-
-// group session rows by one key, summing tokens and cost the same way the sheet does (null cost when every row is unpriced)
-function groupRows(rows, key) {
-  const m = new Map();
-  for (const r of rows) {
-    const g = m.get(r[key]) || { name: r[key], list: [] };
-    g.list.push(r);
-    m.set(r[key], g);
-  }
-  return [...m.values()].map((g) => ({
-    name: g.name,
-    cost: g.list.length && g.list.every((r) => r.cost == null) ? null : g.list.reduce((s, r) => s + (r.cost || 0), 0),
-    unpriced: g.list.reduce((s, r) => s + num(r.unpriced), 0),
-    total: g.list.reduce((s, r) => s + r.tokens, 0),
-    input: g.list.reduce((s, r) => s + r.in, 0),
-    output: g.list.reduce((s, r) => s + r.out, 0),
-    cache_read: g.list.reduce((s, r) => s + r.cr, 0),
-    cache_creation: g.list.reduce((s, r) => s + r.cw, 0),
-    turns: g.list.reduce((s, r) => s + num(r.turns), 0),
-    models: [...new Set(g.list.flatMap((r) => r.models || []))],
-  })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || byTok(x, y));
-}
 
 // The provider of a model: the API that served it (the model name says which), not the CLI that ran it.
 // A model we cannot place is "Other".
@@ -96,46 +65,6 @@ const providerOfRow = (r) => {
   return ps.size === 1 ? [...ps][0] : 'other';
 };
 
-// day -> key -> {total, cost}, for the chosen split. perDayModel is tailer-owned; project/agent come from the session rows.
-// The provider split is the model split rolled up by provider (owner 2026-12-03: volume and speed per provider/model).
-function dimData(u, dim, rows) {
-  if (dim === 'model') return u.perDayModel || null;
-  if (dim === 'provider') {
-    const src = u.perDayModel || null;
-    if (!src) return null;
-    const out = {};
-    for (const [d, models] of Object.entries(src)) {
-      for (const [m, e] of Object.entries(models || {})) {
-        const v = ((out[d] ||= {})[providerKey(m)] ||= { total: 0, cost: 0 });
-        v.total += num(e.total);
-        v.cost += num(e.cost);
-      }
-    }
-    return out;
-  }
-  const out = {};
-  for (const r of rows || []) {
-    const key = dim === 'project' ? r.project : r.agent;
-    for (const [d, v] of Object.entries(r.days || {})) {
-      const e = ((out[d] ||= {})[key] ||= { total: 0, cost: 0 });
-      e.total += num(v.total);
-      e.cost += num(v.cost);
-    }
-  }
-  return out;
-}
-
-const niceMax = (v) => {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
-  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
-};
-
-function sparkSvg(vals, color) {
-  const w = 120, h = 30, max = Math.max(...vals, 0) || 1;
-  const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
-}
 
 // ---------- headline tiles: the four numbers you check first, at full width ----------
 
@@ -186,7 +115,7 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
     : '';
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
-    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
+    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0, num(total.est) > 0), '<span class="dim">list prices, not money spent</span>')}
     ${tile('Cache hit', esc(fmtTok(total.cache_read)), `<span class="dim">read ${esc(fmtTok(total.cache_read))} &middot; write ${esc(fmtTok(total.cache_creation))}</span>`)}
     ${tile('Sessions', esc(String(sessionCount)), `<span class="dim">${num(total.turns)} turns &middot; ${perM == null ? 'cost/M unpriced' : `$${perM.toFixed(2)} per M tokens`}</span>`)}
     ${speedTile}
@@ -283,8 +212,8 @@ export function agentsHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="out">${esc(fmtTok(a.output))}</div>
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(a.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(a.cache_creation))}</div>
-      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0)}</div>
-      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m))}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
+      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0, num(a.est) > 0)}</div>
+      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m), false, num(m.est) > 0)}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
@@ -298,22 +227,22 @@ export function providersHtml(u, tab, rows, ui) {
   const src = tab === 'today' ? u.today : u;
   const byProv = new Map();
   const add = (prov, e, models) => {
-    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, modelNames: new Set() };
+    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, est: 0, modelNames: new Set() };
     g.total += e.total; g.input += e.input; g.output += e.output;
     g.cache_read += e.cache_read; g.cache_creation += e.cache_creation;
-    g.unpriced += num(e.unpriced);
+    g.unpriced += num(e.unpriced); g.est += num(e.est);
     g.cost = g.cost == null || e.cost == null ? null : g.cost + e.cost;
     for (const m of models) g.modelNames.add(m);
     byProv.set(prov, g);
   };
   if (isFiltered(ui)) {
     // a filter narrows the whole page: roll the (already filtered) session rows up by provider
-    for (const r of rows || []) add(providerOfRow(r), { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced }, r.models || []);
+    for (const r of rows || []) add(providerOfRow(r), { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced, est: r.est }, r.models || []);
   } else {
     for (const m of topEntries(src?.perModel)) add(providerKey(m.name), m, [m.name]);
   }
   const list = [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
-  const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">models</span><span class="uv-c">API-equiv.</span></div>`;
+  const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">API-equiv.</span></div>`;
   const body = list.map((p) => {
     const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
     const label = providerLabel(p.name);
@@ -323,7 +252,7 @@ export function providersHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="out">${esc(fmtTok(p.output))}</div>
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(p.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(p.cache_creation))}</div>
-      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0)}</div></div>`;
+      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0, p.est > 0)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no provider data</div>';
   return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
 }
@@ -400,18 +329,9 @@ function groupChart({ days, series, valueOf, fmt, selDay }) {
 const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 const chips = (attr, opts, cur) => opts.map(([k, l]) => `<button class="uv-chip${cur === k ? ' on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('');
 
-// The table under the volume chart, in the shape of the speed one so the two read row against row: what each series
-// did on the selected day. The provider split lists the same five providers in the same order as the speed table.
-function dayLegend({ day, dim, series, valueOf, fmt }) {
-  const fixed = dim === 'provider'
-    ? [...SPEED_PROVIDERS.map(([key, label]) => ({ key, label, color: PROVIDER_COLOR[key] })), ...series.filter((s) => s.key === 'other')]
-    : series;
-  const vals = fixed.map((s) => ({ s, v: valueOf(day, s.key) }));
-  if (dim !== 'provider') vals.sort((a, b) => b.v - a.v);
-  const total = vals.reduce((s, x) => s + x.v, 0);
-  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span class="uv-leg-name">${esc(x.s.label)}</span><span class="grow"></span>${x.v > 0 ? `<span class="dim">${Math.round((x.v / total) * 100)}%</span><b>${esc(fmt(x.v))}</b>` : '<span class="dim">no usage</span>'}</div>`).join('');
-  return `<div class="uv-legend uv-legend-num"><div class="uv-lg-h"><span>share &middot; tokens</span><span class="grow"></span><b>${esc(dayLabel(day))} &middot; ${esc(fmt(total))}</b></div>${rows || '<div class="uv-note dim">no usage that day</div>'}</div>`;
-}
+// The colour key of a chart: which colour is which series. The numbers live in the table under both charts
+// (owner 2026-12-07: the two legends mixed counts and speeds and read as one blur of numbers).
+const chartKey = (series) => `<div class="uv-legend uv-key">${series.map((s) => `<span class="uv-key-i" title="${esc(s.label)}"><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
 
 // ---------- token volume over time: one bar per series per day, from the same baseline ----------
 
@@ -424,14 +344,14 @@ export function volumeHtml(u, tab, ui, rows) {
   if (!dm || !series) return `<section class="uv-sec"><h2>Token volume</h2><div class="uv-note">the split needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const valueOf = (d, k) => volumeValue(dm, series, d, k);
   const grand = days.reduce((s, d) => s + [...Object.values(dm[d] || {})].reduce((a, e) => a + num(e.total), 0), 0);
-  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
+  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : null;
   // every badge on one line (owner 2026-12-03: "badges to select model project agent in same line"): the split chips,
   // then the range chips right after them.
   const ctrl = `<div class="uv-ctrl">${chips('dim', [['provider', 'provider'], ['model', 'model'], ['project', 'project'], ['agent', 'agent']], dim)}${today ? '' : [7, 14].map((n) => `<button class="uv-chip${ui.range === n ? ' on' : ''}" data-range="${n}">${n}d</button>`).join('')}</div>`;
   return `<section class="uv-sec"><h2>Token volume <span class="dim">${esc(fmtTok(grand))} &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtTok, selDay: sel })}
-    ${dayLegend({ day: sel, dim, series, valueOf, fmt: fmtTok })}</section>`;
+    ${chartKey(series)}</section>`;
 }
 
 // ---------- token speed over time: the average tok/s of every day, per provider or model ----------
@@ -485,29 +405,95 @@ export function speedTimeHtml(u, tab, ui) {
     ? SPEED_PROVIDERS.map(([k, label]) => ({ key: k, label, color: SPEED_COLOR[k] }))   // all five, always
     : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: k, color: PAL[i] }));
   const valueOf = (d, k) => num(dayPool(d).get(k)?.avg);
-  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
+  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : null;
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
-  const left = dim === 'model' ? ranked.length - series.length : 0;
-  const vals = dim === 'provider'
-    ? series.map((s) => ({ s, e: dayPool(sel).get(s.key) }))   // fixed order, a provider with no call that day still shows
-    : series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
-  const overall = perDay[sel]?.overall;
-  // One line per provider (owner 2026-12-04: "make it in one line for each"): the models sit between the provider and
-  // its numbers, cut with an ellipsis when the line is full; the provider is already the row, so "claude-" and a "vendor/" path go; the full name stays in the tooltip.
-  const models = (e) => (e && e.models.length ? `<span class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `<span title="${esc(m.name)} · ${m.calls} call${m.calls === 1 ? '' : 's'}">${esc(shortModel(m.name))} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b></span>`).join(' &middot; ')}</span>` : '<span class="grow"></span>');
-  const rows = vals.map((x) => (!x.e || x.e.avg == null
-    ? `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">no call</span></div>`
-    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span>${models(x.e)}<span class="dim" title="${x.e.calls} calls · ${esc(fmtTok(x.e.tokens))} output tokens · avg ${esc(fmtSpeed(x.e.avg))} tok/s">${x.e.calls} &middot; ${esc(fmtTok(x.e.tokens))}</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`)).join('');
-  // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
-  // not the volume"); the helper note is gone, so the two charts stand at the same height.
-  const legend = `<div class="uv-legend uv-legend-num">
-    <div class="uv-lg-h"><span>calls &middot; out &middot; tok/s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))}` : ''}</b></div>
-    ${rows || '<div class="uv-note dim">no measured call that day</div>'}
-    ${left > 0 ? `<div class="uv-note dim">${left} other model${left === 1 ? '' : 's'} left out</div>` : ''}</div>`;
   return `<section class="uv-sec"><h2>Token speed <span class="dim">tok/s &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
-    ${legend}</section>`;
+    ${chartKey(series)}</section>`;
+}
+
+// ---------- usage and speed in one table: every provider, then its models (owner 2026-12-07) ----------
+//
+// "we need to see for all our provider model token usage and speed": one row per provider (the API that served the
+// call), its models under it by their full name (the classic sheet's model list was the friendlier read), and on
+// every row the same three columns: the tokens with their share, the measured calls, the speed in tok/s. A token
+// count and a speed never share a column again. The five providers always show, a provider with nothing as one dim
+// line. A model logged under two spellings (MiniMax-M3 / minimax-m3) is one model.
+// The window: today; on 14 days the whole range, or the day picked on a chart (click it again for the range).
+export function usageTableHtml(u, tab, ui = {}) {
+  const today = tab === 'today';
+  const range = today ? lastDays(1) : lastDays(ui.range || 14);
+  const picked = !today && ui.selDay && range.includes(ui.selDay) ? ui.selDay : null;
+  const days = picked ? [picked] : range;
+  const vol = u?.perDayModel || null, spd = speedByDay(u);
+  const title = 'Usage and speed';
+  const when = today ? 'today (UTC)' : picked ? `${dayLabel(picked)} \u00b7 click the day again for ${range.length} days` : `last ${range.length} days`;
+  if (!vol && !spd) return `<section class="uv-sec"><h2>${title}</h2><div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
+  const models = new Map();
+  const get = (m) => {
+    const k = String(m).toLowerCase();
+    let e = models.get(k);
+    if (!e) models.set(k, (e = { names: new Map(), total: 0, calls: 0, out: 0, genMs: 0 }));
+    return e;
+  };
+  for (const d of days) {
+    for (const [m, e] of Object.entries(vol?.[d] || {})) {
+      if (!num(e.total)) continue;
+      const x = get(m); x.total += num(e.total); x.names.set(m, (x.names.get(m) || 0) + num(e.total));
+    }
+    for (const [m, e] of Object.entries(spd?.[d]?.byModel || {})) {
+      const x = get(m); x.calls += num(e.calls); x.out += num(e.tokens); x.genMs += num(e.genMs);
+      if (!x.names.has(m)) x.names.set(m, 0);
+    }
+  }
+  const speedOf = (x) => (x.genMs > 0 ? x.out / (x.genMs / 1000) : null);
+  const provs = new Map([...SPEED_PROVIDERS, ['other', 'Other']].map(([k, label]) => [k, { key: k, label, color: PROVIDER_COLOR[k], total: 0, calls: 0, out: 0, genMs: 0, models: [] }]));
+  for (const x of models.values()) {
+    if (!x.total && !x.calls) continue;
+    x.name = [...x.names].sort((a, b) => b[1] - a[1])[0][0];
+    x.alias = [...x.names.keys()].filter((n) => n !== x.name);
+    const p = provs.get(providerOfModel(x.name)) || provs.get('other');
+    p.total += x.total; p.calls += x.calls; p.out += x.out; p.genMs += x.genMs;
+    p.models.push(x);
+  }
+  const list = [...provs.values()].filter((p) => p.key !== 'other' || p.models.length)
+    .sort((a, b) => (b.total - a.total) || (b.calls - a.calls));
+  const grand = list.reduce((a, p) => a + p.total, 0);
+  const topSpeed = Math.max(1, ...list.flatMap((p) => [speedOf(p), ...p.models.map(speedOf)]).filter(Number.isFinite));
+  const pct = (v) => { const f = grand ? (v / grand) * 100 : 0; return f > 0 && f < 1 ? '&lt;1%' : `${Math.round(f)}%`; };
+  const bar = (f, color) => `<span class="ut-bar"><i style="width:${Math.max(f > 0 ? 1.5 : 0, Math.min(100, f * 100)).toFixed(1)}%;background:${color}"></i></span>`;
+  const tokCell = (x, color) => (x.total
+    ? `${bar(x.total / (grand || 1), color)}<b>${esc(fmtTok(x.total))}</b><span class="ut-pct dim">${pct(x.total)}</span>`
+    : '<span class="dim">&mdash;</span>');
+  const callsCell = (x) => (x.calls ? esc(x.calls.toLocaleString('en-US')) : '<span class="dim">&mdash;</span>');
+  const speedCell = (x, color) => {
+    const v = speedOf(x);
+    if (v == null) return '<span class="dim" title="no measured call: a call needs 50+ output tokens and a logged start">&mdash;</span>';
+    return `<span class="ut-spd-in" title="${esc(`${x.calls} calls \u00b7 ${fmtTok(x.out)} output tokens written in ${Math.round(x.genMs / 1000)} s of generation`)}">${bar(v / topSpeed, color)}<b>${esc(fmtSpeed(v))}</b></span>`;
+  };
+  const row = (cls, name, x, color) => `<div class="ut-row ${cls}"><div class="ut-name">${name}</div><div class="ut-tok">${tokCell(x, color)}</div><div class="ut-calls">${callsCell(x)}</div><div class="ut-spd">${speedCell(x, color)}</div></div>`;
+  const body = list.map((p) => {
+    if (!p.models.length) return `<div class="ut-row prov none"><div class="ut-name"><i style="background:${p.color}"></i><b>${esc(p.label)}</b></div><div class="ut-none dim">no usage</div></div>`;
+    const n = p.models.length;
+    const head = row('prov', `<i style="background:${p.color}"></i><b>${esc(p.label)}</b><span class="dim">${n} model${n === 1 ? '' : 's'}</span>`, p, p.color);
+    const subs = p.models.sort((a, b) => (b.total - a.total) || (b.calls - a.calls))
+      .map((x) => row('sub', `<span class="ut-model" title="${esc([x.name, ...x.alias].join(' \u00b7 '))}">${esc(x.name)}</span>`, x, p.color)).join('');
+    return `<div class="ut-group">${head}${subs}</div>`;
+  }).join('');
+  return `<section class="uv-sec ut"><h2>${title} <span class="dim">${esc(when)}</span></h2>
+    <div class="ut-row ut-head"><div class="ut-name">Provider &middot; model</div><div class="ut-tok">Tokens &middot; share</div><div class="ut-calls">Calls</div><div class="ut-spd">Speed (tok/s)</div></div>
+    ${body}
+    <div class="ut-row ut-total"><div class="ut-name"><b>Total</b></div><div class="ut-tok"><b>${esc(fmtTok(grand))}</b></div><div class="ut-calls"></div><div class="ut-spd"></div></div>
+    <div class="uv-note dim">Tokens: input + output + cache of every call. Speed: output tokens per second while the model writes, over the calls with 50+ output tokens; the bar is against the fastest row.</div></section>`;
+}
+
+// The Tokens tab: the table answers "how much and how fast" per provider and model. The two charts over time
+// only on the 14-day range: a chart of one day is a single column of bars that says nothing the table does not.
+export function tokensHtml(u, tab, ui, rows) {
+  const table = usageTableHtml(u, tab, ui);
+  if (tab === 'today') return table;
+  return `<div class="uv-cols">${volumeHtml(u, tab, ui, rows)}${speedTimeHtml(u, tab, ui)}</div>${table}`;
 }
 
 // ---------- trending: 7 days against the 7 before, per model ----------
@@ -516,16 +502,7 @@ export function trendHtml(u) {
   const dm = u.perDayModel;
   if (!dm) return '<section class="uv-sec"><h2>Trending</h2><div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>';
   const days = lastDays(14);
-  const models = new Set();
-  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
-  const sum = (a) => a.reduce((s, v) => s + v, 0);
-
-  const rows = [...models].map((m) => {
-    const series = days.map((d) => num((dm[d] || {})[m]?.total));
-    const cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
-    const agent = modelAgent(m);
-    return { m, agent, series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
-  }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
+  const rows = modelTrend(dm, days);
 
   const body = rows.map((r) => `<div class="uv-trow"><i class="adot ${esc(r.agent)}"></i><div class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0')}<div class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="${r.delta == null ? 'dim' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</span></div></div>`).join('') || '<div class="uv-note dim">no usage</div>';
 
@@ -735,7 +712,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
 
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
-  else if (view === 'time') bodyHtml = `<div class="uv-cols">${volumeHtml(usage, tab, ui, rows)}${speedTimeHtml(usage, tab, ui)}</div>`;
+  else if (view === 'time') bodyHtml = tokensHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)

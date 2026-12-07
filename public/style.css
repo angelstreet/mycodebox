@@ -3130,7 +3130,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-v{ font-size:24px; line-height:1.2; color:var(--ink); }
 .uv-s{ font-size:11px; color:var(--ink-2); display:flex; gap:6px; flex-wrap:wrap; align-items:baseline; }
 .uv-d{ font-size:11px; } .uv-d.up{ color:var(--waiting); } .uv-d.dn{ color:var(--working); }
-.uvvp{ color:var(--accent); }
+.uvp{ color:var(--accent); font-size:9px; margin-left:2px; cursor:help; }
+.uvest{ color:var(--ink-2); }
 
 /* sections */
 /* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both
@@ -3937,6 +3938,11 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-cs input:checked + span{ box-shadow:0 0 0 2px var(--bg-2), 0 0 0 4px var(--ink); }
 .bt-cs input:focus-visible + span{ outline:2px solid var(--accent); outline-offset:3px; }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
+/* a lost turn's one-tap resend (owner 2026-12-07) */
+.bt-retry-row{ margin-top:8px; }
+.bt-retry{ border:1px solid var(--waiting); background:transparent; color:var(--ink); border-radius:8px; padding:4px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+.bt-retry:hover:not(:disabled){ border-color:var(--accent); color:var(--accent); }
+.bt-retry:disabled{ opacity:.6; cursor:default; }
 .bt-status{ margin-top:8px; padding:4px 10px; border-left:3px solid var(--idle); border-radius:6px; background:var(--bg-2); font-size:0.88em; overflow-wrap:anywhere; }
 .bt-status.s-done{ border-left-color:var(--done); }
 .bt-status.s-running{ border-left-color:var(--working); }
@@ -4019,8 +4025,11 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
-/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, the sessions it started carry a line in its colour before the name */
-.session-list li.bot-row:not(.bot-shared) .dot{ border-radius:2px; }
+/* one dot column (owner 2026-12-06): no indent; a bot's dot is a rounded square, and a session it started wears the same
+   square (owner 2026-12-07) plus a line in its colour before the name */
+.session-list li.bot-row:not(.bot-shared) .dot,
+.session-list li.thr .dot{ border-radius:2px; }
+.session-list li.bot-row .dot::after, .session-list li.thr .dot::after{ border-radius:2px; }
 .session-list li.thr .meta{ border-left:2px solid var(--bot, var(--hermes, #c08cf0)); padding-left:8px; }
 .session-list li.bot-new{ padding:4px 6px; }
 .session-list li.bot-new button{ width:100%; background:transparent; border:1px dashed var(--line-2); color:var(--hermes, #c08cf0); border-radius:8px; padding:7px; font:inherit; font-size:12px; cursor:pointer; }
@@ -4091,3 +4100,35 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .rs-bar{ grid-column:1 / -1; height:3px; }
 .rs-bar span{ display:block; height:100%; background:var(--accent); border-radius:2px; }
 @media (max-width: 720px){ .rs-cols{ grid-template-columns:minmax(0, 1fr); } }
+
+/* Tokens tab: usage and speed per provider and model in one table (owner 2026-12-07) */
+.ut .ut-row{ display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1.4fr) 64px minmax(0,1.1fr); gap:14px; align-items:center; padding:6px 4px; font-size:13px; }
+.ut .ut-head{ font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); border-bottom:1px solid var(--line); }
+.ut .ut-head .ut-calls, .ut .ut-calls{ text-align:right; font-variant-numeric:tabular-nums; }
+.ut .ut-group{ border-bottom:1px solid var(--line); padding:2px 0; }
+.ut .ut-row.prov{ font-size:13.5px; }
+.ut .ut-row.prov.none{ border-bottom:1px solid var(--line); color:var(--ink-2); }
+.ut .ut-row.prov.none .ut-none{ grid-column:2 / -1; font-size:12px; }
+.ut .ut-row.sub{ padding:3px 4px; font-size:12px; color:var(--ink-2); }
+.ut .ut-row.sub .ut-name{ padding-left:19px; }
+.ut .ut-name{ display:flex; align-items:center; gap:8px; min-width:0; }
+.ut .ut-name i{ flex:none; width:10px; height:10px; border-radius:2px; }
+.ut .ut-name .dim{ font-size:11px; white-space:nowrap; }
+.ut .ut-model{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono, ui-monospace, monospace); }
+.ut .ut-tok, .ut .ut-spd-in{ display:flex; align-items:center; gap:8px; min-width:0; font-variant-numeric:tabular-nums; }
+.ut .ut-tok b, .ut .ut-spd b{ min-width:46px; text-align:right; }
+.ut .ut-pct{ min-width:30px; text-align:right; font-size:11px; }
+.ut .ut-bar{ flex:1; min-width:30px; height:6px; border-radius:3px; background:color-mix(in srgb, var(--ink-3) 18%, transparent); overflow:hidden; }
+.ut .ut-bar i{ display:block; height:100%; border-radius:3px; }
+.ut .ut-row.sub .ut-bar i{ opacity:.65; }
+.ut .ut-total{ border-top:1px solid var(--line); margin-top:-1px; }
+.ut .ut-total .ut-tok{ justify-content:flex-end; padding-right:38px; }
+.ut > .uv-note{ margin-top:8px; font-size:11px; }
+.uv-key{ gap:6px 14px; margin-top:8px; }
+.uv-key-i{ display:inline-flex; align-items:center; gap:6px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.uv-key-i i{ flex:none; width:9px; height:9px; border-radius:2px; }
+@media (max-width: 640px){
+  .ut .ut-row{ grid-template-columns:minmax(0,1fr) 84px 44px 64px; gap:8px; }
+  .ut .ut-bar{ display:none; }
+  .ut .ut-pct{ display:none; }
+}

@@ -4,17 +4,15 @@
 // Owner actions exist only under the central authority: force-release and downgrade to pin, each armed by a first tap (the second tap
 // is client-side, see armed). Under the legacy registry the actions are not offered.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+import { fmtMin } from './format.js';
+import { tap } from './two-tap.js';
+export { fmtMin };
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const LONG_TTL_MIN = 240;   // above this a hold is shown in amber (design section 5)
 export const ACTIVE_DEPLOY = ['awaiting-approval', 'queued', 'approved', 'running'];
 
-export function fmtMin(min) {
-  if (min == null || !Number.isFinite(min)) return '—';
-  if (min < 1) return '<1m';
-  if (min < 60) return `${Math.round(min)}m`;
-  return `${Math.floor(min / 60)}h${String(Math.round(min % 60)).padStart(2, '0')}`;
-}
 export const fmtAgo = (ms, now) => (ms == null || !Number.isFinite(ms) ? '—' : `${fmtMin(Math.max(0, (now - ms) / 60000))} ago`);
 export const fmtEta = (ms, now) => (ms == null || !Number.isFinite(ms) ? 'unknown' : ms <= now ? 'now' : `in ${fmtMin((ms - now) / 60000)}`);
 export const resText = (l) => (l.resourceNames || l.resources || []).map((r) => (r === '*' ? `${l.env}/*` : r)).join(', ') || '*';
@@ -101,8 +99,7 @@ export function viewHtml(data, { now = Date.now(), armed = null } = {}) {
   return head + body + shadowHtml(data.shadow);
 }
 
-// the two-tap rule: a tap on a button arms it, the same button tapped again fires. -> { arm, fire } ('release:<id>' | 'pin:<id>')
-export function tap(armed, key) { return armed === key ? { arm: null, fire: key } : { arm: key, fire: null }; }
+export { tap };   // the two-tap rule (two-tap.js)
 export function actionRequest(key) {
   const i = key.indexOf(':');
   const act = key.slice(0, i), id = key.slice(i + 1);

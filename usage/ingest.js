@@ -91,7 +91,27 @@ export function priceFor(prices, model) {
   return prices.models[best];
 }
 
+// An ESTIMATE row is a list price of the same model elsewhere (OpenRouter), not the price of our subscription
+// (owner 2026-12-07): the cost it produces is a guess and the usage page tags it "~est.".
+export const isEstimate = (price) => !!price && /^ESTIMATE\b/.test(price.source || '');
+
 // u = { input, output, cache_read, cache_write_5m, cache_write_1h }. null when the model has no price.
+// A stored record ingested while its model had no price gets one once the table has it (owner 2026-12-07: the
+// estimated prices cover the whole window, not only the calls after the change). A provider-billed or manager cost
+// is never touched. The estimate flag is set from the current table even when the cost was already stored, so a
+// ledger row written before the flag existed is marked too.
+export function priceLater(prices, r) {
+  if (r && r.agent !== 'manager' && r.cost_source !== 'provider' && r.usage) {
+    const price = priceFor(prices, r.model);
+    if (r.cost == null) {
+      const c = costOf(price, r.usage);
+      if (c) r.cost = c;
+    }
+    if (r.cost != null) r.estimate = isEstimate(price);
+  }
+  return r;
+}
+
 export function costOf(price, u) {
   if (!price) return null;
   const M = 1e6;
@@ -263,12 +283,13 @@ async function tmuxPanes() {
 // Summary (pure)
 // ---------------------------------------------------------------------------
 
-const zero = () => ({ input: 0, output: 0, cache_read: 0, cache_creation: 0, total: 0, cost: 0, unpriced: 0, turns: 0 });
+const zero = () => ({ input: 0, output: 0, cache_read: 0, cache_creation: 0, total: 0, cost: 0, unpriced: 0, turns: 0, est: 0 });
 function add(t, r) {
   const u = r.usage, c = u.cache_write_5m + u.cache_write_1h;
   t.input += u.input; t.output += u.output; t.cache_read += u.cache_read; t.cache_creation += c;
   t.total += u.input + u.output + u.cache_read + c; t.turns++;
-  if (r.cost) t.cost += r.cost.total; else t.unpriced++;
+  // est = the turns whose cost comes from an ESTIMATE price: the usage page marks a cost that includes one "~est."
+  if (r.cost) { t.cost += r.cost.total; if (r.estimate) t.est++; } else t.unpriced++;
 }
 const round = (t) => ({ ...t, cost: Math.round(t.cost * 1e6) / 1e6 });
 const dayOf = (ts) => new Date(ts).toISOString().slice(0, 10);
@@ -336,7 +357,7 @@ export function buildSummary(records, now, days = 14) {
     // Only the total is kept: 14 days x 24 hours of small entries, the shape the footer needs.
     perHour: Object.fromEntries([...by.hour].sort().map(([k, v]) => [k, { total: v.total }])),
     // per day, per model: { total tokens, cost (null-ish 0 when unpriced), unpriced } for the usage view's token chart
-    perDayModel: Object.fromEntries([...by.dayModel].sort().map(([d, m]) => [d, Object.fromEntries([...m].map(([k, v]) => [k, { total: v.total, cost: Math.round(v.cost * 1e6) / 1e6, unpriced: v.unpriced }]))])),
+    perDayModel: Object.fromEntries([...by.dayModel].sort().map(([d, m]) => [d, Object.fromEntries([...m].map(([k, v]) => [k, { total: v.total, cost: Math.round(v.cost * 1e6) / 1e6, unpriced: v.unpriced, est: v.est }]))])),
     // today = the UTC day's totals, per agent / project / model (the usage view's "Today" tab).
     // The per-model entries carry the agent too, like the window's: without it the usage view has to guess
     // the provider from the model name, and an OpenCode model (opencode/…, openrouter/…) would fall into "Other".
@@ -542,7 +563,7 @@ export function createIngester(cfg, hooks = {}) {
     if (!forceBackfill) for await (const l of ledgerLines(cfg.ledgerFile)) {
       try {
         const r = JSON.parse(l);
-        if (r.ts >= since) remember(r.agent === 'manager' && !r.trace ? { ...r, trace: traceIdOf('manager', r.session) } : r);
+        if (r.ts >= since) remember(priceLater(prices, r.agent === 'manager' && !r.trace ? { ...r, trace: traceIdOf('manager', r.session) } : r));
         else if (r && r.id && Number.isFinite(r.ts)) { older.delete(r.id); older.set(r.id, r); }
       } catch {}
     }
@@ -774,8 +795,10 @@ export function createIngester(cfg, hooks = {}) {
       if (r.cwd && projects[r.cwd] == null && !tried.has(r.cwd)) { tried.add(r.cwd); projects[r.cwd] = await projectOf(r.cwd); }
       r.project = (r.cwd && projects[r.cwd]) || (r.cwd ? basename(r.cwd) : null);
       r.trace = traceIdOf(r.agent, r.session);
-      r.cost = costOf(priceFor(prices, r.model), r.usage);
-      if (r.providerCost != null) { r.cost = { input: 0, output: 0, cache_read: 0, cache_creation: 0, total: r.providerCost }; r.cost_source = 'provider'; }
+      const price = priceFor(prices, r.model);
+      r.cost = costOf(price, r.usage);
+      r.estimate = !!r.cost && isEstimate(price);
+      if (r.providerCost != null) { r.cost = { input: 0, output: 0, cache_read: 0, cache_creation: 0, total: r.providerCost }; r.cost_source = 'provider'; r.estimate = false; }
       delete r.providerCost;
     }
     // tmux session names: only for traces with a live record; closest pane activity wins when several share a cwd

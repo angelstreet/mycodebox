@@ -94,12 +94,23 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
   assert.throws(() => M.turnCommand({ id: 'ops', model: "a'b" }), /invalid model/);
   // the command is valid shell
   execFileSync('bash', ['-n', '-c', r]);
-  for (const f of [M.profileCreateCommand, M.profileDeleteCommand, M.memoryReadCommand, M.memoryClearCommand, M.skillsListCommand, M.soulReadCommand, M.soulWriteCommand]) {
+  for (const f of [M.profileCreateCommand, M.profileDeleteCommand, M.mcpReloadCommand, M.memoryReadCommand, M.memoryClearCommand, M.skillsListCommand, M.soulReadCommand, M.soulWriteCommand]) {
     execFileSync('bash', ['-n', '-c', f('ops')]);
     assert.match(f('ops'), /'mcb-ops'/);
   }
   assert.equal(M.profileCreateCommand('ops'), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/hermes' profile create 'mcb-ops' --clone --no-alias && find "$HOME"/'hermes/home'/profiles/'mcb-ops'/skills -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +`);
   assert.equal(M.sq("it's"), `'it'\\''s'`);
+});
+
+test('reload connectors: one-shot `/reload mcp` on the profile, and a result read from its answer', () => {
+  const c = M.mcpReloadCommand('ops');
+  assert.match(c, / -p 'mcb-ops' -z '\/reload mcp'/);
+  assert.match(c, /timeout 120 /);
+  assert.throws(() => M.mcpReloadCommand('Ops;ls'), /invalid bot id/);
+  assert.deepEqual(M.reloadResult({ stdout: '\n🔄 MCP Servers Reloaded\n\n🔧 4 tool(s) available from 1 server(s)\n', sshCode: 0 }), { ok: true, detail: '🔧 4 tool(s) available from 1 server(s)' });
+  assert.equal(M.reloadResult({ stdout: '⚠ failed: did not connect: codebox', sshCode: 0 }).ok, false);
+  assert.equal(M.reloadResult({ stdout: '', stderr: 'ssh: connect to host x: No route to host', sshCode: 255 }).detail, 'ssh: connect to host x: No route to host');
+  assert.equal(M.reloadResult({ sshCode: 0, timedOut: true }).detail, 'timeout');
 });
 
 test('turn command runs in a real shell: text stays data, the rc and usage come back', () => {
