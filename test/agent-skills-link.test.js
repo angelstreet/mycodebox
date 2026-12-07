@@ -96,3 +96,14 @@ test('CLI: --check names the missing links, --apply creates them, a second --che
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ok .*\.codex\/skills: 1 skill\(s\) linked/);
 });
+
+test('CLI reached through a symlink (macOS /tmp): the guard still runs main', () => {
+  const home = tmp('askl-link-');
+  mkSkill(path.join(home, '.claude', 'skills'), 'one');
+  fs.mkdirSync(path.join(home, '.codex', 'skills'), { recursive: true });
+  const link = path.join(tmp('askl-bin-'), 'agent-skills-link.js');
+  fs.symlinkSync(SCRIPT, link);
+  const r = spawnSync('node', [link], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+  assert.equal(r.status, 1, r.stderr);   // a dry run with one missing link exits 1 by design
+  assert.match(r.stdout, /missing in .*\.codex\/skills: one/, 'a symlinked entry path must not make the script do nothing');
+});

@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { isEntry } from './is-entry.js';
 
 export const PREFIX = 'virtualpytest';
 export const BASE_VAR = 'VPT_MCP_TOKEN';
@@ -160,4 +160,4 @@ function main() {
   if (failed) process.exit(1);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) main();

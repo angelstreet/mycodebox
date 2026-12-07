@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_TARGETS = ['.codex/skills', '.minimax/skills', path.join('hermes', 'shared', 'skills')];
 const SKIP = new Set(['synced', '.trash']);
@@ -140,4 +140,10 @@ function main() {
   process.exit(bad ? 1 : 0);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// The installed copy is one file (~/.local/bin/agent-skills-link.mjs), so the entry guard lives here rather than in
+// is-entry.js: on macOS /tmp is a symlink to /private/tmp, and only the real path of the entry matches.
+function isMain() {
+  if (!process.argv[1]) return false;
+  try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href; } catch { return false; }
+}
+if (isMain()) main();
