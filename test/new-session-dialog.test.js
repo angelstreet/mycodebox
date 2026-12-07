@@ -50,13 +50,13 @@ test('the cloud toggle is offered to Codex too, with its own wording', () => {
   assert.match(app, /nsmodelrow'\)\.classList\.toggle\('nomodel', codex && on\)/);
 });
 
-test('cloud and harness ticks sit on the model row; an unticked harness sends harness:false for Claude only', () => {
+test('cloud and harness ticks sit on the model row; an unticked harness sends harness:false for every agent but bash', () => {
   const row = app.match(/<div class="nsmodelrow">[\s\S]*?<div class="nsprojectrow">/)[0];
   assert.match(row, /id="nsCloud"/);
   assert.match(row, /id="nsHarness"[^>]*><input type="checkbox" id="nsHarnessBox">harness<\/label>/);
   const proj = app.match(/<div class="nsprojectrow">[\s\S]*?<div class="nsprompt"/)[0];
   assert.doesNotMatch(proj, /nsCloud|nsHarness/);
   assert.match(app, /let harness = true;/);
-  assert.match(app, /\.\.\.\(agent === 'claude' && !harness \? \{ harness: false \} : \{\}\)/);
-  assert.match(app, /#nsHarness'\)\.classList\.toggle\('hidden', agent !== 'claude' \|\| on\)/);
+  assert.match(app, /\.\.\.\(agent !== 'bash' && !harness \? \{ harness: false \} : \{\}\)/);
+  assert.match(app, /#nsHarness'\)\.classList\.toggle\('hidden', agent === 'bash' \|\| on\)/);
 });

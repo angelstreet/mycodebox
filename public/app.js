@@ -6428,7 +6428,7 @@ function openNewSession(want) {
       const on = can && cloud;
       cloudBox.checked = on;
       body.querySelector('.nsmodelrow').classList.toggle('nomodel', codex && on);   // Codex Cloud picks its own model; the ticks stay
-      body.querySelector('#nsHarness').classList.toggle('hidden', agent !== 'claude' || on);   // only a local Claude Code start can drop the harness
+      body.querySelector('#nsHarness').classList.toggle('hidden', agent === 'bash' || on);   // every local start is Claude Code (Codex, MiniMax, OpenCode, OpenRouter on their seats): each can drop the harness
       harnessBox.checked = harness;
       promptIn.placeholder = on
         ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
@@ -6567,7 +6567,7 @@ function openNewSession(want) {
         let r;
         try {
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
-          try { r = await sendJson('/api/sessions', { name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }, { signal: ac.signal }); }
+          try { r = await sendJson('/api/sessions', { name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent !== 'bash' && !harness ? { harness: false } : {}) }, { signal: ac.signal }); }
           finally { clearTimeout(timer); }
         } catch {
           go.textContent = 'checking…';

@@ -3616,10 +3616,11 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   // The harness tick (owner 2026-12-06): unticked = Claude Code in the light mode of bare-mode.js (--safe-mode, Bash only, short prompt),
-  // and no automatic check types into it. Only a Claude Code start can drop it: another CLI has no such switch.
+  // and no automatic check types into it. Codex, MiniMax, OpenCode and OpenRouter start as Claude Code on their seat, so they can drop it
+  // too (owner 2026-12-07); only a provider's own CLI (legacyAgent, or seats turned off) has no such switch.
   if (typeof harness !== 'boolean') throw httpError(400, 'harness must be a boolean');
   const bare = harness === false;
-  if (bare && agent !== 'claude') throw httpError(400, 'a start without the harness is Claude Code only');
+  if (bare && agent !== 'claude') throw httpError(400, 'a start without the harness is Claude Code only (a seat start is; a provider CLI is not)');
   if (!seat) launchArgs(agent, { model });   // refuses an invalid model before anything starts
   const acct = agent === 'claude' && !seat ? (claudeAccount || claudeAccounts.config().active) : null;
   const given = await sessionDirectory(cwd || HOME, HOME);
@@ -3876,7 +3877,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   await writeFile(handover, `${text}\n`, { mode: 0o600 });
   try {
     const out = await createSession({ name: successor, agent: provider, cwd: facts.cwd || parked.cwd || undefined,
-      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && provider === 'claude' ? { harness: false } : {}) });
+      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && (provider === 'claude' || seatAgent) ? { harness: false } : {}) });
     logEvent({ type: 'session-rotate', session: name, successor: out.name || successor, by });
     return { ...out, ok: true, name: out.name || successor, rotatedFrom: name, parked: { sessionId: parked.sessionId || null, cwd: parked.cwd || null }, handover };
   } catch (err) {
