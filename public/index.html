@@ -59,7 +59,12 @@
     <button class="icon-btn" id="moreBtn" aria-label="More" title="AI manager, usage, alerts, install, text size">
       <i data-icon="more" data-size="18"></i>
     </button>
-    <div class="morepop hidden" id="morePop">
+  </header>
+
+  <!-- The More menu sits outside the topbar on purpose (owner 2026-12-07, "the menu should always be on top"):
+       the topbar is a stacking context (z-index 10), so a menu inside it painted under every higher layer,
+       the bot card (z-index 30) included, whatever its own z-index said. Fixed, it layers on its own. -->
+  <div class="morepop hidden" id="morePop">
     <button class="icon-btn pop-close" id="moreClose" aria-label="Close More menu" title="Close More menu"><i data-icon="x" data-size="17"></i><span class="ml">close</span></button>
     <button class="icon-btn" id="mgrBtn" aria-label="AI manager" title="AI manager: auto-answers, log">
       <i data-icon="bot" data-size="18"></i>
@@ -101,7 +106,6 @@
     <!-- Legacy (V2 tasks, Install app, Platforms, Review stops, Jev decisions, Page mockups) and the Text size row are not in the
          More menu any more (owner 2026-12-06): the pages keep their own addresses, the font size its keyboard shortcuts. -->
     </div>
-  </header>
 
   <!-- codebox health: cpu / load / ram / disk (amber >= 85 %, red >= 95 %) -->
   <div class="health hidden" id="health" aria-label="codebox health"></div>

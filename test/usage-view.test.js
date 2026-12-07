@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds, cacheUsage, clearUsageCache, NOT_MODIFIED } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, usageTableHtml, tokensHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds, cacheUsage, clearUsageCache, NOT_MODIFIED } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -110,6 +110,34 @@ test('projects: a share bar per project that adds up to the shown total', () => 
   assert.match(h, /100%/, 'a single project is 100% of the total');
 });
 
+test('projects under 10M tokens fold into one others row with their summed split', () => {
+  const u = usage();
+  u.today.perProject = {
+    big: { total: 12000000, input: 1, output: 2, cache_read: 3, cache_creation: 4 },
+    small1: { total: 4000000, input: 10, output: 20, cache_read: 30, cache_creation: 40 },
+    small2: { total: 1000000, input: 100, output: 200, cache_read: 300, cache_creation: 400 },
+  };
+  const h = projectsHtml(u, 'today', [], ui());
+  assert.match(h, />big</);
+  assert.doesNotMatch(h, />small1</);
+  assert.doesNotMatch(h, />small2</);
+  assert.match(h, /others \(2 projects\)/);
+  assert.match(h, /5\.0M/, 'the folded row shows the summed total');
+  assert.match(h, /in 110/, 'the folded row sums the token split');
+  assert.match(h, /across 3/, 'the header counts the real projects');
+});
+
+test('a single small project stays a row, and a project filter is never folded', () => {
+  const u = usage();
+  u.today.perProject = { big: { total: 12000000 }, only: { total: 5000000, input: 1, output: 2, cache_read: 3, cache_creation: 4 } };
+  const h = projectsHtml(u, 'today', [], ui());
+  assert.match(h, />only</);
+  assert.doesNotMatch(h, /others \(1 project\)/);
+  const filtered = projectsHtml(u, 'today', [], ui({ f: { agent: '', project: 'only', q: '' } }));
+  assert.match(filtered, />only</);
+  assert.doesNotMatch(filtered, /others/);
+});
+
 test('providers: rolls up per-model usage by provider', () => {
   const h = providersHtml(usage(), 'today', [], ui());
   assert.match(h, /Per Providers/);
@@ -178,8 +206,7 @@ test('per-session chart: one stacked bar per session, all on a single chart, sho
 test('token volume: grouped bars (never stacked), and the selected day table', () => {
   const h = volumeHtml(usage(), '14d', ui({ selDay: day(0) }), []);
   assert.match(h, /Token volume/);
-  assert.match(h, /uv-gbars/); assert.match(h, /uv-legend/);
-  assert.match(h, /share &middot; tokens/);
+  assert.match(h, /uv-gbars/); assert.match(h, /uv-key/, 'a colour key, the numbers live in the table');
   assert.match(h, /data-cday=/, 'each day is selectable');
   assert.match(h, /data-dim="provider"/);
   assert.doesNotMatch(h, /uv-stack/, 'the bars are not stacked');
@@ -214,15 +241,10 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
   assert.match(h, /Token speed/);
   assert.match(h, /uv-gbars/);
-  assert.match(h, /<span>Claude<\/span>/, 'the provider is the series');
+  assert.match(h, /Claude<\/span>/, 'the provider is the series');
   assert.match(h, /90/, 'the average speed of the day');
-  assert.match(h, /2 calls/, 'the calls of the day');
   assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
-  // the legend under the chart carries the speed, and the helper note is gone (owner 2026-12-03: "i should see in
-  // legend the speed not the volume" and "remove helper the average speed of the day ...")
-  assert.match(h, /calls &middot; out &middot; tok\/s/, "the short legend header (owner 2026-12-04)");
-  assert.match(h, /uv-legend-num/);
-  assert.doesNotMatch(h, /average speed of the day/);
+  assert.doesNotMatch(h, /calls &middot; out/, 'counts and speeds no longer share the legend (owner 2026-12-07)');
   // an older tailer has no per-day speed: it says so instead of drawing nothing
   assert.match(speedTimeHtml(usage(), '14d', ui(), []), /tailer/);
   // the speed graph stands on its own data: it draws without the volume split
@@ -230,13 +252,13 @@ test('output speed: the average tok/s of every day, per provider or model', () =
     [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byModel: { 'claude-opus-5': { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
   } } }), '14d', ui(), []);
   assert.match(noVolume, /Token speed/);
-  assert.match(noVolume, /<span>Claude<\/span>/);
+  assert.match(noVolume, /Claude<\/span>/);
   // a rate is a rate: 1500 tok/s is never shortened to "2k"
   const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
     [day(0)]: { overall: { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 }, byModel: { 'claude-opus-5': { calls: 1, tokens: 1500, genMs: 1000, avg: 1500 } } },
   } } }), '14d', ui(), []);
-  assert.match(fast, /<b>1500<\/b>/, 'the speed keeps its exact value');
-  assert.doesNotMatch(fast, /<b>2k<\/b>/, 'a rate is never shortened like a token count');
+  assert.match(fast, /title="[^"]*Claude 1500/, 'the speed keeps its exact value');
+  assert.doesNotMatch(fast, /Claude 2k/, 'a rate is never shortened like a token count');
 });
 
 test('output speed: a vendor/model id is OpenRouter, with its own pooled speed', () => {
@@ -249,8 +271,37 @@ test('output speed: a vendor/model id is OpenRouter, with its own pooled speed',
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
   assert.match(h, /OpenRouter/, 'a vendor/model id is listed as OpenRouter');
   assert.doesNotMatch(h, /Other/);
-  assert.match(h, /<b>500<\/b>/, 'and it keeps its own speed, not an empty series');
-  assert.match(h, /<b>1000<\/b>/, 'the named provider keeps its own speed');
+  assert.match(h, /OpenRouter 500/, 'and it keeps its own speed, not an empty series');
+  assert.match(h, /Claude 1000/, 'the named provider keeps its own speed');
+});
+
+test('usage and speed table: every provider, its models by full name, tokens and tok/s in their own columns', () => {
+  const u = usage({
+    perDayModel: { [day(0)]: { 'claude-opus-5': { total: 60000000 }, 'opencode-go/deepseek-v4.1-flash': { total: 30000000 }, 'MiniMax-M3': { total: 9000000 }, 'minimax-m3': { total: 1000000 }, unknown: { total: 0 } } },
+    speed: { unit: 'tok/s', minOutput: 50, perDay: { [day(0)]: { overall: { calls: 4, tokens: 4000, genMs: 40000, avg: 100 }, byModel: {
+      'claude-opus-5': { calls: 2, tokens: 2000, genMs: 10000, avg: 200 },
+      'opencode-go/deepseek-v4.1-flash': { calls: 1, tokens: 800, genMs: 10000, avg: 80 },
+      'MiniMax-M3': { calls: 1, tokens: 1200, genMs: 20000, avg: 60 },
+    } } } },
+  });
+  const h = usageTableHtml(u, 'today', ui());
+  assert.match(h, /Speed \(tok\/s\)/); assert.match(h, /Tokens &middot; share/); assert.match(h, /Calls/);
+  assert.match(h, /<b>OpenCode<\/b>/, 'OpenCode has its own row');
+  assert.match(h, /opencode-go\/deepseek-v4.1-flash/, 'the model keeps its full name');
+  assert.match(h, /<b>30\.0M<\/b>/, 'OpenCode shows its usage');
+  assert.match(h, /<b>80<\/b>/, 'and its speed');
+  assert.match(h, /<b>Codex<\/b><\/div><div class="ut-none dim">no usage/, 'a provider with nothing is one dim line');
+  assert.equal((h.match(/>MiniMax-M3</g) || []).length, 1, 'two spellings of one model are one row');
+  assert.match(h, /<b>10\.0M<\/b>/, 'and their tokens add up');
+  assert.match(h, /<b>100\.0M<\/b>/, 'the total');
+  assert.doesNotMatch(h, /NaN|undefined|>unknown</);
+  // a day picked on the 14-day charts narrows the table; no pick = the whole range
+  assert.match(usageTableHtml(u, '14d', ui({ range: 14 })), /last 14 days/);
+  assert.match(usageTableHtml(u, '14d', ui({ range: 14, selDay: day(0) })), /click the day again/);
+  // the Tokens tab: the table alone today, the two charts over time on the range
+  assert.doesNotMatch(tokensHtml(u, 'today', ui(), []), /uv-gbars/);
+  assert.match(tokensHtml(u, '14d', ui({ range: 14 }), []), /uv-gbars[\s\S]*Usage and speed/);
+  assert.match(usageTableHtml({}, 'today', ui()), /tailer/);
 });
 
 test('trending: 7 days against the 7 before, and it refuses to invent a split', () => {

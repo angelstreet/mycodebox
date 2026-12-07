@@ -1732,7 +1732,7 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 /* "more" menu: AI manager, usage, alerts, install/APK, text size */
 #moreBtn.badge{ position:relative; }
 #moreBtn.badge::after{ content:''; position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background:#d6a32b; }
-.morepop{ position:absolute; right:8px; top:calc(100% + 4px); z-index:70; min-width:230px; display:flex; flex-direction:column; gap:2px;
+.morepop{ position:fixed; right:8px; top:calc(var(--top-h, 44px) + env(safe-area-inset-top) + 4px); z-index:75; min-width:230px; display:flex; flex-direction:column; gap:2px;
   background:var(--bg-2); border:1px solid var(--line-2); border-radius:12px; padding:6px; box-shadow:0 10px 28px rgba(0,0,0,.6); }
 .morepop.hidden{ display:none; }
 .morepop .icon-btn{ width:100%; height:40px; justify-content:flex-start; gap:12px; padding:0 10px; border-radius:8px; color:var(--ink); }
@@ -4056,7 +4056,10 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .pp-tab{ color:var(--ink-3); font-size:13px; }
 .pp-frame{ flex:1; width:100%; border:0; background:var(--bg); }
 .pp-x{ font:inherit; font-size:15px; font-weight:700; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--ink-3); border-radius:8px; padding:6px 14px; cursor:pointer; }
-.pp-x:hover{ border-color:var(--accent); color:var(--accent); }
+.pp-x:active{ border-color:var(--accent); color:var(--accent); }
+@media (hover:hover) and (pointer:fine){
+  .pp-x:hover{ border-color:var(--accent); color:var(--accent); }
+}
 
 /* a More-menu page hosted in the page pane: the sheet fills the pane (owner 2026-12-06) */
 .pp-sel{ margin-right:auto; }
@@ -4088,3 +4091,35 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .rs-bar{ grid-column:1 / -1; height:3px; }
 .rs-bar span{ display:block; height:100%; background:var(--accent); border-radius:2px; }
 @media (max-width: 720px){ .rs-cols{ grid-template-columns:minmax(0, 1fr); } }
+
+/* Tokens tab: usage and speed per provider and model in one table (owner 2026-12-07) */
+.ut .ut-row{ display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1.4fr) 64px minmax(0,1.1fr); gap:14px; align-items:center; padding:6px 4px; font-size:13px; }
+.ut .ut-head{ font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); border-bottom:1px solid var(--line); }
+.ut .ut-head .ut-calls, .ut .ut-calls{ text-align:right; font-variant-numeric:tabular-nums; }
+.ut .ut-group{ border-bottom:1px solid var(--line); padding:2px 0; }
+.ut .ut-row.prov{ font-size:13.5px; }
+.ut .ut-row.prov.none{ border-bottom:1px solid var(--line); color:var(--ink-2); }
+.ut .ut-row.prov.none .ut-none{ grid-column:2 / -1; font-size:12px; }
+.ut .ut-row.sub{ padding:3px 4px; font-size:12px; color:var(--ink-2); }
+.ut .ut-row.sub .ut-name{ padding-left:19px; }
+.ut .ut-name{ display:flex; align-items:center; gap:8px; min-width:0; }
+.ut .ut-name i{ flex:none; width:10px; height:10px; border-radius:2px; }
+.ut .ut-name .dim{ font-size:11px; white-space:nowrap; }
+.ut .ut-model{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono, ui-monospace, monospace); }
+.ut .ut-tok, .ut .ut-spd-in{ display:flex; align-items:center; gap:8px; min-width:0; font-variant-numeric:tabular-nums; }
+.ut .ut-tok b, .ut .ut-spd b{ min-width:46px; text-align:right; }
+.ut .ut-pct{ min-width:30px; text-align:right; font-size:11px; }
+.ut .ut-bar{ flex:1; min-width:30px; height:6px; border-radius:3px; background:color-mix(in srgb, var(--ink-3) 18%, transparent); overflow:hidden; }
+.ut .ut-bar i{ display:block; height:100%; border-radius:3px; }
+.ut .ut-row.sub .ut-bar i{ opacity:.65; }
+.ut .ut-total{ border-top:1px solid var(--line); margin-top:-1px; }
+.ut .ut-total .ut-tok{ justify-content:flex-end; padding-right:38px; }
+.ut > .uv-note{ margin-top:8px; font-size:11px; }
+.uv-key{ gap:6px 14px; margin-top:8px; }
+.uv-key-i{ display:inline-flex; align-items:center; gap:6px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.uv-key-i i{ flex:none; width:9px; height:9px; border-radius:2px; }
+@media (max-width: 640px){
+  .ut .ut-row{ grid-template-columns:minmax(0,1fr) 84px 44px 64px; gap:8px; }
+  .ut .ut-bar{ display:none; }
+  .ut .ut-pct{ display:none; }
+}

@@ -130,6 +130,10 @@ test('a reply\'s STATUS line is shown apart, coloured by its word (TASK-280 Phas
 test('health button sits left of the gear; the Routines tab lists checks and jobs', () => {
   const b = { id: 'ops', label: 'Ops', status: 'idle', type: 'hermes' };
   const head = V.chatHeadHtml(b, [], { asCard: true, health: { status: 'warn', checks: [{ label: 'Scheduler heartbeat', ok: false, detail: 'no heartbeat' }] } });
+  // the bot name left the card head (owner 2026-12-07): the session list's bot row already names it
+  assert.doesNotMatch(head, /<b>Ops<\/b>/);
+  // the model and project chips left the card head (owner 2026-12-07): the session list's bot row already shows them
+  assert.doesNotMatch(V.chatHeadHtml({ ...b, model: 'MiniMax-M3', project: 'mycodebox' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], { asCard: true }), /bt-chip|MiniMax M3|mycodebox/);
   assert.match(head, /data-health[^>]*Scheduler heartbeat: no heartbeat.*data-panel-toggle/s);
   assert.match(head, /bt-health s-warn/);
   assert.ok(V.PANEL_TABS.some(([k]) => k === 'routines'));
