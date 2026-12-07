@@ -3886,6 +3886,8 @@ A task is **orphaned** when it has at least one open/in-progress row the session
 
 ## Integration lane (round 13, owner 2026-10-18)
 
+**Stale holds close by themselves (owner 2026-12-07).** A request held for approval is closed by the lane once its commit is in the target through any branch, or once its branch is deleted. A hold left by the removed cloud-branch gate is read by the AI approver whatever its age; only a refusal stays with the owner.
+
 Design: [docs/v2/INTEGRATION-LANE.md](v2/INTEGRATION-LANE.md). The rule text (who merges, pushes and deploys): [CONTRACT "Who may do what"](CONTRACT.md#who-may-do-what-one-rule-text). Sessions are developers: they push a branch and ask the lane to integrate it. One lane per
 repository, run by the server in its own clone, one request at a time per repo (repos run in parallel).
 In mycodebox the agent does not ask: it pushes and ends `STATUS: done` and the harness files the request ([Auto ship](#auto-ship), owner 2026-12-06); `integrate request` stays the rule for every other repo.
