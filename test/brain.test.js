@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { makeTmp } from '../scripts/tmp-mark.js';
 import { fileURLToPath } from 'node:url';
 import { buildBrain, mergeSessions, parseAreas, parseRoutines, importsOf, coveredBy, classify, shortLabel } from '../brain.js';
-import { indexMap, mapMatrixHtml, chainSvg, relationsHtml, areaColor, bucketOf, esc } from '../public/map-view.js';
+import { indexMap, areaRows, areaListHtml, nodeMatches, relationsHtml, areaColor, bucketOf, esc } from '../public/map-view.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -168,55 +168,70 @@ test('a session whose name matches no script still shows up', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the view: the matrix has a row per area and a column per kind', () => {
+test('the view: the area list has a line per area, biggest first, with what it holds', () => {
   const b = buildBrain({ root: ROOT });
-  const html = mapMatrixHtml(b, {});
-  assert.match(html, /map-matrix/);
-  assert.match(html, /data-map-cell=/);
-  assert.match(html, /Routines/); assert.match(html, /Skills/); assert.match(html, /Tests/);
-  const empty = mapMatrixHtml(b, { q: 'nothing-matches-this' });
+  const rows = areaRows(b, {});
+  assert.ok(rows.length > 3, 'the map has several areas');
+  assert.ok(rows[0].total >= rows[1].total, 'the biggest area comes first');
+  const html = areaListHtml(b, {});
+  assert.match(html, /class="map-areas"/);
+  assert.equal((html.match(/class="map-arow/g) || []).length, rows.length, 'one line per area');
+  assert.match(html, /data-map-area=/);
+  assert.match(html, /map-ak/, 'a line says what the area holds, in words');
+  assert.match(html, /map-swatch/, 'and carries the colour of its cluster');
+  const empty = areaListHtml(b, { q: 'nothing-matches-this' });
   assert.match(empty, /map-empty/);
 });
 
-test('a picked kind hides the other columns instead of dimming them (owner 2026-12-05)', () => {
-  const b = buildBrain({ root: ROOT });
-  const all = mapMatrixHtml(b, {});
-  assert.match(all, /<th class="k-test">Tests<\/th>/);
-  assert.match(all, /<th class="k-skill">Skills<\/th>/);
-
-  const only = mapMatrixHtml(b, { kind: 'skill' });
-  // the other columns are gone, not dimmed: no header, no cell of another kind
-  assert.match(only, /<th class="k-skill">Skills<\/th>/);
-  assert.doesNotMatch(only, /<th class="k-test">/);
-  assert.doesNotMatch(only, /<th class="k-module">/);
-  assert.doesNotMatch(only, /class="map-cell dim"/);
-  // and every cell is a skill cell
-  for (const cell of only.matchAll(/data-map-cell="[^"]*\|(\w+)"/g)) assert.equal(cell[1], 'skill');
-});
-
-test('a picked kind also hides the rows that hold nothing of that kind', () => {
+test('a picked kind hides the areas that hold nothing of it, instead of dimming them (owner 2026-12-05)', () => {
   const b = buildBrain({ root: ROOT });
   const ix = indexMap(b);
-  const allRows = mapMatrixHtml(b, {});
-  const skillRows = mapMatrixHtml(b, { kind: 'skill' });
-  const rowNames = (html) => [...html.matchAll(/data-map-area="([^"]*)"/g)].map((m) => m[1]);
+  const all = areaRows(b, {});
+  const only = areaRows(b, { kind: 'skill' });
+  assert.ok(only.length < all.length, 'the skill view must have fewer areas than the whole map');
   const skillAreas = new Set(ix.areas.filter((a) => a.nodes.some((n) => n.kind === 'skill')).map((a) => a.name));
-  const shown = rowNames(skillRows);
-  assert.ok(shown.length < rowNames(allRows).length, 'the skill view must have fewer rows than the whole map');
-  for (const name of shown) assert.ok(skillAreas.has(name), `${name} holds no skill and must be hidden`);
+  for (const r of only) assert.ok(skillAreas.has(r.name), `${r.name} holds no skill and must be hidden`);
+  const html = areaListHtml(b, { kind: 'skill' });
+  assert.doesNotMatch(html, /\bdim\b/, 'nothing is dimmed: what is out is not in the list');
+  assert.doesNotMatch(html, /map-arow dim/, 'and no line is left behind in a faded state');
 });
 
-test('the chain draws the selected node with what leads into it and what it leads to', () => {
+test('with a kind picked, a line counts that kind and points at a node of it', () => {
+  const b = buildBrain({ root: ROOT });
+  const ix = indexMap(b);
+  const rows = areaRows(b, { kind: 'skill' });
+  assert.ok(rows.length > 0, 'the map has skills');
+  for (const r of rows) {
+    assert.equal(ix.byId.get(r.best).kind, 'skill', `${r.name} points at a skill`);
+    assert.deepEqual(Object.keys(r.counts), ['skill'], `${r.name} counts skills only`);
+    assert.equal(r.total, r.counts.skill);
+  }
+  const html = areaListHtml(b, { kind: 'skill' });
+  assert.doesNotMatch(html, /map-ak/, 'and the count is not said twice');
+});
+
+test('a search keeps the areas that hold a match, and points at a node that matches', () => {
+  const b = buildBrain({ root: ROOT });
+  const ix = indexMap(b);
+  const needle = 'ghosty';
+  const rows = areaRows(b, { q: needle });
+  assert.ok(rows.length > 0 && rows.length < areaRows(b, {}).length, 'the search narrows the list');
+  for (const r of rows) {
+    assert.ok(nodeMatches(ix.byId.get(r.best), needle), `${r.name} points at a node that matches`);
+    assert.ok(Object.keys(r.counts).length > 0, 'a kept area still says what it holds');
+  }
+});
+
+test('the words of a node say what leads into it and what it leads to', () => {
   const b = buildBrain({ root: ROOT });
   const ix = indexMap(b);
   const timer = b.nodes.find((n) => n.id === 'systemd/ghosty-daily-checks.timer');
-  const svg = chainSvg(b, timer.id, ix);
-  assert.match(svg, /<svg class="map-chain"/);
-  assert.match(svg, /map-edge/);
-  assert.match(svg, /runs|is covered by|imports/);
   const rel = relationsHtml(b, timer.id, ix);
+  assert.match(rel, /map-sel-h/);
   assert.match(rel, /leads into it|it leads to/);
   assert.match(rel, /map-rel/);
+  assert.match(rel, /runs|is covered by|imports/);
+  assert.match(rel, /map-link/, 'every relation names the other end, and it can be picked');
 });
 
 test('area colours are stable and the bucket falls back to the folder', () => {

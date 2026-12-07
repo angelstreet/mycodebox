@@ -62,12 +62,16 @@ test('the map sheet keeps one fixed height, so it does not flash open small and 
   assert.match(rule[1], /height:\s*min\(86dvh, 860px\)/, 'its height does not follow the content');
 });
 
-test('the map sheet draws the same map as a picture: Matrix | Graph, one drawn pane per project', () => {
+test('the map sheet draws one picture with the words and the areas beside it: no second view to switch to', () => {
   const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(app, /const mapGraphPanes = \{\};/, 'the picture keeps its own drawn pane per project');
-  assert.match(app, /\['matrix', 'Matrix'\], \['graph', 'Graph'\]/, 'the sheet offers both drawings');
-  assert.match(app, /mountMapGraph\(pane, data/, 'the picture is mounted from the same answer as the matrix');
+  assert.match(app, /mountMapGraph\(pane, data/, 'the sheet mounts the picture from the answer of /api/map');
   assert.match(app, /import \{ mountMapGraph \} from '\/map-graph\.js';/, 'the picture comes from its own module');
+  assert.doesNotMatch(app, /mapView|mapGraphPanes/, 'one drawing: nothing is behind a switch');
+  assert.doesNotMatch(app, /mountMap\(/, 'and the matrix mount is gone with the matrix');
+  const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
+  assert.match(css, /\.map-body\{[^}]*grid-template-columns/, 'the picture and the words sit side by side on a wide screen');
+  assert.match(css, /@media \(max-width:820px\)/, 'and stack on a phone');
   const sw = readFileSync(join(ROOT, 'public/sw.js'), 'utf8');
   assert.match(sw, /'\/map-graph\.js'/, 'the shell caches the picture module');
+  assert.match(sw, /'\/map-view\.js'/, 'and the words of the map');
 });
