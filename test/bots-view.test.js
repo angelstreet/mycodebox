@@ -64,6 +64,11 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
   assert.match(V.connectorsHtml([{ id: 'housedocs', label: 'House rules', kind: 'fs', source: 'shared', on: true, uploads: true }]), /also reads this bot's uploaded files/);
+  // a codebox connector on but not gated says what it does: nothing, until the bot is listed
+  const gated = V.connectorsHtml([{ id: 'codebox', label: 'codebox', kind: 'codebox', source: 'shared', on: true, inert: 'gate' }]);
+  assert.match(gated, /does nothing until this bot is listed in bots-gate\.json/);
+  assert.match(gated, /data-conn="codebox" checked/);
+  assert.doesNotMatch(V.connectorsHtml([{ id: 'codebox', label: 'codebox', kind: 'codebox', source: 'shared', on: true }]), /bots-gate/);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
   assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*data-delete/s);
   const models = [{ id: 'MiniMax-M3', label: 'MiniMax M3' }, { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash' }, { id: 'claude-sonnet-5-5', label: 'Sonnet' }];

@@ -15,7 +15,8 @@ import sys
 
 from ruamel.yaml import YAML
 
-MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries', 'hooks.post_tool_call'}
+MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries', 'hooks.post_tool_call',
+           'approvals.mcp_reload_confirm'}   # mycodebox reloads the gateway's MCP servers itself: no prompt on it
 
 
 def atomic(path, text):

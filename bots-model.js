@@ -307,6 +307,22 @@ export function profileDeleteCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   return `${env(h)} ${remotePath(h.bin)} profile delete -y ${sq(profileOf(id))} && rm -rf ${remotePath(h.work)}/${sq(id)}`;
 }
+// A bot's turns run in the host gateway, which keeps each profile's MCP servers in memory and reconciles them on its own
+// housekeeping tick (up to two 60 s ticks after a new profile is served). A one-shot `/reload mcp` on the profile pulls its
+// connectors in now, so the first message is not answered without tools. The confirmation prompt is off in every profile
+// (bots-shared.js profileApply), or a one-shot turn would stop at it.
+export function mcpReloadCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  return `${env(h)} timeout 120 ${remotePath(h.bin)} -p ${sq(profileOf(id))} -z ${sq('/reload mcp')}`;
+}
+// -> {ok, detail}: one line of Hermes' answer for the create response. The command's exit code is 0 even when it reports a
+// connector that did not connect, so the text decides. Informational only: a failed reload never fails the creation.
+export function reloadResult({ stdout = '', stderr = '', sshCode = 0, timedOut = false } = {}) {
+  const out = String(stdout || '').trim();
+  const detail = (out.split('\n').map((l) => l.trim()).filter(Boolean).pop() || (timedOut ? 'timeout' : lastLine(stderr) || `exit ${sshCode}`)).slice(0, 200);
+  const ok = sshCode === 0 && !timedOut && !/reload failed|did not connect/i.test(out);
+  return { ok, detail };
+}
 // Read-only views. Memory: MEMORY.md and USER.md; skills: every SKILL.md path under skills/ (category/name).
 export function memoryReadCommand(id, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');

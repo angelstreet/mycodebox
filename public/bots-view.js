@@ -156,7 +156,7 @@ export function authLine(c) {
 export function connectorsHtml(rows) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
   return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.inert === 'gate' ? '<span class="bt-cnote bt-warn">does nothing until this bot is listed in bots-gate.json</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
       + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }
