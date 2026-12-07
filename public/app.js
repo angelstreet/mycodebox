@@ -6868,6 +6868,7 @@ function pageSelect(id) {
   const sel = $('#pageSel');
   if (!sel.options.length) sel.innerHTML = PAGES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('');
   sel.value = PAGES.some((p) => p.id === id) ? id : ''; sel.dataset.cur = sel.value;
+  sel.__dd?.sync?.();   // setting .value fires no change: the shared dropdown's label follows here
 }
 // the pane shows a sheet's body (no iframe) or a URL (iframe)
 function showPaneHost(title) {
@@ -6889,7 +6890,7 @@ function openPage(url) {
 }
 function openPageById(id) {
   const p = PAGES.find((x) => x.id === id); if (!p) return;
-  if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); $('#pageSel').value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? ($('#pageSel').dataset.cur || '') : ''; return; }
+  if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); const sel = $('#pageSel'); sel.value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? (sel.dataset.cur || '') : ''; sel.__dd?.sync?.(); return; }
   if (p.open) { $('#pageTitle').textContent = p.label; p.open(); }
   else openPage(typeof p.url === 'function' ? p.url() : p.url);
 }

@@ -27,6 +27,11 @@ test('the shared dropdown is started, and its panel opens downwards', () => {
   assert.match(css, /\.ddpanel\{[^}]*flex-direction:column/);
 });
 
+test('the page picker of a dashboard page is the shared dropdown too', () => {
+  const tag = (rd('index.html').match(/<select[^>]*id="pageSel"[^>]*>/) || [''])[0];
+  assert.match(tag, /data-dd/);
+});
+
 test('the native select stays in the page, so the code that fills it still works', () => {
   const d = rd('dropdown.js');
   assert.match(d, /sel\.classList\.add\('dd-native'\)/);

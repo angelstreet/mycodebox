@@ -4035,6 +4035,10 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .pp-t{ flex:0 1 auto; }
 .pp-sel{ margin-right:auto; }
 .pp-sel{ font:inherit; font-size:14px; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--line-2); border-radius:8px; padding:5px 8px; max-width:48vw; min-width:0; }
+/* the page picker is the shared dropdown (data-dd): the combo keeps the place the native select had, and the panel opens
+   downwards from the bar (owner 2026-12-07: the list opened upwards over the page) */
+.pp-bar .ddcombo{ margin-right:auto; max-width:48vw; min-width:130px; }
+.pp-bar .ddb{ font-size:14px; }
 .pp-host{ flex:1; min-height:0; position:relative; display:flex; }
 .pp-host.hidden, .pp-frame.hidden{ display:none; }
 .sheet-back.in-pane{ position:static; inset:auto; z-index:auto; background:transparent; padding:0; flex:1; min-width:0; display:flex; }
