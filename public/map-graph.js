@@ -1,14 +1,17 @@
-// The Map as a graph: the same data as the matrix, drawn as a picture. One cluster per bucket (a row of the
-// matrix), the code of a cluster in the middle and its tests and docs as a halo around it, and one line for
-// every edge the builder found.
+// The Map as a picture: the same data the area list holds, drawn as a graph. One cluster per area, the code
+// of a cluster in the middle and its tests and docs as a halo around it, and one line for every edge the
+// builder found.
 //
 // The layout is computed here, from the answer of GET /api/map, so the picture is never a snapshot: it is the
 // live map. It is deterministic (the same map draws the same picture) and needs nothing but arithmetic.
 //
+// The sheet is one picture, the words of the selected node and the list of the areas. Nothing is behind a
+// switch and something is always selected, so the sheet never opens on an empty panel.
+//
 // Pure builders over plain data (unit tested in test/map-graph.test.js) plus mountMapGraph(), which wires the
-// picture. No canvas, no animation, no d3, no new dependency: plain SVG, like the chain of the matrix.
+// sheet. No canvas, no animation, no d3, no new dependency: plain SVG.
 
-import { esc, bucketOf, indexMap, relationsHtml, KIND_ORDER, KIND_LABEL, HOW_LABEL } from './map-view.js';
+import { esc, bucketOf, indexMap, areaRows, areaListHtml, nodeMatches, relationsHtml, KIND_ORDER, KIND_LABEL, HOW_LABEL } from './map-view.js';
 
 // Inside a cluster: what the code IS sits in the middle, what proves and describes it is the halo.
 export const CLUSTER_ORDER = ['harness', 'root', 'routine', 'skill', 'script', 'module', 'view', 'session', 'test', 'doc'];
@@ -67,25 +70,63 @@ export function layoutGraph(data, { step = 11, pad = 18, gap = 26, rowWidth = 0 
   };
 }
 
-// What the picture shows. The rules are the ones of the matrix: a kind chip ISOLATES its kind (the others are
-// hidden, never faded), the search hides what does not match, and a selected node keeps only its
-// neighbourhood. A relation chip that is off hides its lines.
+// What the picture shows. A kind chip ISOLATES its kind and a search hides what does not match: both are
+// filters, so what they leave out is hidden, never faded. A selection is not a filter: the whole picture
+// stays, and the selected node and its links are marked (`near` = the nodes it links to, `hot` = its links).
+// A relation chip that is off hides its lines.
 export function graphVisible(layout, { kind = null, q = '', selected = null, howOff = null } = {}) {
   const needle = String(q || '').trim().toLowerCase();
   const off = howOff instanceof Set ? howOff : new Set(howOff || []);
-  const near = new Set();
-  if (selected) {
-    near.add(selected);
-    for (const l of layout.links) { if (l.s === selected) near.add(l.t); if (l.t === selected) near.add(l.s); }
-  }
-  const shown = (n) => (!kind || n.kind === kind)
-    && (!needle || n.label.toLowerCase().includes(needle) || (n.path || '').toLowerCase().includes(needle))
-    && (!selected || near.has(n.id));
   const nodes = new Set();
-  for (const n of layout.nodes) if (shown(n)) nodes.add(n.id);
-  const links = new Set();
-  layout.links.forEach((l, i) => { if (!off.has(l.how) && nodes.has(l.s) && nodes.has(l.t)) links.add(i); });
-  return { nodes, links };
+  for (const n of layout.nodes) {
+    if (kind && n.kind !== kind) continue;
+    if (!nodeMatches(n, needle)) continue;
+    nodes.add(n.id);
+  }
+  const links = new Set(), hot = new Set(), near = new Set();
+  if (selected) near.add(selected);
+  layout.links.forEach((l, i) => {
+    if (off.has(l.how) || !nodes.has(l.s) || !nodes.has(l.t)) return;
+    links.add(i);
+    if (selected && (l.s === selected || l.t === selected)) { hot.add(i); near.add(l.s === selected ? l.t : l.s); }
+  });
+  return { nodes, links, hot, near };
+}
+
+// What the sheet selects when it holds no valid selection: the node with the most links of the first area
+// the filter leaves. A selection the filter has hidden is replaced, so the words beside the picture never
+// describe something the picture does not show.
+export function pickSelection(data, layout, { q = '', kind = null, selected = null } = {}) {
+  const vis = graphVisible(layout, { q, kind });
+  if (selected && vis.nodes.has(selected)) return selected;
+  const rows = areaRows(data, { q, kind });
+  return rows.length ? rows[0].best : null;
+}
+
+// Which clusters carry a name at this zoom, and where the name sits. The names are laid out in screen space,
+// biggest cluster first: a name is drawn when it fits inside the picture and touches no name already drawn,
+// so the overview names the areas that matter instead of overlapping itself. A cluster smaller than a
+// readable disc is named by the list, not by the picture, and `max` keeps the overview to a few names
+// (`always` is the area of the selected node: where you are is always named). Returns [{ name, y }], y in
+// world units (a name keeps its size on screen whatever the zoom).
+export function placedLabels(clusters, view, rect, widthOf = (c) => c.name.length * 6.2 + 10, { max = 0, always = null } = {}) {
+  const out = [], boxes = [], H = 14;
+  for (const c of clusters) {
+    const sx = c.x * view.k + view.x, sy = c.y * view.k + view.y, sr = c.r * view.k;
+    const wanted = c.name === always;
+    if (!wanted && (sr < 16 || (max && out.length >= max))) continue;   // a speck, or the overview is full
+    const w = widthOf(c);
+    // [top of the box, baseline] above the cluster, else under it: the box is what an 11 px line of text covers
+    for (const [top, base] of [[-(sr + 17), -(sr + 6)], [sr + 6, sr + 17]]) {
+      const box = { x0: sx - w / 2, x1: sx + w / 2, y0: sy + top, y1: sy + top + H };
+      if (box.x0 < 2 || box.x1 > rect.width - 2 || box.y0 < 2 || box.y1 > rect.height - 2) continue;
+      if (boxes.some((b) => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)) continue;
+      boxes.push(box);
+      out.push({ name: c.name, y: (sy + base - view.y) / view.k });
+      break;
+    }
+  }
+  return out;
 }
 
 // The whole picture as markup: every node and every link is in it once, and what is hidden is hidden by
@@ -107,30 +148,41 @@ export function graphSvg(layout) {
     const ring = (n.kind === 'harness' || n.kind === 'root') ? `<circle class="mapg-ring" cx="${f(n.x)}" cy="${f(n.y)}" r="${f(n.r + 5)}"/>` : '';
     return `<g class="mapg-node k-${esc(n.kind)}" data-mapg-node="${esc(n.id)}"><circle cx="${f(n.x)}" cy="${f(n.y)}" r="${n.r}"/>${ring}</g>`;
   }).join('');
-  const label = `the map as a graph: ${layout.nodes.length} nodes, ${layout.links.length} links`;
+  const label = `the map as a picture: ${layout.nodes.length} nodes, ${layout.links.length} links`;
   return `<svg class="mapg-svg" role="img" aria-label="${esc(label)}"><g data-mapg-world>`
     + `<g class="mapg-clusters">${circles}</g><g class="mapg-links">${lines}</g><g class="mapg-nodes">${dots}</g><g class="mapg-labels">${labels}</g>`
     + `</g></svg>`;
 }
 
-// The sheet content: the search, the kind chips (isolate), the relation chips (on/off), the picture, and the
-// words of the selected node under it (the same relations list the matrix uses).
+// The sheet: the search, the kind chips (isolate), the relations (on/off, behind one control), the picture,
+// and beside it the words of the selected node and the list of the areas.
 export function graphHtml(layout, { kind = null, q = '' } = {}) {
   const kinds = KIND_ORDER.map((k) => `<button class="map-kind${kind === k ? ' on' : ''}" data-mapg-kind="${k}">${KIND_LABEL[k]}</button>`).join('');
   const hows = HOW_ORDER.map((h) => `<button class="map-kind" data-mapg-how="${esc(h)}">${esc(HOW_LABEL[h] || h)}</button>`).join('');
-  return `<div class="mapg">
+  return `<div class="map">
     <div class="map-head">
       <input class="map-q" type="search" placeholder="find a file, a skill, a routine" value="${esc(q)}" data-mapg-q>
-      <div class="map-kinds">${kinds}</div>
-      <div class="map-kinds">${hows}<button class="map-kind" data-mapg-fit>fit</button></div>
+      <div class="map-tools">
+        <div class="map-kinds">${kinds}</div>
+        <details class="map-rels"><summary class="map-kind">relations</summary><div class="map-kinds map-hows">${hows}</div></details>
+        <button class="map-kind" data-mapg-fit>fit</button>
+      </div>
     </div>
     <div class="map-stats">${layout.nodes.length} nodes · ${layout.links.length} links · one cluster per area</div>
-    <div class="mapg-stage">${graphSvg(layout)}</div>
-    <div class="mapg-focus" data-mapg-focus></div>
+    <div class="map-body">
+      <div class="mapg-stage">${graphSvg(layout)}</div>
+      <div class="map-side">
+        <div class="mapg-focus" data-mapg-focus></div>
+        <div class="map-areas-box">
+          <div class="map-areas-h">areas</div>
+          <div data-mapg-areas></div>
+        </div>
+      </div>
+    </div>
   </div>`;
 }
 
-// Mount the picture and wire it. The fetch and the sheet come from app.js, as for the matrix.
+// Mount the sheet and wire it. The fetch and the sheet come from app.js, one line there.
 export function mountMapGraph(root, data, { onOpen } = {}) {
   const layout = layoutGraph(data);
   const ix = indexMap(data);
@@ -142,18 +194,36 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
   const svg = root.querySelector('.mapg-svg');
   const world = svg.querySelector('[data-mapg-world]');
   const focus = root.querySelector('[data-mapg-focus]');
+  const areasBox = root.querySelector('[data-mapg-areas]');
   const nodeEls = new Map([...svg.querySelectorAll('[data-mapg-node]')].map((el) => [el.dataset.mapgNode, el]));
   const linkEls = [...svg.querySelectorAll('[data-mapg-link]')];
   const clusterByName = new Map(layout.clusters.map((c) => [c.name, c]));
+  // the selected node carries a ring of its own, drawn over everything and of the same width at any zoom, so
+  // it can be found in the picture without reading a label
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  ring.setAttribute('class', 'mapg-selring');
+  ring.style.display = 'none';
+  world.appendChild(ring);
   const labelEls = [...svg.querySelectorAll('[data-mapg-cluster]')].map((el) => ({ el, c: clusterByName.get(el.dataset.mapgCluster) }));
+  const labelWidth = new Map(labelEls.map(({ el, c }) => [c.name, el.textContent.length * 6.2 + 10]));
+  const discEls = [...svg.querySelectorAll('.mapg-cluster')];   // one per cluster, in the order of layout.clusters
+  let live = null;                                             // the buckets that still hold a visible node
 
   const draw = () => {
     world.setAttribute('transform', `translate(${view.x.toFixed(1)},${view.y.toFixed(1)}) scale(${view.k.toFixed(4)})`);
-    // a label keeps its size on screen whatever the zoom, and only a cluster big enough on screen carries one
-    const fs = (11 / view.k).toFixed(2);
+    // a name keeps its size on screen whatever the zoom, and only the names that fit without touching are drawn
+    const r = svg.getBoundingClientRect();
+    const fs = (11 / view.k).toFixed(2), halo = (3 / view.k).toFixed(2);
+    const sel = state.selected && byId.get(state.selected);
+    const placed = new Map(placedLabels(layout.clusters.filter((c) => !live || live.has(c.name)), view, r, (c) => labelWidth.get(c.name) || 60,
+      { max: Math.max(4, Math.round(r.width / 80)), always: sel ? sel.bucket : null }).map((p) => [p.name, p.y]));
     for (const { el, c } of labelEls) {
+      const y = placed.get(c.name);
+      el.style.display = y === undefined ? 'none' : '';
+      if (y === undefined) continue;
+      el.setAttribute('y', y.toFixed(1));
       el.style.fontSize = `${fs}px`;
-      el.style.display = c && c.r * view.k >= 90 ? '' : 'none';
+      el.style.strokeWidth = `${halo}px`;
     }
   };
   const zoomAt = (mx, my, f) => {
@@ -166,48 +236,97 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
     view.k = k; view.x = r.width / 2 - x * k; view.y = r.height / 2 - y * k;
     draw();
   };
+  // What the picture was last asked to show, so a resize (a rotation, a window) shows it again at the new size
+  // instead of jumping. A view the owner moved by hand is left where it is.
+  let intent = { type: 'fit' };
   // the whole picture in the box; a pane that is not on screen yet has no size, so app.js calls this again
   // once it is in the sheet
   const fit = () => {
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
+    intent = { type: 'fit' };
     view.k = Math.min(r.width / layout.width, r.height / layout.height) * 0.98;
     view.x = (r.width - layout.width * view.k) / 2; view.y = (r.height - layout.height * view.k) / 2;
     draw();
   };
+  // the nodes given, and nothing else, in the box. The floor is how far out the view may go: the whole
+  // picture by default, so a neighbourhood wider than the screen is still in view.
+  const zoomTo = (ids, pad = 120, floor = null) => {
+    const pts = ids.map((id) => byId.get(id)).filter(Boolean);
+    const r = svg.getBoundingClientRect();
+    if (!pts.length || !r.width || !r.height) return;
+    intent = { type: 'ids', ids, pad, floor };
+    const xs = pts.map((n) => n.x), ys = pts.map((n) => n.y);
+    const bx = Math.max(...xs) - Math.min(...xs) + pad, by = Math.max(...ys) - Math.min(...ys) + pad;
+    const whole = Math.min(r.width / layout.width, r.height / layout.height) * 0.98;
+    centreOn((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, Math.min(6, Math.max(floor === null ? whole : floor, Math.min(r.width / bx, r.height / by))));
+  };
+  // what the filter leaves, and nothing else, in the box: a kind chip leaves one cluster, and one cluster
+  // should fill the picture instead of sitting in the middle of an empty one
+  const fitShown = () => {
+    const ids = [...graphVisible(layout, { ...state, selected: null }).nodes];
+    if (ids.length) zoomTo(ids, 120, 0); else fit();
+  };
+  const zoomToCluster = (c) => {
+    const r = svg.getBoundingClientRect();
+    if (!r.width) return;
+    intent = { type: 'cluster', name: c.name };
+    centreOn(c.x, c.y, Math.min(6, Math.max(1.1, Math.min(r.width, r.height) / (c.r * 2.6))));
+  };
   const apply = () => {
     const vis = graphVisible(layout, state);
-    for (const [id, el] of nodeEls) el.style.display = vis.nodes.has(id) ? '' : 'none';
-    linkEls.forEach((el, i) => { el.style.display = vis.links.has(i) ? '' : 'none'; });
-  };
-  // What the picture looks at: the selected node, else the few hits of a search, else the whole map. A node or
-  // a hit in a zoomed-out picture is a dot, so the view comes close enough to read it.
-  const refocus = () => {
+    for (const [id, el] of nodeEls) {
+      el.style.display = vis.nodes.has(id) ? '' : 'none';
+      el.classList.toggle('sel', id === state.selected);
+      el.classList.toggle('near', id !== state.selected && vis.near.has(id));
+    }
+    linkEls.forEach((el, i) => { el.style.display = vis.links.has(i) ? '' : 'none'; el.classList.toggle('hot', vis.hot.has(i)); });
+    // a cluster that holds nothing of what is shown is not drawn at all: hidden, never an empty disc
+    live = new Set([...vis.nodes].map((id) => byId.get(id).bucket));
+    discEls.forEach((el, i) => { el.style.display = live.has(layout.clusters[i].name) ? '' : 'none'; });
     const sel = state.selected && byId.get(state.selected);
-    if (sel) { centreOn(sel.x, sel.y, Math.max(view.k, 1.6)); return; }
-    const hits = state.q.trim() ? layout.nodes.filter((n) => graphVisible(layout, { ...state, selected: null }).nodes.has(n.id)) : [];
-    if (hits.length && hits.length <= 25) {
-      const xs = hits.map((n) => n.x), ys = hits.map((n) => n.y);
-      const bx = Math.max(...xs) - Math.min(...xs) + 80, by = Math.max(...ys) - Math.min(...ys) + 80;
-      const r = svg.getBoundingClientRect();
-      centreOn((Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2, Math.min(6, Math.max(1.4, Math.min(r.width / bx, r.height / by) * 0.8)));
+    if (sel && vis.nodes.has(sel.id)) {
+      ring.setAttribute('cx', sel.x.toFixed(1)); ring.setAttribute('cy', sel.y.toFixed(1)); ring.setAttribute('r', (sel.r + 5).toFixed(1));
+      ring.style.display = '';
+    } else ring.style.display = 'none';
+    areasBox.innerHTML = areaListHtml(data, { q: state.q, kind: state.kind, mark: sel ? sel.bucket : null });
+  };
+  // What the picture looks at: the few hits of a search, else the selected node and what it links to, else
+  // the whole map. A node or a hit in a zoomed-out picture is a dot, so the view comes close enough to read it.
+  const refocus = () => {
+    const r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if (state.q.trim()) {
+      const hits = layout.nodes.filter((n) => graphVisible(layout, { ...state, selected: null }).nodes.has(n.id));
+      if (hits.length && hits.length <= 25) zoomTo(hits.map((n) => n.id), 80); else fitShown();
       return;
     }
+    if (state.selected) { zoomTo([...graphVisible(layout, state).near], 140); return; }
     fit();
   };
-  const select = (id) => {
+  const renderFocus = () => {
+    focus.innerHTML = state.selected
+      ? relationsHtml(data, state.selected, ix)
+      : '<div class="map-empty">no area holds what was asked for</div>';
+    focus.scrollTop = 0;   // the words of a new node start at its name, not where the last one was scrolled to
+  };
+  // A selection the filter has hidden is replaced by the first area's node, so the words always describe
+  // something the picture shows.
+  const settle = () => { state.selected = pickSelection(data, layout, state); renderFocus(); apply(); };
+  const select = (id, { zoom = true } = {}) => {
     state.selected = id;
-    focus.innerHTML = id ? relationsHtml(data, id, ix) : '<div class="map-empty">pick a node to see what links to what</div>';
+    renderFocus();
     apply();
-    refocus();
+    if (zoom) refocus();
   };
 
   const q = root.querySelector('[data-mapg-q]');
-  if (q) q.addEventListener('input', () => { state.q = q.value; apply(); refocus(); });
+  if (q) q.addEventListener('input', () => { state.q = q.value; settle(); refocus(); });
   for (const b of root.querySelectorAll('[data-mapg-kind]')) b.addEventListener('click', () => {
     state.kind = state.kind === b.dataset.mapgKind ? null : b.dataset.mapgKind;   // click again: every kind back
     for (const x of root.querySelectorAll('[data-mapg-kind]')) x.classList.toggle('on', x.dataset.mapgKind === state.kind);
-    apply();
+    settle();
+    fitShown();   // a filter is global: what is left of the picture fills it
   });
   for (const b of root.querySelectorAll('[data-mapg-how]')) b.addEventListener('click', () => {
     const h = b.dataset.mapgHow;
@@ -228,7 +347,7 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
     const dx = e.clientX - p[0], dy = e.clientY - p[1];
     moved += Math.abs(dx) + Math.abs(dy);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pointers.size === 1) { view.x += dx; view.y += dy; draw(); return; }
+    if (pointers.size === 1) { intent = { type: 'free' }; view.x += dx; view.y += dy; draw(); return; }
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
     if (pinch > 0 && d > 0) {
@@ -242,19 +361,28 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
   svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
+    intent = { type: 'free' };
     const r = svg.getBoundingClientRect();
     zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12);
   }, { passive: false });
+  // A tap on a name or on a node selects what it stands for; a tap on the empty picture keeps the selection,
+  // so the words beside it never go empty.
+  const pickArea = (name) => {
+    const row = areaRows(data, state).find((r) => r.name === name);
+    const c = clusterByName.get(name);
+    if (row) select(row.best, { zoom: false });
+    if (c) zoomToCluster(c);
+  };
   svg.addEventListener('click', (e) => {
     if (moved > 6) return;
     const label = e.target.closest('[data-mapg-cluster]');
-    if (label) {
-      const c = layout.clusters.find((x) => x.name === label.dataset.mapgCluster);
-      if (c) centreOn(c.x, c.y, Math.min(6, Math.max(1.1, svg.getBoundingClientRect().width / (c.r * 2.6))));
-      return;
-    }
+    if (label) { pickArea(label.dataset.mapgCluster); return; }
     const node = e.target.closest('[data-mapg-node]');
-    select(node ? node.dataset.mapgNode : null);
+    if (node) select(node.dataset.mapgNode);
+  });
+  areasBox.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-map-area]');
+    if (row) pickArea(row.dataset.mapArea);
   });
   focus.addEventListener('click', (e) => {
     const open = e.target.closest('[data-map-open]');
@@ -262,11 +390,14 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
     const link = e.target.closest('[data-map-id]');
     if (link) { e.preventDefault(); select(link.dataset.mapId); }
   });
-  // a resize keeps what the owner is looking at
-  window.addEventListener('resize', refocus);
+  // a resize shows again what the picture was last asked to show
+  window.addEventListener('resize', () => {
+    if (intent.type === 'ids') zoomTo(intent.ids, intent.pad, intent.floor);
+    else if (intent.type === 'cluster') { const c = clusterByName.get(intent.name); if (c) zoomToCluster(c); }
+    else if (intent.type === 'fit') fit();
+  });
 
-  apply();
-  select(null);
+  settle();
   fit();
   return { fit, redraw: apply, layout };
 }

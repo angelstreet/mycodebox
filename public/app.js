@@ -23,7 +23,7 @@ import { fitAction, fitSatisfied } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
-import { mountMap, mapIsStale } from '/map-view.js';
+import { mapIsStale } from '/map-view.js';
 import { mountMapGraph } from '/map-graph.js';
 import { projectName } from '/project-names.js';
 import { apiCreditChips } from '/anthropic-chips.js';
@@ -6913,20 +6913,18 @@ $('#pageTab').onclick = async (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet-back:not(.in-pane)')) closePage(); });
 $('#harnessBtn').onclick = () => openPageById('harness');
 // Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.
-// The Map: the repository read as a picture (brain.js on the server). The matrix is the areas of the
-// signpost across the kinds of thing; picking a cell shows what links to what around it.
+// The Map: the repository read as a picture (brain.js on the server). One picture of the whole tree, the
+// words of the selected node beside it and the list of the areas under them.
 //
 // A workspace is a repo, so the map is per project: the sheet starts on the workspace the dashboard is
-// filtered to, and the chips above the matrix switch to another project's tree.
+// filtered to, and the chips above the picture switch to another project's tree.
 //
 // The map is a picture of a tree that rarely moves, so it is kept between openings: the sheet shows the
 // picture it already has, at once, and a fresh one is fetched in the background when the picture is older
 // than the server's own cache (60 s). The drawn map lives in one node, so reopening does not draw it again.
 // A project whose map is not drawn yet says so and asks again: the server draws it in a worker thread.
 const mapData = {}, mapDataAt = {}, mapPanes = {};
-const mapGraphPanes = {};   // the same map drawn as a picture: one drawn pane per project, like the matrix
 let mapProject = '';
-let mapView = 'matrix';   // 'matrix' | 'graph': the same map, drawn as a table or as a picture
 const mapProjects = () => [...new Set(state.sessions.map((s) => projectOf(s.name)).filter(Boolean))];
 
 function openMap() {
@@ -6952,26 +6950,10 @@ function openMap() {
       };
       row.appendChild(b);
     }
-    // The two drawings of the same map. A view is a mode, not a filter: it never changes what the map holds.
-    const views = document.createElement('div');
-    views.className = 'map-kinds map-views';
-    for (const [id, label] of [['matrix', 'Matrix'], ['graph', 'Graph']]) {
-      const b = document.createElement('button');
-      b.className = `map-kind${mapView === id ? ' on' : ''}`;
-      b.textContent = label;
-      b.onclick = () => {
-        mapView = id;
-        for (const x of views.children) x.classList.toggle('on', x === b);
-        showMap(holder, mapProject);
-      };
-      views.appendChild(b);
-    }
     const holder = document.createElement('div');
+    holder.className = 'map-holder';
     body.innerHTML = '';
-    const top = document.createElement('div');   // projects and views share one line (two at most on a phone)
-    top.className = 'map-top';
-    top.append(row, views);
-    body.appendChild(top);
+    body.appendChild(row);
     body.appendChild(holder);
     loadMapFor(holder, mapProject);
   });
@@ -6981,18 +6963,17 @@ function openMap() {
 function showMap(holder, project) {
   const data = mapData[project];
   if (!data) { holder.innerHTML = '<div class="sheet-empty">drawing the tree…</div>'; return; }
-  const graph = mapView === 'graph';
-  const panes = graph ? mapGraphPanes : mapPanes;
-  let pane = panes[project];
+  let pane = mapPanes[project];
   if (!pane) {
     pane = document.createElement('div');
-    panes[project] = pane;
+    pane.className = 'map-pane';
+    mapPanes[project] = pane;
     const onOpen = (path) => openMapFile(project, path);
-    pane._map = graph ? mountMapGraph(pane, data, { onOpen }) : mountMap(pane, data, { onOpen });
+    pane._map = mountMapGraph(pane, data, { onOpen });
   }
   holder.innerHTML = '';
   holder.appendChild(pane);
-  if (graph && pane._map) pane._map.fit();   // the picture is fitted once it has a size: a detached pane has none
+  if (pane._map) pane._map.fit();   // the picture is fitted once it has a size: a detached pane has none
 }
 
 function loadMapFor(holder, project) {

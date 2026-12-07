@@ -66,9 +66,10 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 
 - **Map**: the project you are working in as a picture: the routines that run, the skills the agent owns, the files, the tests and the docs,
   with the edges between them (a timer runs a script, a file imports another, a test covers a module, a doc documents a file).
-  The matrix rows are the areas of [MAP.md](MAP.md); pick a cell to see what links to what (`GET /api/map`).
-  **Matrix | Graph** under the project chips draws the same map as a picture: one cluster per area, the code in the middle and the
-  tests around it. Drag to pan, two fingers to zoom, `fit` for the whole picture, tap a node for its relations.
+  One cluster per area of [MAP.md](MAP.md), the biggest areas named on the picture. Beside it are the words of the selected node (what
+  leads into it, what it leads to) and the list of the areas with what each one holds (`GET /api/map`). Something is always selected, so
+  the sheet never opens on an empty panel. Drag to pan, two fingers to zoom, `fit` for the whole picture; tap a node, a name or an area
+  for what it links to.
 - **Rules** (`/rules.html`): each closing check's switch (on, dry run, off), per-line On / Off, and Drop / Change; `/?switches=1` opens it.
 - **Harness**: opens the harness poster page (`/p/harness-poster/`), which links to the rules page (`/rules.html`: each closing check, its rules, its file, and a switch to turn it off). It is also a node in the [Map](MAP-VIEW.md): the harness governs the three documents and the checkout itself.
 - **Session log** (top of More > History, collapsed, owner 2026-12-06: no own menu entry): the selected session's stats, your prompts, its STATUS lines and the manager's events in time order (`GET /api/timeline/<session>`; the prompts and STATUS lines come from a Claude session's own file).

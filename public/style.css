@@ -3720,10 +3720,13 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .hs-f .ddcombo{ flex:none; width:100%; }
 .dfilters .ddcombo{ width:100%; }
 
-/* ---- the Map view (map-view.js): the repository as a matrix and a chain ---- */
-.map{ min-width:0; max-width:100%; overflow-x:hidden; }
-.map-head, .map-matrix-wrap, .map-focus, .map-sel{ min-width:0; max-width:100%; }
-.map-head{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px; }
+/* ---- the Map (map-view.js, map-graph.js): the picture, the words of the selection, the areas ---- */
+.map-holder, .map-pane{ flex:1; min-height:0; display:flex; flex-direction:column; }
+.map{ display:flex; flex-direction:column; gap:6px; flex:1; min-height:0; min-width:0; max-width:100%; }
+.map-head, .map-side, .map-sel{ min-width:0; max-width:100%; }
+.map-head{ display:flex; flex-wrap:wrap; gap:6px 8px; align-items:center; }
+.map-tools{ display:flex; gap:5px; align-items:center; flex:1 1 320px; min-width:0; }
+.map-tools > .map-kinds{ flex:1 1 auto; min-width:0; }
 .map-q{
   flex:1 1 200px; min-width:160px; background:var(--bg-in); color:var(--ink);
   border:1px solid var(--line-2); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px;
@@ -3736,45 +3739,35 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 }
 .map-kind.on{ background:var(--accent); color:#1a1206; border-color:transparent; font-weight:700; }
 .map-stats{ color:var(--ink-3); font-size:11px; margin-bottom:8px; }
-.map-matrix-wrap{ overflow-x:auto; max-width:100%; }
-.map-chain-wrap{ overflow-x:auto; max-width:100%; }
-.map-matrix{ width:max-content; min-width:100%; border-collapse:collapse; font-size:12px; }
-.map-matrix th, .map-matrix td{ padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
-.map-matrix thead th{ color:var(--ink-3); font-weight:600; font-size:10px; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
-.map-matrix thead th.k-routine{ color:var(--accent); }
-.map-matrix thead th.k-skill{ color:var(--manager); }
-.map-matrix thead th.k-test{ color:var(--done); }
-.map-area{ text-align:left; font-weight:400; color:var(--ink-2); max-width:230px; }
-.map-area .map-aname{ display:inline-block; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px; }
-.map-swatch{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+/* the areas: the index of the picture and the legend of its colours */
+.map-areas-h{ color:var(--ink-3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; margin-top:4px; }
+.map-areas{ display:flex; flex-direction:column; }
+.map-arow{ display:flex; align-items:baseline; gap:6px; width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--line); border-radius:0; padding:5px 4px; font:inherit; font-size:12px; color:var(--ink-2); cursor:pointer; }
+.map-arow:hover{ background:var(--bg-3); }
+.map-arow.on{ color:var(--ink); background:var(--bg-3); }
+.map-arow .map-aname{ flex:1 1 40%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-arow .map-n{ flex:0 0 auto; margin-left:0; font-variant-numeric:tabular-nums; }
+/* the kinds are one run of text on the right: what does not fit is cut with an ellipsis, and the title holds the three */
+.map-akinds{ flex:0 1 auto; min-width:0; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+.map-ak{ color:var(--ink-3); font-size:10px; font-variant-numeric:tabular-nums; }
+.map-ak + .map-ak{ margin-left:6px; }
+.map-swatch{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:2px; vertical-align:middle; flex:0 0 auto; }
 .map-n{ color:var(--ink-3); font-size:10px; margin-left:6px; font-weight:400; }
-.map-cell{ cursor:pointer; white-space:nowrap; }
-.map-cell.empty{ cursor:default; }
-.map-dot{ display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:2px; opacity:.85; }
-.map-cell:hover .map-dot{ opacity:1; }
-.map-focus{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
-.map-empty{ color:var(--ink-3); font-size:12px; padding:14px 4px; }
-.map-chain{ width:100%; min-width:520px; max-width:860px; height:auto; background:var(--bg-in); border:1px solid var(--line); border-radius:10px; }
-.map-edge{ fill:none; stroke:var(--line-2); stroke-width:1; }
-.map-how{ fill:var(--ink-3); font-size:10px; text-anchor:middle; }
-.map-node{ cursor:pointer; }
-.map-node circle{ stroke:var(--bg); stroke-width:1.5; }
-.map-node:hover circle{ stroke:var(--accent); }
-.map-nlabel{ fill:var(--ink-2); font-size:13px; }
-.map-clabel{ fill:var(--ink); font-size:17px; font-weight:700; }
-.map-ckind{ fill:var(--ink-3); font-size:12px; }
-.map-sel-h{ font-size:13px; font-weight:700; margin-top:10px; }
+.map-empty{ color:var(--ink-3); font-size:12px; padding:10px 4px; }
+.map-sel-h{ font-size:14px; font-weight:700; }
 .map-meta{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
 .map-badge{ border:1px solid var(--line-2); border-radius:999px; padding:2px 8px; font-size:10px; color:var(--ink-2); }
 .map-note{ color:var(--ink-3); font-size:11px; margin:4px 0 8px; }
 .map-rel-h{ color:var(--ink-3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 4px; }
 .map-rels{ list-style:none; margin:0; padding:0; }
 .map-more{ color:var(--ink-3); font-size:11px; }
-.map-rel{ display:flex; flex-wrap:wrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
-.map-rel > *{ min-width:0; }
-.map-rel .map-path{ flex:1 1 140px; }
+.map-rel{ display:flex; flex-wrap:nowrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
+.map-rel > *{ min-width:0; flex:0 0 auto; }
+/* one line per relation: the name never wraps, the path takes what is left and is cut with its folder in the title */
+.map-rel .map-link{ flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-rel .map-path{ flex:1 1 0; }
 .map-dir{ color:var(--ink-3); }
-.map-rel .map-how{ font-size:10px; text-anchor:start; fill:var(--ink-3); }
+.map-rel .map-how{ font-size:11px; color:var(--ink-3); }
 .map-link{ color:var(--accent); cursor:pointer; text-decoration:none; }
 .map-link:hover{ text-decoration:underline; }
 .map-path{ color:var(--ink-3); font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -3782,32 +3775,67 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .map-file-h{ font-size:11px; color:var(--ink-2); margin-bottom:6px; }
 .map-pre{ background:var(--bg-in); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:11px; line-height:1.45; max-height:50vh; overflow:auto; white-space:pre-wrap; word-break:break-word; }
 
-/* ---- the Map as a graph (map-graph.js): one cluster per area, the code in the middle, the tests around it ---- */
-.map-views{ margin-bottom:0; }
-.map-top{ display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; margin-bottom:8px; }
-.map-top .map-projects{ margin-bottom:0; }
-.map-head{ margin-bottom:4px; }
-.mapg{ min-width:0; max-width:100%; }
-.mapg-stage{ height:min(62dvh,560px); border:1px solid var(--line); border-radius:10px; background:var(--bg-in); overflow:hidden; }
+/* ---- the picture (map-graph.js): one cluster per area, the code in the middle, the tests around it ---- */
+.map-body{ display:grid; grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr); grid-template-rows:minmax(0,1fr); gap:10px; flex:1; min-height:0; }
+.mapg-stage{ border:1px solid var(--line); border-radius:10px; background:var(--bg-in); overflow:hidden; min-height:260px; }
+/* The column beside the picture has two regions. The words of a node can be long (one with 94 links), so they are
+   capped and scroll inside their own region; the areas take what is left, so the index is never pushed out of sight. */
+.map-side{ display:flex; flex-direction:column; gap:8px; min-height:0; overflow:hidden; }
+.map-areas-box{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
 .mapg-svg{ width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
 .mapg-svg:active{ cursor:grabbing; }
 .mapg-cluster{ fill:#ffffff06; stroke:var(--line); stroke-width:1; }
 .mapg-alabel{ fill:var(--ink-3); font-size:11px; cursor:pointer; paint-order:stroke; stroke:var(--bg-in); stroke-width:3px; stroke-linejoin:round; }
 .mapg-link{ stroke:var(--line-2); stroke-width:1; stroke-opacity:.08; }
 .mapg-link.in{ stroke-opacity:.4; }
+/* the links of the selected node: marked, and nothing else is touched */
+.mapg-link.hot{ stroke-width:1.3; stroke-opacity:.9; }
+.mapg-selring{ fill:none; stroke:var(--accent); stroke-width:2; vector-effect:non-scaling-stroke; }
 .mapg-link.h-runs, .mapg-link.h-governs{ stroke:var(--accent); }
 .mapg-link.h-covers{ stroke:var(--done); }
 .mapg-link.h-uses, .mapg-link.h-ships{ stroke:var(--manager); }
 .mapg-node{ cursor:pointer; }
 .mapg-node circle{ fill:var(--ink-2); stroke:var(--bg); stroke-width:1; }
+.mapg-node.near circle{ stroke:var(--ink); stroke-width:1.6; }
+.mapg-node.sel circle{ stroke:var(--accent); stroke-width:2.5; }
 .mapg-node.k-harness circle, .mapg-node.k-root circle, .mapg-node.k-routine circle, .mapg-node.k-session circle{ fill:var(--accent); }
 .mapg-node.k-skill circle{ fill:var(--manager); }
 .mapg-node.k-test circle{ fill:var(--done); }
 .mapg-node.k-doc circle{ fill:var(--ink-3); }
 .mapg-ring{ fill:none; stroke:var(--accent); stroke-opacity:.5; stroke-width:1; }
-.mapg-focus{ margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.mapg-focus{ min-width:0; flex:0 0 auto; min-height:0; max-height:55%; overflow-y:auto; }
 /* an off chip is dashed and hollow, never dimmed: a dimmed label cannot be read */
 .map-kind.off{ border-style:dashed; color:var(--ink-3); background:transparent; }
+/* the eight relations sit behind one control: as chips they took a row of the sheet for something most uses never touch */
+.map-rels{ position:relative; flex:0 0 auto; }
+.map-rels > summary{ list-style:none; }
+.map-rels > summary::-webkit-details-marker{ display:none; }
+.map-hows{ position:absolute; right:0; top:calc(100% + 4px); z-index:20; flex-wrap:wrap; width:max-content; max-width:min(340px, 84vw); background:var(--bg-2); border:1px solid var(--frame); border-radius:10px; padding:6px; }
+/* a phone: the picture on top at a height that leaves room for the words under it, the chips on one scrolling row */
+@media (max-width:820px){
+  .map-holder, .map-pane, .map{ flex:none; min-height:auto; }
+  .map-body{ grid-template-columns:1fr; flex:none; }
+  .mapg-stage{ height:44dvh; min-height:220px; }
+  .map-side{ overflow:visible; }
+  /* a phone scrolls the page: no second scroll inside the column, and a relation row is the relation and the name */
+  .mapg-focus{ max-height:none; overflow:visible; }
+  .map-areas-box{ overflow:visible; }
+  .map-rel .map-path{ display:none; }
+  /* the name and the badges of the node, then the areas, then what it links to: the picture already shows the links */
+  .mapg-focus, .map-sel{ display:contents; }
+  .map-sel-h, .map-meta, .map-note, .map-empty{ order:1; }
+  .map-areas-box{ order:2; }
+  .map-sel-links{ order:3; }
+  .map-tools > .map-kinds{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .map-tools > .map-kinds::-webkit-scrollbar{ display:none; }
+}
+/* a finger: every control of the sheet is 44 px tall (a 30 px row is a miss on a phone) */
+@media (pointer: coarse){
+  .map-arow{ min-height:44px; align-items:center; }
+  .map-kind, .map-rels > summary{ min-height:44px; }
+  .map-q{ min-height:44px; }
+  .map-rel .map-link{ display:inline-flex; align-items:center; min-height:44px; }
+}
 
 /* sidebar footer: tokens today vs yesterday, this week vs last week */
 .token-days{ margin-top:auto; display:grid; grid-template-columns:auto 1fr; gap:3px 10px; padding:8px 14px; border-top:1px solid var(--line); font-size:11px; color:var(--ink-3); letter-spacing:0.04em; }

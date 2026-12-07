@@ -70,12 +70,50 @@ test('the map sheet keeps one fixed height, so it does not flash open small and 
   assert.match(rule[1], /height:\s*min\(86dvh, 860px\)/, 'its height does not follow the content');
 });
 
-test('the map sheet draws the same map as a picture: Matrix | Graph, one drawn pane per project', () => {
+test('the areas keep a region of their own beside the words: a node with many links cannot push the index out of sight', () => {
+  const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
+  const side = css.match(/\.map-side\{([^}]*)\}/);
+  assert.ok(side, 'the column beside the picture has a style rule');
+  assert.match(side[1], /overflow:hidden/, 'the column itself does not scroll: its two regions do');
+  const words = css.match(/\.mapg-focus\{([^}]*)\}/);
+  assert.ok(words, 'the words of the selected node have a style rule');
+  assert.match(words[1], /max-height:\s*55%/, 'the words are capped');
+  assert.match(words[1], /overflow-y:auto/, 'and scroll inside their own region');
+  const areas = css.match(/\.map-areas-box\{([^}]*)\}/);
+  assert.ok(areas, 'the areas have a style rule');
+  assert.match(areas[1], /flex:1 1 auto/, 'they take what the words leave');
+  assert.match(areas[1], /overflow-y:auto/, 'and scroll inside it');
+  assert.match(css, /\.map-rel\{[^}]*flex-wrap:nowrap/, 'a relation is one line, so twelve of them do not fill the column');
+  const phone = css.slice(css.indexOf('@media (max-width:820px)'));
+  assert.match(phone, /\.mapg-focus\{ max-height:none; overflow:visible; \}/, 'a phone scrolls the page instead of a region inside it');
+  assert.match(phone, /\.map-areas-box\{ overflow:visible; \}/);
+});
+
+test('a phone puts the areas between the name of the node and what it links to, and a finger gets 44 px targets', () => {
+  const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
+  const phone = css.slice(css.indexOf('@media (max-width:820px)'));
+  assert.match(phone, /\.mapg-focus, \.map-sel\{ display:contents; \}/, 'the words are taken apart on a phone');
+  assert.match(phone, /\.map-sel-h, \.map-meta, \.map-note, \.map-empty\{ order:1; \}/, 'the name and its badges come first');
+  assert.match(phone, /\.map-areas-box\{ order:2; \}/, 'then the areas');
+  assert.match(phone, /\.map-sel-links\{ order:3; \}/, 'and what it links to last: the picture already shows the links');
+  assert.match(phone, /\.map-rel \.map-path\{ display:none; \}/, 'a relation row is the relation and the name');
+  const touch = css.slice(css.indexOf('@media (pointer: coarse)', css.indexOf('@media (max-width:820px)')));
+  assert.match(touch, /\.map-arow\{ min-height:44px; align-items:center; \}/, 'an area line is 44 px tall for a finger');
+  assert.match(touch, /\.map-kind, \.map-rels > summary\{ min-height:44px; \}/, 'and so is a chip');
+  assert.match(touch, /\.map-q\{ min-height:44px; \}/, 'and the search');
+  assert.match(touch, /\.map-rel \.map-link\{ display:inline-flex; align-items:center; min-height:44px; \}/, 'and the name of a linked node');
+});
+
+test('the map sheet draws one picture with the words and the areas beside it: no second view to switch to', () => {
   const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(app, /const mapGraphPanes = \{\};/, 'the picture keeps its own drawn pane per project');
-  assert.match(app, /\['matrix', 'Matrix'\], \['graph', 'Graph'\]/, 'the sheet offers both drawings');
-  assert.match(app, /mountMapGraph\(pane, data/, 'the picture is mounted from the same answer as the matrix');
+  assert.match(app, /mountMapGraph\(pane, data/, 'the sheet mounts the picture from the answer of /api/map');
   assert.match(app, /import \{ mountMapGraph \} from '\/map-graph\.js';/, 'the picture comes from its own module');
+  assert.doesNotMatch(app, /mapView|mapGraphPanes/, 'one drawing: nothing is behind a switch');
+  assert.doesNotMatch(app, /mountMap\(/, 'and the matrix mount is gone with the matrix');
+  const css = readFileSync(join(ROOT, 'public/style.css'), 'utf8');
+  assert.match(css, /\.map-body\{[^}]*grid-template-columns/, 'the picture and the words sit side by side on a wide screen');
+  assert.match(css, /@media \(max-width:820px\)/, 'and stack on a phone');
   const sw = readFileSync(join(ROOT, 'public/sw.js'), 'utf8');
   assert.match(sw, /'\/map-graph\.js'/, 'the shell caches the picture module');
+  assert.match(sw, /'\/map-view\.js'/, 'and the words of the map');
 });
