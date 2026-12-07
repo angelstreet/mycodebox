@@ -92,6 +92,17 @@ export function priceFor(prices, model) {
 }
 
 // u = { input, output, cache_read, cache_write_5m, cache_write_1h }. null when the model has no price.
+// A stored record ingested while its model had no price gets one once the table has it (owner 2026-12-07: the
+// estimated prices cover the whole window, not only the calls after the change). A provider-billed or manager cost
+// is never touched.
+export function priceLater(prices, r) {
+  if (r && r.cost == null && r.agent !== 'manager' && r.cost_source !== 'provider' && r.usage) {
+    const c = costOf(priceFor(prices, r.model), r.usage);
+    if (c) r.cost = c;
+  }
+  return r;
+}
+
 export function costOf(price, u) {
   if (!price) return null;
   const M = 1e6;
@@ -542,7 +553,7 @@ export function createIngester(cfg, hooks = {}) {
     if (!forceBackfill) for await (const l of ledgerLines(cfg.ledgerFile)) {
       try {
         const r = JSON.parse(l);
-        if (r.ts >= since) remember(r.agent === 'manager' && !r.trace ? { ...r, trace: traceIdOf('manager', r.session) } : r);
+        if (r.ts >= since) remember(priceLater(prices, r.agent === 'manager' && !r.trace ? { ...r, trace: traceIdOf('manager', r.session) } : r));
         else if (r && r.id && Number.isFinite(r.ts)) { older.delete(r.id); older.set(r.id, r); }
       } catch {}
     }
