@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile, spawn } from 'node:child_process';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as M from './bots-model.js';
 import * as S from './bots-shared.js';
@@ -427,13 +427,25 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   // send -> {msg, thread}; the reply lands later in the thread.
   function send(id, { text, thread: threadId = null } = {}) {
     const b = hermesBot(id);
-    const t = String(text ?? '').trim();
-    if (!t) throw httpErr(400, 'empty message');
-    if (t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
+    const raw = String(text ?? '').trim();
+    if (!raw) throw httpErr(400, 'empty message');
     if (inflight.has(id) || stateOf(id).running) throw httpErr(409, `${b.label} is still answering; wait for the reply`, { code: 'busy' });
+    // A long message goes as a text file the bot reads, like a session's long prompt: the uploads folder is copied to the
+    // Hermes host before the turn (withUploads), so `Read <path>` is one line in the thread instead of a 200-line paste.
+    let t = raw;
+    if (M.needsTextFile(raw)) {
+      if (raw.length > 1_000_000) throw httpErr(413, 'message over 1MB');
+      try {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        const file = path.join(uploadsDir, M.textFileName(now(), randomBytes(3).toString('hex')));
+        fs.writeFileSync(file, raw, { mode: 0o600 });
+        t = `Read @${file}`;
+      } catch { /* no uploads folder: the inline message below still checks MAX_TEXT */ }
+    }
+    if (t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
     let store = threadsOf(id), th;
     if (threadId) { th = M.findThread(store, threadId); if (!th || th.closedAt) throw httpErr(404, 'no such thread'); }
-    else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: t, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
+    else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: raw, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
     const msg = appendMsg(id, { thread: th.id, from: 'owner', text: t });
     setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
     launch(b, th, t, msg);

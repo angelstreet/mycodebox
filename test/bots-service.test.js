@@ -182,6 +182,31 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   assert.ok(!f.calls.slice(n).some((c) => / -z /.test(c.cmd)));
 });
 
+test('a long message goes as a text file the bot reads, not a 200-line paste', async () => {
+  const up = tmp('bots-long-');
+  const { f, svc } = setup({ uploadsDir: up });
+  await svc.create({ label: 'Ops' });
+  f.set((cmd) => {
+    if (!/__MCB_UP=/.test(cmd)) return null;
+    const name = (/'([^']+)'$/.exec(cmd) || [])[1];
+    return { stdout: `__MCB_UP=/home/h/hermes/work/ops/uploads/${name}\n`, stderr: '', sshCode: 0 };
+  });
+  const long = 'line\n'.repeat(600);
+  const r = svc.send('ops', { text: long });
+  await svc.inflight.get('ops');
+  const copy = f.calls.find((c) => /__MCB_UP=/.test(c.cmd));
+  assert.ok(copy, 'the long text is copied to the Hermes host');
+  assert.equal(copy.input.toString(), long.trim(), 'the file holds the whole message');
+  const name = (/'([^']+)'$/.exec(copy.cmd) || [])[1];
+  assert.match(name, /^\d{10,16}-[0-9a-f]{6}-long-text\.txt$/);
+  const saved = fs.readdirSync(up).find((n) => n === name);
+  assert.ok(saved, 'the text file is in the uploads folder');
+  assert.equal(fs.readFileSync(path.join(up, saved), 'utf8'), long.trim());
+  assert.match(svc.thread('ops', r.thread)[0].text, /^Read @.*-long-text\.txt$/);
+  assert.doesNotMatch(svc.threads('ops')[0].title, /Read|long-text/, 'the thread is titled from the owner text, not the generated path');
+  assert.equal(f.turn().input, `Read /home/h/hermes/work/ops/uploads/${name}`);
+});
+
 test('rename thread: title only, no reorder; unknown thread 404, empty or too long 422', async () => {
   const { svc } = setup();
   await svc.create({ label: 'Ops' });
@@ -232,7 +257,7 @@ test('send guards: empty, too long, unknown thread, unknown bot, non-hermes bot'
   const { state, svc } = setup();
   await svc.create({ label: 'Ops' });
   assert.throws(() => svc.send('ops', { text: '  ' }), /empty/);
-  assert.throws(() => svc.send('ops', { text: 'x'.repeat(4001) }), (e) => e.status === 413);
+  assert.throws(() => svc.send('ops', { text: 'x'.repeat(1_000_001) }), (e) => e.status === 413);   // a long text goes as a file; only 1MB is refused
   assert.throws(() => svc.send('ops', { text: 'x', thread: 'nope' }), (e) => e.status === 404);
   assert.throws(() => svc.send('ghost', { text: 'x' }), (e) => e.status === 404);
   const cfg = JSON.parse(fs.readFileSync(path.join(state, 'bots.json'), 'utf8'));
