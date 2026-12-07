@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmp } from './helpers-tmp.js';
 import * as M from '../bots-model.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('status: working while a turn runs, done with unread, failed until seen, idle otherwise', () => {
   assert.equal(M.statusOf({}), 'idle');
@@ -317,7 +318,7 @@ test('tool log: the turn hands it back, one redacted span per call under the tur
 test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a foreign profile writes nothing', async () => {
   const { execFileSync } = await import('node:child_process');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcb-hook-'));
+  const root = makeTmp('mcb-hook-');
   fs.mkdirSync(path.join(root, 'bin'));
   const hook = path.join(root, 'bin', 'mcb_tool_log.py');
   fs.copyFileSync(new URL('../scripts/hermes/mcb_tool_log.py', import.meta.url), hook);
