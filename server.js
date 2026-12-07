@@ -122,7 +122,7 @@ const ruleOnLive = (id) => { try { return ruleOnIn(readManagerConfig() || {})(id
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
-import { BARE_FLAGS } from './bare-mode.js';
+import { BARE_FLAGS, bareShip } from './bare-mode.js';
 import http from 'node:http';
 import https from 'node:https';
 import { WebSocketServer } from 'ws';
@@ -3637,6 +3637,18 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const wt = keepDir ? { dir: given, worktree: null, branch: null, created: false, packages: 'none' }
     : await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
   const dir = wt.dir;
+  // A light Claude Code drops AGENTS.md, so nothing tells it how to ship (bare-mode.js). On a repo auto ship covers,
+  // the first message carries the one line it needs; with no first message it waits as a note for the next real turn
+  // (owner 2026-12-07: the lane must still get a light session's change).
+  let ship = {};
+  if (bare) {
+    let repo = null;
+    try { repo = await integrationLane.repoForCwd(dir); } catch { /* not a repo, or the lane is down */ }
+    let repos = DEFAULT_AUTO_SHIP_REPOS;
+    try { const l = readManagerConfig().autoShipRepos; if (Array.isArray(l)) repos = l.map(String); } catch { /* default */ }
+    ship = bareShip({ bare, repo, repos, prompt });
+    if (ship.prompt) prompt = ship.prompt;
+  }
   historyStarting.add(real);
   let chosen;   // read by the return below, after the finally
   try {
@@ -3688,6 +3700,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   sessionMeta.reset(real);
   sessionMeta.sync([real]);   // a new session starts at P2 (or the chosen priority), not paused
   if (bare) sessionMeta.setNoHarness(real);
+  if (ship.note) sessionNotes.put(real, 'bare-ship', ship.note);   // no first message yet: it rides the first real one
   if (priority) sessionMeta.set(real, { priority });
   // The dashboard create path is always owner-started: the owner clicked the button.
   try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
