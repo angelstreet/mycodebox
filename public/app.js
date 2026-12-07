@@ -50,7 +50,7 @@ import { spokenSummaryOf, closingKind, goalStart, repeatedStatus } from '/reader
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
@@ -4863,9 +4863,7 @@ $('#hiddenBtn').onclick = openHiddenSheet;
 }
 
 // ---------- usage view (TASK-44 phase 3): API-equivalent cost, never money spent ----------
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 const usd = (c, unit = '') => (c == null ? '<span class="dim" title="unpriced: no list price for this model">&mdash;</span>' : escapeHtml(fmtUsd(c)) + unit);
-const tokLine = (e, ioOnly = false) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}${ioOnly ? '' : ` &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}`}</span>`;
 function quotaOfAgent(a) {
   if (a === 'manager') return '<span class="dim">no quota</span>';
   const p = state.quota?.plans?.find((x) => x.plan === a);
@@ -4874,25 +4872,8 @@ function quotaOfAgent(a) {
     ? `<span class="qi na">${winShort(w.name)} ${w.unlimited ? '&infin;' : '?'}</span>`
     : `<span class="qi ${qLevel(w.usedPercent)}${p.stale ? ' old' : ''}">${winShort(w.name)} ${Math.round(w.usedPercent)}%</span>`).join(' ');
 }
-// agent of a model name (perModel is global, but every model belongs to exactly one agent)
-const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 const ioLine = (e) => `in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}`;
 const tokIO = (e) => `${fmtTok(e.total ?? e.tokens)} tok &middot; in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}`;
-const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
-const sumCost = (list) => (list.length && list.every((r) => r.cost == null) ? null : list.reduce((s, r) => s + (r.cost || 0), 0));
-function groupRows(rows, key) {
-  const m = new Map();
-  for (const r of rows) {
-    const g = m.get(r[key]) || { name: r[key], list: [] };
-    g.list.push(r); m.set(r[key], g);
-  }
-  return [...m.values()].map((g) => ({
-    name: g.name, cost: sumCost(g.list), total: g.list.reduce((s, r) => s + r.tokens, 0),
-    input: g.list.reduce((s, r) => s + r.in, 0), output: g.list.reduce((s, r) => s + r.out, 0),
-    cache_read: g.list.reduce((s, r) => s + r.cr, 0), cache_creation: g.list.reduce((s, r) => s + r.cw, 0),
-    models: [...new Set(g.list.flatMap((r) => r.models))],
-  })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || (y.total - x.total));
-}
 // Burn-rate projection for one quota window: where usage lands at the reset if it keeps this pace.
 const WIN_MIN = { '5h': 300, week: 10080, month: 43200 };
 const fmtMin = (m) => { m = Math.max(0, Math.round(m)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
@@ -4929,25 +4910,10 @@ function accountsHtml(accts) {
   }).join('')}<div class="dim">New sessions take the first account with headroom; a session stopped on a limit moves to the next. "Use" pins one account; <button class="sbtn" data-acct-auto="on">Auto</button> goes back to rotating.</div></div>`;
 }
 // ---- usage views: Over time (stacked bars) and Trending (sparklines) ----
-const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'], OTHER_C = '#8a8d96', OTHERS = '\u0000others';
-const lastDays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
-// day -> key -> { total, cost } for the chosen split (model comes from the tailer's perDayModel; project / agent from the sessions)
-function dimData(u, dim) {
-  if (dim === 'model') return u.perDayModel || null;
-  const out = {};
-  for (const s of u.perSession || []) {
-    const key = dim === 'project' ? s.project : s.agent;
-    for (const [d, v] of Object.entries(s.days || {})) {
-      const e = ((out[d] ||= {})[key] ||= { total: 0, cost: 0 });
-      e.total += v.total || 0; e.cost += v.cost || 0;
-    }
-  }
-  return out;
-}
-const niceMax = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
+const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'];
 const chip = (attr, val, cur, label) => `<button class="mchip${val === cur ? ' on' : ''}" data-${attr}="${val}">${label}</button>`;
 function overTimeHtml(u, tab, ui) {
-  const dm = dimData(u, ui.dim);
+  const dm = dimData(u, ui.dim, u.perSession);
   if (!dm) return '<div class="sheet-empty">model split needs the updated ghosty-usage tailer (restart the unit)</div>';
   const val = (e) => e.total || 0, fmtV = fmtTok;   // tokens only: cost lives in Jev (real money) and the subscriptions
   const today = tab === 'today';
@@ -4984,25 +4950,13 @@ function overTimeHtml(u, tab, ui) {
   const legend = `<div class="clegend">${[...top, ...(ranked.length > top.length ? [OTHERS] : [])].map((k) => `<span class="lg"><i style="background:${colorOf(k)}"></i>${escapeHtml(nameOf(k))}</span>`).join('')}</div>`;
   return `<div class="ot">${ctrl}<div class="ohead"><b>${fmtV([...totals.values()].reduce((s, v) => s + v, 0))}</b><span class="dim">${today ? 'today (UTC)' : `last ${days.length} days`}</span></div>${chart}${legend}${panel}</div>`;
 }
-function sparkSvg(vals, color) {
-  const w = 84, h = 26, max = Math.max(...vals, 0) || 1;
-  const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
-}
 function trendHtml(u, tab, ui) {
   const dm = u.perDayModel;
   if (!dm) return '<div class="sheet-empty">needs the updated ghosty-usage tailer (restart the unit)</div>';
   const val = (e) => e.total || 0, fmtV = fmtTok;   // trending is by tokens only, never price (unpriced models count too)
-  const days = lastDays(14), models = new Set();
-  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
-  const rows = [...models].map((m) => {
-    const series = days.map((d) => val((dm[d] || {})[m] || {}));
-    const sum = (arr) => arr.reduce((s, v) => s + v, 0), cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
-    const agent = modelAgent(m);
-    return { m, agent, series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
-  }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
+  const rows = modelTrend(dm, lastDays(14));
   const ctrl = '<div class="octrl"><span class="dim">tokens &middot; last 7 days vs the 7 before</span></div>';
-  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? '#8a8d96' : '#6ed1c0')}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
+  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0', { w: 84, h: 26, stroke: '1.6' })}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
 }
 // Output speed (owner 2026-12-03): output tok/s of one API call, per provider and per model, from the tailer's
 // stored speed block (usage/speed.js). sp = speedRows(summary, tab) or null (an older tailer).

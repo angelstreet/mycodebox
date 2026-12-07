@@ -8,22 +8,16 @@
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
 import { planFull } from './quota-level.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from './usage.js';
+export { lastDays, modelAgent, OTHERS };
 import { esc } from './escape.js';
-import { utcDay as dayOf } from './format.js';
 export { esc };
 
 
-const DAY_MS = 86400000;
-export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
 
-// The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 // The chart palette: five slots checked for colour-blind separation on the dark surface (the two warm hues
 // of the old palette were hard to tell apart once the bars sat side by side), plus a grey for the rest.
 const PAL = ['#c678dd', '#00a888', '#d28e05', '#338ced', '#eb6263'];
-const OTHER_C = '#8a8d96';
-export const OTHERS = '\u0000others';
 // The providers in a fixed order, so a provider keeps its color when the range or the split changes. A provider is
 // the API that served the call (usage.js `providerOfModel`), not the CLI that ran it: one Claude Code seat serves
 // Anthropic, MiniMax, OpenRouter and OpenAI models at once.
@@ -33,10 +27,7 @@ const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencod
 // A speed is a rate, not a count: it is never shortened ("2k" would read as a token count).
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
 
-export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 const num = (x) => (Number.isFinite(x) ? x : 0);
-const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
-const tokLine = (e) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)} &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}</span>`;
 // A cost cell: — when the model has no list price (never $0), and a "lower bound" marker when only some turns were priced.
 export const usdCell = (c, partial = false) => (c == null
   ? `<span class="dim" title="unpriced: no list price for this model">&mdash;</span>`
@@ -57,36 +48,12 @@ const sumRows = (rows) => {
   }
   return t;
 };
-// The summed cost, or null when every row is unpriced (never $0 for a plan with no list price).
-const sumCost = (rows) => (rows?.length && rows.every((r) => r.cost == null) ? null : (rows || []).reduce((s, r) => s + (r.cost || 0), 0));
 
 // Collapsible section chrome: a section key tracked in ui.open (persisted to ghosty.usageOpen).
 // Default open; clicking the header toggles. sectionEnd closes the .uv-sec-body + </section>.
 const sectionStart = (key, title, dim, isOpen) =>
   `<section class="uv-sec${isOpen ? '' : ' collapsed'}"><h2 data-section="${key}" aria-expanded="${isOpen}"><span class="uch${isOpen ? ' on' : ''}"></span>${esc(title)}${dim ? `<span class="dim">${esc(dim)}</span>` : ''}</h2><div class="uv-sec-body">`;
 const sectionEnd = () => '</div></section>';
-
-// group session rows by one key, summing tokens and cost the same way the sheet does (null cost when every row is unpriced)
-function groupRows(rows, key) {
-  const m = new Map();
-  for (const r of rows) {
-    const g = m.get(r[key]) || { name: r[key], list: [] };
-    g.list.push(r);
-    m.set(r[key], g);
-  }
-  return [...m.values()].map((g) => ({
-    name: g.name,
-    cost: g.list.length && g.list.every((r) => r.cost == null) ? null : g.list.reduce((s, r) => s + (r.cost || 0), 0),
-    unpriced: g.list.reduce((s, r) => s + num(r.unpriced), 0),
-    total: g.list.reduce((s, r) => s + r.tokens, 0),
-    input: g.list.reduce((s, r) => s + r.in, 0),
-    output: g.list.reduce((s, r) => s + r.out, 0),
-    cache_read: g.list.reduce((s, r) => s + r.cr, 0),
-    cache_creation: g.list.reduce((s, r) => s + r.cw, 0),
-    turns: g.list.reduce((s, r) => s + num(r.turns), 0),
-    models: [...new Set(g.list.flatMap((r) => r.models || []))],
-  })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || byTok(x, y));
-}
 
 // The provider of a model: the API that served it (the model name says which), not the CLI that ran it.
 // A model we cannot place is "Other".
@@ -97,46 +64,6 @@ const providerOfRow = (r) => {
   return ps.size === 1 ? [...ps][0] : 'other';
 };
 
-// day -> key -> {total, cost}, for the chosen split. perDayModel is tailer-owned; project/agent come from the session rows.
-// The provider split is the model split rolled up by provider (owner 2026-12-03: volume and speed per provider/model).
-function dimData(u, dim, rows) {
-  if (dim === 'model') return u.perDayModel || null;
-  if (dim === 'provider') {
-    const src = u.perDayModel || null;
-    if (!src) return null;
-    const out = {};
-    for (const [d, models] of Object.entries(src)) {
-      for (const [m, e] of Object.entries(models || {})) {
-        const v = ((out[d] ||= {})[providerKey(m)] ||= { total: 0, cost: 0 });
-        v.total += num(e.total);
-        v.cost += num(e.cost);
-      }
-    }
-    return out;
-  }
-  const out = {};
-  for (const r of rows || []) {
-    const key = dim === 'project' ? r.project : r.agent;
-    for (const [d, v] of Object.entries(r.days || {})) {
-      const e = ((out[d] ||= {})[key] ||= { total: 0, cost: 0 });
-      e.total += num(v.total);
-      e.cost += num(v.cost);
-    }
-  }
-  return out;
-}
-
-const niceMax = (v) => {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v)), m = v / p;
-  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
-};
-
-function sparkSvg(vals, color) {
-  const w = 120, h = 30, max = Math.max(...vals, 0) || 1;
-  const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
-}
 
 // ---------- headline tiles: the four numbers you check first, at full width ----------
 
@@ -517,16 +444,7 @@ export function trendHtml(u) {
   const dm = u.perDayModel;
   if (!dm) return '<section class="uv-sec"><h2>Trending</h2><div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>';
   const days = lastDays(14);
-  const models = new Set();
-  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
-  const sum = (a) => a.reduce((s, v) => s + v, 0);
-
-  const rows = [...models].map((m) => {
-    const series = days.map((d) => num((dm[d] || {})[m]?.total));
-    const cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
-    const agent = modelAgent(m);
-    return { m, agent, series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
-  }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
+  const rows = modelTrend(dm, days);
 
   const body = rows.map((r) => `<div class="uv-trow"><i class="adot ${esc(r.agent)}"></i><div class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0')}<div class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="${r.delta == null ? 'dim' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</span></div></div>`).join('') || '<div class="uv-note dim">no usage</div>';
 
