@@ -226,7 +226,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
-import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, lastPromptText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
+import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, lastPromptText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { ownLaneOf } from './public/lane-note.js';
@@ -3353,6 +3353,10 @@ async function pollOnce() {
     if (c?.info?.sessionId) crashResumeKnown.set(k, { claudeSessionId: c.info.sessionId, base: claudeAccounts.commandFor(launch.commands.claude) });
     v.claudeAccount = c ? claudeAccountOfPid(c.pid) : null;
     v.effort = c ? await effortCached(c.info.sessionId) : null;   // the dock shows it next to the model
+    if (c && sessionMeta.noHarness(k)) {   // no footer names the model there: the conversation file does
+      const file = await findSessionFile(c.info.sessionId).catch(() => null);
+      v.model = (file && await modelUsedOf(file)) || v.model;
+    }
     v.rssMb = c && table.rss.get(c.pid) ? Math.round(table.rss.get(c.pid) / 1024) : null;
   }
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
@@ -3360,6 +3364,7 @@ async function pollOnce() {
   const tmuxCreatedMs = new Map(sessions.map((x) => [x.name, x.created ? x.created * 1000 : null]));   // a reused name: count only this tmux session's conversations
   for (const [k, v] of Object.entries(status)) {
     v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k);
+    if (sessionMeta.noHarness(k)) v.noHarness = true;   // the lists draw its state dot as a triangle
     // The conversation the pane runs (the other agents name it in their own files): it counts whole, even when its last
     // turn came before this tmux session (a resumed session keeps its conversation).
     const id = v.agent && v.agent !== 'claude' ? liveConversation.cached(k, { agent: v.agent, pane: panes.get(k) }) : null;
