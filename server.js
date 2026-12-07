@@ -122,6 +122,7 @@ const ruleOnLive = (id) => { try { return ruleOnIn(readManagerConfig() || {})(id
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
+import { BARE_FLAGS } from './bare-mode.js';
 import http from 'node:http';
 import https from 'node:https';
 import { WebSocketServer } from 'ws';
@@ -2786,7 +2787,7 @@ async function unifiedStart(name, target) {
     const parked = await parking.get(name);
     const resume = gatewayResumeArgs(parked?.sessionId);   // keep the conversation across the move
     // A session started without the harness starts without it again: same flag as its first launch.
-    const claudeCommand = parked?.noHarness ? `${AGENT_CMDS.claude} --safe-mode` : AGENT_CMDS.claude;
+    const claudeCommand = parked?.noHarness ? `${AGENT_CMDS.claude}${BARE_FLAGS}` : AGENT_CMDS.claude;
     try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume }); }
     catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
@@ -3614,7 +3615,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   }
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
-  // The harness tick (owner 2026-12-06): unticked = Claude Code with --safe-mode (no CLAUDE.md/AGENTS.md, hooks, plugins, skills, MCP),
+  // The harness tick (owner 2026-12-06): unticked = Claude Code in the light mode of bare-mode.js (--safe-mode, Bash only, short prompt),
   // and no automatic check types into it. Only a Claude Code start can drop it: another CLI has no such switch.
   if (typeof harness !== 'boolean') throw httpError(400, 'harness must be a boolean');
   const bare = harness === false;
@@ -3644,7 +3645,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   // Claude always gets Remote Control under the session name (owner, 2026-10-15), unless an AGENT_CMD_CLAUDE override sets it.
   let cmd = agent === 'claude' && AGENT_CMDS.claude && !/--remote-control\b/.test(AGENT_CMDS.claude)
     ? `${AGENT_CMDS.claude} --remote-control '${real}' -n '${real}'` : AGENT_CMDS[agent];
-  if (bare && cmd) cmd += ' --safe-mode';
+  if (bare && cmd) cmd += BARE_FLAGS;
   if (acct && cmd) cmd = claudeAccounts.commandFor(cmd, acct);   // CLAUDE_CONFIG_DIR=<dir> GHOSTY_CLAUDE_ACCOUNT=<id> claude ...
   // The dialog's model and first prompt go on the command line; the prompt is read from a file so its text never meets the shell.
   let promptFile = null;
@@ -3657,7 +3658,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   if (seat) {
-    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'${bare ? ' --safe-mode' : ''}`,
+    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'${bare ? BARE_FLAGS : ''}`,
       extraArgs: promptFile ? ` "$(cat '${promptFile.replaceAll("'", "'\\''")}')"` : '' });
     cmd = built.cmd; chosen = built.model;
   } else {
@@ -3955,7 +3956,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       await exec(TMUX, ['send-keys', '-t', `=${n}:`, 'Enter']);
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
-      if (r.noHarness) sessionMeta.setNoHarness(n);   // parking.js adds --safe-mode to the command; the checks stay out of it too
+      if (r.noHarness) sessionMeta.setNoHarness(n);   // parking.js adds the light-mode flags to the command; the checks stay out of it too
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
       await restoreOpener(n);   // a resume keeps the opener (owner 2026-12-03)
     },
@@ -3972,7 +3973,7 @@ function gatewayResume(name, rec, { model, effort } = {}) {
   const seat = reg.seats.find((s) => s.id === id && s.mode === 'gateway');
   const resume = gatewayResumeArgs(rec.sessionId);
   if (!seat || !resume) return null;
-  const claudeCommand = rec.noHarness ? `${AGENT_CMDS.claude} --safe-mode` : AGENT_CMDS.claude;
+  const claudeCommand = rec.noHarness ? `${AGENT_CMDS.claude}${BARE_FLAGS}` : AGENT_CMDS.claude;
   try { return gatewayCommand({ seat, name, model: model || recorded, effort: effort || unifiedArg(rec.args, '--effort'), stateDir: STATE_DIR, claudeCommand, extraArgs: resume }).cmd; }
   catch (e) { throw httpError(409, `cannot resume on ${seat.id}: ${e.message}`); }
 }
