@@ -16,6 +16,13 @@ export const TEXT_NAMES = new Set(['Makefile', 'Dockerfile', 'README', 'LICENSE'
 const SECRET_NAME = /secret|credential|token|passw|keystore|private[-_]?key|api[-_]?key|\.env(\.|$)|\.pem$|\.key$/i;
 export const isTextName = (p) => TEXT_EXT.has(extname(p).toLowerCase()) || TEXT_NAMES.has(basename(p));
 export const MAX_BYTES = 1 << 20;
+// The name rules alone (no file system): a bot's file is read on the Hermes host, so its path is checked here before
+// the ssh and its resolved name again after (bots-service.js readFile). -> { status, error } or null.
+export function viewNameError(p) {
+  if (!isTextName(p)) return { status: 415, error: 'not a text file this panel shows' };
+  if (SECRET_NAME.test(basename(p))) return { status: 403, error: 'the name reads like a secret: not shown' };
+  return null;
+}
 // Dot-folder documents an agent names: Claude's skills, agents, memory notes, project notes and CLAUDE.md (read only).
 // Other project files (including transcripts), ~/.local and ~/.config stay closed: they can hold tokens.
 const READABLE_DOT = /^\.claude\/(?:skills\/[^/]+\/.+|agents\/[^/]+|projects\/[^/.][^/]*\/(?:memory\/[^/]+\.md|notes-[^/]+\.md)|CLAUDE\.md)$/;

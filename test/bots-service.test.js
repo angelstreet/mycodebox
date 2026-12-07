@@ -651,3 +651,24 @@ test('health: gateway status, scheduler heartbeat and jobs; a silent host reads 
   assert.equal(h.status, 'down');
   assert.equal(h.routines, null);
 });
+
+test('readFile: a file the bot named is read on its host, with the file panel name rules before and after (owner 2026-12-07)', async () => {
+  const { f, svc } = setup();
+  await svc.create({ label: 'Reader' });
+  const host = (o) => (cmd, opts) => (/b64encode/.test(cmd) ? { stdout: `noise\n${JSON.stringify(o(JSON.parse(opts.input)))}\n`, stderr: '', sshCode: 0 } : null);
+  f.set(host((req) => ({ path: '/home/u/hermes/work/reader/notes.md', name: 'notes.md', b64: Buffer.from(`# ${req.path} in ${req.dirs.join(',')}`).toString('base64'), size: 30 })));
+  const r = await svc.readFile('reader', './notes.md', '/home/u/docs');
+  assert.equal(r.name, 'notes.md'); assert.equal(r.truncated, false);
+  assert.equal(r.text, '# notes.md in /home/u/docs,~/hermes/work/reader');   // the open document's folder first, then the work folder
+  const before = f.calls.length;
+  assert.equal((await svc.readFile('reader', 'secret.md')).status, 403);
+  assert.equal((await svc.readFile('reader', 'shot.png')).status, 415);
+  assert.equal(f.calls.length, before, 'a refused name never reaches the host');
+  f.set(host(() => ({ path: '/home/u/x/api-key.md', name: 'api-key.md', b64: '', size: 0 })));
+  assert.equal((await svc.readFile('reader', 'link.md')).status, 403, 'a symlink to a secret-like name is refused after');
+  f.set(host(() => ({ path: '/home/u/x.md', name: 'x.md', b64: Buffer.from('a\0b').toString('base64'), size: 3 })));
+  assert.equal((await svc.readFile('reader', 'x.md')).status, 415);
+  f.set(host(() => ({ status: 404, error: 'no such file on the bot host' })));
+  assert.deepEqual(await svc.readFile('reader', 'gone.md'), { status: 404, error: 'no such file on the bot host' });
+  assert.equal((await svc.readFile('nobody', 'a.md')).status, 404);
+});

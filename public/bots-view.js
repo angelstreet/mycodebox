@@ -3,6 +3,7 @@
 // show disabled until their backends are built. The pure builders are exported for tests; mountBots() owns the DOM.
 // No login (owner request 2026-12-05): the browser sends its own Origin on writes, which the server checks (auth.js).
 import { renderMd } from './md.js';
+import { linkFilePaths, linkUrls } from './file-links.js';
 import { lastStatus, isStatusWord } from './status-line.js';
 import { copyText } from './copy-prompt.js';
 import { icon } from './icons.js';
@@ -138,11 +139,14 @@ export function splitStatus(text) {
 const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' ')[0])}">STATUS: ${esc(st.kind)}${st.text ? ` · ${esc(st.text)}` : ''}</div>` : '');
 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
-export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null, progress = null } = {}) {
+// bot: the bot's id. Its reply links the way a session's reader does (owner 2026-12-07): a URL opens in a new tab, a file path
+// opens the file panel (session `bot:<id>`: GET /api/file reads it on the Hermes host, bots-service.js readFile).
+export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null, progress = null, bot = '' } = {}) {
+  const links = (html) => (bot ? linkFilePaths(linkUrls(html), `bot:${bot}`) : linkUrls(html));
   const list = msgs || [];
   let lastOwner = null;
   const out = list.map((m, i) => {
-    if (m.from === 'owner') { lastOwner = m; return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`; }
+    if (m.from === 'owner') { lastOwner = m; return `<div class="bt-m me">${linkUrls(esc(m.text))}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`; }
     if (m.from === 'system') {
       // A turn the server lost: the bubble still on screen offers the owner's message again in one tap (owner 2026-12-07).
       // An older restart bubble (one already resent) shows no button: only the last bubble is a turn still to send.
@@ -151,7 +155,7 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = n
       return `<div class="bt-m err">${esc(m.text)}${retry}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
     }
     const { body, status } = splitStatus(m.text);
-    return `<div class="bt-m"><div class="mdbody">${renderMd(body)}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
+    return `<div class="bt-m"><div class="mdbody">${links(renderMd(body))}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
@@ -391,7 +395,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const progress = working && v.progress?.running && (!v.thread || v.progress.thread === v.thread) ? v.progress : null;
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress });
+    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress, bot: b.id });
     if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
     v.msgsHtml = html;
     box.innerHTML = html;

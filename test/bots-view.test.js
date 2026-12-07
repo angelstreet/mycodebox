@@ -198,3 +198,12 @@ test('panel sections are an icon rail: every section a named icon, the active on
   assert.match(V.railHtml('goals', true), /data-rail-toggle title="Collapse"[^>]*aria-expanded="true"/);
   assert.match(closed, /^<button class="bt-ri bt-rtog" data-rail-toggle/);   // at the top: at the foot nobody found it (owner 2026-12-07)
 });
+
+test('messages: a URL in a reply opens in a new tab, a file path opens the file panel on the bot host (owner 2026-12-07)', () => {
+  const h = V.messagesHtml([{ id: 'b1', from: 'bot', text: 'Here is the link.\n\nhttp://192.0.2.1:8901/ and see `trim.py` in docs/QA.md:12', at: 'x' }], { bot: 'voicebox' });
+  assert.match(h, /<a class="rd-url" href="http:\/\/192\.0\.2\.1:8901\/" target="_blank" rel="noopener">/);
+  assert.match(h, /<a class="rd-path" href="\/view\.html\?s=bot%3Avoicebox&amp;p=docs%2FQA\.md&amp;l=12" target="_blank"[^>]* data-p="docs\/QA\.md" data-l="12"/);
+  assert.match(h, /data-p="trim\.py"/);
+  const me = V.messagesHtml([{ from: 'owner', text: 'open https://example.com/x <b>', at: 'x' }]);
+  assert.match(me, /<a class="rd-url" href="https:\/\/example\.com\/x" target="_blank"/); assert.match(me, /&lt;b&gt;/);
+});
