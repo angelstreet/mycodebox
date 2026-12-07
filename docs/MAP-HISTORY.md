@@ -31,6 +31,7 @@ cannot lie about the code.
 | 2026-12-05 | The server **draws the maps in the background when it starts** | a restart emptied the cache, so the first opening of the Map sheet waited for the tree to be read (0.7 s here, 6 s for a big one) and said *drawing the tree…* |
 | 2026-12-06 | The **graph joins the Map sheet** (Matrix \| Graph), drawn from the live answer | the graph had been a static page with a baked layout; the owner asked for the visual representation in the product |
 | 2026-12-06 | The live layer **names a session's project the way the cache does** | a session of an aliased project never reached that project's map |
+| 2026-12-07 | The sheet is **one picture with the words and the areas beside it**; the matrix and the chain are gone | the owner found the map hard to read and hard to use: a kind chip left one wide column of unnamed dots, nothing was selected so the sheet opened on a blank panel, the picture had no names, and the answer to a click sat below the fold |
 
 Every step went through the integration lane (branch → push → `integrate request` → the lane merges),
 was deployed, and was verified on the live box. Nothing was merged by hand.
@@ -303,6 +304,35 @@ that project's map — the very thing step 8 was about, one layer down. `session
 the cache, the warm-up and the live layer all ask it. `test/project-names.test.js` holds the rule.
 
 
+## Step 12 — one picture, the words and the areas beside it (2026-12-07)
+
+**Branch** `feat/map-layout` · **commits** `40b21cb6`, `e2aa0921`
+
+*The owner found the map hard to read and hard to use. We looked at it before touching it.*
+
+**What the review found** (headless Chrome over the real dashboard, 1280 px and 390 px, six states):
+
+- the answer to a click sat **below the fold** in every view at both widths: you clicked a dot, then had to scroll to find out what it was;
+- nothing was **selected** when the sheet opened, so the words panel was an empty prompt above dead space;
+- the picture had **no names** at fit zoom: a dot was a dot, and its name lived in a tooltip;
+- a **kind chip** left one wide column of unnamed dots;
+- a selection **hid everything else**, so clicking a node destroyed the overview;
+- two views lived behind a **Matrix | Graph** switch, and on a phone the matrix needed sideways scrolling;
+- on a phone about **40 % of the height** was chrome before the picture started.
+
+**What the sheet is now**: one picture, the words of the selected node beside it, and a compact area list. No switch, and something is always selected.
+
+- `public/app.js` — the views row and the two panes are gone; one pane per project.
+- `public/map-graph.js` — the whole sheet. `graphVisible` returns what is visible, what is hot and what is near (a selection no longer hides anything); `pickSelection` picks the most linked node of the first area the filter leaves, and replaces a selection the filter hid; `placedLabels` draws the area names on the picture (biggest cluster first, never two touching, none for a cluster under 16 px on screen); a ring marks the selected node; the camera re-applies its last intent on a resize; the relations sit behind one `relations` control.
+- `public/map-view.js` — the matrix and the chain are deleted. What stays are the word builders: `areaRows`, `areaListHtml` (one line per area: colour, name, total, the three biggest kinds in words), `nodeMatches`, `mapIsStale`.
+- `public/style.css` — the sheet is a grid: the picture `minmax(0, 1.7fr)` beside the words `minmax(260px, 1fr)`. Under 820 px they stack, the picture takes `44dvh`, and the chips scroll on one row.
+
+**Why a selection marks instead of hiding.** Auto-select plus "show only the neighbourhood" would have emptied the picture the moment the sheet opened. So a selection marks the node, its neighbours and its links, and the whole picture stays. Auto-select does not move the camera: only a click, a search or a kind change does.
+
+**Why the kind view keeps the map's positions.** A kind chip shows *where* those things live; re-laying out the isolated kind would answer a different question. The empty space around a small kind is deliberate.
+
+**Checked, and the check found something.** Headless Chrome at 1280 px and 390 px (default, node, area, kind, search): no page errors, the selected ring inside the picture, the fitted picture on screen. But the *default* view hid the third thing the layout is made of: the node the sheet opens on has 94 links, the words took the whole column, and the area list began 393 px below the fold on a desktop and 570 px below on a phone. So the column was cut in two: the words are capped at 55 % and scroll inside their own region, and the areas take what is left. A relation became one line (the name never wraps, the folder is cut with an ellipsis and its title holds the path), the three kinds of an area line became one run of text cut the same way, a phone now reads the name and badges of the node, then the areas, then what it links to, and with a finger every control of the sheet is 44 px tall. Measured again: at 1280 px the areas start at 535 px in a column that ends at 755 px, at 390 px two area lines are on screen under the name, and no control is under 44 px on a touch screen. Tests: `test/map-graph.test.js` 11, `test/brain.test.js` 18, `test/ui-pages-map.test.js` 10.
+
 ## What the map measures today
 
 Read from the live box on 2026-12-05, `GET /api/map?project=mycodebox`:
@@ -323,13 +353,12 @@ itself; a **skill** **uses** the repo files its `SKILL.md` names.
 
 ## How the pieces read today
 
-**The kind chips hide, they do not dim.** A chip is a column of the matrix. Clicking one picks it: the other
-columns are **hidden** (they are gone, not faint) and a row that holds nothing of that kind is hidden too, so
-the list holds only what was asked for. Clicking the chip again brings every column back. This is the answer to
-"if I click on Skills the list is the same": the list is no longer the same — it is the skills, and only the
-skills. The rule is the same in the graph mockup (`/p/map-as-a-graph/`): a kind chip isolates that kind, the
-search hides what does not match, and an off chip is dashed and hollow rather than dimmed into unreadability
-(owner 2026-12-05).
+**The kind chips hide, they do not dim.** Clicking a chip picks it: everything that is not of that kind is
+**hidden** (gone, not faint) — in the picture only that kind's nodes and the clusters that hold them are
+drawn, in the list only the areas that hold that kind, counted in that kind — so the sheet holds only what was
+asked for. Clicking the chip again brings every kind back. This is the answer to "if I click on Skills the
+list is the same": the list is no longer the same — it is the skills, and only the skills. An off relation
+chip is dashed and hollow rather than dimmed into unreadability (owner 2026-12-05).
 
 **The skills column belongs to the server's own project.** The 51 skill nodes are the packages on the
 box; they are attached to `mycodebox` because that is where they are readable from. Another project's
@@ -345,13 +374,13 @@ Ranked, from [MAP-VIEW.md](MAP-VIEW.md#what-is-worth-doing-next-ranked):
 1. **The nightly map check** — the map already knows every path in the tree, so a check that each path
    claimed by `MAP.md` still exists, and that every changed file still has an area, is nearly free. It
    belongs in `scripts/daily-checks.js`, which already reports findings and wakes the manager.
-2. **Claim the 610** — the matrix lists them per folder; adding them to `MAP.md` is the next signpost pass.
+2. **Claim the 610** — the area list shows them per folder; adding them to `MAP.md` is the next signpost pass.
 3. **Bring the live state in** — the leases, the deploy queue, the V2 tasks and the sessions' branch and
    worktree: the status payload already carries them. That turns the map from "what the code is" into
    "what the box is doing".
 4. **Let the owner mark the owning doc** — a one-line `owner:` in a file header would turn "documented by
    29 files" into "owned by REFERENCE.md".
-5. **Filters worth having** — filter by area, and a "changed in the last week" view.
+5. **Filters worth having** — a "changed in the last week" view.
 
 The honest gaps of the map itself are listed in
 [MAP-VIEW.md](MAP-VIEW.md#a-the-maps-own-gaps): 610 files not in the signpost, area names that are
@@ -377,15 +406,15 @@ brain.js                      the builder: buildBrain (the repo) + mergeSessions
 agent-skills.js               the skills reader (the agent home, not the checkout)
 project-maps.js               the per-project cache and the worker build
 map-worker.js                 the worker thread that draws a project
-public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale
-public/map-graph.js           the same map as a picture: layoutGraph, graphVisible, graphSvg, mountMapGraph
+public/map-view.js            the words: indexMap, areaRows, areaListHtml, relationsHtml, nodeMatches, mapIsStale
+public/map-graph.js           the picture and the sheet: layoutGraph, graphVisible, pickSelection, placedLabels, graphSvg, mountMapGraph
 public/project-names.js       the name a project is known by (shared with the server), sessionProject
 server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 harness.js                    the harness: its three documents, its label, its area
 test/brain.test.js            the builder and the view
 test/agent-skills.test.js     the skills reader
 test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
-test/map-graph.test.js        the layout, the hiding rules and the markup of the picture
+test/map-graph.test.js        the layout, the hiding rules, the names, the selection and the markup of the picture
 test/harness.test.js          the harness documents and the harness node
 test/project-names.test.js    the name of a project, and the project of a session
 docs/MAP.md                   the ownership table the areas are read from

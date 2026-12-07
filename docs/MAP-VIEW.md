@@ -4,7 +4,7 @@ The **Map** entry of the More menu draws a project: the routines that run, the s
 files, the tests, the docs and the sessions running right now — with the edges between them.
 
 A **workspace is a repo**, so there is one map per project. The sheet starts on the workspace the dashboard
-is filtered to, and the chips above the matrix switch to another project's tree. A global map of one repo
+is filtered to, and the chips above the picture switch to another project's tree. A global map of one repo
 would say nothing about the repo the owner is actually working in.
 
 This page explains what it is for, how it is put together, what it shows today, what is still missing and
@@ -66,7 +66,8 @@ the checkout on the box
   -> map-worker.js                        the build runs in a worker thread (a big tree is seconds)
   -> project-maps.js                      one cache per project, 60 s, a warm-up when the server starts
   -> server.js GET /api/map?project=      one JSON answer per project (~120 KB gzipped)
-  -> public/map-view.js                   the matrix, the chain, the relations, the search
+  -> public/map-view.js                   the words: the area list, the relations of the selection, the search
+  -> public/map-graph.js                  the picture: the layout, the names, the marking, and the sheet itself
   -> the More menu > Map                  the sheet the owner opens
 ```
 
@@ -119,7 +120,7 @@ fetched in the background once that copy is older than 60 s, the window the serv
 The Harness sheet does the same.
 
 **It keeps one height.** The sheet carries `map-sheet`: `height:min(86dvh, 860px)` whatever it holds — the
-*drawing the tree…* note, the matrix, a filtered list. A content-sized sheet opened small and jumped to full
+*drawing the tree…* note, the picture, a filtered list. A content-sized sheet opened small and jumped to full
 height once the picture arrived; switching project no longer reopens the sheet either, it swaps the picture in
 place.
 
@@ -133,43 +134,60 @@ minutes of CPU on every restart for maps nobody opens. `GHOSTY_MAP_WARM=off` tur
 
 Nothing is written down: the map is still read out of the tree. It is only read earlier.
 
-### `public/map-view.js` — the picture
+### `public/map-view.js` — the words
 
-- **The matrix.** One row per area, one column per kind (Harness · Routines · Skills · Scripts · Core · Views ·
-  Tests · Docs · Running). A cell holds up to six dots (one per file) and the count, so a big cell reads as "many"
-  instead of noise. Search removes the rows that do not match. A **kind chip hides the other columns**: the picked
-  kind is the only column left, and a row that holds nothing of that kind is hidden too. Nothing is dimmed — a
-  dimmed column is still a column of faint text, and a phone cannot read it. Click the chip again to bring every
-  column back.
-- **The chain.** The selected node in the middle, what leads into it on the left, what it leads to on the
-  right, every edge labelled. It draws at most seven neighbours per side, the most linked first; the rest
-  are in the relations list under it. It is plain SVG: the sheet scales it, so the type is drawn small to
-  read at its real size, and on a phone the picture scrolls sideways in its own box.
-- **The relations.** The same thing in words, capped at 12 per side with the rest counted, and an **open**
-  button that reads the file through the read-only route.
+What a picture cannot say. Pure builders over the answer of `GET /api/map`, so a test asserts on them without
+a browser.
+
+- **The area list** (`areaRows`, `areaListHtml`). One line per area: its colour, its name, how much it holds
+  and its three biggest kinds in words. It is the index of the picture (the picture draws the same areas as
+  clusters) and the legend of its colours. Search removes the areas that hold no match, and a **kind chip
+  leaves only the areas that hold that kind**, counted in that kind. Nothing is dimmed — a dimmed line is
+  still a line of faint text, and a phone cannot read it. Click the chip again to bring every kind back.
+  The three kinds are one run of text on the right of the line: what does not fit is cut with an ellipsis,
+  and the title of the run holds all three.
+- **The relations** (`relationsHtml`). The selected node in words: what leads into it, what it leads to,
+  capped at 12 per side with the rest counted, and an **open** button that reads the file through the
+  read-only route. A relation is one line — the name never wraps, the folder is cut with an ellipsis and its
+  title holds the whole path — and the links are a block of their own, so a phone can put the areas between
+  the name and them.
+- **The search rule** (`nodeMatches`). The name, the path or the id of a node; the picture uses the same
+  rule, so the list and the picture always hold the same nodes.
 
 No canvas, no animation, no d3, no new dependency, no build step: the same rules as the rest of the app.
 The line under the chips — `N nodes · N links · built <time>` — is `stats` and `generatedAt` of the answer.
 
-### `public/map-graph.js` — the same map as a picture
+### `public/map-graph.js` — the picture, and the sheet
 
-The sheet carries a **Matrix | Graph** switch under the project chips. It is a mode, not a filter: both
-drawings show the same answer of `GET /api/map`.
+The sheet is **one picture, the words of the selected node and the list of the areas**. There is no second
+view to switch to: the shape and the index are on the screen together, and one selection drives both.
 
-- **The layout is computed, never stored.** `layoutGraph(data)` places one cluster per bucket (the row of
-  the matrix), the biggest first, on shelves as wide as the square root of their area — so the picture is
+- **The layout is computed, never stored.** `layoutGraph(data)` places one cluster per bucket (a line of the
+  area list), the biggest first, on shelves as wide as the square root of their area — so the picture is
   roughly square and a phone can fill its screen with it. Inside a cluster the nodes sit on a sunflower
   spiral ordered by kind: the code in the middle, the tests and the docs as a halo around it. The same map
   always draws the same picture.
-- **The rules are the matrix's.** A kind chip **isolates** its kind (the others are hidden, never faded),
-  the search hides what does not match, and a selected node keeps only its neighbourhood. The relation
-  chips switch a kind of line off; an off chip is dashed and hollow, not dimmed.
-- **It reads on a phone.** One finger pans, two fingers zoom, the wheel zooms on a desktop, and `fit`
-  brings the whole picture back. A label keeps its size on screen and only a cluster big enough to hold one
-  carries it, so the picture is never a band of overlapping names. Picking a node, or a search that leaves
-  a handful of hits, brings them close enough to read.
-- **The words under the picture are the matrix's**: the selected node's relations list, with its **open**
-  button, is `relationsHtml` of `public/map-view.js`.
+- **A filter hides, a selection marks.** A kind chip isolates its kind and the search hides what does not
+  match, and a cluster that holds nothing of what is shown is not drawn at all. A **selection is not a
+  filter**: the whole picture stays, and the selected node carries a ring, its neighbours a lighter one and
+  its links a stronger line. The eight relations sit behind one **relations** control; a relation that is off
+  is dashed and hollow, not dimmed.
+- **Something is always selected** (`pickSelection`). The sheet selects the most linked node of the first
+  area the filter leaves, and replaces a selection the filter has hidden, so the words never describe
+  something the picture does not show and the sheet never opens on an empty panel.
+- **The overview names the areas that matter** (`placedLabels`). Names are laid out in screen space, biggest
+  cluster first, and a name is drawn only when it fits inside the picture and touches no name already drawn;
+  the area of the selected node is always named. A name keeps its size on screen whatever the zoom.
+- **The column beside the picture has two regions.** The words of a node can be long (the default node has 94
+  links), so they are capped at 55 % of the column and scroll inside their own region, and the areas take what
+  is left: the index is never pushed out of sight by a long list of links. On a phone the page scrolls instead
+  of a region inside it, and the order becomes the name and badges of the node, then the areas, then what it
+  links to — the picture already shows the links. With a finger, every control of the sheet is 44 px tall.
+- **It reads on a phone.** One finger pans, two fingers zoom, the wheel zooms on a desktop, and `fit` brings
+  the whole picture back; a kind chip fits what is left of the picture. A search that leaves a handful of
+  hits brings them close enough to read, and picking a node frames what it links to. A resize shows again what
+  the picture was last asked to show. On a phone the picture sits on top and the words under it; on a wide
+  screen they sit side by side.
 
 Plain SVG again: no canvas, no animation, no d3, no new dependency.
 
@@ -196,7 +214,7 @@ The agent skills are read from the home folder, so their number is the number of
 ### A. The map's own gaps
 
 1. **610 files are not in the signpost** (the reading of 2026-12-05). The ownership table claims the entry
-   points of each concern, not every helper. The matrix shows exactly which ones, per folder — that is the
+   points of each concern, not every helper. The area list shows which folders they sit in — that is the
    work list for the next `MAP.md` pass.
 2. **The area names are sentences.** "Cloud sessions (Claude Code on Anthropic VMs): `scripts/cloud-setup.sh`
    (npm ci, Node 24)" is a useful sentence and a useless row label; the map shows a truncated version.
@@ -279,7 +297,7 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
    file that is gone would close the guide's "a generated map, checked every night". It belongs in the
    existing daily-check runner (`scripts/daily-checks.js`), which already reports findings and wakes the
    manager.
-2. **Claim the 610.** The matrix lists them per folder; adding them to `MAP.md` is the next signpost pass,
+2. **Claim the 610.** The area list shows them per folder; adding them to `MAP.md` is the next signpost pass,
    and it is the work that makes the map complete rather than merely informative.
 3. **Bring the live state in.** The leases, the deploy queue, the V2 tasks and their events, and the
    sessions' branch and worktree: the status payload already carries them. That turns the map from "what the
@@ -290,8 +308,7 @@ what is left is the suite meeting a Mac. **None of the failures is caused by the
 5. **A "what touches this file?" answer for the agents.** The map is already a JSON graph; a small tool
    (a session asks: which modules, tests, docs and routines touch this file?) would give the agents the
    two-hop answer the guide promises, without them grepping the tree.
-6. **Filters worth having.** Filter the matrix by area (click a row to keep only its files), and a
-   "changed in the last week" view — the guide's timeline, in one column.
+6. **Filters worth having.** A "changed in the last week" view — the guide's timeline, in one column.
 7. **Split the columns honestly.** Rename *Views* to *public/\** or move the eleven server-imported files
    into *Core*, so the column names say what the files do rather than where they sit.
 
@@ -303,18 +320,18 @@ agent-skills.js               the skills reader (the agent home, not the checkou
 harness.js                    the harness: its three documents, its label, its area
 project-maps.js               the per-project cache, the worker build, the warm-up
 map-worker.js                 the worker thread that draws a project
-public/map-view.js            the view: indexMap, mapMatrixHtml, chainSvg, relationsHtml, mapIsStale, mountMap
-public/map-graph.js           the same map as a picture: layoutGraph, graphVisible, graphSvg, mountMapGraph
+public/map-view.js            the words: indexMap, areaRows, areaListHtml, relationsHtml, nodeMatches, mapIsStale
+public/map-graph.js           the picture and the sheet: layoutGraph, graphVisible, pickSelection, placedLabels, graphSvg, mountMapGraph
 public/project-names.js       the name a project is known by (shared with the server)
 server.js                     GET /api/map, GET /api/map/projects, GET /api/map/file, brainForProject, warmMaps
 public/index.html             the More menu entry (#mapBtn)
 public/app.js                 openMap(), loadMapFor(), openMapFile(): the sheet, the project chips, the "open" action
 public/icons.js               the "map" glyph
 public/style.css              the .map-* styles
-test/brain.test.js            17 tests: the fixture, the real repository, the view
+test/brain.test.js            18 tests: the fixture, the real repository, the view
 test/agent-skills.test.js     the skills reader
 test/project-maps.test.js     the per-project cache, a real worker build, the warm-up
-test/map-graph.test.js        the layout, the hiding rules and the markup of the picture
+test/map-graph.test.js        the layout, the hiding rules, the names, the selection and the markup of the picture
 test/harness.test.js          the harness documents and the harness node
 docs/MAP.md                   the ownership table the areas are read from
 docs/REFERENCE.md             the route and behaviour reference
