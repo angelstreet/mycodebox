@@ -481,9 +481,11 @@ mcode -m $(q "$M") \"\$(cat $(q "$P"))\""
   *) echo "cbsession: -p must be claude|codex|minimax|opencode" >&2; exit 2;;
 esac
 # ~/.local/bin on PATH for every provider: found-bug, integrate, vpt-lease live there (a tmux server started by a service has a bare PATH)
+# The agent-home secrets (VPT_MCP_TOKEN for the virtualpytest MCP entry, suggestion 2 2026-12-07) are sourced into every session, so the
+# MCP header's ${VPT_MCP_TOKEN:-} reference resolves without the token living in ~/.claude.json.
 # VPT_AGENT_NAME = the lease agent name (<host>:<session>, the vpt-lease agent): the virtualpytest MCP entry sends it as X-Agent-Name, so the host
 # lease guard knows which agent drives a device (bug-c6a65805). Same name as the agent's vpt-lease claims.
-printf '#!/usr/bin/env bash\nexport PATH="$HOME/.local/bin:$PATH"\nexport VPT_AGENT_NAME=%s:%s\nexport CBSESSION_PARENT=%s\nexport CBSESSION_WORKERS_OK=%s%s\ncd %s\n%s\n' "${VPT_AGENT_PREFIX:-$(hostname -s)}" "$NAME" "$NAME" "$([ "$WORKERS" = 1 ] && echo 1 || echo '')" "$ACC_EXPORT" "$(q "$DIR")" "$CMD" > "$L"; chmod +x "$L"
+printf '#!/usr/bin/env bash\nexport PATH="$HOME/.local/bin:$PATH"\n[ -r "$HOME/.config/agent-home/secrets.env" ] && . "$HOME/.config/agent-home/secrets.env"\nexport VPT_AGENT_NAME=%s:%s\nexport CBSESSION_PARENT=%s\nexport CBSESSION_WORKERS_OK=%s%s\ncd %s\n%s\n' "${VPT_AGENT_PREFIX:-$(hostname -s)}" "$NAME" "$NAME" "$([ "$WORKERS" = 1 ] && echo 1 || echo '')" "$ACC_EXPORT" "$(q "$DIR")" "$CMD" > "$L"; chmod +x "$L"
 if [ "$DRY" = 1 ]; then [ -n "$WTCMD" ] && echo "worktree: $WTCMD"; echo "prompt: $P"; echo "launch: $L"; cat "$L"; exit 0; fi
 
 # Session cap (manager 2026-11-28, session-cap.js): while the box is full (8 working sessions, or load5 >= 3 per core by default)

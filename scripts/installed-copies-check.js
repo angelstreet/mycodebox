@@ -18,6 +18,7 @@ export const ENTRIES = [
   { name: 'found-bug', repo: 'scripts/found-bug', installed: '.local/bin/found-bug' },
   { name: 'cbsession', repo: 'scripts/cbsession', installed: '.local/bin/cbsession' },
   { name: 'codebox-spawns', repo: 'scripts/codebox-spawns.js', installed: '.local/bin/codebox-spawns' },
+  { name: 'agent-skills-link', repo: 'scripts/agent-skills-link.js', installed: '.local/bin/agent-skills-link.mjs' },   // called by skills-sync.sh on every host
 ];
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
