@@ -40,6 +40,16 @@ export const unmuteOnReopen = (reopen, drop) => (task, o) => {
 // Does the lane's word on this request ask its developer for new work? A reopen is not the only way to give some. No: a main-red return ("nothing to do",
 // the lane queues it again itself), a request on its way, and merged_ci_red (the manager decides).
 export const laneAsksWork = (r) => (r?.state === 'returned' && r.outcome !== 'main_red') || r?.state === 'deploy_failed' || r?.state === 'returned_after_deploy';
+// Pure. Is a `needs-manager:` ask nothing but "record my result as final"? Anchored at the start: an ask for a decision that only mentions it is not one.
+const ACCEPT_ASK = /^\W*(?:please\s+)?(?:record\s+(?:the\s+|my\s+)?(?:accepted\s+final\s+result|final\s+acceptance|accept_final)|accept_final)\b/i;
+export const isAcceptAsk = (text) => ACCEPT_ASK.test(String(text || ''));
+// With no manager able to answer, that ask waits for nobody and the session may record it itself (`self`), so the harness records it: nothing is
+// typed and no event is raised (owner 2026-12-07, "all is automatic"). -> true when recorded; false: the ask goes on to the manager as before.
+export async function recordAcceptAsk({ session, ask, available, accept }) {
+  if (!isAcceptAsk(ask) || await Promise.resolve().then(available).catch(() => true)) return false;
+  accept(session, `recorded by the harness: ${ask}`);
+  return true;
+}
 // TUI housekeeping typed into a pane is not a task.
 const HOUSEKEEPING = /^\/(?:exit|quit|clear|compact|status|cost|usage|context|model|rename|remote-control)\b/i;
 export const isTaskMessage = (by, text) => isTaskActor(by) && !!String(text || '').trim() && !HOUSEKEEPING.test(String(text).trim());
