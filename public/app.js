@@ -6875,7 +6875,6 @@ function pageSelect(id) {
 function showPaneHost(title) {
   $('#pageFrame').onload = null; $('#pageFrame').classList.add('hidden'); $('#pageFrame').src = 'about:blank';
   $('#pageHost').classList.remove('hidden'); $('#pageTab').classList.add('hidden');
-  $('#pageTitle').textContent = title;
   pageSelect(SHEET_PAGE[title] || '');
   $('#pagePane').classList.remove('hidden'); els.main.classList.add('page-open');
 }
@@ -6883,16 +6882,16 @@ function openPage(url) {
   if (paneSheet) { paneSheet.remove(); paneSheet = null; }
   const pane = $('#pagePane'), f = $('#pageFrame');
   $('#pageHost').classList.add('hidden'); f.classList.remove('hidden'); $('#pageTab').classList.remove('hidden');
-  const sync = () => { let u = url, t = ''; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; t = f.contentDocument.title; } catch { /* another origin */ }
-    $('#pageTitle').textContent = t || 'Page'; $('#pageTab').href = u; };
-  f.onload = sync; f.src = url; $('#pageTab').href = url; $('#pageTitle').textContent = '';
+  const sync = () => { let u = url; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; } catch { /* another origin */ }
+    $('#pageTab').href = u; };
+  f.onload = sync; f.src = url; $('#pageTab').href = url;
   pageSelect(PAGES.find((p) => p.url === url)?.id || '');
   pane.classList.remove('hidden'); els.main.classList.add('page-open');
 }
 function openPageById(id) {
   const p = PAGES.find((x) => x.id === id); if (!p) return;
   if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); const sel = $('#pageSel'); sel.value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? (sel.dataset.cur || '') : ''; sel.__dd?.sync?.(); return; }
-  if (p.open) { $('#pageTitle').textContent = p.label; p.open(); }
+  if (p.open) { p.open(); }
   else openPage(typeof p.url === 'function' ? p.url() : p.url);
 }
 $('#pageSel').onchange = (e) => openPageById(e.target.value);
