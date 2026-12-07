@@ -536,7 +536,9 @@ export function parseSkills(stdout) {
 export function usageOfTurn(u) {
   if (!u || typeof u !== 'object') return null;
   const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
-  const input = n(u.input_tokens), output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens), apiCalls = n(u.api_calls);
+  const output = n(u.output_tokens), cacheRead = n(u.cache_read_tokens), cacheWrite = n(u.cache_write_tokens), apiCalls = n(u.api_calls);
+  // Hermes' input_tokens is the whole prompt, cached part included: `input` here is the uncached remainder.
+  const input = Math.max(0, n(u.input_tokens) - cacheRead - cacheWrite);
   return { model: isModel(u.model) ? u.model : null, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite,
     ...(apiCalls ? { apiCalls } : {}) };
 }
@@ -604,6 +606,7 @@ export function turnTraceEvents({ bot, thread, turnId, input, output, usage, err
   const stamp = new Date(endMs).toISOString();
   const project = bot.project || null;
   const u = usage || {};
+  const split = usageOfTurn(u) || { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const genId = hash(`gen:hermes:${turnId}`).slice(0, 32);
   // one span per tool call, under the turn: the arguments (redacted), the sizes, the time and the error
   const spans = tools.map((c, i) => {
@@ -625,7 +628,7 @@ export function turnTraceEvents({ bot, thread, turnId, input, output, usage, err
       id: genId, traceId, name: 'hermes-turn',
       startTime: new Date(startMs).toISOString(), endTime: new Date(endMs).toISOString(), model: u.model || model,
       input: String(input || '').slice(0, 4000), output: String(output || '').slice(0, 8000),
-      usageDetails: { input: u.input_tokens || 0, output: u.output_tokens || 0, cache_read: u.cache_read_tokens || 0, cache_creation: u.cache_write_tokens || 0 },
+      usageDetails: { input: split.input, output: split.output, cache_read: split.cacheRead, cache_creation: split.cacheWrite },
       ...(error ? { level: 'ERROR', statusMessage: String(error).slice(0, 500) } : {}),
       metadata: { agent: 'hermes', bot: bot.id, project, thread, hermesSession: u.session_id || null, apiCalls: u.api_calls ?? null, toolCalls: tools.length } } },
     ...spans,

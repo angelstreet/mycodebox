@@ -251,7 +251,7 @@ test('parsers: memory files and skills', () => {
 test('token usage: a turn maps to its split; the summary counts the primary model over the window, today apart', () => {
   const now = Date.parse('2026-12-06T12:00:00Z');
   assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, output_tokens: 5, cache_read_tokens: 50, cache_write_tokens: 7 }),
-    { model: 'MiniMax-M3', input: 100, output: 5, cacheRead: 50, cacheWrite: 7, total: 162 });
+    { model: 'MiniMax-M3', input: 43, output: 5, cacheRead: 50, cacheWrite: 7, total: 105 });
   assert.deepEqual(M.usageOfTurn({ model: 'MiniMax-M3', input_tokens: 100, api_calls: 3 }),
     { model: 'MiniMax-M3', input: 100, output: 0, cacheRead: 0, cacheWrite: 0, total: 100, apiCalls: 3 });
   assert.equal(M.usageOfTurn(null), null);
@@ -297,7 +297,7 @@ test('trace events: agent hermes, bot, project, thread; usage mapped', () => {
   assert.deepEqual(ev.map((e) => e.type), ['trace-create', 'generation-create']);
   assert.deepEqual(ev[0].body.tags, ['agent:hermes', 'bot:ops', 'project:mycodebox', 'thread:t1', 'model:MiniMax-M3']);
   assert.equal(ev[0].body.metadata.agent, 'hermes');
-  assert.deepEqual(ev[1].body.usageDetails, { input: 100, output: 5, cache_read: 50, cache_creation: 0 });
+  assert.deepEqual(ev[1].body.usageDetails, { input: 50, output: 5, cache_read: 50, cache_creation: 0 });
   assert.equal(ev[1].body.traceId, ev[0].body.id);
   assert.equal(ev[1].body.level, undefined);
   const bad = M.turnTraceEvents({ bot: { id: 'ops' }, thread: 't', turnId: 'm', error: 'timeout', startMs: 0, endMs: 1, model: 'M' }, { uuid: () => 'u', hash: (s) => s });
