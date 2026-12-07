@@ -2,6 +2,7 @@
 // average integration is good"). Pure: the server computes them from the lane's requests (GET /api/integration/stats), the
 // Integration view renders them. Times in minutes. A cancelled request did no lane work: it is left out.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
 
 const toMs = (s) => { const n = Date.parse(String(s || '')); return Number.isFinite(n) ? n : null; };
 const OK = new Set(['merged', 'deployed', 'merged_ci_superseded']);
@@ -39,7 +40,6 @@ export function integrationStats(requests, { now = Date.now(), windows = [1, 7] 
   return out;
 }
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const m = (x) => (x == null ? '—' : x < 60 ? `${x}m` : `${Math.floor(x / 60)}h${String(Math.round(x % 60)).padStart(2, '0')}`);
 
 // One compact block, folded by default (owner 2026-12-04: "more compact, to see if we have a bottleneck, collapsed by default so

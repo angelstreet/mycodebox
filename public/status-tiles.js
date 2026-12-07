@@ -5,8 +5,8 @@
 import { icon } from './icons.js';
 import { fmtMin } from './leases-view.js';
 import { awaitingAnswer, ownerTurn } from './integration-view.js';
+import { esc } from './escape.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // "12m processing" / "<1m queued": how long a row has been waiting or running (owner 2026-11-29). '' without a start time

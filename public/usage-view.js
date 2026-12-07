@@ -9,11 +9,12 @@
 import { icon } from './icons.js';
 import { planFull } from './quota-level.js';
 import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel } from './usage.js';
+import { esc } from './escape.js';
+import { utcDay as dayOf } from './format.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const DAY_MS = 86400000;
-const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
 
 // The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.

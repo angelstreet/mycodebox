@@ -4,6 +4,7 @@
 // The logic (endOfSpeech, createVoiceLoop, settings, media session) is pure or takes its I/O as arguments, so it is unit tested;
 // only openVoice() touches the DOM, the mic and the speaker.
 import { icon } from './icons.js';
+import { esc } from './escape.js';
 
 // ---------- settings (rate, auto-listen), remembered in localStorage; every access is in try/catch ----------
 export const RATES = [1, 1.25, 1.5];
@@ -152,7 +153,6 @@ export function setMediaMetadata(nav, MetadataCtor, item) {
 }
 
 // ---------- html ----------
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function itemHtml(item) {
   if (!item) return '<div class="vv-empty">Nothing needs you.</div>';
   const opts = (item.options || []).map((o) => `<button class="vv-opt${o.recommended ? ' rec' : ''}" data-vv-opt="${esc(o.n)}"><b>${esc(o.n)}</b> ${esc(o.label)}${o.recommended ? ' <i>recommended</i>' : ''}</button>`).join('');

@@ -2,15 +2,17 @@
 // Data comes from GET /api/jev-ai and GET /api/decisions (decisions.js on the server).
 
 import { OPENROUTER_LOW_USD } from './quota-level.js';
+import { esc } from './escape.js';
+import { clockOf, signedUsd } from './format.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const cost = (c) => (c == null || !Number.isFinite(Number(c)) ? '&mdash;' : Number(c) === 0 ? '$0' : Number(c) < 0.01 ? `$${Number(c).toFixed(5)}` : `$${Number(c).toFixed(2)}`);
 export const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${d.toTimeString().slice(0, 5)}`; };
 export const pct = (c) => (c == null ? '' : `${Math.round(c * 100)} %`);
-const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toTimeString().slice(0, 5); };
+const hhmm = clockOf;
 
 // ---- OpenRouter credit ----
-const usd = (x) => (x == null ? '?' : `${x < 0 ? '-' : ''}$${Math.abs(x).toFixed(2)}`);
+const usd = signedUsd;
 export function creditHtml(c) {
   if (!c || !c.ok) return `<section class="jsec"><div class="u1"><b>OpenRouter credit</b></div><div class="jbanner dim">not available until the server is updated${c?.error ? `<br><span class="dim">${esc(c.error)}</span>` : ''}</div></section>`;
   const rows = c.endpoints.filter((e) => e.has_key).map((e) => {

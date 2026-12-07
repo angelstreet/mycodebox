@@ -12,9 +12,8 @@
 // (dash-links.js).
 import { dashboardUrl, readerOrigin } from './dash-links.js';
 import { codeBlockHtml } from './code-copy.js';
+import { escStr as esc } from './escape.js';
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 
 function mdInline(t, origin) {
   return esc(t)

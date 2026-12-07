@@ -2,8 +2,9 @@
 // A merge / push / deploy item has a Revert (or Roll back) button that needs a second tap; every other item has Correct, which
 // opens the session card with a draft in its input (nothing is sent).
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const p2 = (n) => String(n).padStart(2, '0');
 export const SENDS = ['merge', 'push', 'deploy'];   // kinds whose button sends the revert text (after a second tap)
 export const KIND_LABEL = { merge: 'merge', push: 'push', deploy: 'deploy', menu: 'menu pick', continue: 'continue', ai_reply: 'AI reply', info: 'information', ready: 'hardware retry' };

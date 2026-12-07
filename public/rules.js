@@ -1,13 +1,13 @@
 // The mycodebox rules page (public/rules.html): each check, its rules, its switch, and its file. Owner 2026-12-06: "i want to have
 // disable" in place of Keep / Drop / Change. A switch writes manager.json through POST /api/manager (public/rule-switches.js lists them).
 import { RULE_SWITCHES, SWITCH_LABEL } from '/rule-switches.js';
+import { escNoApos as esc } from './escape.js';
 
 const G = window.G || globalThis.G;
 // The switches of each check (card id -> manager.json keys). A check with none is always on.
 const SW = { plain: ['plainWords'], triage: ['ownerStopTriage', 'ownerStopProceed'], uireview: ['uiReviewAsk'], donecheck: ['doneCheck', 'summaryCheck'],
   goal: ['goalCheck'], reflect: ['reflection', 'suggestionTriage'], leftovers: ['leftovers'], proof: ['proofRisk'] };
 const all = G.flatMap((g) => g.items);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let values = {};   // key -> live | dry | off
 let rulesOff = new Set();   // rule line ids turned off
 // The owner's marks on single rule lines (owner 2026-12-06: "for each rule on off drop"): Drop / Change, kept in this browser,

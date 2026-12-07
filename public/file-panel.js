@@ -6,8 +6,8 @@ import { renderMd } from './md.js';
 import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
 import { linkFilePaths, linkMdFileLinks, viewUrl } from './file-links.js';
+import { escStr as esc } from './escape.js';
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const MD = /\.(md|markdown)$/i;
 const fmtSize = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
 

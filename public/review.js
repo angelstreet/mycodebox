@@ -1,8 +1,8 @@
 // Swipe review of agent stops (TASK-44 phase 2b): one card at a time, swipe right = legit stop,
 // left = stopped for no reason, up = skip. Labels are POSTed to /api/manager/label; Undo withdraws the
 // newest one (/api/manager/unlabel). The deck comes from GET /api/manager/review.
+import { esc } from './escape.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
 

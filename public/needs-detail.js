@@ -3,6 +3,7 @@
 // Pure; returns [{ label, text }] with the empty ones left out.
 import { laneDetail } from './lane-note.js';
 import { offerItems } from './suggestion-offer.js';
+import { esc } from './escape.js';
 
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
@@ -29,7 +30,6 @@ export function needsDetail(st, { name = (x) => x } = {}) {
   return rows.filter((r) => r.text);
 }
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export function needsDetailHtml(rows, fallback = 'Stopped: needs your answer in the session') {
   if (!rows?.length) return `<div class="qrow1 nlstop">${esc(fallback)}</div>`;
   return `<div class="qrow1 nlstop nldetail">${rows.map((r) => `<div class="nld"><b>${esc(r.label)}</b> <span>${esc(r.text)}</span></div>`).join('')}</div>`;

@@ -69,6 +69,8 @@ import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 import { mountSidePanel } from '/side-panel.js';
 import { findPrompt } from '/side-panel-model.js';
+import { escNoApos as escapeHtml } from '/escape.js';
+import { clockOf } from '/format.js';
 
 const $  = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
@@ -4555,7 +4557,7 @@ const CASE_LABEL = { continue: 'Agent asks to continue', menu_recommended: 'Agen
 const CASE_REPLY = { continue: 'Sends: “Yes, continue.”', menu_recommended: 'Chooses the recommended option', stopped_short: 'Sends: “Yes, continue.”', ask_status: 'Asks what is done, tested and left' };
 const firstLine = (t) => (String(t || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(-1)[0] || '').slice(0, 140);
 let mgrUnlabelled = false;   // panel filter: only stops the owner has not labelled yet
-const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toTimeString().slice(0, 5); };
+const hhmm = clockOf;
 function logLine(r) {
   const sess = displayName(r.session || '');
   if (r.type === 'stall') {
@@ -4691,7 +4693,7 @@ async function loadMgrCost() {
 }
 loadMgrCost();
 setInterval(loadMgrCost, 60000);
-const actTime = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toTimeString().slice(0, 5); };
+const actTime = clockOf;
 const actKey = (a) => `${a.at}|${a.session}`;
 // `wrong` = Set of actKey()s the owner already marked wrong (G8 regret ground truth). One tap marks, a second tap withdraws.
 const actRow = (a, wrong = new Set()) => `<div class="ml act"><span class="t">${actTime(a.at)}</span><span class="x"><b>${escapeHtml([a.trigger, a.session].filter(Boolean).join(' / '))}</b> ${a.decision ? `&middot; ${escapeHtml(String(a.decision).slice(0, 120))}` : ''}${a.action ? ` &rarr; ${escapeHtml(String(a.action).slice(0, 120))}` : ''}${a.reason ? `<br><span class="dim">${escapeHtml(String(a.reason).slice(0, 200))}</span>` : ''}${a.at && a.session ? `<br><button class="sbtn regret${wrong.has(actKey(a)) ? ' on' : ''}" data-regret="1" data-at="${escapeHtml(a.at)}" data-session="${escapeHtml(a.session)}" data-decision="${escapeHtml(String(a.decision || '').slice(0, 120))}" data-undo="${wrong.has(actKey(a)) ? '1' : ''}" title="the manager got this wrong (counts as regret in the G8 measure)">${wrong.has(actKey(a)) ? 'marked wrong &middot; undo' : 'wrong'}</button>` : ''}</span></div>`;
@@ -7244,9 +7246,6 @@ function wireCardSwipe() {
 }
 
 // ---------- helpers ----------
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
 function cssEscape(s) { return (window.CSS?.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
 
 // ---------- wire up ----------

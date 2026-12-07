@@ -6,8 +6,9 @@ import { renderMd } from './md.js';
 import { lastStatus, isStatusWord } from './status-line.js';
 import { copyText } from './copy-prompt.js';
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
 export const groupOf = (b) => (b.type === 'hermes' ? 'hermes' : b.type === 'native' ? 'native' : 'linked');
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };

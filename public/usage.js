@@ -1,6 +1,8 @@
 // Usage view helpers (TASK-44 phase 3 UI). Pure: no I/O, shared by the server (status payload, /api/usage) and the UI.
 // Input is usage-summary.json as written by usage/ingest.js. All costs are API-equivalent (list prices), not money
 // spent; a total that was never priced (MiniMax) has cost null, never 0.
+import { escNumeric as attr } from './escape.js';
+import { utcDay as dayOf } from './format.js';
 
 const DAY_MS = 86400000;
 const num = (x) => (Number.isFinite(x) ? x : 0);
@@ -52,7 +54,6 @@ export function costOrNull(e) {
 // True when only some of an entry's turns were priced (the cost is a lower bound).
 export const isPartial = (e) => !!e && e.unpriced > 0 && !(e.cost === 0);
 
-const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // Is the summary's "today" still today (the tailer rewrites it every minute; a dead tailer leaves it stale)?
 export const summaryFresh = (summary, now) => !!summary && !!summary.generatedAt && dayOf(Date.parse(summary.generatedAt)) === dayOf(now);
@@ -309,7 +310,6 @@ export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs
 
 // Top bar (owner 2026-11-28): every Claude account, not only the one in use. A used-up account says when it is back instead of
 // its percentages. The default seat is called "claude", the others by their id. Windows are shown as read; a standby reading can be old.
-const attr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const accountName = (a) => (a.id === 'default' ? 'claude' : a.id);
 export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
   const at = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');

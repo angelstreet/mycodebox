@@ -9,8 +9,9 @@
 // Pure builders over plain data (unit tested in test/brain.test.js); map-graph.js wires them into the sheet.
 
 import { icon } from './icons.js';
+import { esc } from './escape.js';
+export { esc };
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const KIND_ORDER = ['harness', 'routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session'];
 export const KIND_LABEL = { harness: 'Harness', routine: 'Routines', skill: 'Skills', script: 'Scripts', module: 'Core', view: 'Views', test: 'Tests', doc: 'Docs', session: 'Running', root: 'Root' };

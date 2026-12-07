@@ -15,9 +15,8 @@
 
 import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
+import { esc } from './escape.js';
 
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 // The button markup. The label is what the owner reads on the button (aria + tooltip);
 // the icon inside is decorative (the aria-hidden svg of public/icons.js).
