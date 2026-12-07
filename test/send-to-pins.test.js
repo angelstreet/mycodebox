@@ -19,6 +19,8 @@ test('touch screens get no remove-group button in the side list', () => {
 });
 
 test('the cloud group in History redraws when a status brings or drops a card', () => {
-  assert.match(app, /else if \(v\.cloud && !v\.detail && cardsNow\(\) !== shownCards\) paint\(\)/);
+  // the rows expand in place (0e876ede), so the redraw no longer waits for a closed detail: what is open is kept in v.openKeys
+  assert.match(app, /else if \(v\.cloud && cardsNow\(\) !== shownCards\) paint\(\)/);
+  assert.match(app, /v\.openKeys\.add\(hv\.cloudKey\(cloudId\)\)/, 'a row that is open stays open through the redraw');
   assert.match(app, /state\.statusAt = Date\.now\(\);\n  state\.cloudViewSync\?\.\(\);/);
 });
