@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { botGuard, briefGuard } from '../bot-guard.js';
 import * as G from '../scripts/bot-gate.js';
+import { tmp } from './helpers-tmp.js';
 
 const guard = (cmd, extra = {}) => botGuard(cmd, { botId: 'vpt', leases: [], ...extra })?.rule || null;
 
@@ -73,7 +73,7 @@ test('ship: only the bot\'s own branch names', () => {
 });
 
 test('ship: a lane integration.json does not register is refused before anything is pushed (2026-12-07)', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-lane-'));
+  const dir = tmp('gate-lane-');
   fs.writeFileSync(path.join(dir, 'integration.json'), JSON.stringify({ repos: { k: {} } }));
   assert.equal(G.laneRegistered('k', dir), true);
   assert.equal(G.laneRegistered('voicebox', dir), false);
@@ -84,7 +84,6 @@ test('ship: a lane integration.json does not register is refused before anything
   assert.equal(r.rc, 1);
   assert.match(r.err, /lane "k" is not in integration\.json/);
   assert.deepEqual(ran, []);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a visible session is recorded as the bot\'s, at most two at a time', async () => {
