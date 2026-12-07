@@ -35,7 +35,16 @@ export const closingTextOf = (st) => String(st?.stall?.closing || st?.stall?.exc
 export function closedWaitOn(st, id) {
   const text = closingTextOf(st), s = lastStatus(text);
   if (!id || s?.kind !== 'waiting' || !new RegExp(`\\bintegration\\s+${String(id).replace(/[^\w-]/g, '')}\\b`, 'i').test(s.text || '')) return false;
-  return /^\W*Summary\W*:/im.test(text) && /^\W*Verification\W*:/im.test(text);
+  return /^\W*Summary\W*:/im.test(text) && /^\W*Verification\W*:/im.test(text) && !closingOpenItems(text);
+}
+// 2026-12-07 (offline-map-status-report slept after its deploy): a closing that still names open work is not settled. A Verification row that
+// failed or waits on the deploy, or a closing review whose leftovers / unverified is not `none`, needs the lane result: the wake is typed.
+export function closingOpenItems(text) {
+  const t = String(text || '');
+  const review = /closing review\W*:?\s*leftovers\s+(.*?)\s*[·|,;]\s*unverified\s+(.*)$/im.exec(t);
+  if (review && (!/^none\b/i.test(review[1].trim()) || !/^none\b/i.test(review[2].trim()))) return true;
+  const ver = /^\W*Verification\W*:([\s\S]*?)(?=^\W*(?:closing review|STATUS)\b|$(?![\s\S]))/im.exec(t);
+  return !!ver && /\b(fail(?:ed|s)?|pending)\b/i.test(ver[1]);
 }
 // The lane's "nothing left to do" test: done, or closed on a wait for this very request.
 export const settledFor = (st, request) => saidDone(st) || closedWaitOn(st, request?.id);

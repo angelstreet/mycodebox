@@ -91,6 +91,20 @@ test('closedWaitOn: the wait names this id and the closing block is there', () =
   assert.equal(settledFor(st(DONE), { id: 'int-9' }), true);
 });
 
+// 2026-12-07: offline-map-status-report closed on its wait with a deploy still to check; the deployed result was dropped and it slept.
+test('closedWaitOn: a closing that still names open work is not settled, so the lane result wakes it', () => {
+  const OPEN = 'Summary:\nFixed, deploying now.\n\nVerification\nDone when\tResult\nA tree with over 100 pictures gets them all\tpass in tests, deploy pending\n'
+    + 'home icons selected\tfail\nclosing review: leftovers the two icon pictures · unverified the live Settings tree\n\nSTATUS: waiting: integration int-1';
+  assert.equal(closedWaitOn(st(OPEN), 'int-1'), false, 'leftovers, unverified, fail and pending rows');
+  const UNVERIFIED = CLOSED.replace('\n\nSTATUS', '\nclosing review: leftovers none · unverified the live page\n\nSTATUS');
+  assert.equal(closedWaitOn(st(UNVERIFIED), 'int-1'), false, 'unverified only');
+  const FAILROW = CLOSED.replace('1. pass', '1. fail');
+  assert.equal(closedWaitOn(st(FAILROW), 'int-1'), false, 'a fail row');
+  const CLEAN = CLOSED.replace('\n\nSTATUS', '\nclosing review: leftovers none · unverified none\n\nSTATUS');
+  assert.equal(closedWaitOn(st(CLEAN), 'int-1'), true, 'nothing open: still settled');
+  assert.equal(closedWaitOn(st(CLOSED), 'int-1'), true, 'no closing review line: still settled');
+});
+
 test('a clean merge of the awaited request is not typed into a session that closed on its wait; a return is', async () => {
   const sent = [];
   const notify = createIntegrationNotify({ status: () => st(CLOSED), isRemote: () => false, canSend: () => true, settled: settledFor,
