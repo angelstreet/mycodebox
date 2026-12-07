@@ -173,8 +173,10 @@ export function graphHtml(layout, { kind = null, q = '' } = {}) {
       <div class="mapg-stage">${graphSvg(layout)}</div>
       <div class="map-side">
         <div class="mapg-focus" data-mapg-focus></div>
-        <div class="map-areas-h">areas</div>
-        <div data-mapg-areas></div>
+        <div class="map-areas-box">
+          <div class="map-areas-h">areas</div>
+          <div data-mapg-areas></div>
+        </div>
       </div>
     </div>
   </div>`;
@@ -306,6 +308,7 @@ export function mountMapGraph(root, data, { onOpen } = {}) {
     focus.innerHTML = state.selected
       ? relationsHtml(data, state.selected, ix)
       : '<div class="map-empty">no area holds what was asked for</div>';
+    focus.scrollTop = 0;   // the words of a new node start at its name, not where the last one was scrolled to
   };
   // A selection the filter has hidden is replaced by the first area's node, so the words always describe
   // something the picture shows.

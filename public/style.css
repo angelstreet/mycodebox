@@ -3745,10 +3745,12 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .map-arow{ display:flex; align-items:baseline; gap:6px; width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--line); border-radius:0; padding:5px 4px; font:inherit; font-size:12px; color:var(--ink-2); cursor:pointer; }
 .map-arow:hover{ background:var(--bg-3); }
 .map-arow.on{ color:var(--ink); background:var(--bg-3); }
-.map-arow .map-aname{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-arow .map-aname{ flex:1 1 40%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .map-arow .map-n{ flex:0 0 auto; margin-left:0; font-variant-numeric:tabular-nums; }
-.map-akinds{ flex:0 1 auto; display:flex; gap:6px; overflow:hidden; white-space:nowrap; }
+/* the kinds are one run of text on the right: what does not fit is cut with an ellipsis, and the title holds the three */
+.map-akinds{ flex:0 1 auto; min-width:0; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
 .map-ak{ color:var(--ink-3); font-size:10px; font-variant-numeric:tabular-nums; }
+.map-ak + .map-ak{ margin-left:6px; }
 .map-swatch{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:2px; vertical-align:middle; flex:0 0 auto; }
 .map-n{ color:var(--ink-3); font-size:10px; margin-left:6px; font-weight:400; }
 .map-empty{ color:var(--ink-3); font-size:12px; padding:10px 4px; }
@@ -3759,9 +3761,11 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .map-rel-h{ color:var(--ink-3); font-size:10px; text-transform:uppercase; letter-spacing:.05em; margin:10px 0 4px; }
 .map-rels{ list-style:none; margin:0; padding:0; }
 .map-more{ color:var(--ink-3); font-size:11px; }
-.map-rel{ display:flex; flex-wrap:wrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
-.map-rel > *{ min-width:0; }
-.map-rel .map-path{ flex:1 1 140px; }
+.map-rel{ display:flex; flex-wrap:nowrap; gap:7px; align-items:baseline; font-size:12px; padding:3px 0; border-bottom:1px solid var(--line); }
+.map-rel > *{ min-width:0; flex:0 0 auto; }
+/* one line per relation: the name never wraps, the path takes what is left and is cut with its folder in the title */
+.map-rel .map-link{ flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-rel .map-path{ flex:1 1 0; }
 .map-dir{ color:var(--ink-3); }
 .map-rel .map-how{ font-size:11px; color:var(--ink-3); }
 .map-link{ color:var(--accent); cursor:pointer; text-decoration:none; }
@@ -3774,7 +3778,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 /* ---- the picture (map-graph.js): one cluster per area, the code in the middle, the tests around it ---- */
 .map-body{ display:grid; grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr); grid-template-rows:minmax(0,1fr); gap:10px; flex:1; min-height:0; }
 .mapg-stage{ border:1px solid var(--line); border-radius:10px; background:var(--bg-in); overflow:hidden; min-height:260px; }
-.map-side{ display:flex; flex-direction:column; gap:8px; min-height:0; overflow-y:auto; }
+/* The column beside the picture has two regions. The words of a node can be long (one with 94 links), so they are
+   capped and scroll inside their own region; the areas take what is left, so the index is never pushed out of sight. */
+.map-side{ display:flex; flex-direction:column; gap:8px; min-height:0; overflow:hidden; }
+.map-areas-box{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
 .mapg-svg{ width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
 .mapg-svg:active{ cursor:grabbing; }
 .mapg-cluster{ fill:#ffffff06; stroke:var(--line); stroke-width:1; }
@@ -3796,7 +3803,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .mapg-node.k-test circle{ fill:var(--done); }
 .mapg-node.k-doc circle{ fill:var(--ink-3); }
 .mapg-ring{ fill:none; stroke:var(--accent); stroke-opacity:.5; stroke-width:1; }
-.mapg-focus{ min-width:0; }
+.mapg-focus{ min-width:0; flex:0 0 auto; min-height:0; max-height:55%; overflow-y:auto; }
 /* an off chip is dashed and hollow, never dimmed: a dimmed label cannot be read */
 .map-kind.off{ border-style:dashed; color:var(--ink-3); background:transparent; }
 /* the eight relations sit behind one control: as chips they took a row of the sheet for something most uses never touch */
@@ -3810,8 +3817,24 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
   .map-body{ grid-template-columns:1fr; flex:none; }
   .mapg-stage{ height:44dvh; min-height:220px; }
   .map-side{ overflow:visible; }
+  /* a phone scrolls the page: no second scroll inside the column, and a relation row is the relation and the name */
+  .mapg-focus{ max-height:none; overflow:visible; }
+  .map-areas-box{ overflow:visible; }
+  .map-rel .map-path{ display:none; }
+  /* the name and the badges of the node, then the areas, then what it links to: the picture already shows the links */
+  .mapg-focus, .map-sel{ display:contents; }
+  .map-sel-h, .map-meta, .map-note, .map-empty{ order:1; }
+  .map-areas-box{ order:2; }
+  .map-sel-links{ order:3; }
   .map-tools > .map-kinds{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   .map-tools > .map-kinds::-webkit-scrollbar{ display:none; }
+}
+/* a finger: every control of the sheet is 44 px tall (a 30 px row is a miss on a phone) */
+@media (pointer: coarse){
+  .map-arow{ min-height:44px; align-items:center; }
+  .map-kind, .map-rels > summary{ min-height:44px; }
+  .map-q{ min-height:44px; }
+  .map-rel .map-link{ display:inline-flex; align-items:center; min-height:44px; }
 }
 
 /* sidebar footer: tokens today vs yesterday, this week vs last week */

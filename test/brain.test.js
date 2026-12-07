@@ -178,6 +178,7 @@ test('the view: the area list has a line per area, biggest first, with what it h
   assert.equal((html.match(/class="map-arow/g) || []).length, rows.length, 'one line per area');
   assert.match(html, /data-map-area=/);
   assert.match(html, /map-ak/, 'a line says what the area holds, in words');
+  assert.match(html, /class="map-akinds" title="[^"]+"/, 'the three biggest kinds are one run of text, and its title holds them when the line is cut');
   assert.match(html, /map-swatch/, 'and carries the colour of its cluster');
   const empty = areaListHtml(b, { q: 'nothing-matches-this' });
   assert.match(empty, /map-empty/);
@@ -232,6 +233,7 @@ test('the words of a node say what leads into it and what it leads to', () => {
   assert.match(rel, /map-rel/);
   assert.match(rel, /runs|is covered by|imports/);
   assert.match(rel, /map-link/, 'every relation names the other end, and it can be picked');
+  assert.match(rel, /<span class="map-path" title="[^"]+">/, 'the row is one line: the path is cut, and its title holds the whole of it');
 });
 
 test('area colours are stable and the bucket falls back to the folder', () => {

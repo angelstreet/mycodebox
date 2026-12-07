@@ -157,6 +157,7 @@ test('the sheet carries the search, every kind chip, the relations behind one co
   assert.match(html, /<details class="map-rels">/, 'the relations sit behind one control');
   assert.match(html, /class="map-kind on" data-mapg-kind="skill"/, 'the picked kind is the one that reads as picked');
   assert.match(html, /data-mapg-areas/, 'the areas have a place of their own, beside the picture');
+  assert.match(html, /<div class="map-areas-box">\s*<div class="map-areas-h">areas<\/div>\s*<div data-mapg-areas><\/div>\s*<\/div>/, 'the areas sit in a box of their own, so long words cannot push them out of the column');
   assert.match(html, /data-mapg-focus/, 'and so do the words of the selected node');
   assert.doesNotMatch(html, /\bdim\b/, 'a hidden thing is hidden, never dimmed');
 });

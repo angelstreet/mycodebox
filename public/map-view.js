@@ -105,9 +105,10 @@ export function areaListHtml(data, { q = '', kind = null, mark = null } = {}) {
   // with a kind picked the count is that kind: saying it twice would be noise
   const kinds = (counts) => {
     if (kind) return '';
-    const words = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3)
-      .map(([k, n]) => `<span class="map-ak">${n} ${esc((KIND_LABEL[k] || k).toLowerCase())}</span>`).join('');
-    return words ? `<span class="map-akinds">${words}</span>` : '';
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const words = top.map(([k, n]) => `<span class="map-ak">${n} ${esc((KIND_LABEL[k] || k).toLowerCase())}</span>`).join('');
+    const plain = top.map(([k, n]) => `${n} ${(KIND_LABEL[k] || k).toLowerCase()}`).join(', ');
+    return words ? `<span class="map-akinds" title="${esc(plain)}">${words}</span>` : '';
   };
   return `<div class="map-areas">${rows.map((r) => `<button class="map-arow${r.name === mark ? ' on' : ''}" data-map-area="${esc(r.name)}" title="${esc(r.name)}">`
     + `<span class="map-swatch" style="background:${areaColor(r.area || r.name)}"></span>`
@@ -122,8 +123,8 @@ export function relationsHtml(data, id, ixIn = null) {
   if (!node) return '';
   const row = (l, other, dir) => `<li class="map-rel"><span class="map-dir ${dir}">${icon(dir === 'in' ? 'chevron-right' : 'chevron-left', 11)}</span>`
     + `<span class="map-how">${esc(HOW_LABEL[l.how] || l.how)}</span>`
-    + `<a class="map-link" data-map-id="${esc(other.id)}">${esc(other.label || other.id)}</a>`
-    + `<span class="map-path">${esc(other.path || other.id)}</span></li>`;
+    + `<a class="map-link" data-map-id="${esc(other.id)}" title="${esc(other.label || other.id)}">${esc(other.label || other.id)}</a>`
+    + `<span class="map-path" title="${esc(other.path || other.id)}">${esc(other.path || other.id)}</span></li>`;   // one line: the path is cut, the title holds it
   const LIMIT = 12;
   const allIn = ix.inn.get(id) || [], allOut = ix.out.get(id) || [];
   const ins = allIn.slice(0, LIMIT).map((l) => row(l, ix.byId.get(l.s), 'in'));
@@ -137,8 +138,9 @@ export function relationsHtml(data, id, ixIn = null) {
     + (node.path ? `<button class="sbtn" data-map-open="${esc(node.path)}">${icon('note', 12)} open</button>` : '')
     + `</div>`;
   return `<div class="map-sel"><div class="map-sel-h">${esc(node.label || node.id)}</div>${meta}${note}`
+    + '<div class="map-sel-links">'   // the links are their own block: a phone puts the areas between the name and them
     + (ins.length ? `<div class="map-rel-h">leads into it</div><ul class="map-rels">${ins.join('')}${more(allIn.length)}</ul>` : '')
     + (outs.length ? `<div class="map-rel-h">it leads to</div><ul class="map-rels">${outs.join('')}${more(allOut.length)}</ul>` : '')
     + (!ins.length && !outs.length ? '<div class="map-empty">nothing links here yet</div>' : '')
-    + '</div>';
+    + '</div></div>';
 }
