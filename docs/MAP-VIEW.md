@@ -82,7 +82,9 @@ Pure over the checkout, so a test asserts on it without a server running (`build
   (`~/.claude/skills`, `~/.minimax/skills`, `~/.codex/skills`), not in this checkout. `agent-skills.js`
   reads them from there — the name, the description, and the repo files each `SKILL.md` names, which
   become **uses** edges. One plugin directory in the checkout (`claude-plugin/ghosty-reporter/`) is a
-  skill too, and it **ships** the files it owns.
+  skill too, and it **ships** the files it owns. A project's own skills are read from its tree as well: every
+  `SKILL.md` and every YAML file in a `skills/definitions/` folder, unless git ignores it. They sit in the
+  **Project skills** area, with the same **uses** edges.
 - **The kind.** Where a file lives decides what it is: `systemd/*.timer|*.service` → *routine*, a plugin
   directory → *skill*, `scripts/**` → *script*, `test/*.test.js` → *test*, `public/**` → *view*, the
   server-side modules → *core*, `*.md` → *doc*. The **root** node is the repository itself, and the

@@ -10,8 +10,9 @@
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative, dirname, basename, extname } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
-import { readAgentSkills, SKILL_AREA } from './agent-skills.js';
+import { readAgentSkills, skillDescription, skillUses, SKILL_AREA } from './agent-skills.js';
 
 export const KINDS = ['harness', 'routine', 'skill', 'script', 'module', 'view', 'test', 'doc', 'session', 'root'];
 export const LAYERS = ['harness', 'routines', 'skills', 'scripts', 'core', 'views', 'tests', 'docs', 'runtime'];
@@ -59,7 +60,20 @@ export function walk(root, { skip = SKIP_DIRS } = {}) {
   return out.sort();
 }
 
+// A skill the repository ships: a SKILL.md package, or a YAML definition in a skills/definitions/ folder.
+export const PROJECT_SKILL_AREA = 'Project skills';
+const PROJECT_SKILL_RE = /(?:^|\/)(?:SKILL\.md|skills\/definitions\/[^/]+\.ya?ml)$/;
+
+// A copy of a skill in a folder git ignores (a build snapshot) is not a skill of the project. Outside a git
+// checkout nothing is ignored.
+function gitIgnored(root, paths) {
+  if (!paths.length) return new Set();
+  const r = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], { input: paths.join('\0'), encoding: 'utf8' });
+  return new Set(String(r.stdout || '').split('\0').filter(Boolean));
+}
+
 export function classify(rel) {
+  if (PROJECT_SKILL_RE.test(rel)) return 'skill';
   const top = rel.includes('/') ? rel.split('/')[0] : '';
   if (rel.startsWith('systemd/')) {
     if (/\.(timer|service)$/.test(rel) && !rel.includes('.d/')) return 'routine';
@@ -306,6 +320,7 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
     const k = classify(f);
     if (k) kinds.set(f, k);
   }
+  for (const f of gitIgnored(root, files.filter((x) => kinds.get(x) === 'skill'))) kinds.set(f, 'doc');
 
   let mapMd = '';
   try { mapMd = readFileSync(join(root, 'docs/MAP.md'), 'utf8'); } catch { /* no signpost: everything is unmapped */ }
@@ -375,6 +390,13 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
   for (const f of files) {
     const kind = kinds.get(f);
     if (!kind) continue;
+    if (kind === 'skill') {
+      const text = readText(f);
+      const md = basename(f) === 'SKILL.md';
+      // a YAML definition has no frontmatter fence: it is read as if the whole file were one
+      addNode(f, kind, { path: f, area: PROJECT_SKILL_AREA, label: md ? basename(dirname(f)) : basename(f, extname(f)), note: skillDescription(md ? text : `---\n${text}\n---`) });
+      continue;
+    }
     const isCode = CODE_EXT.has(extname(f));
     addNode(f, kind, { path: f, area: areaOf.get(f) || '', note: isCode ? headNote(f, root) : '' });
   }
@@ -411,6 +433,14 @@ export function buildBrain({ root = process.cwd(), now = Date.now(), maxDocLinks
       addNode(s.id, 'skill', { label: s.name, note: s.note, area: SKILL_AREA, path: null });
       for (const rel of s.uses) addLink(s.id, rel, 'uses');
     }
+  }
+
+  // 4c. the skills of the repository: one area holds them, and each links to the files it names
+  const projectSkills = files.filter((f) => kinds.get(f) === 'skill');
+  if (projectSkills.length) {
+    for (const a of areas) a.files = a.files.filter((f) => kinds.get(f) !== 'skill');
+    areas.push({ name: PROJECT_SKILL_AREA, label: PROJECT_SKILL_AREA, files: projectSkills });
+    for (const f of projectSkills) for (const rel of skillUses(readText(f), files)) addLink(f, rel, 'uses');
   }
 
   // 5. the imports between the files
