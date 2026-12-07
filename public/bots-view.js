@@ -118,9 +118,17 @@ const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' 
 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
 export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null } = {}) {
-  const out = (msgs || []).map((m) => {
-    if (m.from === 'owner') return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`;
-    if (m.from === 'system') return `<div class="bt-m err">${esc(m.text)}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
+  const list = msgs || [];
+  let lastOwner = null;
+  const out = list.map((m, i) => {
+    if (m.from === 'owner') { lastOwner = m; return `<div class="bt-m me">${esc(m.text)}<div class="bt-meta">You · ${hhmm(m.at)}</div></div>`; }
+    if (m.from === 'system') {
+      // A turn the server lost: the bubble still on screen offers the owner's message again in one tap (owner 2026-12-07).
+      // An older restart bubble (one already resent) shows no button: only the last bubble is a turn still to send.
+      const retry = !working && m.error === 'restart' && i === list.length - 1 && lastOwner?.id
+        ? `<div class="bt-retry-row"><button class="bt-retry" data-retry="${esc(lastOwner.id)}">Retry</button></div>` : '';
+      return `<div class="bt-m err">${esc(m.text)}${retry}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
+    }
     const { body, status } = splitStatus(m.text);
     return `<div class="bt-m"><div class="mdbody">${renderMd(body)}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
@@ -474,6 +482,16 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     inp.focus(); inp.select();
   }
 
+  // The message bar's Send and the lost-turn Retry: the text goes to the thread on screen (none = a new thread).
+  async function sendText(text) {
+    const b = bot();
+    if (!b || b.disabled) throw new Error('no bot to send to');
+    const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(v.thread ? { thread: v.thread } : {}) } });
+    v.thread = j.thread; v.autoPick = false;
+    clearTimeout(v.timer); tick();                    // poll fast from now on: the bot is working
+    return j;
+  }
+
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
@@ -516,6 +534,15 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (t.dataset.copyMsg !== undefined) {
       const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
       if (m) toast((await copyText(m.text)) ? 'reply copied' : 'could not copy the reply', 1600);
+      return;
+    }
+    // the lost-turn bubble: send the owner's message to the thread again, without retyping it (owner 2026-12-07)
+    if (t.dataset.retry !== undefined) {
+      const m = v.msgs.find((x) => x.id === t.dataset.retry);
+      if (!m) return;
+      t.disabled = true; t.textContent = 'Sending…';
+      try { await sendText(m.text); toast('sent again', 1500); }
+      catch (er) { toast(er.message, 4000); t.disabled = false; t.textContent = 'Retry'; }
       return;
     }
     if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
@@ -618,14 +645,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     selected: () => v.sel,
     usage: () => v.usage,
     // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
-    async send(text) {
-      const b = bot();
-      if (!b || b.disabled) throw new Error('no bot to send to');
-      const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(v.thread ? { thread: v.thread } : {}) } });
-      v.thread = j.thread; v.autoPick = false;
-      clearTimeout(v.timer); tick();                    // poll fast from now on: the bot is working
-      return j;
-    },
+    async send(text) { return sendText(text); },
   };
   (async () => {
     paint(); await tick(); loadPanel();

@@ -49,6 +49,20 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.doesNotMatch(withChip, /bt-acts/);
   assert.equal(V.fmtSecs(9930), '9.9s'); assert.equal(V.fmtSecs(61000), '1m 01s'); assert.equal(V.fmtSecs(0), ''); assert.equal(V.fmtCount(14275), '14,275');
   assert.match(V.messagesHtml([]), /new Hermes session/);
+  // a lost turn (the server restarted) offers a Retry button on the last bubble only, resending the owner's message above it
+  const lost = [
+    { id: 'o1', from: 'owner', text: 'first', at: '2026-12-07T17:30:00Z' },
+    { from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', at: '2026-12-07T17:30:01Z', error: 'restart' },
+    { id: 'o2', from: 'owner', text: 'second', at: '2026-12-07T17:36:00Z' },
+    { from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', at: '2026-12-07T17:36:01Z', error: 'restart' },
+  ];
+  const lh = V.messagesHtml(lost);
+  assert.equal((lh.match(/data-retry=/g) || []).length, 1);
+  assert.match(lh, /data-retry="o2"/);
+  assert.match(lh, /<button class="bt-retry" data-retry="o2">Retry<\/button>/);
+  // (the older restart bubble above gets none: the count is 1); a plain system error and a running turn show no button either
+  assert.doesNotMatch(V.messagesHtml([{ id: 'o3', from: 'owner', text: 'x', at: 'x' }, { from: 'system', text: 'Failed: timeout', at: 'x' }]), /data-retry/);
+  assert.doesNotMatch(V.messagesHtml(lost, { working: true }), /data-retry/);
   const t = V.toolsHtml([{ id: 'todo', label: 'Todo', on: true, source: 'shared' }, { id: 'web', label: 'Web', on: true, source: 'own' }, { id: 'terminal', label: 'Terminal', risky: true, on: false, source: 'blocked' }]);
   assert.match(t, /bt-src s">Shared<.*data-tool="todo" checked/s); assert.match(t, /bt-src a">own<.*data-tool="web" checked/s);
   assert.match(t, /bt-sw risky.*bt-src x">blocked<.*data-tool="terminal"  disabled/s); assert.match(t, /data-open-shared/);
