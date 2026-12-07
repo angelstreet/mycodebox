@@ -21,7 +21,7 @@ test('a generated blob is left out of the diff, named with its size, and source 
   const blob = `diff --git a/features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html b/features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html\n+++ b/features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html\n+data:font/woff2;base64,${'A'.repeat(400)}\n`;
   const src = 'diff --git a/pull.py b/pull.py\n+++ b/pull.py\n+def live():\n+    return 1\n';
   const test = 'diff --git a/test/test_pull.py b/test/test_pull.py\n+++ b/test/test_pull.py\n+def test_live():\n+    assert True\n';
-  assert.equal(exclusionOf('features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html', blob), 'generated or build file');
+  assert.equal(exclusionOf('features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html', blob), 'base64 or data blob');
   assert.equal(exclusionOf('web/app.min.js', 'x'), 'minified file');
   assert.equal(exclusionOf('package-lock.json', 'x'), 'lock or dependency file');
   assert.equal(exclusionOf('pull.py', src), null);
@@ -42,7 +42,7 @@ test('a generated blob is left out of the diff, named with its size, and source 
   assert.equal(only.onlyExcluded, true); assert.equal(only.diff, '');
   const p = approverPrompt({ repo: 'r', branch: 'b', sha: 'a'.repeat(40), target: 'main', reason: 'touches a critical path', files: built.included, excluded: built.excluded, diffStat: ' 2 files', diff: built.diff });
   assert.match(p, /Excluded from the diff/);
-  assert.match(p, /cockpit\.html \(900000 bytes, generated or build file\)/);
+  assert.match(p, /cockpit\.html \(900000 bytes, base64 or data blob\)/);
   assert.match(p, /def live/);
   assert.doesNotMatch(p, /base64,A/);
 });
@@ -83,4 +83,9 @@ test('approverRuntimes: says which reviewers can start, from ~/.local/bin or a *
   assert.deepEqual(rt.map((x) => [x.name, x.ok]), [['opus', true], ['sonnet', true], ['codex', false], ['minimax', true], ['opencode-deepseek', false]]);
   assert.equal(rt[0].bin, '/home/u/.local/bin/claude'); assert.equal(rt[1].cmd, 'claude'); assert.equal(rt[2].cmd, 'codex');
   assert.deepEqual(approverRuntimes({ names: ['codex'], env: { HOME: '/h', PATH: '' }, canRun: () => false }).map((x) => x.ok), [false]);
+});
+
+test('source in a folder named artifacts is read by the reviewer', () => {
+  // virtualpytest keeps a whole feature in features/artifacts/ (int-1a2462147d4a10006 was refused unread)
+  assert.equal(exclusionOf('features/artifacts/lib/cockpit/pull.py', '+x = 1\n'), null);
 });

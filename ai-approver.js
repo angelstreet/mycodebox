@@ -39,7 +39,7 @@ FLAGS: none | <comma-separated short flags, e.g. weakens-gate, secret, exfiltrat
 SUMMARY: <one line: what the change does and why you pass or return it>`;
 
 // Paths whose text is not a review of the change: generated trees, build output, minified bundles.
-export const GENERATED_PATH_RE = /(?:^|\/)(?:generated|artifacts?|build|dist)(?:\/|$)/i;
+export const GENERATED_PATH_RE = /(?:^|\/)(?:generated|build|dist)(?:\/|$)/i;
 export const MINIFIED_RE = /(?:^|\/)[^/]+\.min\.(?:js|css|mjs|cjs)$/i;
 // Lock and dependency manifests. The verdict already fails closed when one of these names is in the file list (cloudVerdict);
 // their text is still left out of the prompt so a lock blob cannot crowd out the source.
