@@ -4107,6 +4107,12 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .page-pane{ position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; background:var(--bg); }
 .pp-bar{ display:flex; align-items:center; gap:12px; padding:6px 10px; border-bottom:1px solid var(--line); }
 .pp-tab{ color:var(--ink-3); font-size:13px; }
+/* the Langfuse link keeps the top right of the page bar (owner 2026-12-07) */
+.pp-lf{ color:var(--ink-2); font-size:13px; text-decoration:none; white-space:nowrap; }
+.pp-lf:active{ color:var(--accent); }
+@media (hover:hover) and (pointer:fine){
+  .pp-lf:hover{ color:var(--accent); }
+}
 .pp-frame{ flex:1; width:100%; border:0; background:var(--bg); }
 .pp-x{ font:inherit; font-size:15px; font-weight:700; color:var(--ink); background:var(--bg-in, transparent); border:1px solid var(--ink-3); border-radius:8px; padding:6px 14px; cursor:pointer; }
 .pp-x:active{ border-color:var(--accent); color:var(--accent); }

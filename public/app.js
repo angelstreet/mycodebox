@@ -4471,9 +4471,10 @@ function openQuota() {
   const q = state.quota;
   // Nothing to show only when there is no reading at all: the API spend counts as a reading of its own.
   if (!q && !state.credits && !state.runpod) return;
-  openSheet('Quota by provider', ({ body, foot, close }) => {
+  openSheet('Quota by provider', ({ body, foot, close, title }) => {
     body.closest('.sheet-back').classList.add('center');
     body.closest('.sheet').classList.add('quota-sheet');
+    titleLink(title, state.links?.langfuse);
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     // refresh pulls the API credit now (?force=1, at most once a minute server-side) so a newly added admin key shows at once
@@ -5145,14 +5146,10 @@ els.usageBtn.onclick = openUsagePage;   // one entry: the full page; the compact
 async function openUsagePage() {
   let uv;
   try { uv = await import('/usage-view.js'); } catch { toast('usage page unavailable', 2500); return; }
-  openSheet('Usage & cost', ({ body, foot, close, title }) => {
+  openSheet('Usage & cost', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('usage', 'uv-sheet');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><button class="sbtn" data-a="classic" title="The compact sheet with the Langfuse link">classic view</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-
-    // Langfuse link moves to the top-right of the title header (owner request).
-    const lf = state.links?.langfuse;
-    if (lf) { title.innerHTML = `<span>${escapeHtml(title.textContent)}</span><a class="uv-lf" href="${escapeHtml(lf)}" target="_blank" rel="noopener">Langfuse ↗</a>`; }
 
     // ui is the page's own view state; tab/view survive a reload through localStorage like the sheet's
     const ui = {
@@ -5618,6 +5615,13 @@ async function openVoiceMode() {
     const m = await import('/voice-view.js');
     m.openVoice({ onClose: () => { if (new URLSearchParams(location.search).get('voice')) history.replaceState(null, '', '/'); } });
   } catch (e) { toast(`voice mode unavailable: ${e.message}`); }
+}
+
+// A dialog title with the Langfuse link at its top right (owner 2026-12-07). The title element is a flex row
+// (style.css .sheet-title), so the text and the link sit at the two ends.
+function titleLink(titleEl, url) {
+  if (!url || !titleEl) return;
+  titleEl.innerHTML = `<span>${escapeHtml(titleEl.textContent)}</span><a class="uv-lf" href="${escapeHtml(url)}" target="_blank" rel="noopener">Langfuse ↗</a>`;
 }
 
 // ----- generic bottom sheet -----
@@ -6822,6 +6826,10 @@ function pageSelect(id) {
 function showPaneHost(title) {
   $('#pageFrame').onload = null; $('#pageFrame').classList.add('hidden'); $('#pageFrame').src = 'about:blank';
   $('#pageHost').classList.remove('hidden'); $('#pageTab').classList.add('hidden');
+  // the Langfuse link sits at the top right of the pane bar for the usage page (owner 2026-12-07)
+  const lf = title === 'Usage & cost' ? state.links?.langfuse : null;
+  const lfEl = $('#pageLf');
+  if (lfEl) { if (lf) lfEl.href = lf; lfEl.classList.toggle('hidden', !lf); }
   pageSelect(SHEET_PAGE[title] || '');
   $('#pagePane').classList.remove('hidden'); els.main.classList.add('page-open');
 }
@@ -6829,6 +6837,7 @@ function openPage(url) {
   if (paneSheet) { paneSheet.remove(); paneSheet = null; }
   const pane = $('#pagePane'), f = $('#pageFrame');
   $('#pageHost').classList.add('hidden'); f.classList.remove('hidden'); $('#pageTab').classList.remove('hidden');
+  $('#pageLf')?.classList.add('hidden');
   const sync = () => { let u = url; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; } catch { /* another origin */ }
     $('#pageTab').href = u; };
   f.onload = sync; f.src = url; $('#pageTab').href = url;
