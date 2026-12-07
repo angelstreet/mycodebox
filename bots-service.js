@@ -78,6 +78,8 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
+  const progressCache = new Map();   // bot id -> { key, at, data }: the dashboard polls faster than a live host read should
+  const PROGRESS_CACHE_MS = 4000;
   const GRACE_S = 120;   // past the turn's own timeout, the time left for its output to come back before it is killed
   const syncedProfiles = new Set();   // bot ids whose profile this process has written (the uploads root is in it)
 
@@ -565,6 +567,24 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     }
   }
 
+  // Live progress of the running turn: its start (elapsed, time left) and the last tool call read from the host's tool
+  // log. A host that does not answer is reported (`hostOk: false`), not thrown: the turn may still be running there.
+  async function progress(id) {
+    const b = hermesBot(id);
+    const s = stateOf(id);
+    if (!s.running) return { running: false };
+    const key = `${s.running.msgId || ''}|${s.running.at || ''}|${s.running.started ? 1 : 0}`;
+    const hit = progressCache.get(id);
+    if (hit && hit.key === key && now() - hit.at < PROGRESS_CACHE_MS) return hit.data;
+    const startedAt = Date.parse(s.running.at), deadline = Date.parse(s.running.deadline);
+    const r = await run(hostOf(b), M.progressCommand(b.id, hermes), { timeoutMs: 10000 });
+    const hostOk = !r.timedOut && r.sshCode === 0;
+    const data = { running: true, started: !!s.running.started, thread: s.running.thread || null, startedAt: s.running.at || null,
+      deadline: s.running.deadline || null, hostOk, ...M.progressOf(hostOk ? r.stdout : '', { now: now(), startedAt, deadline }) };
+    progressCache.set(id, { key, at: now(), data });
+    return data;
+  }
+
   function seen(id) { hermesBot(id); setState(id, { type: 'seen', at: iso() }); return publicBot(hermesBot(id)); }
 
   async function remote(id, cmdOf, opts = {}) {
@@ -602,7 +622,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return soul(id);
   }
 
-  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

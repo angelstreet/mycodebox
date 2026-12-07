@@ -36,6 +36,17 @@ test('done transitions, thread chips, messages, tools', () => {
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
   assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /bt-stats/); assert.match(m, /2\.1s/); assert.match(m, /data-copy-msg="b1"/);
   assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
+  // the working bubble names the turn's clock and its last tool call (owner 2026-12-07); a quiet turn is flagged
+  const pg = V.messagesHtml([], { working: true, progress: { running: true, started: true, elapsedS: 452, leftS: 448, toolCount: 7, lastTool: 'mcp__codebox__run_command', idleS: 3, hostOk: true } });
+  assert.match(pg, /Working… <span class="bt-elapsed">7m 32s<\/span>/);
+  assert.match(pg, /7 tool calls · mcp__codebox__run_command, just now · 7m 28s left/);
+  const q = V.messagesHtml([], { working: true, progress: { running: true, started: true, elapsedS: 300, leftS: 600, toolCount: 2, lastTool: 'x', idleS: 180, hostOk: true } });
+  assert.match(q, /bt-prog quiet">2 tool calls · x, 3m 00s ago · 10m 00s left/);
+  // preparing (not started yet) and a host that does not answer are said plainly
+  assert.match(V.messagesHtml([], { working: true, progress: { running: true, started: false } }), /preparing the turn/);
+  assert.match(V.messagesHtml([], { working: true, progress: { running: true, started: true, hostOk: false } }), /bt-prog quiet">the Hermes host is not answering/);
+  // no progress yet: the plain bubble, no empty line
+  assert.doesNotMatch(V.messagesHtml([], { working: true }), /bt-prog/);
   // the stats row VPT's AI chat has: the turn's time, the tokens in / out, the cached part, the copy button
   const stm = V.messagesHtml([{ id: 'b2', from: 'bot', text: 'x', at: '2026-12-05T10:00:00Z', ms: 9930, usage: { input: 10, output: 740, cacheRead: 14275, cacheWrite: 0, total: 15025 } }]);
   assert.match(stm, /9\.9s/); assert.match(stm, /↓10 ↑740/); assert.match(stm, /14,275 cached/); assert.match(stm, /data-copy-msg="b2" title="Copy the reply"/);

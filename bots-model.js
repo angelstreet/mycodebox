@@ -325,6 +325,15 @@ export function turnKillCommand(turnId, h = HERMES_DEFAULTS) {
   return `D=${d}; ${SAME_BOOT} || exit 0; P=$(cat "$D/pid" 2>/dev/null); [ -n "$P" ] && pkill -KILL -s "$P" 2>/dev/null; true`;
 }
 export function turnAckCommand(turnId, h = HERMES_DEFAULTS) { return `rm -rf ${turnDir(turnId, h)}`; }
+// Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs, and the
+// file is emptied when the next turn starts, so its tail is this turn's work. Args stay on the host: the dashboard only
+// gets the tool name, its status and its timing.
+export const PROGRESS_LOG_MAX = 40000;
+export function progressCommand(id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  const log = `${remotePath(h.shared)}/toollog/${sq(`${profileOf(id)}.jsonl`)}`;
+  return `tail -c ${PROGRESS_LOG_MAX} ${log} 2>/dev/null; true`;
+}
 // Same closing (Phase A step 4): a turn that changed something ends with a STATUS line. The calls that certainly do:
 // a branch shipped, a session started, a lease taken, a commit. A turn that did and says nothing gets a line that says so.
 export function changedBy(tools = []) {
@@ -356,6 +365,26 @@ export function parseToolLog(text) {
     if (typeof c?.tool === 'string') out.push(c);
   }
   return out;
+}
+// The log tail -> what the working bubble shows: the last tool call, how long since it, the turn's clock and its margin
+// before the host's timeout. Unknown values are null, never guessed (a turn that has not called a tool yet has no lastAt).
+export function progressOf(text, { now = Date.now(), startedAt = null, deadline = null } = {}) {
+  const steps = parseToolLog(text).map((c) => ({
+    tool: String(c.tool || ''),
+    status: typeof c.status === 'string' ? c.status : null,
+    ms: Number.isFinite(Number(c.ms)) ? Number(c.ms) : null,
+    at: Number.isFinite(Number(c.end)) ? Number(c.end) : null,
+  }));
+  const last = steps.filter((x) => x.at).at(-1) || null;
+  return {
+    steps: steps.slice(-5),
+    toolCount: steps.length,
+    lastTool: last?.tool || null,
+    lastAt: last?.at ? new Date(last.at).toISOString() : null,
+    idleS: last?.at ? Math.max(0, Math.round((now - last.at) / 1000)) : null,
+    elapsedS: Number.isFinite(startedAt) ? Math.max(0, Math.round((now - startedAt) / 1000)) : null,
+    leftS: Number.isFinite(deadline) ? Math.max(0, Math.round((deadline - now) / 1000)) : null,
+  };
 }
 // Attachments (TASK-280, one message bar): the bar adds `@<path>` for a file the dashboard's upload saved on the codebox
 // (<ms>-<hex>[-stem].<ext> in the uploads folder). The Hermes host cannot read the codebox, so each one is copied into the

@@ -3972,6 +3972,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-status.s-running{ border-left-color:var(--working); }
 .bt-status.s-failed, .bt-status.s-blocked, .bt-status.s-needs-owner{ border-left-color:var(--waiting); }
 .bt-m.working{ color:var(--working); }
+/* the live line of a running turn (owner 2026-12-07): elapsed on the first line, the last tool call below it */
+.bt-m.working .bt-elapsed{ color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.bt-prog{ margin-top:2px; font-size:11.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; white-space:normal; overflow-wrap:anywhere; }
+.bt-prog.quiet{ color:var(--waiting); }
 .bt-meta{ margin-top:4px; font-size:11px; color:var(--ink-3); white-space:normal; }
 .bt-empty{ margin:auto; color:var(--ink-3); font-size:13px; text-align:center; max-width:320px; }
 .bt-panel{ border-left:1px solid var(--line); background:var(--bg-2); overflow-y:auto; display:flex; flex-direction:column; }

@@ -409,6 +409,24 @@ test('tool log hook: one line per call in <shared>/toollog/<profile>.jsonl; a fo
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('live progress: the turn clock and the last tool call, args never leave the host', () => {
+  const cmd = M.progressCommand('vpt');
+  assert.match(cmd, /tail -c 40000 "\$HOME"\/'hermes\/shared'\/toollog\/'mcb-vpt\.jsonl'/);
+  assert.throws(() => M.progressCommand("x'; rm -rf ~"), /invalid bot id/);
+  const lines = [
+    JSON.stringify({ tool: 'skills_list', args: '{}', ms: 4, status: 'ok', end: 1000 }),
+    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"command":"token=secret"}', ms: 452, status: 'ok', end: 4000 }),
+  ].join('\n') + '\n{"tool": "cut';
+  const p = M.progressOf(lines, { now: 43000, startedAt: 1000, deadline: 160000 });
+  assert.deepEqual([p.toolCount, p.lastTool, p.idleS, p.elapsedS, p.leftS], [2, 'mcp__codebox__run_command', 39, 42, 117]);
+  assert.equal(p.lastAt, new Date(4000).toISOString());
+  assert.equal(JSON.stringify(p).includes('secret'), false);
+  assert.deepEqual(p.steps.map((s) => s.tool), ['skills_list', 'mcp__codebox__run_command']);
+  // no call yet / no clock: null, never a guess
+  const empty = M.progressOf('');
+  assert.deepEqual([empty.toolCount, empty.lastTool, empty.elapsedS, empty.leftS, empty.idleS], [0, null, null, null, null]);
+});
+
 test('same closing: a turn that changed something ends with a STATUS line (TASK-280 Phase A, step 4)', () => {
   const call = (tool, args, extra = {}) => ({ tool, args: JSON.stringify(args), status: 'ok', ...extra });
   const claim = call('mcp_codebox_lease', { action: 'claim', env: 'e' });

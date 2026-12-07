@@ -84,6 +84,27 @@ export const fmtSecs = (ms) => {
   return s < 10 ? `${s.toFixed(1)}s` : s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 };
 export const fmtCount = (n) => Number(n).toLocaleString('en-US');
+// The working bubble's clock: 42s, 7m 12s, 1h 04m.
+export const fmtClock = (s) => {
+  const n = Math.max(0, Math.round(Number(s) || 0));
+  if (n < 60) return `${n}s`;
+  const m = Math.floor(n / 60);
+  return m < 60 ? `${m}m ${String(n % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(n % 60).padStart(2, '0')}m`;
+};
+// What a running turn is doing right now (GET /api/bots/:id/progress): the tool count, the last tool and how long ago,
+// and the margin left before the host's timeout. A quiet turn (no tool call for 2 min) and an unreachable host are said
+// in the waiting colour, not silently shown as progress.
+export function progressHtml(p) {
+  if (!p || !p.running) return '';
+  const bits = [];
+  if (Number.isFinite(p.toolCount) && p.toolCount > 0) bits.push(`${p.toolCount} tool call${p.toolCount === 1 ? '' : 's'}`);
+  if (p.lastTool) bits.push(`${p.lastTool}${Number.isFinite(p.idleS) ? `, ${p.idleS < 5 ? 'just now' : `${fmtClock(p.idleS)} ago`}` : ''}`);
+  else if (p.started === false) bits.push('preparing the turn');
+  else if (p.hostOk === false) bits.push('the Hermes host is not answering');
+  else bits.push('no tool call yet');
+  if (Number.isFinite(p.leftS)) bits.push(`${fmtClock(p.leftS)} left`);
+  return `<div class="bt-prog${(Number.isFinite(p.idleS) && p.idleS >= 120) || p.hostOk === false ? ' quiet' : ''}">${esc(bits.join(' · '))}</div>`;
+}
 const svg = (inner) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const ICON = {
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
@@ -117,7 +138,7 @@ export function splitStatus(text) {
 const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' ')[0])}">STATUS: ${esc(st.kind)}${st.text ? ` · ${esc(st.text)}` : ''}</div>` : '');
 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
-export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null } = {}) {
+export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null, progress = null } = {}) {
   const list = msgs || [];
   let lastOwner = null;
   const out = list.map((m, i) => {
@@ -132,7 +153,7 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = n
     const { body, status } = splitStatus(m.text);
     return `<div class="bt-m"><div class="mdbody">${renderMd(body)}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
-  if (working) out.push(`<div class="bt-m working">Working…<div class="bt-meta">${esc(label)}</div></div>`);
+  if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
   return out.join('');
 }
@@ -325,7 +346,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false };
+    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false,
+    progress: null, progressAt: 0 };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -366,9 +388,10 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
     if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
     const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
+    const progress = working && v.progress?.running && (!v.thread || v.progress.thread === v.thread) ? v.progress : null;
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip });
+    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress });
     if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
     v.msgsHtml = html;
     box.innerHTML = html;
@@ -468,13 +491,29 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     } catch (e) { toast(e.message, 4000); if (v.tab === 'settings' && !v.soul) v.soul = { own: '' }; }
     paintPanel();
   }
+  // The working bubble's live line: at most every 4 s (the server caches the host read for the same span), only for the
+  // bot and thread on screen. A failed read leaves the plain "Working…" bubble; the turn itself is unaffected.
+  async function loadProgress() {
+    const b = bot();
+    const working = !!b && b.status === 'working' && (b.runningThread === v.thread || (!v.thread && !b.runningThread));
+    if (!working) { if (v.progress) { v.progress = null; paintChat(); } return; }
+    if (Date.now() - v.progressAt < 4000) return;
+    v.progressAt = Date.now();
+    try {
+      const p = await api(`/api/bots/${b.id}/progress`);
+      if (v.dead || v.sel !== b.id) return;
+      v.progress = p;
+      paintChat();
+    } catch { /* the bubble keeps "Working…" */ }
+  }
   async function refresh() {
-    try { await loadBots(); await loadThreads(); await markSeen(); paint(); loadHealth(); }
+    try { await loadBots(); await loadThreads(); await markSeen(); paint(); loadHealth(); loadProgress(); }
     catch (e) { toast(e.message, 3000); }
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
     v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.pbHtml = null; v.panelOpen = !!openPanel; v.renaming = false;
+    v.progress = null; v.progressAt = 0;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -577,7 +616,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
-    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; await refresh(); return focusInput(); }
+    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; v.progress = null; v.progressAt = 0; await refresh(); return focusInput(); }
     if (t.dataset.copyMsg !== undefined) {
       const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
       if (m) toast((await copyText(m.text)) ? 'reply copied' : 'could not copy the reply', 1600);
