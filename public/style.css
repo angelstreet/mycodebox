@@ -3937,6 +3937,11 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-cs input:checked + span{ box-shadow:0 0 0 2px var(--bg-2), 0 0 0 4px var(--ink); }
 .bt-cs input:focus-visible + span{ outline:2px solid var(--accent); outline-offset:3px; }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
+/* a lost turn's one-tap resend (owner 2026-12-07) */
+.bt-retry-row{ margin-top:8px; }
+.bt-retry{ border:1px solid var(--waiting); background:transparent; color:var(--ink); border-radius:8px; padding:4px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+.bt-retry:hover:not(:disabled){ border-color:var(--accent); color:var(--accent); }
+.bt-retry:disabled{ opacity:.6; cursor:default; }
 .bt-status{ margin-top:8px; padding:4px 10px; border-left:3px solid var(--idle); border-radius:6px; background:var(--bg-2); font-size:0.88em; overflow-wrap:anywhere; }
 .bt-status.s-done{ border-left-color:var(--done); }
 .bt-status.s-running{ border-left-color:var(--working); }
