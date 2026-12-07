@@ -84,6 +84,11 @@ export function statusOf(st = {}) {
 // so a reply is not lost like the 18:53 one; a second cut fails it with Retry instead of looping.
 export const MAX_TURN_RESENDS = 1;
 export const canResend = (running) => !!running && (Number(running.attempt) || 0) < MAX_TURN_RESENDS;
+// Only a turn with no acting connector on is resent automatically (same owner-approved suggestion): the codebox connector
+// can have written before the restart cut its turn (shipped a branch), so sending that message again could repeat the
+// write. A turn that might have acted fails instead, and its bubble offers Retry, which is the owner's decision.
+export const isWriteConnector = (c) => c?.kind === 'codebox';
+export const canAutoResend = (running, connectors = []) => canResend(running) && !(Array.isArray(connectors) ? connectors : []).some(isWriteConnector);
 
 // The state after an event. Pure: returns a new object. Events: send, reply, fail, seen.
 export function nextState(st = {}, ev = {}) {

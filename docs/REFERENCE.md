@@ -2677,7 +2677,8 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 - **State:** `<state>/bots/<id>/state.json` (running, unread, last error), `threads.json`, `messages.jsonl`. A restart
   during a turn keeps it: the orphaned ssh child (its pid is in `running.pid`) is stopped and the owner's message is
   sent again once, in the same thread, so the reply is not lost (owner-approved suggestion 2026-12-07, the 18:53
-  reply); a second cut, a closed thread or a message that is gone marks it failed and its bubble offers Retry.
+  reply); a turn with an acting connector on (codebox, which may have shipped before the cut) is never resent
+  automatically, and a second cut, a closed thread or a message that is gone marks it failed, its bubble offering Retry.
 - **Notify:** a reply or failure sends a push (`push.record` in quiet hours), url `/?bots=1&bot=<id>`.
 - **Langfuse:** with `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` in the service env, each turn posts one trace + one
   generation straight to Langfuse (tags `agent:hermes`, `bot:`, `project:`, `thread:`, `model:`). It is not in the
