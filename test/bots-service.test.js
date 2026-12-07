@@ -295,6 +295,12 @@ test('shared layer: seeded, validated, a PUT re-syncs every profile; host script
   assert.equal(svc.getShared().shared.readOnly, true);
   await assert.rejects(svc.putShared({ toolsets: ['todo', 'bogus'] }), (e) => e.status === 422);
   await assert.rejects(svc.putShared({ connectors: [{ id: 'x', label: 'X', kind: 'http', base: 'https://h', allow: ['/a/../b'] }] }), (e) => e.status === 422);
+  // a toolset newly switched on in the shared list reaches a bot saved with a full (legacy) list
+  const before = svc.getShared().shared.toolsets;
+  await svc.putShared({ toolsets: [...before, 'search'] });
+  for (const id of ['ops', 'docs']) {
+    assert.deepEqual((await svc.effective(id)).toolsets.filter((t) => t.id === 'search').map((t) => [t.on, t.source]), [[true, 'shared']]);
+  }
   const n = f.calls.length;
   const r = await svc.putShared({ soul: 'House rules v2.' });
   assert.deepEqual(r.sync.map((x) => [x.id, x.ok]), [['ops', true], ['docs', true]]);

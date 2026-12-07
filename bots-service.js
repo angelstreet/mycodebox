@@ -185,6 +185,19 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   async function putShared(body) {
     const p = S.sharedPatch(sharedCfg(), body || {});
     if (!p.ok) throw httpErr(422, p.errors.join('; '), { errors: p.errors });
+    // A legacy bot (a full `toolsets` list, no own switches) is read against the shared list of the moment, so a toolset
+    // newly switched on in the shared list would read as the bot's own "off" and never reach it. Freeze each one into
+    // own switches against the shared list it was saved under before that list changes.
+    const old = sharedCfg();
+    if ('toolsets' in (body || {})) {
+      const cfg = config();
+      const legacy = (b) => Array.isArray(b.toolsets) && !b.toolsetsOn && !b.toolsetsOff;
+      if (cfg.bots.some(legacy)) saveConfig({ ...cfg, bots: cfg.bots.map((b) => {
+        if (!legacy(b)) return b;
+        const { toolsets, ...rest } = b; const o = S.overridesFrom(old, toolsets);
+        return { ...rest, toolsetsOn: o.on, toolsetsOff: o.off };
+      }) });
+    }
     writeJson(sharedFile, p.patch);
     return { ...getShared(), sync: await syncAll() };
   }
