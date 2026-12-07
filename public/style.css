@@ -3130,7 +3130,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-v{ font-size:24px; line-height:1.2; color:var(--ink); }
 .uv-s{ font-size:11px; color:var(--ink-2); display:flex; gap:6px; flex-wrap:wrap; align-items:baseline; }
 .uv-d{ font-size:11px; } .uv-d.up{ color:var(--waiting); } .uv-d.dn{ color:var(--working); }
-.uvvp{ color:var(--accent); }
+.uvp{ color:var(--accent); font-size:9px; margin-left:2px; cursor:help; }
+.uvest{ color:var(--ink-2); }
 
 /* sections */
 /* the Tokens tab: the volume chart and the speed chart side by side (owner 2026-12-03: "put in column both

@@ -4,7 +4,7 @@ import http from 'node:http';
 import { promises as fs } from 'node:fs';
 
 import { join } from 'node:path';
-import { parseManagerLine, langfuseEvents, createIngester, defaults, priceFor, costOf, priceLater, buildSummary, genIdOf, traceIdOf } from '../usage/ingest.js';
+import { parseManagerLine, langfuseEvents, createIngester, defaults, priceFor, costOf, priceLater, isEstimate, buildSummary, genIdOf, traceIdOf } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -65,10 +65,19 @@ test('priceLater: a stored record with no cost is priced from the table; a provi
   const prices = { models: { 'm-1': { input: 1, output: 2, cache_write: 1, cache_read: 0.1 } } };
   const usage = { input: 1e6, output: 1e6, cache_read: 1e6, cache_write_5m: 0, cache_write_1h: 0 };
   assert.equal(priceLater(prices, { agent: 'minimax', model: 'm-1', usage, cost: null }).cost.total, 3.1);
+  assert.equal(priceLater(prices, { agent: 'minimax', model: 'm-1', usage, cost: null }).estimate, false, 'a list price of our own is not an estimate');
   assert.equal(priceLater(prices, { agent: 'manager', model: 'm-1', usage, cost: null }).cost, null);
   const billed = { total: 9 };
   assert.equal(priceLater(prices, { agent: 'opencode', model: 'm-1', usage, cost: billed, cost_source: 'provider' }).cost, billed);
   assert.equal(priceLater(prices, { agent: 'x', model: 'unknown-2', usage, cost: null }).cost, null);
+  // an ESTIMATE source marks the cost, also when the record was priced before the flag existed
+  const est = { models: { 'e-1': { input: 1, output: 2, cache_write: 1, cache_read: 0.1, source: 'ESTIMATE 2026-12-07: OpenRouter list price' } } };
+  assert.equal(isEstimate(est.models['e-1']), true);
+  assert.equal(isEstimate(prices.models['m-1']), false);
+  assert.equal(priceLater(est, { agent: 'minimax', model: 'e-1', usage, cost: null }).estimate, true);
+  assert.equal(priceLater(est, { agent: 'x', model: 'e-1', usage, cost: { total: 1 } }).estimate, true);
+  assert.equal(priceLater(est, { agent: 'opencode', model: 'e-1', usage, cost: billed, cost_source: 'provider' }).estimate, undefined, 'a billed cost is never an estimate');
+  assert.equal(priceLater(est, { agent: 'manager', model: 'e-1', usage, cost: null }).estimate, undefined, 'the manager cost is its own figure');
 });
 
 test('cost: opus 5.5 with 5m and 1h cache writes', () => {
@@ -187,6 +196,22 @@ test('codex rollout: one generation per token_usage_record, cached tokens split 
   assert.equal(s.perModel['gpt-6.1-sol'].output, 400);
   assert.equal(s.perAgent.codex.cost, 0.0195);   // two calls at the estimated gpt-6.1-sol list price
   assert.equal(s.perAgent.codex.unpriced, 0);
+  assert.equal(s.perAgent.codex.est, 2, 'both calls are priced from an ESTIMATE row');
+  assert.equal(s.perModel['gpt-6.1-sol'].est, 2);
+  assert.equal(s.today.perModel['gpt-6.1-sol'].est, 2, 'the today block carries the flag too');
+  assert.equal(s.total.est, 2);
+});
+
+test('summary: est counts the turns priced from an ESTIMATE row, so the page can tag the cost', () => {
+  const mk = (cost, estimate) => ({ id: `x:${cost}:${estimate}`, agent: 'minimax', trace: 't', label: 't', project: 'p', model: 'MiniMax-M3', ts: NOW - 1000,
+    usage: { input: 1, output: 1, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }, cost: { total: cost }, estimate });
+  const s = buildSummary([mk(1, true), mk(2, true), mk(3, false)], NOW);
+  assert.equal(s.total.est, 2);
+  assert.equal(s.total.turns, 3);          // the count is marked turns, not a share of the cost
+  assert.equal(s.perModel['MiniMax-M3'].est, 2);
+  assert.equal(s.perAgent.minimax.est, 2);
+  assert.equal(s.perDayModel[new Date(NOW - 1000).toISOString().slice(0, 10)]['MiniMax-M3'].est, 2);
+  assert.equal(buildSummary([mk(3, false)], NOW).total.est, 0, 'our own list price is not an estimate');
 });
 
 test('summary: totals by day and outlier rule (>3x project median per active hour, >= 3 sessions)', () => {
@@ -235,6 +260,7 @@ test('minimax runtime sqlite: rows become generations, subagent sessions roll up
   assert.equal(g[0].model, 'MiniMax-M3');
   assert.ok(g[0].costDetails?.total > 0, 'MiniMax-M3 carries its estimated list price (owner 2026-12-07)');
   assert.equal((await ing.summary()).perAgent.minimax.unpriced, 0);
+  assert.equal((await ing.summary()).perAgent.minimax.est, 2, 'the MiniMax cost is an estimate, so the page tags it');
 });
 
 test('streamed message: output_tokens grows across lines with the same message.id; the largest wins, also across passes', async () => {
