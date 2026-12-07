@@ -406,6 +406,31 @@ test('a second restart during the resent turn fails it with Retry, never a resta
   assert.equal(last.error, 'restart'); assert.match(last.text, /reply was lost\. Send again\./);
 });
 
+test('a cut turn with an acting connector on is never resent automatically: a ship may already have happened', async () => {
+  const { state, f, svc } = setup();
+  // the codebox connector is the one that acts: an automatic resend could ship a branch twice
+  const shared = { version: 1, skillsDir: '~/hermes/shared/skills', readOnly: true, toolsets: ['todo'], soul: 'House rules.',
+    connectors: [{ id: 'codebox', label: 'codebox (run, lease, ship)', kind: 'codebox', target: 'user@host' }],
+    models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, retriesBeforeFallback: 1 };
+  fs.writeFileSync(path.join(state, 'bots-shared.json'), JSON.stringify(shared));
+  await svc.create({ label: 'Ops' });
+  const dir = path.join(state, 'bots', 'ops');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify({ threads: [{ id: 't1', title: 'ship', sessionId: null, createdAt: 'x', lastAt: 'x' }] }));
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ id: 'm1', at: '2026-12-07T18:51:00Z', thread: 't1', from: 'owner', text: 'ship the branch' }) + '\n');
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running: { thread: 't1', msgId: 'm1', at: '2026-12-07T18:51:00Z', pid: 4242 } }));
+  const stopped = [], turns = f.calls.length;
+  const svc2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host', stopOrphan: (pid) => (stopped.push(pid), true) });
+  svc2.recover();
+  // the owner decides with Retry: no turn ran again and the orphan is left alone
+  assert.equal(svc2.list().bots[0].status, 'failed');
+  const last = svc2.thread('ops', 't1').at(-1);
+  assert.equal(last.error, 'restart'); assert.match(last.text, /reply was lost\. Send again\./);
+  assert.equal(f.calls.slice(turns).filter((c) => / -z /.test(c.cmd)).length, 0);
+  assert.deepEqual(stopped, []);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).running, null);
+});
+
 test('colour: listed with each bot; a colour-only change is saved without touching the Hermes host', async () => {
   const { state, f, svc } = setup();
   await svc.create({ label: 'Ops' });

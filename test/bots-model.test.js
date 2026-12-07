@@ -34,6 +34,13 @@ test('status: working while a turn runs, done with unread, failed until seen, id
   assert.equal(M.canResend({ thread: 't', attempt: 1 }), false);
   assert.equal(M.canResend(null), false);
   assert.equal(M.MAX_TURN_RESENDS, 1);
+  // a turn with an acting connector on is never resent automatically: it may have shipped before the cut
+  assert.equal(M.isWriteConnector({ kind: 'codebox' }), true);
+  assert.equal(M.isWriteConnector({ kind: 'fs' }), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }, [{ kind: 'fs' }, { kind: 'gh' }]), true);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }, [{ kind: 'fs' }, { kind: 'codebox' }]), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 1 }, [{ kind: 'fs' }]), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }), true);
 });
 
 test('threads: new thread first, touch stores a valid session id only, sorted by last activity', () => {

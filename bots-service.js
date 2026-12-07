@@ -6,7 +6,8 @@
 //
 // A send returns at once with the bot `working`; the ssh child runs in the background and its exit turns the bot `done`
 // (reply, unread, push) or `failed` (reason). One turn at a time per bot. A server restart during a turn sends the
-// owner's message again once, so its reply is not lost (a second cut fails it, and the bubble offers Retry).
+// owner's message again once (only when no acting connector was on), so its reply is not lost; otherwise the cut turn
+// fails and the bubble offers Retry.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -257,7 +258,8 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   }
 
   // A turn the old process left running is not lost (owner-approved suggestion 2026-12-07: the 18:53 reply). The ssh
-  // child it left behind is stopped, then the owner's message is sent again in the same thread, once. A second cut, a
+  // child it left behind is stopped, then the owner's message is sent again in the same thread, once. A turn with an
+  // acting connector on (codebox: it may have shipped before the cut) is never resent automatically. A second cut, a
   // closed thread or a message that is gone falls back to the failure whose bubble offers Retry.
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
@@ -267,7 +269,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     }
   }
   function recoverTurn(b, running) {
-    try { if (M.canResend(running) && resendLostTurn(b, running)) return; }
+    try { if (M.canAutoResend(running, S.connectorView(sharedCfg(), b).filter((c) => c.on)) && resendLostTurn(b, running)) return; }
     catch (e) { console.error(`[bots] resend ${b.id}:`, e.message); }
     appendMsg(b.id, { thread: running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
     setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
