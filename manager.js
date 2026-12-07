@@ -499,7 +499,7 @@ function escalate(name, state, final, id, reason, aiLine = null, { noStarter = f
     logLater({ type: 'escalated', id, session: name, case: final.case, reason, target: 'manager', kind: opsKind, technical: tech.technical, technicalWhy: tech.why, ...(sysKind ? { systemWait: final.systemWait } : {}) });
     // A stop carries no owner question: it closes nothing in the owner-asks ledger (E22).
     if (firstEscalation) {
-      try { managerItemHook({ session: name, id, kind: opsKind, case: final.case, question: String(final.question || '').slice(0, 300), reason, technical: tech.technical, technicalWhy: tech.why }); } catch (e) { console.error('[manager] manager item', e.message); }
+      try { Promise.resolve(managerItemHook({ session: name, id, kind: opsKind, case: final.case, question: String(final.question || '').slice(0, 300), reason, technical: tech.technical, technicalWhy: tech.why })).catch((e) => console.error('[manager-item]', e.message)); } catch (e) { console.error('[manager] manager item', e.message); }
     }
     return;
   }

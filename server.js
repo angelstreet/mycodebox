@@ -179,7 +179,7 @@ import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems } f
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, OPUS_APPROVER } from './final-accept.js';
+import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, recordAcceptAsk, OPUS_APPROVER } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -6245,7 +6245,10 @@ server.listen(PORT, HOST, async () => {
       .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids }); askFold.refresh(); for (const id of ids) ownerAskClosedEvent(session, { id, via: 'session-moved-on', reason: `a later turn's STATUS is ${String(status).toLowerCase()}` }); } }).catch((e) => console.error(`[owner-asks] moved-on: ${e.message}`)),
     hasOpenAsk: (session) => !!askFold.openAskOf(session),   // a stop blocked on an owner answer already in the ledger is a system wait
     // a lease, deploy or needs-manager stop is a manager item: one feed event for the manager agent, no owner push (ops-ask.js)
-    onManagerItem: (it) => {
+    onManagerItem: async (it) => {
+      if (it.kind === 'manager-item' && await recordAcceptAsk({ session: it.session, ask: it.question || it.reason, available: managerAvailableNow,
+        accept: (name, why) => { acceptFinal(name, name, why, starterOf(name), { self: true }); afterSend(name, () => noteReadyToClose(name)); } })
+        .catch((e) => { console.error('[accept-ask]', e.message); return false; })) return;
       // "STATUS: needs-manager: <what the manager must do>": its own key, so the manager's own wait filter sees it as a session ask.
       const key = it.kind === 'manager-item' ? `${it.session}:needs-manager` : it.kind === 'deploy' ? `deploy:${String(it.id || 'ask').replace(/[^\w-]/g, '').slice(0, 24)}:manager-item` : it.kind === 'fix' ? 'lease:manager-fix' : 'lease:manager-item';
       const hint = ` [${acceptHint(it.session)} or "accept_final":true on your send; a typed OK records nothing]`;   // the manager reads the exact call with the ask: a decision only typed is not recorded

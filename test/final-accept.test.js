@@ -7,7 +7,7 @@ import http from 'node:http';
 import { hashToken } from '../lease-routes.js';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createFinalAccept, isTaskMessage, acceptedLine, unmuteOnReopen, laneAsksWork } from '../final-accept.js';
+import { createFinalAccept, isTaskMessage, acceptedLine, unmuteOnReopen, laneAsksWork, recordAcceptAsk } from '../final-accept.js';
 import { createTasks } from '../tasks.js';
 import { createTesterWorker, testerName } from '../tester-worker.js';
 import { displayState } from '../public/state.js';
@@ -246,4 +246,16 @@ test('server.js: the accept-final route grants self only to the verified session
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(src, /const self = acceptBy === session && !\(await managerAvailableNow\(\)\.catch\(\(\) => true\)\);/);
   assert.match(src, /managerAvailable: managerAvailableNow,/);
+});
+
+test('recordAcceptAsk: with no manager, a needs-manager acceptance ask is recorded by the harness, nothing else is', async () => {
+  const got = [];
+  const run = (ask, available) => recordAcceptAsk({ session: 's', ask, available, accept: (n, why) => got.push([n, why]) });
+  const ask = 'record the accepted final result (accept_final) for "deeper screens not run on the box"';
+  assert.equal(await run(ask, async () => false), true);
+  assert.deepEqual(got, [['s', `recorded by the harness: ${ask}`]]);
+  assert.equal(await run(ask, async () => true), false, 'a manager can answer: the ask is theirs');
+  assert.equal(await run(ask, async () => { throw new Error('tmux'); }), false, 'unknown availability records nothing');
+  assert.equal(await run('approve the schema change, then record the accepted final result', async () => false), false, 'a decision is not an acceptance ask');
+  assert.equal(got.length, 1);
 });
