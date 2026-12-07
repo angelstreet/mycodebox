@@ -72,6 +72,7 @@ import { findPrompt } from '/side-panel-model.js';
 import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
 import { armTap } from '/two-tap.js';
+import { installLinkGuard } from '/external-links.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
@@ -6856,16 +6857,7 @@ function closePage() {
   $('#pagePane').classList.add('hidden'); els.main.classList.remove('page-open'); $('#pageFrame').src = 'about:blank';
 }
 $('#pageClose').onclick = closePage;
-// "Open in a tab" opens the real browser (owner 2026-12-06). An installed app keeps every link of its own address in a small app
-// window, so there the link goes to the same server on its plain port (another address: the browser takes it).
-$('#pageTab').onclick = async (e) => {
-  if (!isStandalone()) return;   // a browser tab already
-  e.preventDefault();
-  const path = new URL($('#pageTab').href, location.href);
-  let port = '';
-  try { port = (await getJson('/api/health', 5000)).port || ''; } catch { /* unknown: the same address */ }
-  window.open(port ? `http://${location.hostname}:${port}${path.pathname}${path.search}` : path.href, '_blank', 'noopener');
-};
+// "Open in a tab" opens the real browser (owner 2026-12-06): the link guard (installLinkGuard below) sends it, like every link.
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#pagePane').classList.contains('hidden') && !document.querySelector('.sheet-back:not(.in-pane)')) closePage(); });
 $('#harnessBtn').onclick = () => openPageById('harness');
 // Rule switches: the sheet was removed (owner 2026-12-06); the switches are on /rules.html, which old ?switches=1 links open.
@@ -7481,6 +7473,11 @@ function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true
     || document.referrer.startsWith('android-app://');
 }
+// Every http(s) link opens in a new browser tab, from any view (owner 2026-12-07). In the installed app a link to the app's
+// own address goes to the server's plain port, so the browser opens it and not an app window.
+let plainPort = '';
+if (isStandalone()) getJson('/api/health', 5000).then((h) => { plainPort = String(h?.port || ''); }).catch(() => {});
+installLinkGuard({ standalone: isStandalone(), plainPort: () => plainPort });
 
 async function promptInstall() {
   // Android browser: offer the real app (APK wrapper); the PWA prompt stays the fallback
