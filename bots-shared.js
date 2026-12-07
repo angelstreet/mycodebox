@@ -203,17 +203,22 @@ export function overridesFrom(shared, list) {
   return { on: TOOLSETS.map((t) => t.id).filter((id) => want.has(id) && !base.has(id)), off: TOOLSETS.map((t) => t.id).filter((id) => base.has(id) && !want.has(id)) };
 }
 
-// -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo'}]. An own connector with a shared id replaces it.
-// The first fs connector on for a bot also carries its uploaded files (`uploads: true`), a read-only root outside the
-// shared/own lists: the setup cannot switch it off.
-export function connectorView(shared, bot = {}) {
+// -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo', inert?:'gate'}]. An own connector with a
+// shared id replaces it. The first fs connector on for a bot also carries its uploaded files (`uploads: true`), a
+// read-only root outside the shared/own lists: the setup cannot switch it off.
+// `codeboxGate` (the ids bots-gate.json lists, or null when not checked) marks a codebox connector `inert:'gate'` for a
+// bot that is not listed: the connector is on and starts, but its every call is refused until the bot is listed. The view
+// says so instead of leaving a bare "on".
+export function connectorView(shared, bot = {}, codeboxGate = null) {
   const own = bot.connectors || [];
   const ownIds = new Set(own.map((c) => c.id));
   const offIds = new Set(bot.connectorsOff || []);
   const needsRepo = (c) => (c.kind === 'gh' && c.repo === '{repo}') || (c.kind === 'fs' && c.roots.some((r) => r.path === '{clone}'));
+  const gateOk = codeboxGate == null || (typeof codeboxGate.has === 'function' ? codeboxGate.has(bot.id) : Array.isArray(codeboxGate) && codeboxGate.includes(bot.id));
   const row = (c, source) => {
     const why = c.enabled === false ? 'disabled' : offIds.has(c.id) ? 'bot' : needsRepo(c) && !bot.repo ? 'repo' : null;
-    return { ...c, source, on: !why, ...(why ? { off: why } : {}) };
+    const inert = c.kind === 'codebox' && !gateOk ? { inert: 'gate' } : {};
+    return { ...c, source, on: !why, ...(why ? { off: why } : {}), ...inert };
   };
   const rows = [...(shared.connectors || []).filter((c) => !ownIds.has(c.id)).map((c) => row(c, 'shared')), ...own.map((c) => row(c, 'own'))];
   if (!ID_RE.test(bot?.id || '')) return rows;
@@ -329,6 +334,8 @@ export function profileApply(shared, bot) {
       model: { default: chain.main.model, provider: chain.main.provider },
       fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
       'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
+      // mycodebox issues `/reload mcp` on a new bot (bots-service create): the prompt would stop it in a one-shot turn
+      'approvals.mcp_reload_confirm': false,
       'hooks.post_tool_call': [{ command: `${SHARED_BIN}/mcb_tool_log.py`, timeout: 10 }],
     },
     soul: soulOf(shared, bot),
