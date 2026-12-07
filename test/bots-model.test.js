@@ -316,6 +316,16 @@ test('Phase S commands: connectors join -t as mcp-<id>, ids validated; reserved 
   assert.ok(M.MODELS.some((m) => m.id === 'MiniMax-M3.1-Flash'));
 });
 
+test('long text: the session bar rule (1000 chars or 50 lines) and an upload name the copier accepts', () => {
+  assert.equal(M.needsTextFile('x'.repeat(1000)), false);
+  assert.equal(M.needsTextFile('x'.repeat(1001)), true);
+  assert.equal(M.needsTextFile(Array.from({ length: 50 }, () => 'x').join('\n')), false);
+  assert.equal(M.needsTextFile(Array.from({ length: 51 }, () => 'x').join('\n')), true);
+  const name = M.textFileName(1765000000000, 'a1b2c3');
+  assert.equal(name, '1765000000000-a1b2c3-long-text.txt');
+  assert.ok(M.UPLOAD_NAME_RE.test(name));
+});
+
 test('attachments: only `@<uploads dir>/<upload name>` tokens are copied; the upload command is quoted and validated', () => {
   const dir = '/home/u/.ghosty/uploads';
   const a = `${dir}/1765000000000-a1b2c3-shot.png`, b = `${dir}/1765000000001-0f0f0f.md`;

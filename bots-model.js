@@ -12,7 +12,22 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._/:-]{0,79}$/;
 const SID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const PROVIDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const MAX_TEXT = 4000;
+// A message longer than this is written to the uploads folder and the bot is asked to read it, like a session's long
+// prompt (server.js /api/inputs): the same threshold the dashboard's text bar uses.
+export const LONG_TEXT_CHARS = 1000;
+export const LONG_TEXT_LINES = 50;
 export const DEFAULT_TIMEOUT_S = 300;
+
+// True when the bar would send this as a text file rather than paste it whole (server.js /api/inputs does it for sessions).
+export function needsTextFile(text) {
+  const s = String(text ?? '');
+  return s.length > LONG_TEXT_CHARS || s.split('\n').length > LONG_TEXT_LINES;
+}
+
+// The uploads-folder name for a long message: the shape attachedUploads (and /api/upload) accept.
+export function textFileName(at = Date.now(), hex = '000000') {
+  return `${at}-${String(hex).slice(0, 6)}-long-text.txt`;
+}
 
 // The toolsets a bot may be given (Settings > Tools). Anything else, the messaging platforms above all, is never passed.
 export const TOOLSETS = [
