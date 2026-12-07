@@ -99,3 +99,15 @@ test('CLI --apply: writes the 0600 secret file, switches every entry, prints no 
   assert.equal(r2.status, 0, r2.stderr);
   assert.match(r2.stdout, /already uses an environment reference/);
 });
+
+test('CLI reached through a symlink (macOS /tmp): the guard still runs main', () => {
+  const home = tmp('vpttok-link-');
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: {
+    [path.join(home, 'p')]: { mcpServers: { virtualpytest: http_({ Authorization: 'Bearer tok' }) } },
+  } }));
+  const link = path.join(tmp('vpttok-bin-'), 'vpt-mcp-token-env.js');
+  fs.symlinkSync(SCRIPT, link);
+  const r = spawnSync('node', [link], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /literal token: /, 'a symlinked entry path must not make the script do nothing');
+});

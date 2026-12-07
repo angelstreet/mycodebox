@@ -26,7 +26,9 @@ node scripts/agent-skills-link.js --apply    # create the missing links
 node scripts/agent-skills-link.js --apply --replace   # also move a real folder of the same name to *.local-bak-<date>
 ```
 
-A target whose agent home is absent is skipped (that agent is not on this host). `skills-sync.sh` calls the
+A target whose agent home is absent is skipped (that agent is not on this host), and so is a skill that is itself a
+symlink into another repo the host lacks: openclaw has no `~/virtualpytest` checkout, so `vpt-3d`, `vpt-esp-idf`,
+`vpt-flappy-web` and `vpt-custom-page` do not reach its agents (49 of the 53 skills do). `skills-sync.sh` calls the
 installed copy (`~/.local/bin/agent-skills-link.mjs`) after every sync, so the links stay current by themselves;
 on a host without that file the sync script runs the same simple loop itself.
 
@@ -66,7 +68,10 @@ starts a session, so dashboard sessions resolve the reference. A manual shell ne
 set -a; . ~/.config/agent-home/secrets.env; set +a
 ```
 
-The Mac is not reachable from codebox: its shell profile needs the same `set -a; . …` line, and its MCP entries
-still hold the token until `vpt-mcp-token-env.js --apply` is run there.
+The Mac runs the same script: its `~/.config/agent-home/secrets.env` holds the token (0600), its MCP entry holds the
+reference, and `~/.zshrc` sources the file for a manual shell. codebox reaches the Mac as
+`joachimndoye@macbook-pro-de-joachim` (the codebox key was authorized once by the Mac's own sync run). The same
+links are in place there: Codex and MiniMax each read the 54 shared skills, with MiniMax's own skills left as real
+folders.
 
 Tests: `test/agent-skills-link.test.js`, `test/vpt-mcp-token-env.test.js`, `test/cbsession.test.js`.
