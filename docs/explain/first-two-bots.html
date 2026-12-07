@@ -29,7 +29,8 @@ Real changes still go to a normal builder session that you can see on the dashbo
 <tr><th></th><th>Provider and model</th><th>Why</th></tr>
 <tr><td><b>Main</b></td><td>MiniMax M3</td><td>Passed all ten bot tests, fast and cheap; its key is already on the VM.</td></tr>
 <tr><td><b>Fallback 1</b></td><td>MiniMax M3.1 Flash</td><td>Same key, free, its own quota: used when M3 is busy or its 5-hour quota is spent.</td></tr>
-<tr><td><b>Fallback 2</b></td><td>Anthropic Claude Sonnet 5.5</td><td>A different company, so a MiniMax outage doesn't stop the bots. Needs an Anthropic key placed on the VM (your yes).</td></tr>
+<tr><td><b>Fallback 2</b></td><td>OpenCode Go DeepSeek Flash</td><td>A different company and key (already on the VM), so a MiniMax-wide rate limit doesn't stop the bots.</td></tr>
+<tr><td><b>Fallback 3</b></td><td>Anthropic Claude Sonnet 5.5</td><td>One more company. Needs an Anthropic key placed on the VM (your yes).</td></tr>
 </table>
 <p class="muted">Hermes tries them in that order on its own when a call fails.</p>
 
@@ -72,13 +73,13 @@ Real changes still go to a normal builder session that you can see on the dashbo
 <h2>Where things stand</h2>
 <div class="card"><ul>
 <li>Both bots are live with the shared skills, their own skills, the house rules and read-only copies of their code.</li>
-<li>If MiniMax M3 fails, the bot answers with MiniMax M3.1 Flash (checked live).</li>
+<li>If MiniMax M3 is busy, the bot answers with MiniMax M3.1 Flash; if all of MiniMax is rate-limited, it answers through OpenCode Go (checked live).</li>
 <li>The Langfuse read connector is an empty slot until a read key is put on the VM.</li>
 </ul></div>
 
 <h2>What needs you</h2>
 <div class="card"><ul>
-<li>Fallback 2: say yes to putting an Anthropic key on the VM, or pick another fallback.</li>
+<li>Fallback 3: say yes to putting an Anthropic key on the VM, or leave the two live fallbacks.</li>
 <li>Tailscale on the VM: a sign-in (login link or one-use key).</li>
 </ul></div>
 </main></body></html>

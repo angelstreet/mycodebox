@@ -2,10 +2,13 @@
 """Write the merged shared + own setup into one Hermes bot profile (TASK-280 Phase S).
 
 Run on the Hermes host with Hermes's own Python (ruamel.yaml), HERMES_HOME set. Reads one JSON object on stdin:
-  {"profile": "mcb-<id>", "set": {"<dotted.key>": <value>, ...}, "soul": "<text>" | null, "checkEnv": ["MCB_RO_X", ...]}
+  {"profile": "mcb-<id>", "set": {"<dotted.key>": <value>, ...}, "soul": "<text>" | null, "checkEnv": ["MCB_RO_X", ...],
+   "seedEnv": ["OPENCODE_GO_API_KEY", ...]}
 Only the keys named in "set" change (a null value removes the key); every other line of config.yaml stays as it is.
-Both files are replaced atomically. Prints {"ok": true, "changed": [...], "env": {"MCB_RO_X": true|false}} or
-{"ok": false, "error": "..."}. "env" says only whether each name has a value in the profile's or Hermes's .env, never the value.
+Both files are replaced atomically. A name in "seedEnv" that the home .env sets and the profile .env does not is copied into
+the profile .env (Hermes reads only that file for a profile; its value never leaves the host and is never printed).
+Prints {"ok": true, "changed": [...], "seeded": [...], "env": {"MCB_RO_X": true|false}} or {"ok": false, "error": "..."}.
+"env" says only whether each name has a value in the profile's or Hermes's .env, never the value.
 """
 import io
 import json
@@ -24,6 +27,56 @@ def atomic(path, text):
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def env_pairs(path):
+    try:
+        lines = open(path, encoding='utf-8').read().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        k, sep, v = line.strip().removeprefix('export ').partition('=')
+        if sep and v.strip():
+            out.append((k.strip(), v.rstrip()))
+    return out
+
+
+def env_names(path):
+    """Every name a .env defines, even with an empty value (the owner set it: never overwrite it)."""
+    try:
+        lines = open(path, encoding='utf-8').read().splitlines()
+    except OSError:
+        return set()
+    return {line.strip().removeprefix('export ').partition('=')[0].strip()
+            for line in lines if '=' in line}
+
+
+def seed_env(pdir, home, names):
+    """Copy a provider key the home .env has and the profile .env lacks. Returns the names copied, never values."""
+    wanted = [n for n in names if re.match(r'^[A-Z][A-Z0-9_]{1,60}$', n or '')]
+    if not wanted:
+        return []
+    from_home = dict(env_pairs(os.path.join(home, '.env')))
+    path = os.path.join(pdir, '.env')
+    have = env_names(path)
+    add = [f'{n}={from_home[n]}' for n in wanted if n in from_home and n not in have]
+    if not add:
+        return []
+    try:
+        text = open(path, encoding='utf-8').read()
+    except OSError:
+        text = ''
+    if text and not text.endswith('\n'):
+        text += '\n'
+    mode = (os.stat(path).st_mode & 0o777) if os.path.exists(path) else 0o600
+    tmp = f'{path}.mcb-tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(text + '\n'.join(add) + '\n')
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+    return [line.split('=', 1)[0] for line in add]
 
 
 def env_set(names, files):
@@ -95,8 +148,9 @@ def main():
         if old != soul:
             atomic(sp, soul)
             changed.append('SOUL.md')
+    seeded = seed_env(pdir, home, req.get('seedEnv') or [])
     env = env_set(req.get('checkEnv') or [], [os.path.join(pdir, '.env'), os.path.join(home, '.env')])
-    print(json.dumps({'ok': True, 'changed': changed, 'env': env}))
+    print(json.dumps({'ok': True, 'changed': changed, 'seeded': seeded, 'env': env}))
 
 
 if __name__ == '__main__':
