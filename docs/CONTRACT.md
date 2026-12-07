@@ -138,7 +138,8 @@ Opus says**. Where it shows, and the example call: [REFERENCE](REFERENCE.md#in-d
 | Done turn while a suggestion awaits its first verdict; or a reply that answers the question neither way | Once per done turn; once for a genuinely unanswered reflection. Opus triages first and parks owner-only items; if triage fails, the owner answers (the manager for a manager-started session) ([REFERENCE](REFERENCE.md#sessions-the-manager-started-owner-2026-11-26)) |
 | `STATUS: waiting: lease` while a healthy equivalent is free | Once; the manager is told on the second stop |
 
-Where the manager or the owner already moved or accepted an item, the session ends `needs-manager` and the manager records it
+Where the manager or the owner already moved or accepted an item, or a check was deliberately not run, the session records its own
+result while no manager can answer, else it ends `needs-manager` and the manager records it
 ([Accepted final result](REFERENCE.md#accepted-final-result-2026-11-26)).
 
 All kinds together: at most 2 sessions per check (every 5 min), none while the host is busy.

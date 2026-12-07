@@ -14,7 +14,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 ## The rules every turn needs
 
-**The eight STATUS words** (owner 2026-11-11; `needs-starter` 2026-11-30) — take the first that is true: `done`, `running`, `waiting`, `needs-manager`, `needs-starter`, `needs-owner`, `blocked`, `failed`. The table is [STATUS-TABLE](docs/STATUS-TABLE.md). No AI manager runs (2026-12-06): `needs-manager` goes to the AI review chain (rules, Sonnet, Opus, Fable, then the owner); a done with open items goes straight to Opus; `needs-owner` is never answered by a reviewer.
+**The eight STATUS words** (owner 2026-11-11; `needs-starter` 2026-11-30) — take the first that is true: `done`, `running`, `waiting`, `needs-manager`, `needs-starter`, `needs-owner`, `blocked`, `failed`. The table is [STATUS-TABLE](docs/STATUS-TABLE.md). No AI manager and no AI reviewer runs (owner 2026-12-06): nothing answers `needs-manager`. To have a result with open items accepted, record it yourself ([GOAL-RULE](docs/GOAL-RULE.md)).
 
 **Goal first, verification last** (owner 2026-11-11; [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>`, `Done when:` (1 to 5 checkable lines) and `Time box: <max duration>`; a conclusion reached three times is no new finding: act or stop `needs-manager`. **Last**, end with `Verification:` (one row per `Done when` line; one row for a cosmetic task) then the STATUS line; all `pass` = `done`, any `fail` is not `done`. A question or an answer needs none of the three.
 
