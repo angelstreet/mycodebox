@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -51,6 +52,25 @@ test('classify: kinds by where the file lives, systemd plumbing is not a routine
   assert.equal(classify('test/x.test.js'), 'test');
   assert.equal(classify('docs/MAP.md'), 'doc');
   assert.equal(classify('orchestration/goal-loop.js'), 'module');
+});
+
+test('a skill the repository ships is a skill, in both formats, and an area holds it', () => {
+  const root = makeTmp('brain-skills');
+  const put = (rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
+  try {
+    put('app/skills/definitions/navigate/SKILL.md', '---\nname: navigate\ndescription: Walk the tree\n---\nRun `scripts/go.py`.\n');
+    put('app/skills/definitions/device-control.yaml', 'name: device-control\ndescription: Press keys\n');
+    put('app/skills/definitions/README.md', '# not a skill\n');
+    put('scripts/go.py', '# go\n');
+    put('snapshot/copy/SKILL.md', '# a copy\n');
+    put('.gitignore', 'snapshot/\n');
+    execFileSync('git', ['init', '-q', root]);
+    const b = buildBrain({ root, skills: false });
+    const found = b.nodes.filter((n) => n.kind === 'skill');
+    assert.deepEqual(found.map((n) => [n.label, n.note, n.area]).sort(), [['device-control', 'Press keys', 'Project skills'], ['navigate', 'Walk the tree', 'Project skills']]);
+    assert.ok(b.links.some((l) => l.how === 'uses' && l.t === 'scripts/go.py'));
+    assert.deepEqual(areaRows(b, { kind: 'skill' }).map((r) => [r.name, r.total]), [['Project skills', 2]]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('areas come from the ownership table only: the other tables in MAP.md are not areas', () => {
