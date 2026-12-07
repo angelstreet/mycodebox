@@ -5170,7 +5170,7 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   reader of one session on a running dashboard, desktop width, with `/api/tts`, `/api/resize` and layout writes answered in the browser.
   With a summary it clicks play and checks the one TTS request is `spokenSummaryOf(summary)`; without one it checks that the play button is disabled and sends nothing. Prints
   the URL and a screenshot path: the browser proof for a reader change after its deploy.
-- `done-check.js` (R) `summaryGapOf` / `summaryMessage`: a closing turn with no summary or a too long one gets one push per distinct
+- `done-check.js` (R) `summaryGapOf` / `summaryMessage`: a closing turn with no summary (a long one is accepted, 2026-12-07) gets one push per distinct
   STATUS line, at most `SUMMARY_PUSHES_PER_DAY` (2) a day, while idle, no draft, the host quiet. When the closing-review push (C) fires
   for the same line, it carries the ask ("Also: ..."), so the session gets one message. The first run records the lines it finds and
   pushes none (the rollout never reopens an old turn). The manager is not checked. The screen text only raises the doubt: when the session

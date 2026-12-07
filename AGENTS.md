@@ -22,7 +22,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Short closing** (owner 2026-11-28; short 2026-12-05; bullets 2026-12-06): a final `done`/`failed`/`blocked` turn is `Summary:` (1 to 10 short lines, bullets fine, [READER-SUMMARY](docs/READER-SUMMARY.md)), `Verification:`, your suggestions if any, the STATUS line, nothing more: no steps or test output. A `needs-*` turn that only asks or confirms gets the STATUS line alone, with a plain `Summary:` when the owner must read it. A follow-up after a done gets the done STATUS line alone. A question, even in a task, gets the answer and STATUS only unless it cites a commit (`bareTurnOf`, 2026-12-06); so does a 3-line lane or judge reply.
 
-**Closing review** (owner 2026-11-10; narrowed 2026-12-06): before a `done`, finish the leftovers and name the unverified. The line carries `closing review: leftovers none · unverified none`; no `docs` segment.
+**Closing review** (owner 2026-12-06): before a `done`, finish the leftovers and name the unverified. The line carries `closing review: leftovers none · unverified none`; no `docs` segment.
 
 **Bugs** (owner 2026-10-28; fix-first 2026-11-11; field optional 2026-12-06): a bug inside your goal or task is never filed — fix it, or say in one line why you cannot; outside your task, fix a small clear one yourself, file only a large one or another's live task: `found-bug --title ... --reason "<why>"`. Never end a turn with "I filed X so someone will fix it". A done line carries `bugs: fixed <what> | reported <id>` only when you fixed or filed one; with no bug, leave it out.
 
@@ -37,7 +37,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 - **Integration lane**: commit on your own branch, push it, then end `STATUS: done` — the harness files the lane request for you; never merge into the target, push it or run the deploy script yourself. To block, one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop. **A return that asks for a manager approval** is a decision, not a fix: end the turn `STATUS: needs-manager: <what the manager must approve>` and do not re-investigate. The lane merges your own request when an AI reviewer passes it — a CI/deploy/infra, lane-control, guard/auth or critical path (`scripts/review/critical_paths.txt`); a conflict comes back to you to fix. Only a cloud branch and the owner's floor wait for a person ([more](docs/REFERENCE.md#integration-lane-round-13-owner-2026-10-18)).
 - **Auto ship** (2026-12-06): every mycodebox change: push, end `STATUS: done`, no `integrate request`; the harness files the request, the lane merges and deploys it, and you hear back only on a conflict, a gate or a failed deploy. The lane's gates stay ([more](docs/REFERENCE.md#auto-ship)).
 - **No tester on mycodebox**: review your own code — read `git diff origin/main...HEAD` before you push and fix what you find; the closing text says `self-review: <what you checked>`.
-- **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. A `TASK-<number>` (`task new <slug>`) is optional (owner 2026-12-06); a number you take stays unique.
+- **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. Batch: many searches per call, all edits in one turn. A `TASK-<number>` (`task new <slug>`) is optional (owner 2026-12-06); a number you take stays unique.
 - **Headless checks**: `scripts/live_check.py` answers every write itself; verify the UI on a temp-state server (`node scripts/test-dashboard.js -- <cmd>`). Restart `ghosty-sessions` with `scripts/safe-restart.sh`, never during a deploy.
 
 ## Safety rules of the product
@@ -50,7 +50,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 No credentials, tokens, API keys, `.env` content, ntfy topics or reporter tokens in any file or commit: they live in `.env` or the service env, never tracked. No real IP addresses, tailnet names, host names, e-mail addresses, customer names or captured session output — placeholders such as `<tailscale-ip>`. Never commit `certs/*.pem`, `.env` or state-dir files; read `git diff --staged` before every commit.
 
-**Language (owner 2026-12-03)**: answer in English unless the owner asks otherwise that turn.
+**Language**: English unless the owner asks otherwise that turn.
 
 **Cloud sessions (claude.ai/code)**: code only — no secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug` or ghosty API; push only your own branch, never `main` ([CLOUD](docs/CLOUD.md)).
 

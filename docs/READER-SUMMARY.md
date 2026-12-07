@@ -162,10 +162,13 @@ row per stored Done-when line — and names **every** gap in **one** reason, so 
 reason is a meta record: the reader never shows it, the done-check's push does. A session without a stored goal, a tester (it
 owes its verdict line) and a throwaway `zz-` session owe none of it; the done-check stays their backup.
 
-### The gate: done-check sends back a missing or too long summary
+### The gate: done-check sends back a missing summary
+
+A long summary is accepted, by the hook and by the done-check (owner 2026-12-07: a resend re-reads the whole context only to fix
+layout). The 10 lines of 160 characters stay the writing rule. A closing review on its own row above the STATUS line counts too.
 
 A new check in `done-check.js`: a session whose final closing turn ended with a STATUS of `done`, `failed` or `blocked`,
-and whose closing text has no summary or a summary that is `tooLong`, gets **one** push per distinct STATUS line, at most 2
+and whose closing text has no summary, gets **one** push per distinct STATUS line, at most 2
 a day, only while idle (same `quiet` and `MAX_NUDGES_PER_TICK` rules). A `needs-*` turn that only asks or confirms is not
 woken for a missing summary (approved suggestion 8, 2026-12-06). `running` and `waiting` turns are never pushed: the summary is welcome there but not
 required, and the reader then shows the STATUS card alone. When the closing-review push (G) also fires, it carries the
@@ -247,7 +250,7 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 > short lines (160 characters each at most) in plain words, bullet points are fine: what happened, what it means, what the
 > owner must do, if anything. No ids, hashes, paths or commands in it. The reader shows it above the STATUS and the play
 > button reads only it. A `needs-*` turn that only asks or confirms needs no summary; one the owner must read carries it
-> too (approved suggestion 8, 2026-12-06). A `running` or `waiting` turn may carry one. Missing or too long, the done-check
+> too (approved suggestion 8, 2026-12-06). A `running` or `waiting` turn may carry one. Missing, the done-check
 > sends it back once (link: `docs/READER-SUMMARY.md`).
 
 Since 2026-12-05 the AGENTS.md paragraph is **Short closing**: the closing turn is the summary, `Verification:` and the STATUS line, with no
@@ -314,8 +317,8 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
-- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times; simplified 2026-12-06): the closing hook names each
-  summary line over 160 characters with its length instead of "add `Summary:`" (`tooLongReason` in `scripts/closing-guard-hook.js`); the
+- **No ping-pong between the checks** (2026-12-05, int-wordy resent its summary 3 times; simplified 2026-12-06): a long summary is no longer
+  sent back by the closing hook (2026-12-07); the
   send-back asks for the same question, one short row per line, no ids or commands, and nothing else (the labelled template is gone,
   approved suggestion 11). The same question back within 10 min of a working flicker keeps its verdict, with no new model call
   (`FLICKER_MS` in `owner-stop-triage.js`).

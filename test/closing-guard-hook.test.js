@@ -17,18 +17,11 @@ test('closingGap: a missing STATUS, a closing STATUS without a good Summary, and
   assert.equal(closingGap('just text'), STATUS_REASON);
   assert.equal(closingGap('Work.\nSTATUS: done — x'), SUMMARY_REASON);
   assert.equal(closingGap(GOOD), null);
-  assert.match(closingGap('Summary:\n' + 'a\n'.repeat(11) + 'STATUS: done — x'), /there but too long: it has 11 lines, the most is 10/, 'more than 10 lines');
-  assert.match(closingGap('Summary:\n' + 'x'.repeat(161) + '\nSTATUS: blocked: y'), /line 1 \("x{40}…"\) is 161 characters, the most is 160/, 'a line over 160 characters');
+  assert.equal(closingGap('Summary:\n' + 'a\n'.repeat(11) + 'STATUS: done — x'), null, 'more than 10 lines is accepted (owner 2026-12-07)');
+  assert.equal(closingGap('Summary:\n' + 'x'.repeat(161) + '\nSTATUS: blocked: y'), null, 'a long line is accepted');
   assert.equal(closingGap('Started the job.\nSTATUS: waiting: run r-12'), null, 'waiting needs no Summary');
   assert.equal(closingGap(''), null);
   assert.equal(closingGap(undefined), null);
-});
-
-test('a summary with one long line is named, not reported as missing (int-wordy 2026-12-05)', () => {
-  const what = 'What happened: small changes to page files, notes or tests now go live on their own, and it already worked 3 times today. The long closing text agents write is still shown in full in the reader.';
-  const r = closingGap(`Summary:\n${what}\nYou decide: fold it?\n\nSTATUS: blocked: fold it?`);
-  assert.match(r, /line 1 \("What happened: small changes to page fil…"\) is 194 characters/);
-  assert.doesNotMatch(r, /add `Summary:`/);
 });
 
 test('closingGap agrees with the done check on every closing kind', () => {
@@ -228,14 +221,12 @@ test('the gate names the closing review, the open items and the Verification row
   // a Verification table is not the numbered rows the rule asks for: the gate says so in the same turn
   const table = `Summary:\n- One line.\n\nVerification:\n| Done when | Result |\n|---|---|\n| stream works | pass |\n\n${none}`;
   assert.match(closingGap(table, entry), /needs a `Verification:` block with one row per Done-when line/);
-  // the review is written in its own paragraph, not on the STATUS line: the gate asks for it on the line
+  // a review in its own paragraph is accepted (owner 2026-12-07: no resend for layout); what it names as open still holds the line
   const paragraph = `Summary:\n- One line.\n\nVerification:\n1. pass — green\n\nclosing review: leftovers none · unverified none\n\nSTATUS: done — x`;
-  assert.equal(closingGap(paragraph, entry), REVIEW_REASON);
-  // the review in a paragraph that names something open: one bounce says both (the agent does not learn the second one late)
-  const openParagraph = `Summary:\n- One line.\n\nVerification:\n1. pass — green\n\nclosing review: leftovers none · unverified the live run\n\nSTATUS: done — x`;
-  const both = closingGap(openParagraph, entry);
-  assert.match(both, /carries no closing review/);
-  assert.match(both, /lists unverified: the live run/);
+  assert.equal(closingGap(paragraph, entry), null);
+  const open = closingGap(paragraph.replace('unverified none', 'unverified the live run'), entry);
+  assert.doesNotMatch(open, /carries no closing review/);
+  assert.match(open, /lists unverified: the live run/);
 });
 
 test('one bounce names every gap at once, and a session without a stored goal owes none of it', () => {
