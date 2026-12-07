@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { BARE_FLAGS, BARE_PROMPT_FILE } from '../bare-mode.js';
 
 const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 
@@ -18,6 +19,14 @@ test('a rotation starts its successor without the harness', () => {
   assert.match(src, /harnessless && provider === 'claude' \? \{ harness: false \}/);
 });
 
-test('a move onto a gateway seat starts Claude Code with --safe-mode', () => {
-  assert.match(src, /const claudeCommand = parked\?\.noHarness \? `\$\{AGENT_CMDS\.claude\} --safe-mode` : AGENT_CMDS\.claude;/);
+test('a move onto a gateway seat and a gateway resume start Claude Code in the light mode', () => {
+  assert.match(src, /const claudeCommand = parked\?\.noHarness \? `\$\{AGENT_CMDS\.claude\}\$\{BARE_FLAGS\}` : AGENT_CMDS\.claude;/);
+  assert.match(src, /const claudeCommand = rec\.noHarness \? `\$\{AGENT_CMDS\.claude\}\$\{BARE_FLAGS\}` : AGENT_CMDS\.claude;/);
+});
+
+test('the light mode: safe mode, Bash only, and a short descriptive system prompt that exists', () => {
+  assert.match(BARE_FLAGS, /^ --safe-mode --tools Bash --system-prompt-file '[^']+bare-mode\.md'$/);
+  const prompt = readFileSync(BARE_PROMPT_FILE, 'utf8');
+  assert.ok(prompt.split(/\s+/).length < 250, 'the prompt stays short');
+  assert.match(prompt, /one tool, Bash/);
 });

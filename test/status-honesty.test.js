@@ -425,3 +425,8 @@ test('doneWithOpenOf: answerOnly accepts a note after none; a work line and a no
   assert.ok(doneWithOpenOf(head + 'live Pi state not checked · bugs: none', { answerOnly: true }), 'a non-none list is still open');
   assert.ok(doneWithOpenOf('STATUS: done — x · closing review: docs none needed · leftovers bug-1a2b3c4d · unverified none · bugs: none', { answerOnly: true }), 'a listed id in leftovers is work');
 });
+test('doneWithOpenOf: a self-review note after `unverified none` is its own part, not an open item', () => {
+  assert.equal(doneWithOpenOf('STATUS: done · closing review: leftovers none · unverified none · self-review: read the diff; nothing else reads it'), null);
+  assert.equal(doneWithOpenOf('STATUS: done · closing review: leftovers none · self-review: read the diff · unverified none'), null);
+  assert.ok(doneWithOpenOf('STATUS: done · closing review: leftovers none · unverified the phone layout · self-review: read the diff'));
+});

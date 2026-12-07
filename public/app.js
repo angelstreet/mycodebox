@@ -6361,7 +6361,7 @@ function openNewSession(want) {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let harness = true;   // harness tick (owner 2026-12-06): unticked = Claude Code in --safe-mode, no automatic checks; on again each new dialog
+  let harness = true;   // harness tick (owner 2026-12-06): unticked = light Claude Code (bare-mode.js), no automatic checks; on again each new dialog
   let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
@@ -6383,7 +6383,7 @@ function openNewSession(want) {
         <div class="ucpanel hidden" id="nsModelPanel" role="listbox" aria-label="Model"></div></div>
         <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
         <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
-        <label class="nscloud" id="nsHarness" title="Untick to start Claude Code without the harness: --safe-mode (no CLAUDE.md / AGENTS.md, hooks, plugins, skills, MCP) and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
+        <label class="nscloud" id="nsHarness" title="Untick for a light Claude Code: no CLAUDE.md / AGENTS.md, hooks, plugins, skills or MCP, only the Bash tool and a short descriptive prompt, and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
@@ -6859,6 +6859,7 @@ const PAGES = [
   { id: 'usage', label: 'Usage & cost', open: () => openUsagePage() },
   { id: 'alerts', label: 'Alerts', open: () => openAlerts() },
   { id: 'pages', label: 'Pages', url: '/p/' },
+  { id: 'agenthome', label: 'Shared repo', url: '/p/agent-home/' },   // the agent-home repo explorer, republished by codebox's skills sync (owner 2026-12-07)
   { id: 'tasks', label: 'V2 tasks', open: () => openTasks() },
   { id: 'platforms', label: 'Platforms', open: () => openPlatforms() },
   { id: 'decisions', label: 'Jev decisions', open: () => openDecisions() },
@@ -6868,12 +6869,12 @@ function pageSelect(id) {
   const sel = $('#pageSel');
   if (!sel.options.length) sel.innerHTML = PAGES.map((p) => `<option value="${p.id}">${escapeHtml(p.label)}</option>`).join('');
   sel.value = PAGES.some((p) => p.id === id) ? id : ''; sel.dataset.cur = sel.value;
+  sel.__dd?.sync?.();   // setting .value fires no change: the shared dropdown's label follows here
 }
 // the pane shows a sheet's body (no iframe) or a URL (iframe)
 function showPaneHost(title) {
   $('#pageFrame').onload = null; $('#pageFrame').classList.add('hidden'); $('#pageFrame').src = 'about:blank';
   $('#pageHost').classList.remove('hidden'); $('#pageTab').classList.add('hidden');
-  $('#pageTitle').textContent = title;
   pageSelect(SHEET_PAGE[title] || '');
   $('#pagePane').classList.remove('hidden'); els.main.classList.add('page-open');
 }
@@ -6881,16 +6882,16 @@ function openPage(url) {
   if (paneSheet) { paneSheet.remove(); paneSheet = null; }
   const pane = $('#pagePane'), f = $('#pageFrame');
   $('#pageHost').classList.add('hidden'); f.classList.remove('hidden'); $('#pageTab').classList.remove('hidden');
-  const sync = () => { let u = url, t = ''; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; t = f.contentDocument.title; } catch { /* another origin */ }
-    $('#pageTitle').textContent = t || 'Page'; $('#pageTab').href = u; };
-  f.onload = sync; f.src = url; $('#pageTab').href = url; $('#pageTitle').textContent = '';
+  const sync = () => { let u = url; try { u = f.contentWindow.location.pathname + f.contentWindow.location.search; } catch { /* another origin */ }
+    $('#pageTab').href = u; };
+  f.onload = sync; f.src = url; $('#pageTab').href = url;
   pageSelect(PAGES.find((p) => p.url === url)?.id || '');
   pane.classList.remove('hidden'); els.main.classList.add('page-open');
 }
 function openPageById(id) {
   const p = PAGES.find((x) => x.id === id); if (!p) return;
-  if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); $('#pageSel').value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? ($('#pageSel').dataset.cur || '') : ''; return; }
-  if (p.open) { $('#pageTitle').textContent = p.label; p.open(); }
+  if (p.tab) { window.open(p.tab(), '_blank', 'noopener'); const sel = $('#pageSel'); sel.value = (paneSheet || !$('#pageFrame').classList.contains('hidden')) ? (sel.dataset.cur || '') : ''; sel.__dd?.sync?.(); return; }
+  if (p.open) { p.open(); }
   else openPage(typeof p.url === 'function' ? p.url() : p.url);
 }
 $('#pageSel').onchange = (e) => openPageById(e.target.value);
@@ -7015,6 +7016,7 @@ function openMapFile(project, path) {
 $('#mapBtn').onclick = () => openPageById('map');
 $('#hermesBtn').onclick = () => openPageById('hermes');   // Hermes web dashboard over Tailscale Serve (TASK-280)
 $('#pagesBtn').onclick = () => openPageById('pages');   // shared pages (pages.js): agents' pages, any Claude account
+$('#agentHomeBtn').onclick = () => openPageById('agenthome');   // the shared repo page (agent-home)
 
 // ----- Session log (top of Sessions, owner 2026-12-06: no own ⋮ entry): one session's stats, the owner's prompts, its STATUS lines and
 // the manager's events in time order. -> HTML, kept per session so reopening the view shows it at once -----

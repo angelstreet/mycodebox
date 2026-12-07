@@ -279,7 +279,7 @@ function reviewFieldsOf(text, { anywhere = false } = {}) {
   if (!seg) return null;
   const body = seg[1].replace(/[·;|]\s*bugs\s*[:=].*$/i, '');
   const part = (k, others) => (new RegExp(`\\b${k}\\s*:?\\s+(.+?)(?=\\s*[·;|]\\s*(?:${others}|bugs)\\b|\\s+(?:${others})\\s*:|$)`, 'i').exec(body) || [])[1]?.trim().replace(/[.,;·\s]+$/, '') || '';
-  return { left: part('leftovers', 'docs|unverified'), unv: part('unverified', 'docs|leftovers') };
+  return { left: part('leftovers', 'docs|unverified|self-review'), unv: part('unverified', 'docs|leftovers|self-review') };
 }
 // Pure. Does that line say bare `leftovers none`? Then what the reply says above it is explanation, not a list of open work (done-leftovers.js).
 export const saysLeftoversNone = (text) => isNothing(reviewFieldsOf(text)?.left || '');

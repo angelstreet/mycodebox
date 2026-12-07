@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, opencodePidsUnder, opencodeOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { tmp } from './helpers-tmp.js';
+import { BARE_FLAGS } from '../bare-mode.js';
 
 const table = (rows) => { // rows: [pid, ppid, args]
   const children = new Map(), args = new Map();
@@ -130,7 +131,7 @@ test('a session without the harness keeps it: the parked record carries it and r
   const started = [];
   const out = await h.p.resume('S', { base: 'claude --dangerously-skip-permissions', start: async (n, r, cmd) => started.push(cmd) });
   assert.equal(out.noHarness, true);
-  assert.equal(started[0], "claude --dangerously-skip-permissions --safe-mode --remote-control 'N' -n 'N' --resume sid");
+  assert.equal(started[0], `claude --dangerously-skip-permissions${BARE_FLAGS} --remote-control 'N' -n 'N' --resume sid`);
 });
 
 test('park: claude that does not exit leaves the session alive and no record', async () => {
