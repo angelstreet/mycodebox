@@ -356,7 +356,31 @@ test('memory, skills, soul views; missing profile -> 404', async () => {
   await assert.rejects(svc.memory('ops'), (e) => e.status === 404);
 });
 
-test('restart during a turn: the lost turn is failed, not working forever', async () => {
+test('restart during a turn: the owner message is sent again once and its reply lands in the thread', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const dir = path.join(state, 'bots', 'ops');
+  fs.mkdirSync(dir, { recursive: true });
+  // what the old process left: the running turn, the owner message it answers, its thread and the ssh pid still alive
+  fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify({ threads: [{ id: 't1', title: 'disk', sessionId: null, createdAt: 'x', lastAt: 'x' }] }));
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ id: 'm1', at: '2026-12-07T18:51:00Z', thread: 't1', from: 'owner', text: 'disk left?' }) + '\n');
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running: { thread: 't1', msgId: 'm1', at: '2026-12-07T18:51:00Z', pid: 4242 } }));
+  const stopped = [];
+  const svc2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host', stopOrphan: (pid, profile) => (stopped.push([pid, profile]), true) });
+  svc2.recover();
+  assert.equal(svc2.list().bots[0].status, 'working');
+  // the lost turn's ssh is stopped before the resend (it would run the same turn beside it), which carries attempt 1
+  assert.deepEqual(stopped, [[4242, 'mcb-ops']]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).running.attempt, 1);
+  await svc2.inflight.get('ops');
+  const b = svc2.list().bots[0];
+  assert.equal(b.status, 'done'); assert.equal(b.unread, 1); assert.equal(b.error, null);
+  // one question, one answer: the resend answers the owner message already on disk instead of adding it again
+  assert.deepEqual(svc2.thread('ops', 't1').map((m) => [m.from, m.text]), [['owner', 'disk left?'], ['bot', 'echo: disk left?']]);
+  assert.equal(f.calls.filter((c) => /__MCB_RC/.test(c.cmd)).length, 1);
+});
+
+test('restart: the lost turn is failed, never left working forever, when there is nothing to resend', async () => {
   const { state, svc } = setup();
   await svc.create({ label: 'Ops' });
   fs.mkdirSync(path.join(state, 'bots', 'ops'), { recursive: true });
@@ -365,6 +389,21 @@ test('restart during a turn: the lost turn is failed, not working forever', asyn
   assert.equal(svc2.list().bots[0].status, 'working');
   svc2.recover();
   assert.equal(svc2.list().bots[0].status, 'failed');
+});
+
+test('a second restart during the resent turn fails it with Retry, never a restart loop', async () => {
+  const { state, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const dir = path.join(state, 'bots', 'ops');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify({ threads: [{ id: 't1', title: 'disk', sessionId: null, createdAt: 'x', lastAt: 'x' }] }));
+  fs.writeFileSync(path.join(dir, 'messages.jsonl'), JSON.stringify({ id: 'm1', at: '2026-12-07T18:51:00Z', thread: 't1', from: 'owner', text: 'disk left?' }) + '\n');
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running: { thread: 't1', msgId: 'm1', at: '2026-12-07T18:51:00Z', attempt: 1 } }));
+  const svc2 = createBotsService({ stateDir: state, run: async () => ({}), host: 'h' });
+  svc2.recover();
+  assert.equal(svc2.list().bots[0].status, 'failed');
+  const last = svc2.thread('ops', 't1').at(-1);
+  assert.equal(last.error, 'restart'); assert.match(last.text, /reply was lost\. Send again\./);
 });
 
 test('colour: listed with each bot; a colour-only change is saved without touching the Hermes host', async () => {
