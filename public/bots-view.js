@@ -59,8 +59,8 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   if (!b) return '';
   // a bot opened from the session list is a card (TASK-280): bot icon, status dot, chips, a gear for the panel and a close
   // card head (owner 2026-12-06): no bot icon, no Hermes chip; the thread chips sit in the slot on this same row
+  // no model or project chip (owner 2026-12-07): the bot row in the session list already shows both
   if (asCard) return `<span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
-    ${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
     ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
