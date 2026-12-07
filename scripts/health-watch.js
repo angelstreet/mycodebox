@@ -102,7 +102,7 @@ export function findTestLeftovers(procs, minMin, protectedPids = new Set()) {
 
 const SKIP_RUNAWAY = (p, protectedPids) =>
   protectedPids.has(p.pid) || /^(claude|tmux)\b/.test(basename(p.args.split(' ')[0] || '')) || /tmux: (server|client)/.test(p.args)
-  || /ghosty-sessions\/server\.js/.test(p.args);
+  || /ghosty-sessions\/(server|usage\/ingest)\.js/.test(p.args);   // our own services: no pane owns them, so a kill reads as orphan cleanup
 
 // ---------------------------------------------------------------- leftover fixture workers
 //

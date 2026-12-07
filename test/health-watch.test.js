@@ -59,6 +59,16 @@ test('findRunaways: the agent of a tmux pane is not a runaway; its children stil
     'without pane info the behaviour is unchanged (201 `claude` was already exempt before this change)');
 });
 
+test('findRunaways: the dashboard and the usage collector are services, never runaways (collector killed 2026-12-07)', () => {
+  const hot = { etimes: 6 * 3600, rssKB: 1500 * 1024, cpu: 95 };
+  const procs = [
+    proc({ pid: 1, args: 'node /home/u/ghosty-sessions/server.js', ...hot }),
+    proc({ pid: 2, args: 'node /home/u/ghosty-sessions/usage/ingest.js', ...hot }),
+    proc({ pid: 3, args: 'node /home/u/other/usage/ingest.js', ...hot }),
+  ];
+  assert.deepEqual(findRunaways(procs, cfg).map((p) => p.pid), [3]);
+});
+
 test('isStuckNodeTest: bare node --test only', () => {
   assert.equal(isStuckNodeTest('node --test'), true);
   assert.equal(isStuckNodeTest('/usr/local/bin/node --test'), true);

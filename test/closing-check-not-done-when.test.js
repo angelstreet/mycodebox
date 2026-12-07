@@ -8,6 +8,7 @@ import { taskPartsOf, answerOnlyTurnOf, isChecklistParts, doneWhenParts, stripHa
 import { closingReviewMessage } from '../done-check.js';
 import { closingGap } from '../scripts/closing-guard-hook.js';
 import { tmp } from './helpers-tmp.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const GOAL = 'obviously if agent return status:done and needto be corrected it meanss our agents.md is not clear enough ?';
 // the closing-review push, with the shared checklist it appends (the bugs item is left out: the done line already carries it)
@@ -61,7 +62,7 @@ test('the goal check asks no question for such a turn', async () => {
 
 test('a goal entry stored with the checklist as its parts is read back with no Done-when parts (every reader)', async () => {
   const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gs-'));
+  const dir = makeTmp('gs-');
   fs.writeFileSync(path.join(dir, 'goals.json'), JSON.stringify({ a: { goal: 'is it clear enough ?', parts: STORED_PARTS, lines: STORED_PARTS } }));
   const store = createGoalStore({ stateDir: dir });
   assert.deepEqual([store.get('a').parts, store.get('a').lines, store.get('a').goal], [[], [], 'is it clear enough ?']);
