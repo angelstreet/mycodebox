@@ -55,13 +55,14 @@ const releaseBotLeases = (id) => new Promise((resolve, reject) => {
 export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
   uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'),
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
-  scriptsDir = SCRIPTS_DIR } = {}) {
+  scriptsDir = SCRIPTS_DIR, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 5000 } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
   const botsFile = path.join(stateDir, 'bots.json');
   const sharedFile = path.join(stateDir, 'bots-shared.json');
   const gateFile = path.join(stateDir, 'bots-gate.json');
   const dirOf = (id) => path.join(stateDir, 'bots', id);
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of the running turn (tests await it)
+  const GRACE_S = 120;   // past the turn's own timeout, the time left for its output to come back before it is killed
   const syncedProfiles = new Set();   // bot ids whose profile this process has written (the uploads root is in it)
 
   function config() {
@@ -216,15 +217,31 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return out;
   }
 
-  // A turn the server lost (restart while running) is failed, never left `working` forever.
+  // Server start: a turn that was running is still running on the Hermes host (it is detached), so it is reattached and
+  // its reply lands as if nothing happened. Only a turn that never started there (the restart hit while preparing) or a
+  // host that lost it is failed; nothing is ever sent twice.
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
     for (const b of cfg.bots) {
       const s = stateOf(b.id);
-      if (s.running && !inflight.has(b.id)) {
-        appendMsg(b.id, { thread: s.running.thread, from: 'system', text: 'The server restarted during this turn; its reply was lost. Send again.', error: 'restart' });
+      if (!s.running || inflight.has(b.id)) continue;
+      const { thread: threadId, msgId, at, deadline, launchToolsets = null } = s.running;
+      const lost = (text) => {
+        appendMsg(b.id, { thread: threadId, from: 'system', text, error: 'restart' });
         setState(b.id, { type: 'fail', reason: 'server restarted during the turn', at: iso() });
-      }
+      };
+      if (b.type !== 'hermes' || !msgId || !M.TURN_ID_RE.test(msgId)) { lost('The server restarted during this turn; its reply was lost. Send again.'); continue; }
+      const text = (messagesOf(b.id, threadId).find((m) => m.id === msgId) || {}).text || '';
+      const start = Date.parse(at) || now();
+      const p = collect(b, msgId, deadline)
+        .then((res) => {
+          // the turn never reached the host (the restart hit while preparing): say so, as before
+          if (!s.running.started && /not on the Hermes host/.test(res.reason || '')) return lost('The server restarted before this turn started; nothing ran. Send again.');
+          finishTurn(b, threadId, msgId, text, res, start, launchToolsets);
+        })
+        .catch((e) => finishTurn(b, threadId, msgId, text, { ok: false, reason: `could not collect the turn: ${e.message}`, reply: '', usage: null }, start, launchToolsets))
+        .finally(() => inflight.delete(b.id));
+      inflight.set(b.id, p);
     }
   }
 
@@ -386,9 +403,11 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return out;
   }
 
+  // One turn: prepare (profile, uploads), start it detached on the Hermes host, then collect its output. The turn does
+  // not live in this process: a dashboard restart reattaches through recover() (owner 2026-12-07).
   async function turn(b, th, text, msg) {
     const start = now();
-    let res;
+    let res, launchToolsets = null;
     try {
       // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
       if (!syncedProfiles.has(b.id)) await syncBot(b);
@@ -396,9 +415,45 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
       const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
-      res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000 }));
-      if (!sessionId) res.launchToolsets = all;
+      if (!sessionId) launchToolsets = all;
+      const r = await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input: await withUploads(b, text), timeoutMs: 60000 });
+      if (!M.turnStarted(r.stdout)) {
+        res = M.parseTurn({ ...r, stdout: '' });   // ssh down / timeout read the same as before
+        if (r.sshCode !== 255 && !r.timedOut) res.reason = `could not start the turn on the Hermes host${lastLine(r.stderr) ? `: ${redact(lastLine(r.stderr))}` : ''}`;
+        // a start that timed out may still have started: make sure nothing runs that the thread calls failed
+        if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});
+      } else {
+        const deadline = new Date(start + (turnS + GRACE_S) * 1000).toISOString();
+        setState(b.id, { type: 'started', deadline, launchToolsets });
+        res = await collect(b, msg.id, deadline);
+      }
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
+    finishTurn(b, th.id, msg.id, text, res, start, launchToolsets);
+  }
+
+  // Waits for a started turn: short waits in a loop, so an ssh that drops (network, dashboard restart) costs nothing.
+  // Past the deadline the turn is killed on the host and failed here.
+  async function collect(b, turnId, deadline) {
+    const end = Date.parse(deadline) || (now() + (M.ACT_TIMEOUT_S + GRACE_S) * 1000);
+    for (;;) {
+      const left = Math.floor((end - now()) / 1000);
+      const r = await run(hostOf(b), M.turnWaitCommand(turnId, Math.max(0, Math.min(M.WAIT_S, left)), hermes), { timeoutMs: (M.WAIT_S + 30) * 1000 });
+      const w = M.parseWait(r);
+      if (w.state === 'done') return M.parseTurn({ stdout: w.stdout, sshCode: 0 });
+      if (w.state === 'lost') return { ok: false, reason: 'the Hermes host lost the turn (its process ended with no answer; the host may have restarted)', reply: '', usage: null };
+      if (w.state === 'unknown') return { ok: false, reason: 'the turn is not on the Hermes host', reply: '', usage: null };
+      if (now() >= end) {
+        await run(hostOf(b), M.turnKillCommand(turnId, hermes), { timeoutMs: 30000 }).catch(() => {});
+        return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
+      }
+      if (w.state === 'error') await sleep(retryMs);   // host unreachable: keep trying until the deadline
+    }
+  }
+
+  // The end of a turn, live or recovered: reply/failure in the thread, state, notify, lease release, trace, then the
+  // host's turn folder is removed. A turn already in the thread (collected twice) is not stored again.
+  function finishTurn(b, threadId, turnId, text, res, start, launchToolsets) {
+    if (messagesOf(b.id, threadId).some((m) => m.turnId === turnId)) return;
     const end = now();
     const at = new Date(end).toISOString();
     // a lease never outlives the turn that took it
@@ -407,19 +462,20 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     }
     if (res.ok) {
       res.reply = M.closeReply(res.reply, res.tools);
-      appendMsg(b.id, { thread: th.id, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
-      setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId, toolsets: res.launchToolsets }));
+      appendMsg(b.id, { thread: threadId, turnId, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
+      setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
       setState(b.id, { type: 'reply', at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {
       const reason = redact(res.reason);
-      appendMsg(b.id, { thread: th.id, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
-      if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), th.id, { at, sessionId: res.sessionId, toolsets: res.launchToolsets }));
+      appendMsg(b.id, { thread: threadId, turnId, from: 'system', text: `Failed: ${reason}`, error: reason, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
+      if (res.sessionId) setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
       setState(b.id, { type: 'fail', reason, at });
       safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     }
+    Promise.resolve().then(() => run(hostOf(b), M.turnAckCommand(turnId, hermes), { timeoutMs: 30000 })).catch(() => {});
     if (trace) {
-      const events = M.turnTraceEvents({ bot: b, thread: th.id, turnId: msg.id, input: text, output: res.reply ? redact(res.reply) : '', usage: res.usage, error: res.ok ? null : res.reason, startMs: start, endMs: end, model: b.model || M.DEFAULT_MODEL, tools: res.tools || [] }, { uuid: randomUUID, hash, redact });
+      const events = M.turnTraceEvents({ bot: b, thread: threadId, turnId, input: text, output: res.reply ? redact(res.reply) : '', usage: res.usage, error: res.ok ? null : res.reason, startMs: start, endMs: end, model: b.model || M.DEFAULT_MODEL, tools: res.tools || [] }, { uuid: randomUUID, hash, redact });
       Promise.resolve().then(() => trace(events)).catch((e) => console.error('[bots] langfuse trace:', e.message));
     }
   }

@@ -167,6 +167,44 @@ console.log('RULES:' + (require('fs').existsSync('AGENTS.md') ? require('fs').re
   assert.match(out2, /RULES:none/);
 });
 
+test('detached turn in a real shell: starts on its own, the wait reads the output, the ack removes it; lost, unknown, kill', () => {
+  // the same fake hermes as above, slow enough that the start returns before it ends
+  const dir = tmp('bots-detach-');
+  const bin = path.join(dir, 'fake-hermes');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const a = process.argv.slice(2), u = a[a.indexOf('--usage-file') + 1];
+setTimeout(() => {
+  require('fs').writeFileSync(u, JSON.stringify({ session_id: 'local-1', completed: true, failed: false }));
+  console.log('ECHO:' + a[a.indexOf('-z') + 1]);
+}, Number(process.env.FAKE_MS || 300));
+`, { mode: 0o755 });
+  const h = { home: dir, bin, work: dir, turns: path.join(dir, 'turns') };
+  const sh = (cmd, input = '', env = {}) => execFileSync('bash', ['-c', cmd], { input, encoding: 'utf8', env: { ...process.env, ...env } });
+  const body = M.turnCommand({ id: 'mcbtestshell', toolsets: ['todo'] }, h);
+  const id = 'a1b2c3d4-0000-4000-8000-000000000001';
+  const t0 = Date.now();
+  assert.ok(M.turnStarted(sh(M.turnStartCommand(id, body, h), 'hi $(id) \'q\'')));
+  assert.ok(Date.now() - t0 < 3000, 'the start does not wait for the turn');
+  assert.equal(M.parseWait({ stdout: sh(M.turnWaitCommand(id, 0, h)) }).state, 'running');
+  const w = M.parseWait({ stdout: sh(M.turnWaitCommand(id, 10, h)) });
+  assert.equal(w.state, 'done');
+  const p = M.parseTurn({ stdout: w.stdout, sshCode: 0 });
+  assert.deepEqual([p.ok, p.reply, p.sessionId], [true, "ECHO:hi $(id) 'q'", 'local-1']);
+  sh(M.turnAckCommand(id, h));
+  assert.equal(M.parseWait({ stdout: sh(M.turnWaitCommand(id, 0, h)) }).state, 'unknown');
+  // killed mid-turn (or the host rebooted): no output and no process -> lost
+  const id2 = 'a1b2c3d4-0000-4000-8000-000000000002';
+  assert.ok(M.turnStarted(sh(M.turnStartCommand(id2, body, h), 'x', { FAKE_MS: '20000' })));
+  sh(M.turnKillCommand(id2, h));
+  assert.equal(M.parseWait({ stdout: sh(M.turnWaitCommand(id2, 5, h)) }).state, 'lost');
+  // a folder from before a host reboot (another boot id) is lost, and a kill leaves the pid's process alone
+  fs.writeFileSync(path.join(h.turns, id2, 'boot'), 'another-boot\n');
+  assert.equal(M.parseWait({ stdout: sh(M.turnWaitCommand(id2, 0, h)) }).state, 'lost');
+  assert.equal(M.parseWait({ stdout: '', sshCode: 255, stderr: 'No route to host' }).state, 'error');
+  assert.throws(() => M.turnStartCommand("x'; rm -rf ~", body, h), /invalid turn id/);
+  assert.throws(() => M.turnWaitCommand('../../etc', 1, h), /invalid turn id/);
+});
+
 test('parseTurn: done, Hermes failure, timeout, ssh down, empty', () => {
   const usage = JSON.stringify({ session_id: 'local-abc', completed: true, failed: false, model: 'MiniMax-M3', input_tokens: 10 });
   let p = M.parseTurn({ stdout: `KITE-9\n\n__MCB_RC=0\n${usage}`, sshCode: 0 });
