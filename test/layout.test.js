@@ -13,7 +13,7 @@ test('normalizeLayout drops junk, dedupes and derives group names', () => {
   assert.deepEqual(n.groups, { a: 'G' });
   assert.deepEqual(n.groupNames, ['G']);
   assert.deepEqual(n.collapsed, ['pin']);
-  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], botPins: [], groups: {}, groupNames: [], groupOrder: [], collapsed: [], hidden: [], groupBy: '', favDirs: [] });
+  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], botPins: [], groups: {}, groupNames: [], groupOrder: [], collapsed: [], hidden: [], groupBy: '', favDirs: [], renames: {} });
   assert.equal(normalizeLayout({ groupBy: 'project' }).groupBy, 'project');
   assert.equal(normalizeLayout({ groupBy: 'x' }).groupBy, '');
 });
@@ -54,4 +54,15 @@ test('favorite projects keep their whole path and survive a PUT that does not ca
   await s.set({ favDirs: [long] });
   await s.set({ order: ['a'] });
   assert.deepEqual((await s.get()).favDirs, [long]);
+});
+
+test('typed names are shared: a PUT changes only its own entries and an empty name removes one', async () => {
+  const file = join(tmp('layout-'), 'layout.json');
+  const s = createLayoutStore({ file });
+  await s.set({ renames: { firetvvega: 'pi4' } });               // the Mac
+  await s.set({ renames: { botbug: 'bots' } });                  // another browser keeps the first one
+  await s.set({ order: ['botbug'] });                            // a layout save carries no names
+  assert.deepEqual((await createLayoutStore({ file }).get()).renames, { firetvvega: 'pi4', botbug: 'bots' });
+  await s.set({ renames: { botbug: '' } });
+  assert.deepEqual((await s.get()).renames, { firetvvega: 'pi4' });
 });
