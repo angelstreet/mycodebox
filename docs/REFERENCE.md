@@ -2666,6 +2666,14 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   works under the same rules as a session. A copy that is not on the host falls back to `~/hermes/work/<id>` (the turn
   still answers). A bot without a repo keeps the work folder. The path is validated (`bots-model.js` `CLONE_RE`) before
   it reaches the shell.
+- **Before a bot is asked to work (2026-12-07):** `GET /api/bots/:id/effective` checks two prerequisites and reports
+  them in `warnings`. (1) The bot's `lane` in `<state>/bots-gate.json` must be a repo key in `<state>/integration.json`:
+  otherwise `lane.registered` is false, the panel warns `lane-missing`, and the gate's `ship` refuses the branch before
+  pushing it (no orphan branch). (2) The `repo.clone` folder must exist on the Hermes host (`repo.cloneExists`, asked
+  over ssh): otherwise the panel warns `clone-missing` and the `fs` connector on `{clone}` is off with `off: 'clone'` for
+  both the panel and the turn (its `mcp-<id>` is not passed), so Hermes never reaches for an unmounted root; the `gh`
+  connector only needs `owner/name` and stays on. A host answer that is neither yes nor no leaves the copy unknown (not
+  reported as missing).
 - **State:** `<state>/bots/<id>/state.json` (running, unread, last error), `threads.json`, `messages.jsonl`. A restart
   during a turn marks it failed.
 - **Notify:** a reply or failure sends a push (`push.record` in quiet hours), url `/?bots=1&bot=<id>`.

@@ -150,8 +150,9 @@ export function toolsHtml(rows) {
     + rows.map((t) => `<label class="bt-sw${t.risky ? ' risky' : ''}"><span>${esc(t.label)} <span class="bt-dim">${esc(t.id)}</span></span><span class="bt-sw-r">${srcTag(t.source)}<input type="checkbox" data-tool="${esc(t.id)}" ${t.on ? 'checked' : ''} ${t.source === 'blocked' ? 'disabled' : ''}></span></label>`).join('');
 }
 
-const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
-// rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
+const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo', clone: 'needs its repo copy on the Hermes host' };
+// rows: .connectors -> [{id, label, kind, source, on, off?, note?, warn?}]. A shared one can be switched off for this bot.
+// warnings: the prerequisites /effective checked (a missing lane, a missing repo copy), shown above the list.
 // A read token lives only on the VM (the profile's .env); the panel says whether the last sync found its name set.
 export function authLine(c) {
   if (!c.auth) return '';
@@ -161,11 +162,12 @@ export function authLine(c) {
   const why = c.authSet === false ? 'is not set on the VM' : 'not checked yet (save or sync)';
   return `<span class="bt-cnote bt-warn">${esc(c.auth.env)} ${why}: only ${esc(open)} for now; ${esc(paths)} need it.</span>`;
 }
-export function connectorsHtml(rows) {
+export function connectorsHtml(rows, warnings = []) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
-  return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
-      + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
+  const warn = (warnings || []).filter((w) => w?.message).map((w) => `<p class="bt-note bt-warn">${esc(w.message)}</p>`).join('');
+  return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>${warn}`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${c.warn ? `<span class="bt-cnote bt-warn">${esc(c.warn)}</span>` : ''}${authLine(c)}</span>`
+      + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' || c.off === 'clone' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }
 
@@ -360,7 +362,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
     const html = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'goals' ? goalsHtml(b) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
-      : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
+      : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors, v.eff?.warnings) : toolsHtml(v.eff?.toolsets);
     if (html === v.pbHtml) return;                       // a poll repaints only on a change: unsaved edits stay
     v.pbHtml = html;
     const open = [...pb.querySelectorAll('details[data-k][open]')].map((d) => d.dataset.k);

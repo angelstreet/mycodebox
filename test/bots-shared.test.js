@@ -56,6 +56,9 @@ test('connectors: shared + own, own id wins, off per bot, {repo}/{clone} need th
   const repo = { id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true };
   const ownDocs = { id: 'housedocs', label: 'Own house docs', kind: 'fs', roots: [{ name: 'house', path: '~/hermes/work/docs' }] };
   assert.deepEqual(rows(repoBot({ connectors: [repo, ownDocs], connectorsOff: ['github'] })), ['github:shared:bot', 'langfuse:shared:disabled', 'repo:own:on', 'housedocs:own:on']);
+  // the host says the repo copy is not there: the fs connector on {clone} is off, the gh one only needs owner/name
+  const away = Object.fromEntries(S.connectorView(s, repoBot({ connectors: [repo] }), { repoReady: false }).map((c) => [c.id, c.on ? 'on' : c.off]));
+  assert.deepEqual([away.repo, away.github, away.housedocs], ['clone', 'on', 'on']);
   assert.deepEqual(S.effectiveToolsets(s, repoBot({ connectors: [repo] })), ['todo', 'memory', 'session_search', 'skills', 'vision', 'mcp-housedocs', 'mcp-github', 'mcp-repo']);
 });
 

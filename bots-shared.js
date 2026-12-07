@@ -203,16 +203,22 @@ export function overridesFrom(shared, list) {
   return { on: TOOLSETS.map((t) => t.id).filter((id) => want.has(id) && !base.has(id)), off: TOOLSETS.map((t) => t.id).filter((id) => base.has(id) && !want.has(id)) };
 }
 
-// -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo'}]. An own connector with a shared id replaces it.
-// The first fs connector on for a bot also carries its uploaded files (`uploads: true`), a read-only root outside the
-// shared/own lists: the setup cannot switch it off.
-export function connectorView(shared, bot = {}) {
+// -> [{...connector, source:'shared'|'own', on, off?:'bot'|'shared'|'repo'|'clone'}]. An own connector with a shared id
+// replaces it. The first fs connector on for a bot also carries its uploaded files (`uploads: true`), a read-only root
+// outside the shared/own lists: the setup cannot switch it off.
+// `repoReady: false` comes from the host (the bot's repo copy is not there): an `fs` connector on `{clone}` is then off
+// with off:'clone' until the copy exists, so a turn never reaches for a root that is not mounted. A `gh` connector only
+// needs the owner/name, not the local copy, and stays on.
+export function connectorView(shared, bot = {}, { repoReady = true } = {}) {
   const own = bot.connectors || [];
   const ownIds = new Set(own.map((c) => c.id));
   const offIds = new Set(bot.connectorsOff || []);
   const needsRepo = (c) => (c.kind === 'gh' && c.repo === '{repo}') || (c.kind === 'fs' && c.roots.some((r) => r.path === '{clone}'));
+  const needsClone = (c) => c.kind === 'fs' && (c.roots || []).some((r) => r.path === '{clone}');
   const row = (c, source) => {
-    const why = c.enabled === false ? 'disabled' : offIds.has(c.id) ? 'bot' : needsRepo(c) && !bot.repo ? 'repo' : null;
+    const why = c.enabled === false ? 'disabled' : offIds.has(c.id) ? 'bot'
+      : needsRepo(c) && !bot.repo ? 'repo'
+      : needsClone(c) && repoReady === false ? 'clone' : null;
     return { ...c, source, on: !why, ...(why ? { off: why } : {}) };
   };
   const rows = [...(shared.connectors || []).filter((c) => !ownIds.has(c.id)).map((c) => row(c, 'shared')), ...own.map((c) => row(c, 'own'))];

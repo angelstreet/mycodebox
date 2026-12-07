@@ -72,6 +72,21 @@ test('ship: only the bot\'s own branch names', () => {
   for (const b of ['main', 'bot/codebox-x', 'bot/vpt-../main', 'bot/vpt-x.lock', 'bot/vpt-x/y', '+bot/vpt-x']) assert.equal(G.branchOk(b, 'vpt'), false, b);
 });
 
+test('ship: a lane integration.json does not register is refused before anything is pushed (2026-12-07)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-lane-'));
+  fs.writeFileSync(path.join(dir, 'integration.json'), JSON.stringify({ repos: { k: {} } }));
+  assert.equal(G.laneRegistered('k', dir), true);
+  assert.equal(G.laneRegistered('voicebox', dir), false);
+  assert.equal(G.laneRegistered('k', path.join(dir, 'missing')), null);
+  const ran = [];
+  const deps = { cfg, run: async (c, a) => { ran.push([c, ...a]); return { rc: 0, out: '1', err: '' }; }, sandbox: async () => ({ rc: 0 }), leases: () => [], laneIn: () => false };
+  const r = await G.handle({ bot: 'vpt', op: 'ship', branch: 'bot/vpt-fix', note: 'x' }, deps);
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /lane "k" is not in integration\.json/);
+  assert.deepEqual(ran, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('a visible session is recorded as the bot\'s, at most two at a time', async () => {
   const ran = [];
   let sessions = 'manager\n';

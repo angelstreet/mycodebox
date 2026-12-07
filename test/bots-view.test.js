@@ -77,6 +77,11 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.authLine({ ...au, authSet: true }), /Token MCB_RO_VPT is on the VM/);
   assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
+  // a repo copy missing on the Hermes host, and a codebox connector whose lane is not registered (2026-12-07)
+  assert.match(V.connectorsHtml([{ id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: false, off: 'clone' }],
+    [{ code: 'clone-missing', message: 'The repo copy is not on the Hermes host.' }]), /bt-warn">The repo copy is not on the Hermes host.*needs its repo copy on the Hermes host/s);
+  assert.match(V.connectorsHtml([{ id: 'codebox', label: 'Codebox', kind: 'codebox', source: 'own', on: true, warn: 'ship is refused until the lane "voicebox" is in integration.json' }]),
+    /bt-warn">ship is refused until the lane/);
   assert.match(V.connectorsHtml([{ id: 'housedocs', label: 'House rules', kind: 'fs', source: 'shared', on: true, uploads: true }]), /also reads this bot's uploaded files/);
   assert.match(V.memoryHtml({ memory: 'a\nb', user: '' }), /a<br>b.*empty.*data-mem-clear/s);
   assert.match(V.settingsHtml({ label: 'Ops', model: 'MiniMax-M3', profile: 'mcb-ops' }, [{ id: 'MiniMax-M3', label: 'MiniMax M3' }], null), /value="MiniMax-M3" selected.*placeholder="loading…" disabled.*data-delete/s);
