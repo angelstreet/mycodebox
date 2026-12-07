@@ -201,6 +201,17 @@ export function remotePath(p) {
 function env(h) { return `HERMES_HOME=${remotePath(h.home)}`; }
 function need(ok, what) { if (!ok) throw Object.assign(new Error(`invalid ${what}`), { status: 400 }); }
 
+// Whether the bot's repo copy exists on the Hermes host: the fs connector mounts it and a turn starts in it. The answer
+// is `yes` or `no`; anything else (host down, no such command) stays unknown and is never reported as missing.
+export function repoPresentCommand(clone) {
+  need(CLONE_RE.test(clone || ''), 'repo clone');
+  return `[ -d ${remotePath(clone)} ] && echo yes || echo no`;
+}
+export function repoPresent(stdout) {
+  const v = String(stdout || '').trim();
+  return v === 'yes' ? true : v === 'no' ? false : null;
+}
+
 // -> the -t list of a turn: the allowlisted built-in toolsets plus `mcp-<id>` for every connector on.
 export function turnToolsets(toolsets, connectors = []) { return [...allowedToolsets(toolsets), ...connectors.map((c) => `mcp-${c}`)]; }
 // -> the session a thread's next turn resumes, or null to launch a new one. A resumed session keeps the toolsets of its

@@ -142,6 +142,10 @@ test('turn command starts inside the bot\'s repo copy, so the repo rules load (T
   // a clone path outside the clones folder is refused before it reaches the shell
   assert.throws(() => M.turnCommand({ id: 'vpt', repo: '~/hermes/work/../etc' }), /invalid repo clone/);
   assert.throws(() => M.turnCommand({ id: 'vpt', repo: "/tmp'; rm -rf ~" }), /invalid repo clone/);
+  // whether the copy is on the host: only an explicit answer counts, anything else stays unknown
+  assert.equal(M.repoPresentCommand('~/hermes/work/repos/mycodebox'), `[ -d "$HOME"/'hermes/work/repos/mycodebox' ] && echo yes || echo no`);
+  assert.deepEqual(['yes\n', ' no \n', '', 'oops', null].map(M.repoPresent), [true, false, null, null, null]);
+  assert.throws(() => M.repoPresentCommand('/etc'), /invalid repo clone/);
   execFileSync('bash', ['-n', '-c', c]);
 });
 

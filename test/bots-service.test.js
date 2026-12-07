@@ -297,6 +297,47 @@ test('a turn starts inside the bot\'s repo copy, so the repo rules load (TASK-28
   assert.match(cmd, /2>\/dev\/null \|\| cd "\$HOME"\/'hermes\/work'\/'ops'/);
 });
 
+test('the repo copy and the integration lane are checked before relying on them (suggestions 1 and 2, 2026-12-07)', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Voicebox', project: 'voicebox' });
+  const codebox = { id: 'codebox', label: 'Codebox tools', kind: 'codebox', target: 'user@codebox' };
+  await svc.updateSettings('voicebox', { repo: { github: 'angelstreet/voicebox', clone: '~/hermes/work/repos/voicebox' }, connectors: [codebox] });
+  // the host says the copy is not there; bots-gate names the lane, integration.json does not register it
+  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
+  fs.writeFileSync(path.join(state, 'bots-gate.json'), JSON.stringify({ bots: { voicebox: { checkout: '~/voicebox', lane: 'voicebox' } } }));
+  fs.writeFileSync(path.join(state, 'integration.json'), JSON.stringify({ repos: { mycodebox: {} } }));
+  let eff = await svc.effective('voicebox');
+  assert.deepEqual(eff.repo, { github: 'angelstreet/voicebox', clone: '~/hermes/work/repos/voicebox', cloneExists: false });
+  assert.deepEqual(eff.lane, { lane: 'voicebox', registered: false });
+  assert.deepEqual(eff.warnings.map((w) => w.code), ['lane-missing', 'clone-missing']);
+  const tools = eff.connectors.find((c) => c.id === 'codebox');
+  assert.equal(tools.on, true);
+  assert.match(tools.warn, /ship is refused until the lane "voicebox" is in integration\.json/);
+  // the copy appears and the lane is registered: both checks pass, no warning, nothing to say on the connector
+  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
+  fs.writeFileSync(path.join(state, 'integration.json'), JSON.stringify({ repos: { voicebox: {} } }));
+  eff = await svc.effective('voicebox');
+  assert.equal(eff.repo.cloneExists, true);
+  assert.deepEqual(eff.lane, { lane: 'voicebox', registered: true });
+  assert.deepEqual(eff.warnings, []);
+  assert.equal(eff.connectors.find((c) => c.id === 'codebox').warn, undefined);
+});
+
+test('a turn does not hand the repo connector to Hermes while its copy is missing', async () => {
+  const { f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const repo = { id: 'repo', label: 'Repo', kind: 'fs', roots: [{ name: 'repo', path: '{clone}' }], git: true };
+  await svc.updateSettings('ops', { repo: { github: 'acme/x', clone: '~/hermes/work/repos/x' }, connectors: [repo] });
+  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'no\n', stderr: '', sshCode: 0 } : null));
+  svc.send('ops', { text: 'read it' });
+  await svc.inflight.get('ops');
+  assert.doesNotMatch(f.calls.filter((c) => / -z /.test(c.cmd)).at(-1).cmd, /mcp-repo/);
+  f.set((c) => (/\[ -d /.test(c) ? { stdout: 'yes\n', stderr: '', sshCode: 0 } : null));
+  svc.send('ops', { text: 'read it again' });
+  await svc.inflight.get('ops');
+  assert.match(f.calls.filter((c) => / -z /.test(c.cmd)).at(-1).cmd, /mcp-repo/);
+});
+
 test('memory, skills, soul views; missing profile -> 404', async () => {
   const { f, svc } = setup();
   await svc.create({ label: 'Ops' });

@@ -16,6 +16,7 @@ import * as M from './bots-model.js';
 import * as S from './bots-shared.js';
 import { validateBots } from './boards-config.js';
 import { leaseAgent } from './bot-guard.js';
+import { gateConfig, gateLane, laneRegistered } from './scripts/bot-gate.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -172,14 +173,39 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return { ...getShared(), sync: await syncAll() };
   }
   // What the bot's panel shows: every item with its source (shared | own | blocked) and whether it is on.
+  // Two prerequisites are checked on the way, because the panel is where a bot is asked to do its work (2026-12-07):
+  // the lane bots-gate.json gives it must be a registered integration repo (else its ships are refused), and its repo
+  // copy must exist on the Hermes host (else the fs connector on {clone} is not mounted and stays off).
+  async function repoOnHost(b) {
+    if (!b.repo?.clone) return null;
+    try { return M.repoPresent((await run(hostOf(b), M.repoPresentCommand(b.repo.clone), { timeoutMs: 10000 })).stdout); } catch { return null; }
+  }
+  function laneState(b) {
+    const lane = gateLane(gateConfig(stateDir), b.id);
+    return { lane, registered: lane ? laneRegistered(lane, stateDir) : null };
+  }
+  function warningsFor(b, lane, cloneExists) {
+    const w = [];
+    if (lane.lane && lane.registered === false) w.push({ code: 'lane-missing',
+      message: `This bot's integration lane "${lane.lane}" is not in integration.json: its ships are refused until the lane is added.` });
+    if (b.repo && cloneExists === false) w.push({ code: 'clone-missing',
+      message: `The repo copy ${b.repo.clone} is not on the Hermes host: the repo connector stays off until it exists.` });
+    return w;
+  }
   async function effective(id) {
     let b = hermesBot(id);
     const shared = sharedCfg();
     try { const p = await pullBot(b, shared); if (p.ok) b = p.bot; } catch { /* host down: show what bots.json holds */ }
     const seen = envSeen.get(b.id);
-    const connectors = S.connectorView(shared, b, codeboxGate()).map((c) => (c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c));
+    const cloneExists = await repoOnHost(b), lane = laneState(b);
+    const laneWarn = lane.lane && lane.registered === false ? `ship is refused until the lane "${lane.lane}" is in integration.json` : null;
+    const connectors = S.connectorView(shared, b, codeboxGate(), { repoReady: cloneExists !== false }).map((c) => {
+      const row = c.auth ? { ...c, authSet: seen && c.auth.env in seen ? seen[c.auth.env] : null } : c;
+      return c.kind === 'codebox' && laneWarn ? { ...row, warn: laneWarn } : row;
+    });
     return { toolsets: S.toolsetView(shared, b), connectors, models: S.modelChain(shared, b),
-      soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir, repo: b.repo || null, readOnly: shared.readOnly };
+      soul: { shared: shared.soul, own: b.soulOwn || '' }, skillsDir: shared.skillsDir,
+      repo: b.repo ? { ...b.repo, cloneExists } : null, lane, warnings: warningsFor(b, lane, cloneExists), readOnly: shared.readOnly };
   }
 
   const stateOf = (id) => readJson(path.join(dirOf(id), 'state.json'), { unread: 0 });
@@ -393,7 +419,9 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
       if (!syncedProfiles.has(b.id)) await syncBot(b);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
-      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
+      // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
+      const repoReady = await repoOnHost(b);
+      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
       const cmd = M.turnCommand({ id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
       res = M.parseTurn(await run(hostOf(b), cmd, { input: await withUploads(b, text), timeoutMs: (turnS + 30) * 1000 }));
