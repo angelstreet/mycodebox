@@ -19,6 +19,11 @@ export const SHARED_BIN = `${SHARED_ROOT}/bin`;
 // `${HOME}` is expanded by Hermes when it starts an MCP server (a `~` in args is not).
 export const MCP_SCRIPT = '${HOME}/hermes/shared/bin/mcb_ro_mcp.py';
 export const CODEBOX_SCRIPT = '${HOME}/hermes/shared/bin/mcb_codebox_mcp.py';
+// The profile .env Hermes reads for a bot is isolated from the home one, and `hermes profile create --clone` copies the
+// provider keys only at creation time. A key added to the home .env later never reaches an existing profile, so a fallback
+// on that provider would be skipped for a missing key. profileApply names the keys the chain needs; the host-side applier
+// copies each one from the home .env into the profile .env when the profile has none (value never leaves the host).
+export const PROVIDER_KEY_ENV = { minimax: 'MINIMAX_API_KEY', 'opencode-go': 'OPENCODE_GO_API_KEY', openrouter: 'OPENROUTER_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 export { CLONES };   // the repo copies' folder (the one rule lives in bots-model.js, where a turn's cwd is built)
 
 // Toolsets that act on the Hermes host. A read-only setup (the shared default) strips them from every bot, whatever the
@@ -77,12 +82,20 @@ export function defaultShared() {
     ],
     models: {
       main: { provider: 'minimax', model: 'MiniMax-M3' },
+      // A rate limit is usually account-wide (MiniMax throttles every model on the same key), so the chain needs one
+      // rung on a different provider: OpenCode Go already holds its own key on the host. DeepSeek Flash is the cheap
+      // one the sessions use; without a Go key Hermes skips it and the Flash rung still answers. The Anthropic rung
+      // waits for the owner's yes on a key.
       fallbacks: [
         { provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true },
+        { provider: 'opencode-go', model: 'deepseek-v4.1-flash', enabled: true, note: 'a different provider and key: survives a MiniMax-wide rate limit' },
         { provider: 'anthropic', model: 'claude-sonnet-5-5', enabled: false, note: 'waits for the owner\'s yes on an Anthropic key on the Hermes host' },
       ],
     },
-    retriesBeforeFallback: 1,
+    // Hermes applies this as `agent.api_max_retries`, which also bounds the rebuilt-message restarts that walk the
+    // fallback chain: one restart per fallback. 1 could not reach a second fallback, so a MiniMax-wide 429 ended the
+    // turn on the Flash rung without ever trying OpenCode Go. Keep it at least the number of enabled fallbacks.
+    retriesBeforeFallback: 2,
   };
 }
 
@@ -334,6 +347,9 @@ export function profileApply(shared, bot) {
   return {
     profile: `${PROFILE_PREFIX}${bot.id}`,
     checkEnv,   // the host answers which of these names are set (never a value)
+    // key names (never values) the chain runs on: the applier seeds a missing one in the profile .env from the home one
+    seedEnv: [...new Set([chain.main.provider, ...chain.fallbacks.filter((f) => f.enabled).map((f) => f.provider)]
+      .map((p) => PROVIDER_KEY_ENV[p]).filter(Boolean))],
     set: {
       'skills.external_dirs': [shared.skillsDir || SHARED_SKILLS],
       mcp_servers: servers,

@@ -2737,8 +2737,16 @@ missing; invalid = 503), edited from the Shared row.
 - **Sync:** on every save (shared or own) `mcb_profile_apply.py` (Hermes's Python, ruamel) rewrites only
   `skills.external_dirs`, `mcp_servers`, `model`, `fallback_providers`, `agent.api_max_retries` in the profile's
   `config.yaml`, and `SOUL.md`, atomically; the answer lists each bot `ok` or its error.
-- **Model chain (2026-12-06):** main MiniMax M3, fallback MiniMax M3.1 Flash; Claude Sonnet 5.5 is a disabled slot until
-  the owner approves an Anthropic key on the host. A forced main failure was proven to answer from Flash.
+- **Provider keys in a profile (2026-12-07):** Hermes reads only `profiles/<name>/.env` for a profile, and
+  `hermes profile create --clone` copies the provider keys once, at creation. A key added to the home `.env` later never
+  reached the profiles created before it, so their OpenCode Go rung was skipped for a missing key (live: codebox and vpt).
+  `profileApply` now names the key env of the main provider and every enabled fallback (`seedEnv`), and the applier copies
+  a missing one from the home `.env` into the profile's `.env` (mode kept, atomic; values stay on the host and are never
+  printed). The answer names what it seeded, never a value.
+- **Model chain (2026-12-07):** main MiniMax M3; fallback MiniMax M3.1 Flash (same key, own quota); fallback OpenCode Go
+  DeepSeek Flash (a different provider and key, so a MiniMax-wide rate limit does not take both rungs down); Claude
+  Sonnet 5.5 is a disabled slot until the owner approves an Anthropic key on the host. A forced main failure answers
+  from Flash; a MiniMax-wide 429 needs the OpenCode Go rung.
 - **First two bots:** `codebox` (mycodebox) and `vpt` (virtualpytest), read-only clones under `~/hermes/work/repos/`.
   Tests: `test/bots-shared.test.js`, `test/hermes-ro-mcp.test.js`.
 

@@ -146,7 +146,8 @@ visible builder session. Built on Phase S (shared + own layers).
 
 - **Codebox bot** (`mcb-codebox`, project mycodebox) and **VPT bot** (`mcb-vpt`, project virtualpytest).
 - Models, both bots, through Hermes `fallback_providers`: main MiniMax M3; fallback 1 MiniMax M3.1 Flash (same key, own quota);
-  fallback 2 Anthropic Claude Sonnet 5.5 (needs an Anthropic key on the VM: owner yes).
+  fallback 2 OpenCode Go DeepSeek Flash (a different provider and key, so a MiniMax-wide rate limit still answers);
+  fallback 3 Anthropic Claude Sonnet 5.5 (needs an Anthropic key on the VM: owner yes).
 - Shared skills: codebase-inspection, systematic-debugging, requesting-code-review, github (read), grounded-citations, plain summary,
   draft-a-task. Shared tools on: memory, skills, todo, session_search, read-only files in the bot's own clone; off: terminal, browser,
   file writes. Shared docs: the owner's house rules. Shared connectors: GitHub (read), Langfuse (read own traces), mycodebox read API.
