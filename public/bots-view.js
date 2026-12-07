@@ -7,6 +7,7 @@ import { lastStatus, isStatusWord } from './status-line.js';
 import { copyText } from './copy-prompt.js';
 import { icon } from './icons.js';
 import { esc } from './escape.js';
+import { readJson } from './http.js';
 export { esc };
 
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
@@ -293,7 +294,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}), credentials: 'same-origin' });
-    const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+    const j = await readJson(r, { ok: false, error: `HTTP ${r.status}` });
     if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { status: r.status, code: j.code });
     return j;
   }

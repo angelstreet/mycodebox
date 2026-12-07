@@ -2,6 +2,7 @@
 // disable" in place of Keep / Drop / Change. A switch writes manager.json through POST /api/manager (public/rule-switches.js lists them).
 import { RULE_SWITCHES, SWITCH_LABEL } from '/rule-switches.js';
 import { escNoApos as esc } from './escape.js';
+import { sendJson } from './http.js';
 
 const G = window.G || globalThis.G;
 // The switches of each check (card id -> manager.json keys). A check with none is always on.
@@ -97,7 +98,7 @@ async function setSwitch(b) {
   b.closest('.seg').querySelectorAll('button').forEach((x) => { x.disabled = true; });
   const body = b.dataset.rule ? { ruleOff: { id: b.dataset.rule, off: b.dataset.off === 'true' } } : { [b.dataset.k]: b.dataset.v };
   try {
-    const r = await fetch('/api/manager', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await sendJson('/api/manager', body);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
   } catch (e) { alert(`Not saved: ${e.message}`); }
   await load(); list(); out(); open(document.getElementById('panel').dataset.id);

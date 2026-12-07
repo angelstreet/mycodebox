@@ -3,7 +3,7 @@
 
 // Bumped so an open tab takes the new shell: a changed sw.js is the one update a page's own polling (reg.update) always sees,
 // and clients.claim then fires controllerchange, which reloads the page once (owner 2026-12-05: a tab kept the pre-fix bold STATUS line).
-const SHELL_CACHE = 'ghosty-shell-v288';
+const SHELL_CACHE = 'ghosty-shell-v289';
 const SHELL_FILES = [
   '/',
   '/index.html',
@@ -11,6 +11,7 @@ const SHELL_FILES = [
   '/app.js',
   '/escape.js',
   '/format.js',
+  '/http.js',
   '/prompt-sig.js',
   '/media-links.js',
   '/image-viewer.js',

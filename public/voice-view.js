@@ -5,6 +5,7 @@
 // only openVoice() touches the DOM, the mic and the speaker.
 import { icon } from './icons.js';
 import { esc } from './escape.js';
+import { sendJson, readJson, getOkJson } from './http.js';
 
 // ---------- settings (rate, auto-listen), remembered in localStorage; every access is in try/catch ----------
 export const RATES = [1, 1.25, 1.5];
@@ -167,11 +168,11 @@ async function hashText(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-const jpost = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return { ...j, _http: r.status }; };
+const jpost = async (url, body) => { const r = await sendJson(url, body); const j = await readJson(r); return { ...j, _http: r.status }; };
 const api = {
-  async queue() { const r = await fetch('/api/voice/queue', { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); },
+  async queue() { return getOkJson('/api/voice/queue', { cache: 'no-store' }); },
   answer: (b) => jpost('/api/voice/answer', b),
-  async digest() { const r = await fetch('/api/voice/digest?minutes=60', { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); },
+  async digest() { return getOkJson('/api/voice/digest?minutes=60', { cache: 'no-store' }); },
 };
 
 export function openVoice({ onClose = () => {}, storage = globalThis.localStorage } = {}) {
@@ -201,7 +202,7 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
   // --- speaking: piper first, speechSynthesis when it is not available or too slow ---
   async function ttsUrl(text) {
     const hash = await hashText(text);
-    const r = await fetch(`/api/tts/${hash}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    const r = await sendJson(`/api/tts/${hash}`, { text });
     if (r.status === 200) return (await r.json()).url;
     if (r.status !== 202) throw new Error(`tts HTTP ${r.status}`);
     const end = Date.now() + 15000;
@@ -213,7 +214,7 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
     }
     throw new Error('tts timeout');
   }
-  const prefetch = (text) => { hashText(text).then((h) => fetch(`/api/tts/${h}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })).catch(() => {}); };
+  const prefetch = (text) => { hashText(text).then((h) => sendJson(`/api/tts/${h}`, { text })).catch(() => {}); };
   function browserSpeak(text) {
     return new Promise((resolve) => {
       const ss = globalThis.speechSynthesis;
@@ -281,7 +282,7 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
     const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
     if (!blob.size) return '';
     const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
-    const j = await r.json().catch(() => ({}));
+    const j = await readJson(r);
     return r.ok ? String(j.text || '') : '';
   }
 

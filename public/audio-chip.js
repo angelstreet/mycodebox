@@ -16,6 +16,7 @@
 
 import { icon } from '/icons.js';
 import { esc } from './escape.js';
+import { sendJson } from './http.js';
 
 // SHA-256 -> 32 hex chars, must match tts.js hashText() exactly (server enforces equality).
 async function hashText(text) {
@@ -110,11 +111,7 @@ export function wireAudioChip(root) {
     try {
       const hash = await hashText(text);
       root.dataset.hash = hash;
-      const post = await fetch(`/api/tts/${hash}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
+      const post = await sendJson(`/api/tts/${hash}`, { text });
       if (!post.ok && post.status !== 202) throw new Error(`tts post ${post.status}`);
       const body = await post.json();
       if (body.ready) { url = body.url; onReady(); return true; }

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 
 // The browser module imports '/icons.js': swap that line for a stub and load the rest as it is.
 const src = readFileSync(new URL('../public/audio-chip.js', import.meta.url), 'utf8').replace(/^import \{ icon \}.*$/m, 'const icon = () => "";')
-  .replace("'./escape.js'", `'${new URL('../public/escape.js', import.meta.url)}'`);
+  .replace("'./escape.js'", `'${new URL('../public/escape.js', import.meta.url)}'`)
+  .replace("'./http.js'", `'${new URL('../public/http.js', import.meta.url)}'`);
 const { wireAudioChip } = await import(`data:text/javascript,${encodeURIComponent(src)}`);
 
 function el() {

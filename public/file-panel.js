@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
 import { linkFilePaths, linkMdFileLinks, viewUrl } from './file-links.js';
 import { escStr as esc } from './escape.js';
+import { readJson } from './http.js';
 
 const MD = /\.(md|markdown)$/i;
 const fmtSize = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
@@ -33,7 +34,7 @@ export function fileBodyHtml(j, line = 0, line2 = 0) {
 }
 export async function fetchFile(session, path, base = '') {
   const r = await fetch(`/api/file?s=${encodeURIComponent(session || '')}&p=${encodeURIComponent(path)}${base ? `&b=${encodeURIComponent(base)}` : ''}`);
-  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  const j = await readJson(r, { error: `HTTP ${r.status}` });
   if (!r.ok || !j.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }

@@ -6,13 +6,14 @@ import { askSummary, askOptions } from '/manager-ask.js';
 import { kindOf, fileUrl } from './media-links.js';
 import { panelTarget, newerSameAs, promptBefore, shortPrompt, shortName, whenLabel, splitPath } from './side-panel-model.js';
 import { esc } from './escape.js';
+import { getOkJson } from './http.js';
 
 const LS = 'ghosty.sidePanel';
 const PANEL_MS = 8000, DECISIONS_MS = 30000, PAGE = 40;
 const SECTIONS = [['sum', 'Summary', 'note'], ['q', 'Questions', 'help'], ['dec', 'Manager decisions', 'scale'], ['pr', 'My prompts', 'user'], ['fi', 'Files', 'file'], ['li', 'Links', 'link']];
 const DEFAULT_FOLDS = { sum: false, q: true, dec: true, pr: true, fi: true, li: true };   // the summary starts folded (owner)
 const none = (t) => `<div class="sp-none">${t}</div>`;
-const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
+const getJson = (url) => getOkJson(url);
 
 // ctx: { main, target() -> the args of panelTarget, onJump(session, text, newerSame), openFile(session, path), label(session),
 //        asks(session) -> its open questions for the owner, onAsk(session, ask) -> the reader moves to where it was asked }
