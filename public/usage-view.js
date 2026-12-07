@@ -313,7 +313,7 @@ export function providersHtml(u, tab, rows, ui) {
     for (const m of topEntries(src?.perModel)) add(providerKey(m.name), m, [m.name]);
   }
   const list = [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
-  const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">models</span><span class="uv-c">API-equiv.</span></div>`;
+  const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">API-equiv.</span></div>`;
   const body = list.map((p) => {
     const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
     const label = providerLabel(p.name);
@@ -400,18 +400,9 @@ function groupChart({ days, series, valueOf, fmt, selDay }) {
 const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 const chips = (attr, opts, cur) => opts.map(([k, l]) => `<button class="uv-chip${cur === k ? ' on' : ''}" data-${attr}="${k}">${esc(l)}</button>`).join('');
 
-// The table under the volume chart, in the shape of the speed one so the two read row against row: what each series
-// did on the selected day. The provider split lists the same five providers in the same order as the speed table.
-function dayLegend({ day, dim, series, valueOf, fmt }) {
-  const fixed = dim === 'provider'
-    ? [...SPEED_PROVIDERS.map(([key, label]) => ({ key, label, color: PROVIDER_COLOR[key] })), ...series.filter((s) => s.key === 'other')]
-    : series;
-  const vals = fixed.map((s) => ({ s, v: valueOf(day, s.key) }));
-  if (dim !== 'provider') vals.sort((a, b) => b.v - a.v);
-  const total = vals.reduce((s, x) => s + x.v, 0);
-  const rows = vals.map((x) => `<div class="uv-leg"><i style="background:${x.s.color}"></i><span class="uv-leg-name">${esc(x.s.label)}</span><span class="grow"></span>${x.v > 0 ? `<span class="dim">${Math.round((x.v / total) * 100)}%</span><b>${esc(fmt(x.v))}</b>` : '<span class="dim">no usage</span>'}</div>`).join('');
-  return `<div class="uv-legend uv-legend-num"><div class="uv-lg-h"><span>share &middot; tokens</span><span class="grow"></span><b>${esc(dayLabel(day))} &middot; ${esc(fmt(total))}</b></div>${rows || '<div class="uv-note dim">no usage that day</div>'}</div>`;
-}
+// The colour key of a chart: which colour is which series. The numbers live in the table under both charts
+// (owner 2026-12-07: the two legends mixed counts and speeds and read as one blur of numbers).
+const chartKey = (series) => `<div class="uv-legend uv-key">${series.map((s) => `<span class="uv-key-i" title="${esc(s.label)}"><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
 
 // ---------- token volume over time: one bar per series per day, from the same baseline ----------
 
@@ -424,14 +415,14 @@ export function volumeHtml(u, tab, ui, rows) {
   if (!dm || !series) return `<section class="uv-sec"><h2>Token volume</h2><div class="uv-note">the split needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const valueOf = (d, k) => volumeValue(dm, series, d, k);
   const grand = days.reduce((s, d) => s + [...Object.values(dm[d] || {})].reduce((a, e) => a + num(e.total), 0), 0);
-  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
+  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : null;
   // every badge on one line (owner 2026-12-03: "badges to select model project agent in same line"): the split chips,
   // then the range chips right after them.
   const ctrl = `<div class="uv-ctrl">${chips('dim', [['provider', 'provider'], ['model', 'model'], ['project', 'project'], ['agent', 'agent']], dim)}${today ? '' : [7, 14].map((n) => `<button class="uv-chip${ui.range === n ? ' on' : ''}" data-range="${n}">${n}d</button>`).join('')}</div>`;
   return `<section class="uv-sec"><h2>Token volume <span class="dim">${esc(fmtTok(grand))} &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtTok, selDay: sel })}
-    ${dayLegend({ day: sel, dim, series, valueOf, fmt: fmtTok })}</section>`;
+    ${chartKey(series)}</section>`;
 }
 
 // ---------- token speed over time: the average tok/s of every day, per provider or model ----------
@@ -485,29 +476,95 @@ export function speedTimeHtml(u, tab, ui) {
     ? SPEED_PROVIDERS.map(([k, label]) => ({ key: k, label, color: SPEED_COLOR[k] }))   // all five, always
     : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: k, color: PAL[i] }));
   const valueOf = (d, k) => num(dayPool(d).get(k)?.avg);
-  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : days[days.length - 1];
+  const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : null;
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
-  const left = dim === 'model' ? ranked.length - series.length : 0;
-  const vals = dim === 'provider'
-    ? series.map((s) => ({ s, e: dayPool(sel).get(s.key) }))   // fixed order, a provider with no call that day still shows
-    : series.map((s) => ({ s, e: dayPool(sel).get(s.key) })).filter((x) => x.e && x.e.avg != null).sort((a, b) => b.e.avg - a.e.avg);
-  const overall = perDay[sel]?.overall;
-  // One line per provider (owner 2026-12-04: "make it in one line for each"): the models sit between the provider and
-  // its numbers, cut with an ellipsis when the line is full; the provider is already the row, so "claude-" and a "vendor/" path go; the full name stays in the tooltip.
-  const models = (e) => (e && e.models.length ? `<span class="uv-leg-models dim">${e.models.sort((a, b) => b.calls - a.calls).map((m) => `<span title="${esc(m.name)} · ${m.calls} call${m.calls === 1 ? '' : 's'}">${esc(shortModel(m.name))} <b>${m.avg == null ? '' : esc(fmtSpeed(m.avg))}</b></span>`).join(' &middot; ')}</span>` : '<span class="grow"></span>');
-  const rows = vals.map((x) => (!x.e || x.e.avg == null
-    ? `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span><span class="grow"></span><span class="dim">no call</span></div>`
-    : `<div class="uv-leg"><i style="background:${x.s.color}"></i><span>${esc(x.s.label)}</span>${models(x.e)}<span class="dim" title="${x.e.calls} calls · ${esc(fmtTok(x.e.tokens))} output tokens · avg ${esc(fmtSpeed(x.e.avg))} tok/s">${x.e.calls} &middot; ${esc(fmtTok(x.e.tokens))}</span><b>${esc(fmtSpeed(x.e.avg))}</b></div>`)).join('');
-  // The legend under the chart carries the speed of every series (owner 2026-12-03: "i should see in legend the speed
-  // not the volume"); the helper note is gone, so the two charts stand at the same height.
-  const legend = `<div class="uv-legend uv-legend-num">
-    <div class="uv-lg-h"><span>calls &middot; out &middot; tok/s</span><span class="grow"></span><b>${esc(dayLabel(sel))}${overall?.avg != null ? ` &middot; ${esc(fmtSpeed(overall.avg))}` : ''}</b></div>
-    ${rows || '<div class="uv-note dim">no measured call that day</div>'}
-    ${left > 0 ? `<div class="uv-note dim">${left} other model${left === 1 ? '' : 's'} left out</div>` : ''}</div>`;
   return `<section class="uv-sec"><h2>Token speed <span class="dim">tok/s &middot; ${today ? 'today (UTC)' : `last ${days.length} days`}</span></h2>
     ${ctrl}
     ${groupChart({ days, series, valueOf, fmt: fmtSpeed, selDay: sel })}
-    ${legend}</section>`;
+    ${chartKey(series)}</section>`;
+}
+
+// ---------- usage and speed in one table: every provider, then its models (owner 2026-12-07) ----------
+//
+// "we need to see for all our provider model token usage and speed": one row per provider (the API that served the
+// call), its models under it by their full name (the classic sheet's model list was the friendlier read), and on
+// every row the same three columns: the tokens with their share, the measured calls, the speed in tok/s. A token
+// count and a speed never share a column again. The five providers always show, a provider with nothing as one dim
+// line. A model logged under two spellings (MiniMax-M3 / minimax-m3) is one model.
+// The window: today; on 14 days the whole range, or the day picked on a chart (click it again for the range).
+export function usageTableHtml(u, tab, ui = {}) {
+  const today = tab === 'today';
+  const range = today ? lastDays(1) : lastDays(ui.range || 14);
+  const picked = !today && ui.selDay && range.includes(ui.selDay) ? ui.selDay : null;
+  const days = picked ? [picked] : range;
+  const vol = u?.perDayModel || null, spd = speedByDay(u);
+  const title = 'Usage and speed';
+  const when = today ? 'today (UTC)' : picked ? `${dayLabel(picked)} \u00b7 click the day again for ${range.length} days` : `last ${range.length} days`;
+  if (!vol && !spd) return `<section class="uv-sec"><h2>${title}</h2><div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
+  const models = new Map();
+  const get = (m) => {
+    const k = String(m).toLowerCase();
+    let e = models.get(k);
+    if (!e) models.set(k, (e = { names: new Map(), total: 0, calls: 0, out: 0, genMs: 0 }));
+    return e;
+  };
+  for (const d of days) {
+    for (const [m, e] of Object.entries(vol?.[d] || {})) {
+      if (!num(e.total)) continue;
+      const x = get(m); x.total += num(e.total); x.names.set(m, (x.names.get(m) || 0) + num(e.total));
+    }
+    for (const [m, e] of Object.entries(spd?.[d]?.byModel || {})) {
+      const x = get(m); x.calls += num(e.calls); x.out += num(e.tokens); x.genMs += num(e.genMs);
+      if (!x.names.has(m)) x.names.set(m, 0);
+    }
+  }
+  const speedOf = (x) => (x.genMs > 0 ? x.out / (x.genMs / 1000) : null);
+  const provs = new Map([...SPEED_PROVIDERS, ['other', 'Other']].map(([k, label]) => [k, { key: k, label, color: PROVIDER_COLOR[k], total: 0, calls: 0, out: 0, genMs: 0, models: [] }]));
+  for (const x of models.values()) {
+    if (!x.total && !x.calls) continue;
+    x.name = [...x.names].sort((a, b) => b[1] - a[1])[0][0];
+    x.alias = [...x.names.keys()].filter((n) => n !== x.name);
+    const p = provs.get(providerOfModel(x.name)) || provs.get('other');
+    p.total += x.total; p.calls += x.calls; p.out += x.out; p.genMs += x.genMs;
+    p.models.push(x);
+  }
+  const list = [...provs.values()].filter((p) => p.key !== 'other' || p.models.length)
+    .sort((a, b) => (b.total - a.total) || (b.calls - a.calls));
+  const grand = list.reduce((a, p) => a + p.total, 0);
+  const topSpeed = Math.max(1, ...list.flatMap((p) => [speedOf(p), ...p.models.map(speedOf)]).filter(Number.isFinite));
+  const pct = (v) => { const f = grand ? (v / grand) * 100 : 0; return f > 0 && f < 1 ? '&lt;1%' : `${Math.round(f)}%`; };
+  const bar = (f, color) => `<span class="ut-bar"><i style="width:${Math.max(f > 0 ? 1.5 : 0, Math.min(100, f * 100)).toFixed(1)}%;background:${color}"></i></span>`;
+  const tokCell = (x, color) => (x.total
+    ? `${bar(x.total / (grand || 1), color)}<b>${esc(fmtTok(x.total))}</b><span class="ut-pct dim">${pct(x.total)}</span>`
+    : '<span class="dim">&mdash;</span>');
+  const callsCell = (x) => (x.calls ? esc(x.calls.toLocaleString('en-US')) : '<span class="dim">&mdash;</span>');
+  const speedCell = (x, color) => {
+    const v = speedOf(x);
+    if (v == null) return '<span class="dim" title="no measured call: a call needs 50+ output tokens and a logged start">&mdash;</span>';
+    return `<span class="ut-spd-in" title="${esc(`${x.calls} calls \u00b7 ${fmtTok(x.out)} output tokens written in ${Math.round(x.genMs / 1000)} s of generation`)}">${bar(v / topSpeed, color)}<b>${esc(fmtSpeed(v))}</b></span>`;
+  };
+  const row = (cls, name, x, color) => `<div class="ut-row ${cls}"><div class="ut-name">${name}</div><div class="ut-tok">${tokCell(x, color)}</div><div class="ut-calls">${callsCell(x)}</div><div class="ut-spd">${speedCell(x, color)}</div></div>`;
+  const body = list.map((p) => {
+    if (!p.models.length) return `<div class="ut-row prov none"><div class="ut-name"><i style="background:${p.color}"></i><b>${esc(p.label)}</b></div><div class="ut-none dim">no usage</div></div>`;
+    const n = p.models.length;
+    const head = row('prov', `<i style="background:${p.color}"></i><b>${esc(p.label)}</b><span class="dim">${n} model${n === 1 ? '' : 's'}</span>`, p, p.color);
+    const subs = p.models.sort((a, b) => (b.total - a.total) || (b.calls - a.calls))
+      .map((x) => row('sub', `<span class="ut-model" title="${esc([x.name, ...x.alias].join(' \u00b7 '))}">${esc(x.name)}</span>`, x, p.color)).join('');
+    return `<div class="ut-group">${head}${subs}</div>`;
+  }).join('');
+  return `<section class="uv-sec ut"><h2>${title} <span class="dim">${esc(when)}</span></h2>
+    <div class="ut-row ut-head"><div class="ut-name">Provider &middot; model</div><div class="ut-tok">Tokens &middot; share</div><div class="ut-calls">Calls</div><div class="ut-spd">Speed (tok/s)</div></div>
+    ${body}
+    <div class="ut-row ut-total"><div class="ut-name"><b>Total</b></div><div class="ut-tok"><b>${esc(fmtTok(grand))}</b></div><div class="ut-calls"></div><div class="ut-spd"></div></div>
+    <div class="uv-note dim">Tokens: input + output + cache of every call. Speed: output tokens per second while the model writes, over the calls with 50+ output tokens; the bar is against the fastest row.</div></section>`;
+}
+
+// The Tokens tab: the table answers "how much and how fast" per provider and model. The two charts over time
+// only on the 14-day range: a chart of one day is a single column of bars that says nothing the table does not.
+export function tokensHtml(u, tab, ui, rows) {
+  const table = usageTableHtml(u, tab, ui);
+  if (tab === 'today') return table;
+  return `<div class="uv-cols">${volumeHtml(u, tab, ui, rows)}${speedTimeHtml(u, tab, ui)}</div>${table}`;
 }
 
 // ---------- trending: 7 days against the 7 before, per model ----------
@@ -714,7 +771,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
   else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
-  else if (view === 'time') bodyHtml = `<div class="uv-cols">${volumeHtml(usage, tab, ui, rows)}${speedTimeHtml(usage, tab, ui)}</div>`;
+  else if (view === 'time') bodyHtml = tokensHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
