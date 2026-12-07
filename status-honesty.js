@@ -257,8 +257,12 @@ const isNothing = (x) => {
 const BUG_OR_IDEA = /\b(?:bug|idea)-[0-9a-f]{6,}\b/gi;
 // The way out when someone above the session has already decided (2026-11-29: the manager moved two leftover bugs to another session, then the check
 // told the first session to claim and fix them). Every push that asks for open work to be finished carries it.
-export const DECIDED_RULE = 'If the manager or the owner already moved or accepted an item, do not take it back or redo it, and do not reword the line to hide it: '
-  + 'end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`; once it is recorded no check pushes you.';
+// No manager runs and the stop reviewer is off (owner 2026-12-06), so `needs-manager: record ... (accept_final)` waited for nobody (2026-12-07,
+// offline-map-status-report). The session records its own result: the server allows that only while no manager can answer (server.js, `self`).
+export const DECIDED_RULE = 'If the manager or the owner already moved or accepted an item, or it is a check you deliberately did not run (unsafe, or outside what was asked), '
+  + 'do not take it back or redo it, and do not reword the line to hide it: record your result yourself with POST /api/manager/accept-final/<your session> '
+  + '{"by":"<your session>","note":"<items>"} on the ghosty server, then end `STATUS: done` with the items still listed; once it is recorded no check pushes you. '
+  + 'Only if that call is refused because a manager can answer, end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`.';
 // Pure. Is the leftovers text nothing but bug ids that other live sessions have claimed? (a bracket note after an id is about that id)
 const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()]*\)/g, ' ').replace(BUG_OR_IDEA, (id) => (theirs.includes(id.toLowerCase()) ? ' ' : id))
   .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
