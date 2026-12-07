@@ -959,12 +959,44 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const a = await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, target]);
     return a.code === 0 ? `already in ${c.target}` : a.code === 1 ? null : undefined;
   }
+  // ---- stale holds (owner 2026-12-07: 4 of 6 held requests had nothing left to approve) ------------------------------------
+  // closeSuperseded only sees a later merge of the same branch. This reads the remote for every open hold, of any age: a held
+  // commit already in the target (through any branch), or a branch that is gone, leaves nothing to approve. Closed without a
+  // notice to the session. A moved branch whose held commit is not in the target stays.
+  const STALE_EVERY_MS = 10 * 60e3, staleSeen = new Map();   // request id -> last read
+  async function closeStaleHold(r) {
+    if (!awaitsApproval(r) || aiBusy.has(r.id) || now() - (staleSeen.get(r.id) ?? -Infinity) < STALE_EVERY_MS) return;
+    const c = repoCfg(r.repo);
+    if (!c) return;
+    staleSeen.set(r.id, now());
+    const x = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`], { timeoutMs: 60_000 });
+    if (x.code !== 0) return;
+    const at = new Map(x.out.split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
+    const target = at.get(`refs/heads/${c.target}`);
+    if (!target) return;
+    if ((await G(r, c, ['cat-file', '-e', `${target}^{commit}`])).code !== 0) {
+      // objects only: no ref of the worker moves
+      const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', c.remote, `refs/heads/${c.target}`]);
+      if (f.code !== 0) return;
+    }
+    // a commit this clone no longer has makes merge-base fail: it is not in the target, which was just read
+    const landed = (await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, target])).code === 0;
+    const stop = landed ? `already in ${c.target}` : at.has(`refs/heads/${r.branch}`) ? null : 'branch deleted';
+    if (!stop || !awaitsApproval(r) || aiBusy.has(r.id)) return;
+    Object.assign(r, { state: 'cancelled', outcome: 'superseded', updatedAt: iso(), endedAt: iso(), realert: { ...(r.realert || { n: 0 }), stop, at: iso() },
+      reason: `closed by the lane: ${landed ? `its commit ${r.branchSha.slice(0, 12)} is in ${c.target}` : `its branch ${r.branch} is deleted and ${r.branchSha.slice(0, 12)} is not in ${c.target}`}; nothing left to approve` });
+    persist(r);
+    log('stale hold closed', r.id, stop);
+    if (r.ownerEscalated) try { ownerItem?.({ key: `lane:owner-moot:${r.id}`, title: `${r.repo}: ${r.branch} no longer needs you: ${stop}`,
+      body: `The earlier item about ${r.id} is answered: ${r.reason}.`, priority: 'default', url: '/?integration=1', session: r.session || undefined }); } catch (e) { log('owner item failed', e?.message); }
+  }
   let realertBusy = false;
   async function realertApprovals() {
     if (realertBusy) return;
     realertBusy = true;
     try {
       for (const r of [...reqs.values()]) {
+        await closeStaleHold(r).catch((e) => log('stale hold check failed', r.id, e?.message));
         if (aiEligible(r)) { const p = aiApproveOne(r).catch((e) => { log('ai approver failed', r.id, e?.message); return null; }); aiJobs.add(p); p.finally(() => aiJobs.delete(p)); }
         await realertOne(r);
       }
@@ -1036,12 +1068,15 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // budget it stays a refusal (the diff does not fit and never will). A verdict from before this field existed (no `cut`) counts
   // as cut: it is read again once, and the new read records what it saw.
   const cutVoid = (r) => r.aiReview?.cut !== false && (r.aiReview?.cap || 0) < APPROVER_DIFF_MAX;
+  // A hold left by the removed cloud-branch gate (before 2026-12-05 22:45): it names no path, so the chain never read it and
+  // it sat with the owner. Read whatever its age (owner 2026-12-07); only a refusal stays with the owner.
+  const cloudHold = (r) => /^needs manager approval: cloud branch /.test(r.reason || '');
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
-    && ((Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
+    && (cloudHold(r) || (Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
     && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
     && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r) || cutVoid(r))
     && (r.aiReview?.sha !== r.branchSha || cutVoid(r))
-    && now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS
+    && (cloudHold(r) || now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS)
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // A diff over the reviewer budget: no reviewer can pass it (a cut diff fails closed), so the chain is not asked at all and the
   // request is returned with the one action that restores a full read: split the branch into smaller ones.
