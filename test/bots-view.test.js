@@ -77,6 +77,11 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.authLine({ ...au, authSet: true }), /Token MCB_RO_VPT is on the VM/);
   assert.equal(V.authLine({ id: 'x' }), '');
   assert.match(cn, /off for this bot.*data-conn="github"  >/s); assert.match(cn, /bt-src a">own<.*data-conn="repo" checked disabled/s); assert.match(cn, /needs a key.*data-conn="langfuse"  disabled/s);
+  // a repo copy missing on the Hermes host, and a codebox connector whose lane is not registered (2026-12-07)
+  assert.match(V.connectorsHtml([{ id: 'repo', label: 'Repo', kind: 'fs', source: 'own', on: false, off: 'clone' }],
+    [{ code: 'clone-missing', message: 'The repo copy is not on the Hermes host.' }]), /bt-warn">The repo copy is not on the Hermes host.*needs its repo copy on the Hermes host/s);
+  assert.match(V.connectorsHtml([{ id: 'codebox', label: 'Codebox', kind: 'codebox', source: 'own', on: true, warn: 'ship is refused until the lane "voicebox" is in integration.json' }]),
+    /bt-warn">ship is refused until the lane/);
   assert.match(V.connectorsHtml([{ id: 'housedocs', label: 'House rules', kind: 'fs', source: 'shared', on: true, uploads: true }]), /also reads this bot's uploaded files/);
   // a codebox connector on but not gated says what it does: nothing, until the bot is listed
   const gated = V.connectorsHtml([{ id: 'codebox', label: 'codebox', kind: 'codebox', source: 'shared', on: true, inert: 'gate' }]);
@@ -91,7 +96,15 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(st, /Fallbacks .*MiniMax M3.1 Flash<\/div>/s); assert.doesNotMatch(st, /waits for a key|Hermes profile|Save personality|data-soul/);
   assert.equal(st.match(/class="bt-btn"/g).length, 1); assert.match(st, /<details class="bt-base bt-own"/);
   assert.deepEqual(V.PANEL_TABS.slice(0, 2).map((t) => t[1]), ['General', 'Goals']);
-  assert.match(V.goalsHtml({ goals: ['Keep <it> green', 'Two'] }), /- Keep &lt;it&gt; green\n- Two<\/textarea>/); assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
+  // the goals tab is a shopping list: one input per goal, an × each, "+ Add a goal", Save (owner 2026-12-07)
+  const gh = V.goalsHtml({ goals: ['Keep <it> green', 'Two'] });
+  assert.match(gh, /data-goal-row><input name="goal" value="Keep &lt;it&gt; green".*data-goal-row><input name="goal" value="Two"/s);
+  assert.match(gh, /data-goal-del aria-label="Remove goal 1"/); assert.match(gh, /data-goal-del aria-label="Remove goal 2"/);
+  assert.match(gh, /data-goal-add[^>]*>\+ Add a goal<[\s\S]*class="bt-btn">Save/);
+  assert.doesNotMatch(gh, /textarea/);
+  assert.match(V.goalsHtml({ goals: [] }), /data-goal-rows><div class="bt-goal" data-goal-row><input name="goal" value=""/);
+  assert.match(V.goalsHtml({ goals: Array.from({ length: 10 }, (_, i) => `g${i}`) }), /data-goal-add disabled/);
+  assert.match(st, /Base personality .*House &lt;rules&gt;/s); assert.match(st, /bt-src a">own<.*>Mine<\/textarea>/s);
 });
 
 test('the Shared row editor: tabs, personality + model chain, tools with read-only, connectors, sync result', () => {
@@ -163,4 +176,14 @@ test('health button sits left of the gear; the Routines tab lists checks and job
 
 test('the More menu keeps its Hermes button (the panel link is gone, owner 2026-12-06)', () => {
   assert.ok(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8').includes('id="hermesBtn"'));
+});
+
+test('panel sections are an icon rail: every section a named icon, the active one marked, a toggle that shows the names', () => {
+  const closed = V.railHtml('goals', false);
+  for (const [k, l] of V.PANEL_TABS) assert.match(closed, new RegExp(`data-ptab="${k}" title="${l}"[^>]*>\\s*<svg`));
+  assert.match(closed, /class="bt-ri on" data-ptab="goals"[^>]*aria-current="page"/);
+  assert.equal((closed.match(/ on"/g) || []).length, 1);
+  assert.match(closed, /data-rail-toggle title="Show names"[^>]*aria-expanded="false"/);
+  assert.match(V.railHtml('goals', true), /data-rail-toggle title="Collapse"[^>]*aria-expanded="true"/);
+  assert.match(closed, /^<button class="bt-ri bt-rtog" data-rail-toggle/);   // at the top: at the foot nobody found it (owner 2026-12-07)
 });

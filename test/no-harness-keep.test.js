@@ -16,7 +16,7 @@ test('park puts the setting in the record; resume and a move mark the session ag
 
 test('a rotation starts its successor without the harness', () => {
   assert.match(src, /const harnessless = sessionMeta\.noHarness\(name\);/);
-  assert.match(src, /harnessless && provider === 'claude' \? \{ harness: false \}/);
+  assert.match(src, /harnessless && \(provider === 'claude' \|\| seatAgent\) \? \{ harness: false \}/);   // a seat session (Codex, MiniMax, OpenCode, OpenRouter) too
 });
 
 test('a move onto a gateway seat and a gateway resume start Claude Code in the light mode', () => {

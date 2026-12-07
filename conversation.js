@@ -274,6 +274,21 @@ export async function effortOf(file, bytes = 256 * 1024) {
   } catch { return null; } finally { await fh?.close().catch(() => {}); }
 }
 
+// The model of the last reply, read like effortOf: "claude-opus-5-5-20260101" reads as "Opus 5.5", like the footer says it;
+// another provider's id stays as it is. A session without the harness has no footer to name it.
+export async function modelUsedOf(file, bytes = 256 * 1024) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    const id = [...buf.toString('utf8').matchAll(/"model":"([A-Za-z0-9][\w.:/\[\]-]*)"/g)].at(-1)?.[1];
+    if (!id) return null;
+    const m = /^claude-(opus|sonnet|haiku|fable)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id);
+    return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id;
+  } catch { return null; } finally { await fh?.close().catch(() => {}); }
+}
+
 // Task documents the session itself wrote: a Write / Edit of <...>/docs/tasks/*.md in the tail of its file -> absolute paths (newest last, unique).
 export async function taskDocsWritten(file, bytes = TAIL_BYTES) {
   let fh;

@@ -1,6 +1,7 @@
 // The right panel of a single card on a computer (owner 2026-11-30): the last reply's summary, every manager decision, the owner's
 // prompts (click: the reader moves there), the session's files (click: the file panel, as in the reader) and its links.
-// It closes to a thin strip. What is open is remembered in this browser.
+// Its sections sit on an icon rail on the right edge, one shown at a time, like the bot panel (owner 2026-12-07); closed, only
+// the rail is left. The chevron at the rail's top shows the names. What is open is remembered in this browser.
 import { icon } from './icons.js';
 import { askSummary, askOptions } from '/manager-ask.js';
 import { kindOf, fileUrl } from './media-links.js';
@@ -11,7 +12,7 @@ import { getOkJson } from './http.js';
 const LS = 'ghosty.sidePanel';
 const PANEL_MS = 8000, DECISIONS_MS = 30000, PAGE = 40;
 const SECTIONS = [['sum', 'Summary', 'note'], ['q', 'Questions', 'help'], ['dec', 'Manager decisions', 'scale'], ['pr', 'My prompts', 'user'], ['fi', 'Files', 'file'], ['li', 'Links', 'link']];
-const DEFAULT_FOLDS = { sum: false, q: true, dec: true, pr: true, fi: true, li: true };   // the summary starts folded (owner)
+const DEFAULT_TAB = 'q';   // the summary used to start folded (owner): open on the questions
 const none = (t) => `<div class="sp-none">${t}</div>`;
 const getJson = (url) => getOkJson(url);
 
@@ -20,24 +21,44 @@ const getJson = (url) => getOkJson(url);
 export function mountSidePanel(ctx) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { /* a fresh browser */ }
-  const prefs = { open: saved.open !== false, folds: { ...DEFAULT_FOLDS, ...saved.folds } };
+  const prefs = { open: saved.open !== false, tab: SECTIONS.some(([k]) => k === saved.tab) ? saved.tab : DEFAULT_TAB };
+  let wide = false;
+  const counts = {};
   const keep = () => { try { localStorage.setItem(LS, JSON.stringify(prefs)); } catch { /* private mode */ } };
   let session = null, data = null, reply = null, dec = null, other = null;
   let scope = 'one', auto = false, limit = PAGE, openRows = new Set(), at = 0, decAt = 0, seq = 0, decSeq = 0, pokeTimer = 0;
 
   const el = document.createElement('aside');
   el.id = 'sidePanel'; el.hidden = true; el.setAttribute('aria-label', 'Session panel');
-  el.innerHTML = `<div class="sp-full"><div class="sp-head"><span>Session panel</span><button type="button" class="sp-btn" data-act="close" title="Close the panel" aria-label="Close the panel">${icon('chevron-right', 15)}</button></div>
-    <div class="sp-scroll">${SECTIONS.map(([k, title]) => `<details data-sec="${k}"${prefs.folds[k] ? ' open' : ''}><summary><span>${title}</span><b></b></summary><div class="sp-body"></div></details>`).join('')}</div></div>
-    <div class="sp-strip"><button type="button" class="sp-btn" data-act="open" title="Open the panel" aria-label="Open the panel">${icon('chevron-left', 15)}</button>${SECTIONS.map(([k, title, ico]) => `<button type="button" class="sp-btn" data-act="open" data-go="${k}" title="${title}" aria-label="${title}">${icon(ico, 15)}<small></small></button>`).join('')}</div>`;
+  el.innerHTML = `<div class="sp-full"><div class="sp-head"><span class="sp-title"></span><b class="sp-count"></b><button type="button" class="sp-btn" data-act="close" title="Close the panel" aria-label="Close the panel">${icon('chevron-right', 15)}</button></div>
+    <div class="sp-scroll">${SECTIONS.map(([k]) => `<section data-sec="${k}" hidden><div class="sp-body"></div></section>`).join('')}</div></div>
+    <button type="button" class="sp-rshade" data-act="names" tabindex="-1" aria-hidden="true"></button>
+    <nav class="sp-rail" aria-label="Session panel sections"><button type="button" class="sp-ri sp-rtog" data-act="names">${icon('chevron-left', 17)}<span>Collapse</span></button>${SECTIONS.map(([k, title, ico]) => `<button type="button" class="sp-ri" data-go="${k}" title="${title}" aria-label="${title}">${icon(ico, 17)}<span>${title}</span><small></small></button>`).join('')}</nav>`;
   ctx.main.appendChild(el);
-  const sec = (k) => el.querySelector(`details[data-sec="${k}"]`);
+  const sec = (k) => el.querySelector(`section[data-sec="${k}"]`);
+  // the rail and the header follow prefs.tab / prefs.open / wide
+  function paintRail() {
+    el.classList.toggle('rail-wide', wide);
+    for (const [k, title] of SECTIONS) {
+      const on = prefs.open && k === prefs.tab;
+      sec(k).hidden = k !== prefs.tab;
+      const b = el.querySelector(`.sp-rail [data-go="${k}"]`);
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (k === prefs.tab) el.querySelector('.sp-title').textContent = title;
+    }
+    el.querySelector('.sp-count').textContent = counts[prefs.tab] ?? '';
+    const tog = el.querySelector('.sp-rtog');
+    tog.title = wide ? 'Collapse' : 'Show names'; tog.setAttribute('aria-label', tog.title); tog.setAttribute('aria-expanded', String(wide));
+    tog.querySelector('svg').style.transform = wide ? 'scaleX(-1)' : '';
+  }
   // a section is rebuilt only when its html changed: a poll must not move the list under the pointer
   function paint(k, html, count) {
     const body = sec(k).querySelector('.sp-body');
     if (body._h !== html) { body._h = html; body.innerHTML = html; }
-    sec(k).querySelector('summary b').textContent = count;
-    const small = el.querySelector(`.sp-strip [data-go="${k}"] small`);
+    counts[k] = count;
+    if (k === prefs.tab) el.querySelector('.sp-count').textContent = count ?? '';
+    const small = el.querySelector(`.sp-rail [data-go="${k}"] small`);
     if (small) small.textContent = typeof count === 'number' ? count : '';
   }
 
@@ -109,6 +130,7 @@ export function mountSidePanel(ctx) {
   function layout(on) {
     el.hidden = !on;
     el.classList.toggle('closed', !prefs.open);
+    paintRail();
     ctx.main.classList.toggle('sp-open', on && prefs.open);
     ctx.main.classList.toggle('sp-closed', on && !prefs.open);
   }
@@ -126,19 +148,17 @@ export function mountSidePanel(ctx) {
   }
   const setOpen = (open) => { prefs.open = open; keep(); layout(!!session); };
 
-  el.addEventListener('toggle', (e) => {
-    const k = e.target.dataset?.sec;
-    if (k) { prefs.folds[k] = e.target.open; keep(); }
-  }, true);
   el.addEventListener('change', (e) => { if (e.target.matches('[data-auto]')) { auto = e.target.checked; limit = PAGE; loadDecisions(); } });
   el.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-act], .sp-tab, .sp-older, .sp-show, .sp-dec, .sp-prompt, .sp-file, .sp-ask');
+    const t = e.target.closest('[data-act], [data-go], .sp-tab, .sp-older, .sp-show, .sp-dec, .sp-prompt, .sp-file, .sp-ask');
     if (!t) return;
-    if (t.dataset.act === 'close') setOpen(false);
-    else if (t.dataset.act === 'open') {
+    if (t.dataset.act === 'close') { wide = false; setOpen(false); }
+    else if (t.dataset.act === 'names') { wide = !wide; paintRail(); }
+    else if (t.dataset.go) {
+      const k = t.dataset.go, same = k === prefs.tab;
+      prefs.tab = k; wide = false;
       setOpen(true);
-      const d = t.dataset.go && sec(t.dataset.go);
-      if (d) { d.open = true; el.querySelector('.sp-scroll').scrollTop = d.offsetTop - el.querySelector('.sp-scroll').offsetTop; }
+      if (!same) el.querySelector('.sp-scroll').scrollTop = 0;
     } else if (t.classList.contains('sp-tab')) { scope = t.dataset.scope; dec = other = null; limit = PAGE; openRows = new Set(); paintDecisions(); loadDecisions(); }
     else if (t.classList.contains('sp-older')) { limit += PAGE * 2; loadDecisions(); }
     else if (t.classList.contains('sp-show')) {

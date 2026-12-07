@@ -150,8 +150,9 @@ export function toolsHtml(rows) {
     + rows.map((t) => `<label class="bt-sw${t.risky ? ' risky' : ''}"><span>${esc(t.label)} <span class="bt-dim">${esc(t.id)}</span></span><span class="bt-sw-r">${srcTag(t.source)}<input type="checkbox" data-tool="${esc(t.id)}" ${t.on ? 'checked' : ''} ${t.source === 'blocked' ? 'disabled' : ''}></span></label>`).join('');
 }
 
-const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo' };
-// rows: .connectors -> [{id, label, kind, source, on, off?, note?}]. A shared one can be switched off for this bot.
+const OFF_WHY = { disabled: 'off for every bot', bot: 'off for this bot', repo: 'needs this bot\'s repo', clone: 'needs its repo copy on the Hermes host' };
+// rows: .connectors -> [{id, label, kind, source, on, off?, note?, warn?}]. A shared one can be switched off for this bot.
+// warnings: the prerequisites /effective checked (a missing lane, a missing repo copy), shown above the list.
 // A read token lives only on the VM (the profile's .env); the panel says whether the last sync found its name set.
 export function authLine(c) {
   if (!c.auth) return '';
@@ -161,11 +162,12 @@ export function authLine(c) {
   const why = c.authSet === false ? 'is not set on the VM' : 'not checked yet (save or sync)';
   return `<span class="bt-cnote bt-warn">${esc(c.auth.env)} ${why}: only ${esc(open)} for now; ${esc(paths)} need it.</span>`;
 }
-export function connectorsHtml(rows) {
+export function connectorsHtml(rows, warnings = []) {
   if (!rows) return '<div class="bt-dim">loading…</div>';
-  return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>`
-    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.inert === 'gate' ? '<span class="bt-cnote bt-warn">does nothing until this bot is listed in bots-gate.json</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${authLine(c)}</span>`
-      + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' ? 'disabled' : ''}></span></label>`).join('')
+  const warn = (warnings || []).filter((w) => w?.message).map((w) => `<p class="bt-note bt-warn">${esc(w.message)}</p>`).join('');
+  return `<p class="bt-note">Connectors read (files, GitHub, API); only the codebox one acts, behind its guards. A bot reaches one only while it is on here. ${SHARED_LINK}</p>${warn}`
+    + (rows.length ? rows.map((c) => `<label class="bt-sw"><span>${esc(c.label)} <span class="bt-dim">${esc(c.kind)}${c.off ? ` · ${esc(OFF_WHY[c.off] || c.off)}` : ''}</span>${c.uploads ? '<span class="bt-dim bt-cnote">also reads this bot\'s uploaded files</span>' : ''}${c.inert === 'gate' ? '<span class="bt-cnote bt-warn">does nothing until this bot is listed in bots-gate.json</span>' : ''}${c.note ? `<span class="bt-dim bt-cnote">${esc(c.note)}</span>` : ''}${c.warn ? `<span class="bt-cnote bt-warn">${esc(c.warn)}</span>` : ''}${authLine(c)}</span>`
+      + `<span class="bt-sw-r">${srcTag(c.source)}<input type="checkbox" data-conn="${esc(c.id)}" ${c.on ? 'checked' : ''} ${c.source === 'own' || c.off === 'disabled' || c.off === 'repo' || c.off === 'clone' ? 'disabled' : ''}></span></label>`).join('')
       : '<div class="bt-dim">No connectors.</div>');
 }
 
@@ -215,10 +217,18 @@ export function settingsHtml(b, models, soul, chain = null, colors = null) {
     <button class="bt-danger" data-delete>Delete bot</button>`;
 }
 
-// The bot's own goals, one bullet per line (at most 10; the server checks).
+// The bot's own goals as a shopping list: one row per goal, an × to remove it and "+ Add a goal" for another
+// (at most 10; the server checks).
+export const MAX_GOALS = 10;
+export function goalRowHtml(g, num = 1) {
+  return `<div class="bt-goal" data-goal-row><input name="goal" value="${esc(g)}" maxlength="200" placeholder="Write a goal" aria-label="Goal ${num}"><button type="button" class="bt-ico" data-goal-del aria-label="Remove goal ${num}" title="Remove">×</button></div>`;
+}
 export function goalsHtml(b) {
+  const goals = b.goals || [];
+  const rows = (goals.length ? goals : ['']).map((g, i) => goalRowHtml(g, i + 1)).join('');
   return `<form class="bt-settings" data-goals>
-    <textarea class="bt-goals" name="goals" rows="14" aria-label="Goals, one per line, at most 10" placeholder="- one goal per line, at most 10">${esc((b.goals || []).map((g) => `- ${g}`).join('\n'))}</textarea>
+    <div class="bt-f"><label>Goals</label><div class="bt-glist" data-goal-rows>${rows}</div>
+    <button type="button" class="bt-ghost bt-goal-add" data-goal-add ${goals.length >= MAX_GOALS ? 'disabled' : ''}>+ Add a goal</button></div>
     <button class="bt-btn">Save</button></form>`;
 }
 
@@ -277,6 +287,23 @@ const BOT_SVG = svg('<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M
 const GEAR_SVG = svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>');
 
 export const PANEL_TABS = [['settings', 'General'], ['goals', 'Goals'], ['routines', 'Routines'], ['memory', 'Memory'], ['skills', 'Skills'], ['tools', 'Tools'], ['connectors', 'Connectors']];
+// The panel's sections as an icon rail on its right edge (owner 2026-12-07: seven top tabs crushed into 340px). Hover names an
+// icon (title); the chevron at the top (owner 2026-12-07: at the foot nobody found it) widens the rail over the form with the full words, and picking a section folds it back.
+const PANEL_ICONS = {
+  settings: GEAR_SVG,
+  goals: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
+  routines: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  memory: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>'),
+  skills: svg('<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>'),
+  tools: svg('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
+  connectors: svg('<path d="M9 7V2M15 7V2M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>'),
+};
+const CHEV_L = svg('<path d="M15 6l-6 6 6 6"/>'), CHEV_R = svg('<path d="M9 6l6 6-6 6"/>');
+// -> the rail's buttons; wide shows the labels beside the icons
+export function railHtml(tab, wide = false) {
+  const items = PANEL_TABS.map(([k, l]) => `<button class="bt-ri${tab === k ? ' on' : ''}" data-ptab="${k}" title="${l}" aria-label="${l}"${tab === k ? ' aria-current="page"' : ''}>${PANEL_ICONS[k]}<span>${l}</span></button>`).join('');
+  return `<button class="bt-ri bt-rtog" data-rail-toggle title="${wide ? 'Collapse' : 'Show names'}" aria-label="${wide ? 'Collapse' : 'Show names'}" aria-expanded="${wide}">${wide ? CHEV_R : CHEV_L}<span>Collapse</span></button>${items}`;
+}
 export const SHARED_ID = 'shared';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -292,13 +319,13 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
     <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div></section>
-    <aside class="bt-panel" data-panel><div class="bt-ptabs" data-ptabs></div><div class="bt-pb" data-pb></div></aside>`;
+    <aside class="bt-panel" data-panel><div class="bt-pmain"><div class="bt-phead" data-phead></div><div class="bt-pb" data-pb></div></div><button class="bt-rshade" data-rail-toggle tabindex="-1" aria-hidden="true"></button><nav class="bt-rail" data-ptabs aria-label="Bot settings sections"></nav></aside>`;
   root.innerHTML = SHELL;
   (parent || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
-    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, timer: null, sig: '', dead: false, renaming: false };
+    health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -355,12 +382,13 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     panel.classList.toggle('hidden', !b || !!b.disabled);
     if (isShared()) { panel.classList.add('hidden'); return; }
     if (!b || b.disabled) return;
-    $('[data-ptabs]').innerHTML = PANEL_TABS.map(([k, l]) => `<button class="bt-pt${v.tab === k ? ' on' : ''}" data-ptab="${k}">${l}</button>`).join('')
-      + '<button class="bt-pt bt-pclose" data-panel-toggle aria-label="Close settings">×</button>';
+    panel.classList.toggle('rail-wide', !!v.railWide);
+    $('[data-ptabs]').innerHTML = railHtml(v.tab, v.railWide);
+    $('[data-phead]').innerHTML = `<b>${esc((PANEL_TABS.find(([k]) => k === v.tab) || PANEL_TABS[0])[1])}</b><button class="bt-pclose" data-panel-toggle aria-label="Close settings">×</button>`;
     const pb = $('[data-pb]');
     if (pb.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;   // never repaint under the cursor
     const html = v.tab === 'routines' ? routinesHtml(v.health) : v.tab === 'settings' ? settingsHtml(b, v.models, v.soul, v.eff?.models, v.colors) : v.tab === 'goals' ? goalsHtml(b) : v.tab === 'memory' ? memoryHtml(v.mem) : v.tab === 'skills' ? skillsHtml(v.skills)
-      : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors) : toolsHtml(v.eff?.toolsets);
+      : v.tab === 'connectors' ? connectorsHtml(v.eff?.connectors, v.eff?.warnings) : toolsHtml(v.eff?.toolsets);
     if (html === v.pbHtml) return;                       // a poll repaints only on a change: unsaved edits stay
     v.pbHtml = html;
     const open = [...pb.querySelectorAll('details[data-k][open]')].map((d) => d.dataset.k);
@@ -513,6 +541,25 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       const add = box.querySelector('[data-fb-add]'); if (add) add.disabled = left.length >= 5;
       return;
     }
+    // the goals list: add an empty row, or remove one, keeping at least one row (values are read on Save)
+    if (!isShared() && ('goalAdd' in t.dataset || 'goalDel' in t.dataset)) {
+      const box = t.closest('[data-goals]'); if (!box) return;
+      const rows = () => [...box.querySelectorAll('[data-goal-row]')];
+      if ('goalAdd' in t.dataset) {
+        if (rows().length >= MAX_GOALS) return toast(`at most ${MAX_GOALS} goals`, 2500);
+        box.querySelector('[data-goal-rows]').insertAdjacentHTML('beforeend', goalRowHtml('', rows().length + 1));
+        rows().at(-1)?.querySelector('input')?.focus();
+      } else {
+        t.closest('[data-goal-row]')?.remove();
+        if (!rows().length) box.querySelector('[data-goal-rows]').insertAdjacentHTML('beforeend', goalRowHtml('', 1));
+      }
+      rows().forEach((r, i) => {
+        r.querySelector('input')?.setAttribute('aria-label', `Goal ${i + 1}`);
+        r.querySelector('[data-goal-del]')?.setAttribute('aria-label', `Remove goal ${i + 1}`);
+      });
+      const add = box.querySelector('[data-goal-add]'); if (add) add.disabled = rows().length >= MAX_GOALS;
+      return;
+    }
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
     if ('back' in t.dataset && asCard) return handle.close();
@@ -545,7 +592,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       catch (er) { toast(er.message, 4000); t.disabled = false; t.textContent = 'Retry'; }
       return;
     }
-    if (t.dataset.ptab) { v.tab = t.dataset.ptab; paintPanel(); return loadPanel(); }
+    if ('railToggle' in t.dataset) { v.railWide = !v.railWide; return paintPanel(); }
+    if (t.dataset.ptab) { v.tab = t.dataset.ptab; v.railWide = false; paintPanel(); return loadPanel(); }
     if (t.dataset.stab) { v.stab = t.dataset.stab; paintChat(); return loadShared(); }
     if ('openShared' in t.dataset) return select(SHARED_ID);
     if ('memClear' in t.dataset && b) {
@@ -629,7 +677,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if ('goals' in f.dataset && b) {
-      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { goals: f.goals.value.split('\n') } })).bot); toast('goals saved', 1500); document.activeElement?.blur(); v.pbHtml = null; paint(); }
+      const goals = [...f.querySelectorAll('[data-goal-row] input')].map((i) => i.value);
+      try { Object.assign(b, (await api(`/api/bots/${b.id}/settings`, { method: 'POST', body: { goals } })).bot); toast('goals saved', 1500); document.activeElement?.blur(); v.pbHtml = null; paint(); }
       catch (er) { toast(er.message, 4000); }
     }
   });

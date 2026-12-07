@@ -142,6 +142,19 @@ test('the harness tick: harness:false starts the light Claude Code and marks the
   assert.equal(bad.status, 400);
 });
 
+test('the harness tick on a seat: an OpenRouter start without the harness is the light Claude Code on its seat', { skip: !hasTmux && 'no tmux' }, async () => {
+  const s = await boot({ signedIn: true });
+  const r = await s.api('POST', '/api/sessions', { name: 'bare-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', cwd: s.home, prompt: 'no harness', harness: false });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.seat, 'openrouter:main');
+  assert.equal(r.body.harness, false);
+  const got = await s.ran('claude');
+  assert.ok(got, `the fake claude never ran\n${s.log()}`);
+  assert.match(got, /^seat=openrouter:main /);
+  assert.match(got, /--safe-mode --tools Bash --system-prompt-file \S*bare-mode\.md/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.state, 'sessions.json'), 'utf8'))['bare-or'].noHarness, true);
+});
+
 test('a default start keeps the harness: no --safe-mode, no mark', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
   const r = await s.api('POST', '/api/sessions', { name: 'with-cc', agent: 'claude', cwd: s.home });

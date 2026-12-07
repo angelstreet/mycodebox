@@ -40,6 +40,23 @@ export function botEntry(cfg, id) {
     sshHosts: (e.sshHosts || cfg.sshHosts || []).filter((h) => HOST_RE.test(h)), sshKey: expand(cfg.sshKey || '~/.ssh/id_ed25519') };
 }
 
+// The integration lane this bot ships with, or null when bots-gate.json does not list one.
+export function gateLane(cfg, id) {
+  if (!ID_RE.test(id || '')) return null;
+  const e = Object.hasOwn(cfg.bots || {}, id) ? cfg.bots[id] : null;
+  return e?.lane || null;
+}
+
+// Whether <state>/integration.json registers that lane (its repo key): true, false, or null when it cannot be read.
+// A lane that is not registered refuses the ship before the branch is pushed, so no orphan branch is left behind.
+export function laneRegistered(lane, dir = stateDir()) {
+  if (!lane) return null;
+  try {
+    const c = JSON.parse(fs.readFileSync(path.join(dir, 'integration.json'), 'utf8'));
+    return !!(c && typeof c.repos === 'object' && c.repos && Object.hasOwn(c.repos, lane));
+  } catch { return null; }
+}
+
 // ---- lease -----------------------------------------------------------------------------------------------------------
 export function leaseArgs(req, botId) {
   const me = leaseAgent(botId);
@@ -170,9 +187,11 @@ export function branchOk(branch, botId) {
   return new RegExp(`^bot/${botId}-[a-z0-9][a-z0-9._-]{0,60}$`).test(branch || '') && !/\.\.|\.lock$|\.$/.test(branch);
 }
 
-async function ship(e, req, run) {
+async function ship(e, req, run, laneIn = laneRegistered) {
   if (!branchOk(req.branch, e.id)) throw bad(`ship: your branch is named bot/${e.id}-<topic>`);
   if (!e.lane) throw bad('ship: this bot has no integration lane');
+  // The lane must be registered first: the push would leave a branch the lane cannot take.
+  if (laneIn(e.lane) === false) return { rc: 1, out: '', err: `ship: the integration lane "${e.lane}" is not in integration.json; it must be registered before this bot can ship` };
   prepare(e);
   let r = await run('git', ['-C', e.mirror, 'fetch', '-q', e.repo, `+refs/heads/${req.branch}:refs/heads/${req.branch}`]);
   if (r.rc) return { ...r, err: `no such branch in your clone: ${r.err}` };
@@ -215,7 +234,7 @@ async function close(e, req, run, starter) {
   return r.rc || !/"ok":\s*true/.test(r.out) ? { rc: r.rc || 1, out: '', err: `close: ${r.err || r.out}` } : { rc: 0, out: `closed ${name}`, err: '' };
 }
 
-export async function handle(req, { cfg = gateConfig(), run = outside, sandbox = sandboxRun, leases = liveLeases, starter = recordedStarter } = {}) {
+export async function handle(req, { cfg = gateConfig(), run = outside, sandbox = sandboxRun, leases = liveLeases, starter = recordedStarter, laneIn = laneRegistered } = {}) {
   const e = botEntry(cfg, req?.bot);
   if (req.op === 'run') {
     const command = String(req.command || '');
@@ -225,7 +244,7 @@ export async function handle(req, { cfg = gateConfig(), run = outside, sandbox =
     return sandbox(e, command, req.timeout);
   }
   if (req.op === 'lease') return run('vpt-lease', leaseArgs(req, e.id));
-  if (req.op === 'ship') return ship(e, req, run);
+  if (req.op === 'ship') return ship(e, req, run, laneIn);
   if (req.op === 'session') return session(e, req, run);
   if (req.op === 'close') return close(e, req, run, starter);
   throw bad('unknown op');

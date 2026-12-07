@@ -525,11 +525,13 @@ function stateText(name) {
 
 // the states a card header says in words, with the same wording for both (owner 2026-11-30)
 // 'manager' reads 'AI review' (owner 2026-12-06): no manager runs; the rules engine, then Opus, Fable and only then the owner act on it
+// A session started without the harness wears a triangle instead of the round dot (owner 2026-12-07).
+const dotClass = (name, s = listStateOf(name)) => `dot ${s}${state.status[name]?.noHarness ? ' bare' : ''}`;
 const CARD_WORDS = { waiting: 'needs you', manager: 'AI review', starter: 'needs starter' };
 function stateBadgeHtml(name) {
   const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
-  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${CARD_WORDS[s] ? `<span class="ny">${CARD_WORDS[s]}</span>` : ''}</span>`;
+  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="${dotClass(name, s)}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${CARD_WORDS[s] ? `<span class="ny">${CARD_WORDS[s]}</span>` : ''}</span>`;
 }
 function agentBadgeHtml(name, { model = true } = {}) {
   const a = agentOf(name);
@@ -2500,7 +2502,7 @@ function syncTabs() {
     const n = tab.dataset.session;
     const s = listStateOf(n);
     tab.className = `tab ${s}${n === markedSession() ? ' active' : ''}`;
-    tab.querySelector('.dot').className = `dot ${s}`;
+    tab.querySelector('.dot').className = dotClass(n, s);
   }
 }
 
@@ -2829,7 +2831,7 @@ function syncSide() {
     li.classList.toggle('pinned', state.layout.pins.includes(n));
     li.classList.toggle('shown', n !== marked && shownNames.has(n));
     const dotEl = li.querySelector('.dot');
-    dotEl.className = `dot ${listStateOf(n)}`;
+    dotEl.className = dotClass(n);
     dotEl.title = listStateOf(n) === 'waiting' ? 'needs you' : managerReasonOf(state.status[n]) || listStateOf(n);
     const ag = sideBadgeHtml(n);
     const agEl = li.querySelector('.ag');
@@ -6204,7 +6206,7 @@ function openPicker() {
         const rb = repoBranch(n);
         return `<button class="prow-s${on ? ' on' : ''}" data-n="${escapeHtml(n)}">${agentDotHtml(n)}
           <span class="pn"><b>${escapeHtml(displayName(n))}</b>${rb ? `<small>${escapeHtml(rb)}</small>` : ''}</span>
-          <span class="state ${listStateOf(n)}"><i class="dot ${listStateOf(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
+          <span class="state ${listStateOf(n)}"><i class="${dotClass(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
           ${dock.multi ? `<span class="chk">${on ? '✓' : ''}</span>` : ''}</button>`;
       };
       // the bots (TASK-280, one bar): a bot row makes the bar target that bot (its card opens); not in multi-send
@@ -6428,7 +6430,7 @@ function openNewSession(want) {
       const on = can && cloud;
       cloudBox.checked = on;
       body.querySelector('.nsmodelrow').classList.toggle('nomodel', codex && on);   // Codex Cloud picks its own model; the ticks stay
-      body.querySelector('#nsHarness').classList.toggle('hidden', agent !== 'claude' || on);   // only a local Claude Code start can drop the harness
+      body.querySelector('#nsHarness').classList.toggle('hidden', agent === 'bash' || on);   // every local start is Claude Code (Codex, MiniMax, OpenCode, OpenRouter on their seats): each can drop the harness
       harnessBox.checked = harness;
       promptIn.placeholder = on
         ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
@@ -6567,7 +6569,7 @@ function openNewSession(want) {
         let r;
         try {
           const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20000);
-          try { r = await sendJson('/api/sessions', { name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent === 'claude' && !harness ? { harness: false } : {}) }, { signal: ac.signal }); }
+          try { r = await sendJson('/api/sessions', { name, agent, cwd, priority, ...(model ? { model } : {}), ...(prompt ? { prompt } : {}), ...(agent !== 'bash' && !harness ? { harness: false } : {}) }, { signal: ac.signal }); }
           finally { clearTimeout(timer); }
         } catch {
           go.textContent = 'checking…';

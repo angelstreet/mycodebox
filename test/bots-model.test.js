@@ -26,6 +26,21 @@ test('status: working while a turn runs, done with unread, failed until seen, id
   // seen while running keeps it working
   s = M.nextState(M.nextState({}, { type: 'send', thread: 't', at: 'a' }), { type: 'seen', at: 'b' });
   assert.equal(M.statusOf(s), 'working');
+  // a turn cut off by a server restart is sent again once (attempt 0 -> 1), never in a loop
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a' }).running.attempt, 0);
+  assert.equal(M.nextState({}, { type: 'send', thread: 't', msgId: 'm', at: 'a', attempt: 1 }).running.attempt, 1);
+  assert.equal(M.canResend({ thread: 't', attempt: 0 }), true);
+  assert.equal(M.canResend({ thread: 't' }), true);
+  assert.equal(M.canResend({ thread: 't', attempt: 1 }), false);
+  assert.equal(M.canResend(null), false);
+  assert.equal(M.MAX_TURN_RESENDS, 1);
+  // a turn with an acting connector on is never resent automatically: it may have shipped before the cut
+  assert.equal(M.isWriteConnector({ kind: 'codebox' }), true);
+  assert.equal(M.isWriteConnector({ kind: 'fs' }), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }, [{ kind: 'fs' }, { kind: 'gh' }]), true);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }, [{ kind: 'fs' }, { kind: 'codebox' }]), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 1 }, [{ kind: 'fs' }]), false);
+  assert.equal(M.canAutoResend({ thread: 't', attempt: 0 }), true);
 });
 
 test('threads: new thread first, touch stores a valid session id only, sorted by last activity', () => {
@@ -142,6 +157,10 @@ test('turn command starts inside the bot\'s repo copy, so the repo rules load (T
   // a clone path outside the clones folder is refused before it reaches the shell
   assert.throws(() => M.turnCommand({ id: 'vpt', repo: '~/hermes/work/../etc' }), /invalid repo clone/);
   assert.throws(() => M.turnCommand({ id: 'vpt', repo: "/tmp'; rm -rf ~" }), /invalid repo clone/);
+  // whether the copy is on the host: only an explicit answer counts, anything else stays unknown
+  assert.equal(M.repoPresentCommand('~/hermes/work/repos/mycodebox'), `[ -d "$HOME"/'hermes/work/repos/mycodebox' ] && echo yes || echo no`);
+  assert.deepEqual(['yes\n', ' no \n', '', 'oops', null].map(M.repoPresent), [true, false, null, null, null]);
+  assert.throws(() => M.repoPresentCommand('/etc'), /invalid repo clone/);
   execFileSync('bash', ['-n', '-c', c]);
 });
 

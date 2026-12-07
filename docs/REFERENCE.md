@@ -2666,8 +2666,19 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   works under the same rules as a session. A copy that is not on the host falls back to `~/hermes/work/<id>` (the turn
   still answers). A bot without a repo keeps the work folder. The path is validated (`bots-model.js` `CLONE_RE`) before
   it reaches the shell.
+- **Before a bot is asked to work (2026-12-07):** `GET /api/bots/:id/effective` checks two prerequisites and reports
+  them in `warnings`. (1) The bot's `lane` in `<state>/bots-gate.json` must be a repo key in `<state>/integration.json`:
+  otherwise `lane.registered` is false, the panel warns `lane-missing`, and the gate's `ship` refuses the branch before
+  pushing it (no orphan branch). (2) The `repo.clone` folder must exist on the Hermes host (`repo.cloneExists`, asked
+  over ssh): otherwise the panel warns `clone-missing` and the `fs` connector on `{clone}` is off with `off: 'clone'` for
+  both the panel and the turn (its `mcp-<id>` is not passed), so Hermes never reaches for an unmounted root; the `gh`
+  connector only needs `owner/name` and stays on. A host answer that is neither yes nor no leaves the copy unknown (not
+  reported as missing).
 - **State:** `<state>/bots/<id>/state.json` (running, unread, last error), `threads.json`, `messages.jsonl`. A restart
-  during a turn marks it failed.
+  during a turn keeps it: the orphaned ssh child (its pid is in `running.pid`) is stopped and the owner's message is
+  sent again once, in the same thread, so the reply is not lost (owner-approved suggestion 2026-12-07, the 18:53
+  reply); a turn with an acting connector on (codebox, which may have shipped before the cut) is never resent
+  automatically, and a second cut, a closed thread or a message that is gone marks it failed, its bubble offering Retry.
 - **Notify:** a reply or failure sends a push (`push.record` in quiet hours), url `/?bots=1&bot=<id>`.
 - **Langfuse:** with `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` in the service env, each turn posts one trace + one
   generation straight to Langfuse (tags `agent:hermes`, `bot:`, `project:`, `thread:`, `model:`). It is not in the
@@ -3989,6 +4000,7 @@ In mycodebox the agent does not ask: it pushes and ends `STATUS: done` and the h
 - **Several repos, several keys.** One key per remote: a repo whose `origin` is a bare repo (a local path such as `~/git/<name>.git`) gets its own entry and lane clone (`git clone <bare> <state-or-home>/integration-lane/<key>`), or `repoForUrl` finds nothing and the request lands on a different key's clone (`origin/<branch> does not exist`, bug-47b0e612: `evolai_app` is not `evolai`). Pass `--repo <key>` if the origin cannot be matched.
 - **The website repo is key `website`** (owner 2026-11-11; `AngelStreetCorp/virtualpytest-website`, target `master`, no deploy scope because Vercel deploys from `master`, no CI wait). Its entry is tracked in `config/integration-repos/website.json` (tested by `test/integration-website-repo.test.js`); register it with `node scripts/lane-add-repo.js website config/integration-repos/website.json --origin git@github.com:AngelStreetCorp/virtualpytest-website.git` (validates, clones the lane clone, writes `<state>/integration.json` atomically, idempotent, `--dry-run`; test `test/lane-add-repo.test.js`). Its lane test is `python3 -m pytest tests -q` in the website repo (JSON lint + the Learn phone-fit check, ~100 s, needs python playwright). A session (or a Mac) ships website work with `integrate request <branch> --repo website --wait`; the origin match also finds the key without `--repo`. Never pass `--deploy`.
 - **This repo (mycodebox) is key `mycodebox`** (owner 2026-12-03: remove post-deploy checks). Its entry is tracked in `config/integration-repos/mycodebox.json` (tested by `test/integration-mycodebox-repo.test.js`); register it with `node scripts/lane-add-repo.js mycodebox config/integration-repos/mycodebox.json`. Both `test` and `testAfter` are null: the lane merges and deploys without running an automatic browser check, changed-only suite, or post-deploy UI review. Agents still run the focused tests before shipping. The optional post-deploy test machinery described above remains available for other repositories.
+- **The voicebox repo is key `voicebox`** (2026-12-07, the suggestion triage approved for the voicebox bot). `angelstreet/voicebox`, target `main`, `deploy: null` (prod is pm2 via the repo's `scripts/ship.sh`, run by hand) and `ci: null`. Its entry is tracked in `config/integration-repos/voicebox.json` (tested by `test/integration-voicebox-repo.test.js`); register it with `node scripts/lane-add-repo.js voicebox config/integration-repos/voicebox.json --origin git@github.com:angelstreet/voicebox.git`. The lane test is `cd frontend && npm test && cd ../backend && python3 -m pytest -q tests && python3 scripts/test_video_routes.py` (frontend node tests need no install; ~25 s). The bot's lane in `bots-gate.json` must be this key before its ships are accepted (the "Before a bot is asked to work" bullet).
 - **API** (loopback + reporter token; remote clients with the `integrate` token flag): `POST /api/integration/requests { repo?, branch, session?, deploy?, note? }`
   -> `{ id, position }` (repo from the key, else matched from the session's `origin`); `GET /api/integration/requests?repo=&state=&limit=`;
   `GET /api/integration/requests/:id`; `GET /api/integration/requests/:id/wait?timeout=30` (long-poll to a final state);

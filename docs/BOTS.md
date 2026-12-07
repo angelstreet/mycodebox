@@ -53,18 +53,22 @@ A bot turn does not live in the dashboard process, the same way a session lives 
 
 ### Dashboard restart
 
-At start `recover()` reads every `state.json` with a `running` turn and collects it again (step 4): the UI keeps showing
-"working" and the reply lands as if nothing happened. Nothing is ever sent twice: a resend could repeat what the turn
-already did (a push, a lease, a session).
+At start `recover()` reads every `state.json` with a `running` turn. A turn marked `started` is collected again (step
+4): the UI keeps showing "working" and the reply lands as if nothing happened; it is never sent again, since a resend
+could repeat what the turn already did (a push, a lease, a session).
 
 | The host says | Thread shows |
 |---|---|
 | `done` (finished while the dashboard was down) | the reply |
 | `running` | "working", then the reply |
-| `unknown` and the turn never started (restart during step 2) | "The server restarted before this turn started; nothing ran. Send again." |
 | `lost`: no output and the process is gone, or the host rebooted (`boot` id changed) | `Failed: the Hermes host lost the turn ...` |
 | unreachable until the deadline | the turn is killed there (`turnKillCommand`, by session id), `Failed: timeout ...` |
-| a `running` record with no `msgId` (from before 2026-12-07) | the old "Send again" line |
+| `unknown` (the folder is gone) | `Failed: the turn is not on the Hermes host` |
+
+A turn not marked `started` never reached the host (the restart hit during step 2, or the turn predates detached turns).
+It follows `recoverTurn`: the owner's message is sent again once (`attempt` 1) when no acting connector (`codebox`) is
+on, the old ssh child of a pre-detached turn being stopped first; with an acting connector on, or on a second cut, the
+thread says "The server restarted during this turn; its reply was lost. Send again."
 
 The kill and the lost check compare the host's boot id with the one saved at start, so a pid reused after a reboot is
 never taken for the turn, nor killed. Folders older than 7 days are swept at the next start.

@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { typedTexts, createRawTypingScanner } from '../raw-typings.js';
 import { createPromptSenders } from '../prompt-senders.js';
-import { aiSenderOf, senderLabel } from '../public/prompt-sig.js';
+import { aiSenderOf, promptSig, senderLabel } from '../public/prompt-sig.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('typedTexts: send-keys -l, plain words, set-buffer + paste-buffer; keys and private servers are not text', () => {
@@ -60,6 +60,16 @@ test('the owner\'s own messages stay blue: composer, phone and voice (dashboard 
   assert.equal(aiSenderOf('please fix [this] in the reader now', ai), null);
   assert.equal(aiSenderOf('[fake-audit-2026] forwarded by me: please read this', ai), null, 'the owner\'s dashboard send is the proof');
   assert.equal(senders.of('demo').length, 0, 'owner proofs are not AI sends (suggestions.js reads of())');
+});
+
+test('long harness texts that open with a bracket are the harness\'s, not the owner\'s', () => {
+  const ask = '[mycodebox: shared-ui-vpt (you started it) needs you: how should the reopened refactor task be closed, given the link failure does not reproduce? 1 manager accepts the re-run and closes it (recommended) / 2 I make the review check links without downloading the file, then redeploy / 3 I redeploy with a trivial change to trigger a new review [answer it: POST /api/send/shared-ui-vpt {"keys":"<your answer>","by":"optitoken"}]. Never answer a person-only confirm (user_ok) or a hard-floor item (money, customers, publishing, credentials, data deletion, a physical action) for it: raise it to the owner from your own session (scripts/manager-ask.js --source shared-ui-vpt, or your own needs-owner line). If you do not answer within 30 min it goes on without you.]';
+  assert.equal(aiSenderOf(ask, []), 'mycodebox', 'the "]" is far past the short-tag limit');
+  assert.equal(aiSenderOf('❯ ' + ask, []), 'mycodebox');
+  assert.equal(aiSenderOf('[mycodebox] Your queued message to demo was NOT sent', []), 'mycodebox');
+  const ownerPasted = [{ sig: promptSig(ask), by: 'owner' }];
+  assert.equal(aiSenderOf(ask, ownerPasted), null, 'the owner\'s own dashboard send is still the proof');
+  assert.equal(aiSenderOf('my note about [mycodebox] itself', []), null, 'only an OPENING tag counts');
 });
 
 test('the start brief of cbsession is not the owner\'s', () => {

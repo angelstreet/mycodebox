@@ -80,10 +80,20 @@ export function statusOf(st = {}) {
   return 'idle';
 }
 
+// A turn a server restart cut off is sent again once (owner-approved suggestion 2026-12-07): the owner message is kept,
+// so a reply is not lost like the 18:53 one; a second cut fails it with Retry instead of looping.
+export const MAX_TURN_RESENDS = 1;
+export const canResend = (running) => !!running && (Number(running.attempt) || 0) < MAX_TURN_RESENDS;
+// Only a turn with no acting connector on is resent automatically (same owner-approved suggestion): the codebox connector
+// can have written before the restart cut its turn (shipped a branch), so sending that message again could repeat the
+// write. A turn that might have acted fails instead, and its bubble offers Retry, which is the owner's decision.
+export const isWriteConnector = (c) => c?.kind === 'codebox';
+export const canAutoResend = (running, connectors = []) => canResend(running) && !(Array.isArray(connectors) ? connectors : []).some(isWriteConnector);
+
 // The state after an event. Pure: returns a new object. Events: send, reply, fail, seen.
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
-  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at } };
+  if (ev.type === 'send') return { ...s, running: { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 } };
   if (ev.type === 'started') return s.running ? { ...s, running: { ...s.running, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null } } : s;
   if (ev.type === 'reply') return { ...s, running: null, unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: null, unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
@@ -202,6 +212,17 @@ export function remotePath(p) {
 function env(h) { return `HERMES_HOME=${remotePath(h.home)}`; }
 function need(ok, what) { if (!ok) throw Object.assign(new Error(`invalid ${what}`), { status: 400 }); }
 
+// Whether the bot's repo copy exists on the Hermes host: the fs connector mounts it and a turn starts in it. The answer
+// is `yes` or `no`; anything else (host down, no such command) stays unknown and is never reported as missing.
+export function repoPresentCommand(clone) {
+  need(CLONE_RE.test(clone || ''), 'repo clone');
+  return `[ -d ${remotePath(clone)} ] && echo yes || echo no`;
+}
+export function repoPresent(stdout) {
+  const v = String(stdout || '').trim();
+  return v === 'yes' ? true : v === 'no' ? false : null;
+}
+
 // -> the -t list of a turn: the allowlisted built-in toolsets plus `mcp-<id>` for every connector on.
 export function turnToolsets(toolsets, connectors = []) { return [...allowedToolsets(toolsets), ...connectors.map((c) => `mcp-${c}`)]; }
 // -> the session a thread's next turn resumes, or null to launch a new one. A resumed session keeps the toolsets of its
@@ -251,7 +272,7 @@ export const TOOL_LOG_MAX = 200000;
 // dashboard restart reattaches instead of losing the turn. Files: in (the message), pid, out.tmp -> out (renamed last,
 // so `out` is the done mark), err. The dashboard deletes the folder once the reply is stored; a week-old one is swept.
 // ---------------------------------------------------------------------------------------------------------------
-export const TURN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/;
+export const TURN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;   // the owner message id (a UUID)
 export const TURNS_DIR = '~/hermes/turns';
 const turnDir = (turnId, h) => { need(TURN_ID_RE.test(turnId || ''), 'turn id'); return `${remotePath(h.turns || TURNS_DIR)}/${sq(turnId)}`; };
 // `body` = turnCommand(): it reads the message on stdin and prints reply, __MCB_RC, usage, __MCB_TOOLS. -> prints

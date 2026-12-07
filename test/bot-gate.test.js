@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { botGuard, briefGuard } from '../bot-guard.js';
 import * as G from '../scripts/bot-gate.js';
+import { tmp } from './helpers-tmp.js';
 
 const guard = (cmd, extra = {}) => botGuard(cmd, { botId: 'vpt', leases: [], ...extra })?.rule || null;
 
@@ -70,6 +70,20 @@ test('only a listed bot has the tools; a refused request runs nothing', async ()
 test('ship: only the bot\'s own branch names', () => {
   assert.equal(G.branchOk('bot/vpt-fix-1', 'vpt'), true);
   for (const b of ['main', 'bot/codebox-x', 'bot/vpt-../main', 'bot/vpt-x.lock', 'bot/vpt-x/y', '+bot/vpt-x']) assert.equal(G.branchOk(b, 'vpt'), false, b);
+});
+
+test('ship: a lane integration.json does not register is refused before anything is pushed (2026-12-07)', async () => {
+  const dir = tmp('gate-lane-');
+  fs.writeFileSync(path.join(dir, 'integration.json'), JSON.stringify({ repos: { k: {} } }));
+  assert.equal(G.laneRegistered('k', dir), true);
+  assert.equal(G.laneRegistered('voicebox', dir), false);
+  assert.equal(G.laneRegistered('k', path.join(dir, 'missing')), null);
+  const ran = [];
+  const deps = { cfg, run: async (c, a) => { ran.push([c, ...a]); return { rc: 0, out: '1', err: '' }; }, sandbox: async () => ({ rc: 0 }), leases: () => [], laneIn: () => false };
+  const r = await G.handle({ bot: 'vpt', op: 'ship', branch: 'bot/vpt-fix', note: 'x' }, deps);
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /lane "k" is not in integration\.json/);
+  assert.deepEqual(ran, []);
 });
 
 test('a visible session is recorded as the bot\'s, at most two at a time', async () => {
