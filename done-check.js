@@ -114,7 +114,10 @@ export function closingReviewOf(text) {
   let line = lines[at].trim();
   for (let j = at + 1; j < lines.length && /^\s{2,}\S/.test(lines[j]) && !/^\W*STATUS:/i.test(lines[j].trim()); j++) line += ' ' + lines[j].trim();
   if (!/^\W*STATUS:[*_`]*\s*done\b/i.test(line)) return null;
-  const seg = /\bclosing[ -]review\s*[:=]\s*(.*)$/i.exec(line.replace(/[*_`]+/g, ''));
+  const REVIEW = /\bclosing[ -]review\s*[:=]\s*(.*)$/i;
+  // A review on its own row above the STATUS line counts too (owner 2026-12-07: no resend for layout).
+  const own = lines.slice(0, at).map((l) => l.replace(/[*_`]+/g, '').trim()).filter((l) => /^\W*closing[ -]review\s*[:=]/i.test(l)).pop();
+  const seg = REVIEW.exec(line.replace(/[*_`]+/g, '')) || (own ? REVIEW.exec(own) : null);
   if (!seg) return { missing: true, parts: REVIEW_PARTS };
   const body = seg[1].replace(/[;|]\s*bugs\s*[:=].*$/i, '');
   const out = {};
@@ -348,11 +351,12 @@ export function createDoneCheck({
   // (R) The screen text only raises the doubt: it misses a good summary in about 1 reply in 6 (146 trial records compared, 2026-11-29), so the
   // full reply decides when there is one. A session with no conversation file keeps the screen's answer.
   async function summaryGapFor(s) {
+    const missingOnly = (g) => (g?.missing ? g : null);   // a long block is not pushed back (owner 2026-12-07)
     const onScreen = summaryGapOf(s.text);
     if (!onScreen) return null;
     if (await answerOnlyOf(s)) return null;
     let full = ''; try { full = await replyTextOf(s.name); } catch { /* unreadable: the screen decides */ }
-    return full ? summaryGapOf(full) : onScreen;
+    return missingOnly(full ? summaryGapOf(full) : onScreen);
   }
   // (C, A, R) An answer-only turn (the goal asks for an answer and the reply cites no commit) owes no closing review,
   // no bugs field and no Summary (suggestion 1, session harness-ping, 2026-12-06): the answer is the result.

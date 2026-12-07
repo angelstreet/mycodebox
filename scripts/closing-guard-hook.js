@@ -19,7 +19,7 @@ import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs'
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { lastStatus, isBareStatus } from '../public/status-line.js';
-import { summaryOf, summaryWhy } from '../public/reader-summary.js';
+import { summaryOf } from '../public/reader-summary.js';
 import { bareTurnOf } from '../goal-check.js';
 import { closingReviewOf } from '../done-check.js';
 import { doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, verificationOf, verificationMessage } from '../status-honesty.js';
@@ -34,6 +34,7 @@ import { isEntry } from './is-entry.js';
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked']);
 export const STATUS_REASON = 'Closing check: end the turn with one STATUS line (the STATUS table in AGENTS.md). '
   + 'Resend only your closing text plus that line; do not redo any work.';
+// A long Summary is accepted (owner 2026-12-07): a resend re-reads the whole context to fix only the layout.
 export const SUMMARY_REASON = 'Closing check: before `Verification:` and the STATUS line, add `Summary:` and 1 to 10 short lines '
   + '(bullet points are fine; under 160 characters each: what happened, what it means, what the owner must do; no ids, paths or commands). '
   + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
@@ -72,13 +73,12 @@ export function closingGap(text, entry = null, prompt = null, session = null) {
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
     if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
-    return sm.tooLong ? tooLongReason(sm) : null;
+    return null;
   }
   if (!SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const gaps = [];
   const sm = summaryOf(text);
   if (!sm?.lines.length) gaps.push(SUMMARY_REASON);
-  else if (sm.tooLong) gaps.push(tooLongReason(sm));
   gaps.push(...closingBlockGaps(text, entry, session));
   if (!gaps.length) return null;
   return gaps.length === 1 ? gaps[0] : gaps.join('\n\n');   // one bounce, every gap named: the agent rewrites the block once
@@ -104,15 +104,6 @@ export function closingBlockGaps(text, entry = null, session = null) {
     if (v && !v.ok) gaps.push(asGate(verificationMessage(v, parts)));
   }
   return gaps;
-}
-
-// The block is there but too long: say which lines, so the agent shortens them and keeps the block (int-wordy 2026-12-05 rebuilt it after
-// "add `Summary:`" and the plain-words check sent it back again).
-export function tooLongReason(sm) {
-  const what = summaryWhy(sm);
-  return `Closing check: your \`Summary:\` block is there but too long: ${what}. Shorten only those lines, keep every label and `
-    + 'line on its own row (a line indented under another is joined to it). Bullet points are fine. '
-    + 'Resend only the closing block (Summary, Verification, the same STATUS line); do not redo any work.';
 }
 
 // Pure. The hook input -> whether to look at all.

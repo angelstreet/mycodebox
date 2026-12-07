@@ -264,7 +264,8 @@ const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()
   .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
 // Pure. The closing-review fields of the last STATUS line, if it is a done line with a review: { left, unv } ('' when absent), else null.
 // anywhere: the review may also sit in its own paragraph above the line (agents write it there); the gate reads it there too, so one
-// bounce says both "put it on the line" and "it names something open" (owner 2026-12-06). Off by default: the done-check reads the line.
+// bounce names what is open (owner 2026-12-06). doneWithOpenOf reads it by default: a review above
+// the line is accepted (owner 2026-12-07), so what it lists as open must hold for the done-check too.
 function reviewFieldsOf(text, { anywhere = false } = {}) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return null;
@@ -287,7 +288,7 @@ export const saysLeftoversNone = (text) => isNothing(reviewFieldsOf(text)?.left 
 // answerOnly: the reply only answers a question (goal-check.js answersOnlyOf): `unverified none (<note>)` is nothing even when the
 // note names a check that was not made (suggestion 3, session harness-ping, 2026-12-06). Leftovers keep the strict rule.
 // anywhere: the closing review may sit in its own paragraph above the STATUS line (the gate reads it there too).
-export function doneWithOpenOf(text, { elsewhere = null, answerOnly = false, anywhere = false } = {}) {
+export function doneWithOpenOf(text, { elsewhere = null, answerOnly = false, anywhere = true } = {}) {
   const fields = reviewFieldsOf(text, { anywhere });
   if (!fields) return null;
   const { left, unv } = fields;
