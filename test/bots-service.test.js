@@ -147,6 +147,39 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   assert.equal(b.status, 'idle'); assert.equal(b.unread, 0);
 });
 
+test('progress: a running turn reports its clock and its last tool call; the fast poll is served from the cache', async () => {
+  let clock = Date.parse('2026-12-07T21:30:00Z');
+  const { state, f, svc } = setup({ now: () => clock });
+  await svc.create({ label: 'Ops' });
+  const dir = path.join(state, 'bots', 'ops');
+  fs.mkdirSync(dir, { recursive: true });
+  const running = { thread: 't1', msgId: 'm1', at: '2026-12-07T21:29:21.000Z', started: true, deadline: '2026-12-07T21:49:21.000Z' };
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running }));
+  const lines = [
+    JSON.stringify({ tool: 'skills_list', args: '{}', status: 'ok', ms: 4, end: clock - 120000 }),
+    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"token":"secret"}', status: 'ok', ms: 452, end: clock - 3000 }),
+  ].join('\n');
+  f.set((cmd) => (/toollog/.test(cmd) ? { stdout: lines, stderr: '', sshCode: 0, timedOut: false } : null));
+  const p = await svc.progress('ops');
+  assert.equal(p.running, true);
+  assert.deepEqual([p.started, p.thread, p.toolCount, p.lastTool, p.idleS, p.elapsedS, p.leftS, p.hostOk],
+    [true, 't1', 2, 'mcp__codebox__run_command', 3, 39, 1161, true]);
+  assert.equal(JSON.stringify(p).includes('secret'), false);   // tool args stay on the host
+  const calls = f.calls.length;
+  assert.deepEqual(await svc.progress('ops'), p);              // inside the 4 s cache: no second ssh
+  assert.equal(f.calls.length, calls);
+  // a host that does not answer is reported, not thrown; the turn's clock is still known
+  clock += 5000;
+  f.set((cmd) => (/toollog/.test(cmd) ? { stdout: '', stderr: 'No route to host', sshCode: 255, timedOut: false } : null));
+  const down = await svc.progress('ops');
+  assert.deepEqual([down.running, down.hostOk, down.lastTool, down.elapsedS], [true, false, null, 44]);
+  // no running turn: {running:false}, and no host read at all
+  fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0 }));
+  const before = f.calls.length;
+  assert.deepEqual(await svc.progress('ops'), { running: false });
+  assert.equal(f.calls.length, before);
+});
+
 test('an attached upload is copied to the Hermes host and the bot gets its path there; the thread keeps the codebox path', async () => {
   const up = tmp('bots-up-');
   const name = '1765000000000-a1b2c3-shot.png', file = path.join(up, name);

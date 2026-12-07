@@ -17,6 +17,8 @@
 //   POST   /api/bots/:id/thread           {thread, title} -> {ok, thread}   renames a thread (title only, no reorder)
 //   POST   /api/bots/:id/thread           {thread, closed:true} -> {ok, id, closed}   closes a thread (hidden from the list, messages kept)
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread}  (no thread = a new thread / Hermes session)
+//   GET    /api/bots/:id/progress         -> {ok, running, started, elapsedS, leftS, toolCount, lastTool, idleS, hostOk}
+//                                              (a running turn's clock and last tool call, from the host's live tool log)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
 //   GET    /api/bots/:id/memory           -> {ok, memory, user}       POST /api/bots/:id/memory/clear {confirm:<id>}
 //   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category,source:'own'|'shared',shadowed?}]}
@@ -99,6 +101,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     }
     if (sub === 'thread' && m === 'POST') { const b = await body(); if (b.closed === true) return send(res, 200, { ok: true, ...bots.closeThread(id, b.thread) }); return send(res, 200, { ok: true, thread: bots.renameThread(id, b.thread, b.title) }); }
     if (sub === 'send' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.send(id, { text: b.text, thread: b.thread || null }) }); }
+    if (sub === 'progress' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.progress(id)) });
     if (sub === 'seen' && m === 'POST') return send(res, 200, { ok: true, bot: bots.seen(id) });
     if (sub === 'memory' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.memory(id)) });
     if (sub === 'memory/clear' && m === 'POST') {
