@@ -1,0 +1,78 @@
+# Bots
+
+How the Bots tab works: what a bot is, where it runs, and how one turn goes from the owner's message to the reply. Code:
+`bots-model.js` (pure: rules, remote commands, parsers), `bots-shared.js` (pure: shared + own setup), `bots-service.js`
+(I/O: files, ssh), `boards-bots-routes.js` (HTTP), `public/bots-view.js` (UI). Tests: `test/bots-*.test.js`.
+
+## What a bot is
+
+- One bot = one Hermes profile `mcb-<id>` on the Hermes host (`GHOSTY_HERMES_HOST`), reached over ssh. The dashboard
+  holds no model key; the profile does.
+- One thread = one Hermes session. The first turn of a thread launches a session; Hermes returns its `session_id` in the
+  usage file and the next turn passes `--resume <session_id>`. A thread whose launch toolsets are no longer all on starts
+  a new session (`resumeSessionId`), so switching a tool off always holds.
+- Setup has two layers (`bots-shared.js`): the **shared** layer (skills folder, default tools, connectors, base
+  personality, model chain) in `<state>/bots-shared.json`, and each bot's **own** layer in `<state>/bots.json`. On every
+  save the merge is written into the profile (`config.yaml`, `SOUL.md`) by `scripts/hermes/mcb_profile_apply.py`.
+- What a bot may do: only the toolsets on the `-t` allowlist (`TOOLSETS`); connectors are read-only MCP servers
+  (`mcb_ro_mcp.py`), except `codebox`, which acts only through the gate on codebox (`scripts/bot-gate.js`,
+  `<state>/bots-gate.json`). A lease a turn took is released when the turn ends.
+
+## Files
+
+| Where | File | Holds |
+|---|---|---|
+| codebox `<state>/` | `bots.json`, `bots-shared.json`, `bots-gate.json` | bot records, shared layer, gate list |
+| codebox `<state>/bots/<id>/` | `state.json` | unread count, last error, `running` (the turn in progress) |
+| | `threads.json` | threads: title, `sessionId`, launch toolsets |
+| | `messages.jsonl` | every message: owner, bot, system; a reply carries its `turnId` |
+| Hermes host `~/hermes/shared/bin/` | `mcb_*.py` | host scripts, pushed once per dashboard process |
+| Hermes host `~/hermes/turns/<turnId>/` | `in`, `pid`, `boot`, `out`, `err` | one running turn (see below) |
+
+## One turn (detached, owner 2026-12-07)
+
+A bot turn does not live in the dashboard process, the same way a session lives in tmux and not in the dashboard. Before
+2026-12-07 a turn was a foreground ssh child of the server: a dashboard restart lost the reply and the thread said
+"Send again". Now:
+
+1. **Send** (`send`): the owner message is stored, `state.json` gets `running: {thread, msgId, at}`. `msgId` is the
+   turn id from here on.
+2. **Prepare** (`turn`): the profile is synced once per server process, attached uploads are copied to the host, and
+   the Hermes command is built (`turnCommand`: cwd, `-p`, `--resume` or launch flags, `--usage-file`, `-z "$(cat)"`,
+   then `__MCB_RC`, the usage JSON and `__MCB_TOOLS` + the tool log).
+3. **Start** (`turnStartCommand`): one short ssh writes the message to `turns/<turnId>/in` and runs the command under
+   `setsid nohup sh -c ...`, its output going to `out.tmp`, renamed to `out` when it ends (`out` is the done mark). The
+   ssh prints `__MCB_STARTED=<pid>` and closes; the turn keeps running on its own. `state.json` gets `started: true`
+   and a `deadline` (the turn's timeout + 120 s).
+4. **Collect** (`collect`): `turnWaitCommand` waits up to 50 s and prints `__MCB_TURN=done` + the output, or
+   `running`, `lost`, `unknown`. The dashboard loops on it; an ssh that fails is retried every 5 s until the deadline.
+5. **Finish** (`finishTurn`): the reply (or `Failed: <reason>`) is appended with its `turnId`, the thread gets the
+   session id, the state goes to done/failed, the owner is notified, leases are released, the trace is sent, and
+   `turnAckCommand` deletes the host folder. A turn whose `turnId` is already in the thread is not stored again, so a
+   turn collected twice gives one reply.
+
+### Dashboard restart
+
+At start `recover()` reads every `state.json` with a `running` turn and collects it again (step 4): the UI keeps showing
+"working" and the reply lands as if nothing happened. Nothing is ever sent twice: a resend could repeat what the turn
+already did (a push, a lease, a session).
+
+| The host says | Thread shows |
+|---|---|
+| `done` (finished while the dashboard was down) | the reply |
+| `running` | "working", then the reply |
+| `unknown` and the turn never started (restart during step 2) | "The server restarted before this turn started; nothing ran. Send again." |
+| `lost`: no output and the process is gone, or the host rebooted (`boot` id changed) | `Failed: the Hermes host lost the turn ...` |
+| unreachable until the deadline | the turn is killed there (`turnKillCommand`, by session id), `Failed: timeout ...` |
+| a `running` record with no `msgId` (from before 2026-12-07) | the old "Send again" line |
+
+The kill and the lost check compare the host's boot id with the one saved at start, so a pid reused after a reboot is
+never taken for the turn, nor killed. Folders older than 7 days are swept at the next start.
+
+## Checks
+
+- Unit: `npm test -- test/bots-model.test.js test/bots-service.test.js` (the model test runs the detached start, wait,
+  kill and ack in a real local shell with a fake Hermes).
+- Live host check (2026-12-07): a harmless job started with `turnStartCommand` on the Hermes host returned in 0.3 s,
+  was `running` from a new ssh, then `done` with its reply; the ack removed it; a killed job read `lost` and left no
+  process.
