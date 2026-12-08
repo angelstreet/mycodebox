@@ -28,6 +28,7 @@ test('the dashboard lists a silent needs-manager stop for the owner, and not one
   const base = { state: 'done', managerStarted: true, stall: { case: 'needs_manager', status: 'needs-manager', escalatedTo: 'manager', question: 'run it' } };
   assert.equal(isOwnersTurn(base), false, 'the manager has it');
   assert.equal(isOwnersTurn({ ...base, stall: { ...base.stall, escalatedTo: 'owner', managerSilent: true } }), true, 'the manager was silent: NEEDS YOU');
+  assert.equal(isOwnersTurn({ ...base, acceptedFinal: true, stall: { ...base.stall, escalatedTo: 'owner', managerSilent: true } }), false, 'a recorded final is not asked again');
 });
 
 import { readFileSync } from 'node:fs';

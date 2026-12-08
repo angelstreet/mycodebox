@@ -3334,8 +3334,11 @@ Right before it sends a git finding, the check re-reads main (a fresh fetch when
 the finding when main now has the commits; a branch with a `queued` or `running` integration lane request counts as on its
 way, not as a disagreement (2026-11-28: token-audit-followup-20261128 was told "1 commit not on main (814bc38)" 38 s before
 the lane merged it). A `STATUS: done` whose closing review lists leftovers or unverified items is not a done for the
-dashboard: `stall.js` classifies it `needs_manager` ("said done, not fully confirmed: ..."), so the manager sends it back or
-accepts it as final instead of closing it. Tests: `test/done-check-fresh.test.js`, `test/done-with-unverified.test.js`.
+dashboard: `stall.js` still tags it `needs_manager` ("said done, not fully confirmed: ...") so the 5-minute escalation to
+you keeps working, but the session card reads needs you, not manager: there is no manager to send it back or accept it
+(owner 2026-12-06/08). A session the harness started (manager-owned) or spawned by a live agent keeps it, and the session
+records its own final result once the items are settled (goal rule).
+Tests: `test/done-check-fresh.test.js`, `test/done-with-unverified.test.js`.
 
 ### Ship without asking (E, owner 2026-11-11)
 
@@ -3461,7 +3464,7 @@ nothing; real work on such a line still counts (bug-f2f6f40b). When the STATUS l
 explanation was sent back and cost a turn). So a list above such a line no longer counts, even a real one: the fields decide. `open:` on
 the line, any other `leftovers` or `unverified` value, "not fully confirmed" and a failed `Verification:` row are checked as before. When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
 event `<session>:leftovers` (kind `leftovers`, `items`: up to 8) per session turn. Gates: no draft, not working, not paused or
-held, not a manager session, at most 4 events per session per hour. Nothing is typed: the manager decides and sends the push.
+held, not a manager session, at most 4 events per session per hour. Nothing is typed: the event is logged for automation.
 `scripts/manager-status-scan.sh` prints `<session>: done-with-leftovers: <first item>` for the same sessions.
 `manager.json` `leftovers`: `"off"` disables the event (default live).
 
