@@ -241,6 +241,7 @@ test('turn cost: every SOUL.md carries the no-polling rule; a pull from Hermes d
   const bot = { id: 'ops', soulOwn: 'Mine' };
   const soul = S.soulOf(shared, bot);
   assert.match(soul, /## Keeping a turn cheap[\s\S]*Never poll/);
+  assert.match(soul, /Batch\. [\s\S]*calls list of tool_call[\s\S]*one run_command joined with &&/);   // the bots sent 969 batches of exactly one call
   const r = S.reconcileBot(shared, { ...bot, applied: S.appliedOf(shared, bot) }, { soul: `${soul}Edited\n`, soulAt: 1 });
   assert.equal(r.bot.soulOwn, 'Mine\nEdited');
 });
