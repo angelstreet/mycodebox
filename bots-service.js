@@ -532,7 +532,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const b = hermesBot(id);
     const r = M.runsOf(stateOf(id)).find((x) => x.thread === threadId);
     if (!r) return { stopped: false };
-    const kill = () => (r.msgId && M.TURN_ID_RE.test(r.msgId) ? run(hostOf(b), M.turnKillCommand(r.msgId, hermes), { timeoutMs: 30000 }).catch(() => {}) : null);
+    const kill = () => (r.msgId && M.TURN_ID_RE.test(r.msgId) ? run(hostOf(b), M.turnKillCommand(r.msgId, id, hermes), { timeoutMs: 30000 }).catch(() => {}) : null);
     if (!live.has(`${id}/${threadId}`)) {   // nothing in this process follows it (a stale state): end it here
       await kill();
       finishTurn(b, threadId, r.msgId && M.TURN_ID_RE.test(r.msgId) ? r.msgId : randomUUID(), '', { ok: false, stopped: true, reason: 'stopped by the owner', reply: '', usage: null }, Date.parse(r.at) || now(), null);
@@ -592,7 +592,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       } else {
         const deadline = new Date(start + (maxTurnS + GRACE_S) * 1000).toISOString();
         setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
-        if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
+        if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
         res = await collect(b, msg.id, deadline);
       }
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
@@ -609,7 +609,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const w = M.parseWait(r);
       if (w.state === 'done') return M.parseTurn({ stdout: w.stdout, sshCode: 0 });
       if (stopping.has(turnId)) {
-        if (w.state === 'running') await run(hostOf(b), M.turnKillCommand(turnId, hermes), { timeoutMs: 30000 }).catch(() => {});
+        if (w.state === 'running') await run(hostOf(b), M.turnKillCommand(turnId, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});
         return STOPPED();
       }
       if (w.state === 'lost') return { ok: false, reason: 'the Hermes host lost the turn (its process ended with no answer; the host may have restarted)', reply: '', usage: null };
