@@ -67,6 +67,21 @@ House rules (all bots):
 - English, plain words, short lines. Times for the owner in Paris time.
 - Never print keys, tokens, IP addresses or host names.`;
 
+// What one turn may cost (owner 2026-12-08, after turns of 150 to 390 model calls that each re-read a 120k to 220k
+// prompt). Hermes ships with no cap on a turn's model calls and compacts a thread at half the model's window, which on
+// a 1M window is 500k tokens: it never did. Every profile gets these instead (profileApply):
+//   maxCalls          model calls in one turn; at the cap Hermes writes a summary as the reply, the owner says "continue"
+//   warnAt            the share of maxCalls at which the bot is told once to wrap up
+//   compressAtTokens  the thread is compacted when its prompt passes this, whatever the model's window
+// The shared file may carry a `limits` object that overrides any of the three.
+export const TURN_LIMITS = { maxCalls: 60, warnAt: 0.75, compressAtTokens: 80000 };
+const LIMIT_RANGE = { maxCalls: [5, 500], warnAt: [0.1, 0.95], compressAtTokens: [20000, 500000] };
+const limitOk = (k, v) => typeof v === 'number' && Number.isFinite(v) && v >= LIMIT_RANGE[k][0] && v <= LIMIT_RANGE[k][1] && (k === 'warnAt' || Number.isInteger(v));
+export function limitsOf(shared) {
+  const own = shared?.limits && typeof shared.limits === 'object' ? shared.limits : {};
+  return Object.fromEntries(Object.keys(TURN_LIMITS).map((k) => [k, limitOk(k, own[k]) ? own[k] : TURN_LIMITS[k]]));
+}
+
 export function defaultShared() {
   return {
     version: 1,
@@ -164,6 +179,13 @@ export function validateShared(cfg) {
   e.push(...validateModel(cfg.models?.main, 'models.main'));
   if (!Array.isArray(cfg.models?.fallbacks) || cfg.models.fallbacks.length > 5) e.push('models.fallbacks: a list (at most 5)');
   else cfg.models.fallbacks.forEach((f, i) => e.push(...validateModel(f, `models.fallbacks.${i}`)));
+  if (cfg.limits !== undefined) {
+    if (!cfg.limits || typeof cfg.limits !== 'object' || Array.isArray(cfg.limits)) e.push('limits: an object');
+    else for (const [k, v] of Object.entries(cfg.limits)) {
+      if (!LIMIT_RANGE[k]) e.push(`limits.${k}: unknown`);
+      else if (!limitOk(k, v)) e.push(`limits.${k}: ${LIMIT_RANGE[k][0]} to ${LIMIT_RANGE[k][1]}`);
+    }
+  }
   if (cfg.retriesBeforeFallback !== undefined && !(Number.isInteger(cfg.retriesBeforeFallback) && cfg.retriesBeforeFallback >= 0 && cfg.retriesBeforeFallback <= 5)) e.push('retriesBeforeFallback: 0 to 5');
   return e;
 }
@@ -305,11 +327,25 @@ When you need the owner to pick between options, end your reply with one fenced 
 Valid JSON on its own lines; 1 to 6 questions, 2 to 8 options each, labels of a few words, the recommended option first. multiSelect true lets the owner pick several. The answer comes back as your next message: the picked label, or one "<header>: <answer>" line per question. Do not repeat the options as a list in the text above the block.
 <!-- /mcb-choices -->`;
 
+// What keeps a turn cheap (owner 2026-12-08): every model call re-reads the whole thread, so a bot that polls or reads
+// whole files pays the thread again each time. Generated like the choices block: every profile gets it, a pull drops it.
+const COST_RE = /\n*<!-- mcb-cost -->[\s\S]*?<!-- \/mcb-cost -->\n*/g;
+export const COST_BLOCK = `<!-- mcb-cost -->
+## Keeping a turn cheap
+
+Each of your tool calls makes the model read this whole thread again, so the number of calls is what a turn costs.
+
+- Never poll. To wait for a job, use one run_command that blocks until it ends (timeout_s up to 240), for example: until [ -f done.flag ]; do sleep 5; done. Not finished after two such waits: stop, and end with "STATUS: running: <what runs, and the one command that checks it>". The owner will ask again.
+- Read what you need, not the file: search first, then read_file with offset and limit around the hit. Ask a command for its last lines or a count, not its full output.
+- Put steps that belong together in one command instead of one call per step.
+- Work that needs more than about 40 tool calls is a visible session (start_session), not this reply.
+<!-- /mcb-cost -->`;
+
 export function soulOf(shared, bot = {}) {
   const own = String(bot.soulOwn || '').trim();
   // soulFull = edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
   const base = bot.soulFull ? '' : String(shared.soul || '').trim();
-  return `${[base, goalsBlock(bot), CHOICES_BLOCK, own && (bot.soulFull ? own : `## This bot\n\n${own}`)].filter(Boolean).join('\n\n')}\n`;
+  return `${[base, goalsBlock(bot), CHOICES_BLOCK, COST_BLOCK, own && (bot.soulFull ? own : `## This bot\n\n${own}`)].filter(Boolean).join('\n\n')}\n`;
 }
 
 const sha = (t) => createHash('sha1').update(String(t)).digest('hex');
@@ -336,7 +372,7 @@ export function reconcileBot(shared, bot, cur) {
   }
   const s = mergeField({ base: ap.soul, own: sha(soulOf(shared, bot)), theirs: typeof cur?.soul === 'string' ? sha(cur.soul) : undefined, ownAt: at.soul, theirsAt: cur?.soulAt });
   if (s.source === 'hermes') {
-    const text = cur.soul.replace(GOALS_RE, '\n\n').replace(CHOICES_RE, '\n\n').trim(), base = String(shared.soul || '').trim();
+    const text = cur.soul.replace(GOALS_RE, '\n\n').replace(CHOICES_RE, '\n\n').replace(COST_RE, '\n\n').trim(), base = String(shared.soul || '').trim();
     if (base && text.startsWith(base)) { next.soulOwn = text.slice(base.length).replace(/^\s*## This bot\s*/, '').trim(); delete next.soulFull; }
     else { next.soulOwn = text; next.soulFull = true; }
     pulled.push('personality');
@@ -357,6 +393,7 @@ export function effectiveToolsets(shared, bot = {}) {
 export function profileApply(shared, bot) {
   if (!ID_RE.test(bot?.id || '')) throw new Error('invalid bot id');
   const chain = modelChain(shared, bot);
+  const limits = limitsOf(shared);
   const servers = {};
   const checkEnv = [];
   for (const c of connectorView(shared, bot)) if (c.on) { servers[c.id] = mcpEntry(c, bot); if (c.auth) checkEnv.push(c.auth.env); }
@@ -372,6 +409,10 @@ export function profileApply(shared, bot) {
       model: { default: chain.main.model, provider: chain.main.provider },
       fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
       'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
+      // the cost of one turn (TURN_LIMITS): a cap on its model calls with a wrap-up notice, and a compaction point in tokens
+      'agent.max_turns': limits.maxCalls,
+      'agent.budget_warning_ratio': limits.warnAt,
+      'compression.threshold_tokens': limits.compressAtTokens,
       // mycodebox issues `/reload mcp` on a new bot (bots-service create): the prompt would stop it in a one-shot turn
       'approvals.mcp_reload_confirm': false,
       'hooks.post_tool_call': [{ command: `${SHARED_BIN}/mcb_tool_log.py`, timeout: 10 }],
@@ -390,6 +431,7 @@ export function sharedPatch(cur, body = {}) {
   if ('readOnly' in body) next.readOnly = body.readOnly;
   if ('models' in body) next.models = body.models;
   if ('retriesBeforeFallback' in body) next.retriesBeforeFallback = body.retriesBeforeFallback;
+  if ('limits' in body) next.limits = body.limits;
   const errors = validateShared(next);
   return errors.length ? { ok: false, errors } : { ok: true, patch: next };
 }
