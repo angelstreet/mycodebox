@@ -234,7 +234,7 @@ test('cbsession: a repo whose AGENTS.md carries the harness rules gets a pointer
     const p = promptOf(n);
     assert.match(p.split('\n').slice(0, 4).join('\n'), /Ship rule/);
     assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
-    assert.doesNotMatch(p, /\| 8 \| `failed` \|/); assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/);
+    assert.doesNotMatch(p, /\| 7 \| `failed` \|/); assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/);
     assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\): batch reads and edits/);
     assert.match(p, /\nDone when:\n1\. /); assert.match(p, /\*\*No workers\*\*/); assert.match(p, /found-bug --claim <id>/);
     assert.ok(words(p) <= 775, `${n}: ${words(p)} words`);   // 720 until 2026-12-08: the lean brief gained the one-line token-discipline gist (the sheet carries the detail); the sheet is 15.6 KB, the brief stays a summary
@@ -244,7 +244,7 @@ test('cbsession: a repo whose AGENTS.md carries the harness rules gets a pointer
   for (const [n, dir] of [['cbr-p', partial], ['cbr-n', work]]) {
     assert.equal(run('-x', '-N', '-n', n, '-d', dir, '-H', handover).status, 0);
     const p = promptOf(n);
-    assert.match(p, /\| 8 \| `failed` \|/); assert.match(p, /\*\*Goal first, verification last \(owner/); assert.match(p, /cause: <what you found> · plan: <next approach, who does it>/);
+    assert.match(p, /\| 7 \| `failed` \|/); assert.match(p, /\*\*Goal first, verification last \(owner/); assert.match(p, /cause: <what you found> · plan: <next approach, who does it>/);
   }
 });
 
@@ -256,7 +256,7 @@ test('cbsession: the mycodebox AGENTS.md itself is recognised whatever the word 
   assert.equal(run('-x', '-N', '-n', 'cbr-real', '-d', real, '-H', handover).status, 0);
   const p = promptOf('cbr-real');
   assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
-  assert.doesNotMatch(p, /\| 8 \| `failed` \|/, 'the STATUS table is not repeated in the brief');
+  assert.doesNotMatch(p, /\| 7 \| `failed` \|/, 'the STATUS table is not repeated in the brief');
   assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/, 'the goal rule is not repeated in the brief');
   assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\): batch reads and edits/, 'the lean brief carries the one-line gist');
   assert.doesNotMatch(p, /\(1\) Batch: several reads or greps/, 'the full token list is left to the sheet');

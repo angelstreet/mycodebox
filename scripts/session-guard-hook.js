@@ -53,7 +53,7 @@ export function sqlWrite(cmd, { readFile = (p) => readFileSync(p, 'utf8') } = {}
   if (!w || LOCAL_TEST_DB.test(cmd)) return null;
   return deny('sql', `\`${w[0]}\` through psql writes the platform database behind the platform's back (no version history, no cache invalidation, no tree lock). `
     + 'Write through the platform routes instead: a tree node / edge with its PUT route (the save the editor uses), host settings with the settings routes, '
-    + 'a KPI reference with the edge PUT. Reads (SELECT) are fine. If no route exists, say so in a STATUS: needs-manager line with the exact statement and its rollback; '
+    + 'a KPI reference with the edge PUT. Reads (SELECT) are fine. If no route exists, say so in a STATUS: blocked line with the exact statement and its rollback; '
     + 'the owner can allow it with GHOSTY_GUARD_OVERRIDE=sql in the session environment.');
 }
 
@@ -244,7 +244,7 @@ export function rawLedgerWrite(cmd) {
 export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined, waitBusy = undefined } = {}) {
   const c = String(cmd || '');
   if (!c.trim()) return null;
-  if (/\bGHOSTY_GUARD_OVERRIDE\s*=/.test(c)) return deny('override', 'GHOSTY_GUARD_OVERRIDE is the owner\'s switch, read from the session environment; it cannot be set inside a command. Use the route / lease the refusal named, or ask with STATUS: needs-manager.');
+  if (/\bGHOSTY_GUARD_OVERRIDE\s*=/.test(c)) return deny('override', 'GHOSTY_GUARD_OVERRIDE is the owner\'s switch, read from the session environment; it cannot be set inside a command. Use the route / lease the refusal named, or end STATUS: blocked and say why.');
   const off = new Set(String(override || '').toLowerCase().split(/[\s,]+/).filter(Boolean));
   const on = (r) => !off.has(r) && !off.has('all');
   const opts = readFile ? { readFile } : {};

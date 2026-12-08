@@ -29,7 +29,7 @@ test('the poster names the integrate-approval chain in the order ai-approver.js 
 test('the poster does not present that order as the stop review', () => {
   // The old unqualified line is what a reader matched against the STATUS table.
   assert.doesNotMatch(poster, /Order: Opus/);
-  assert.match(poster, /A <code>needs-manager<\/code> stop is read by a different chain: Sonnet, then Opus, then Fable\./);
+  assert.doesNotMatch(poster, /needs-manager/);
   assert.equal(nextModel('sonnet'), 'opus');
   assert.equal(nextModel('opus'), 'fable');
   assert.equal(nextModel('fable'), null);

@@ -14,9 +14,9 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 ## The rules every turn needs
 
-**The eight STATUS words** (owner 2026-11-11; `needs-starter` 2026-11-30) — take the first that is true: `done`, `running`, `waiting`, `needs-manager`, `needs-starter`, `needs-owner`, `blocked`, `failed`. The table is [STATUS-TABLE](docs/STATUS-TABLE.md). No AI manager and no AI reviewer runs (owner 2026-12-06): nothing answers `needs-manager`. To have a result with open items accepted, record it yourself ([GOAL-RULE](docs/GOAL-RULE.md)).
+**The seven STATUS words** (owner 2026-11-11; `needs-starter` 2026-11-30) — take the first that is true: `done`, `running`, `waiting`, `needs-starter`, `needs-owner`, `blocked`, `failed`. The table is [STATUS-TABLE](docs/STATUS-TABLE.md). There is no manager and no AI reviewer of stops (owner 2026-12-06): never end a turn asking one. A retry or reversible step is yours: do it. To have a result with open items accepted, record it yourself ([GOAL-RULE](docs/GOAL-RULE.md)).
 
-**Goal first, verification last** (owner 2026-11-11; [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>`, `Done when:` (1 to 5 checkable lines) and `Time box: <max duration>`; a conclusion reached three times is no new finding: act or stop `needs-manager`. **Last**, end with `Verification:` (one row per `Done when` line; one row for a cosmetic task) then the STATUS line; all `pass` = `done`, any `fail` is not `done`. A question or an answer needs none of the three.
+**Goal first, verification last** (owner 2026-11-11; [GOAL-RULE](docs/GOAL-RULE.md)): **First**, open with `Goal: <one sentence>`, `Done when:` (1 to 5 checkable lines) and `Time box: <max duration>`; a conclusion reached three times is no new finding: act or stop `blocked`. **Last**, end with `Verification:` (one row per `Done when` line; one row for a cosmetic task) then the STATUS line; all `pass` = `done`, any `fail` is not `done`. A question or an answer needs none of the three.
 
 **Answer at the size of the question** (owner 2026-12-04): one to three sentences, no headings; no restating, background, offer or next-steps list.
 
@@ -36,7 +36,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 - **Tests**: run only the files you touched, by file (`npm test -- test/a.test.js`) and they must pass; never plain `npm test`, never the full suite. They must not touch live state: point `GHOSTY_STATE_DIR` at a temp dir.
 - **Worktree and processes**: never write work-in-progress into the live checkout (`~/ghosty-sessions`); kill only your own processes, never `killall` or `pkill -f "node --test"`.
-- **Integration lane**: commit on your own branch, push it, then end `STATUS: done` — the harness files the lane request for you; never merge into the target, push it or run the deploy script yourself. To block, one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop. **A return that asks for a manager approval** is a decision, not a fix: end the turn `STATUS: needs-manager: <what the manager must approve>` and do not re-investigate. The lane merges your own request when an AI reviewer passes it — a CI/deploy/infra, lane-control, guard/auth or critical path (`scripts/review/critical_paths.txt`); a conflict comes back to you to fix. Only a cloud branch and the owner's floor wait for a person ([more](docs/REFERENCE.md#integration-lane-round-13-owner-2026-10-18)).
+- **Integration lane**: commit on your own branch, push it, then end `STATUS: done` — the harness files the lane request for you; never merge into the target, push it or run the deploy script yourself. To block, one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop. **A return that asks for an approval** is a decision, not a fix: end the turn `STATUS: waiting: approval of <branch>` and do not re-investigate. The lane merges your own request when an AI reviewer passes it — a CI/deploy/infra, lane-control, guard/auth or critical path (`scripts/review/critical_paths.txt`); a conflict comes back to you to fix. Only a cloud branch and the owner's floor wait for a person ([more](docs/REFERENCE.md#integration-lane-round-13-owner-2026-10-18)).
 - **Auto ship** (2026-12-06): every mycodebox change: push, end `STATUS: done`, no `integrate request`; the harness files the request, the lane merges and deploys it, and you hear back only on a conflict, a gate or a failed deploy. The lane's gates stay ([more](docs/REFERENCE.md#auto-ship)).
 - **No tester on mycodebox**: review your own code — read `git diff origin/main...HEAD` before you push and fix what you find; the closing text says `self-review: <what you checked>`.
 - **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. Batch: many searches per call, all edits in one turn. A `TASK-<number>` (`task new <slug>`) is optional (owner 2026-12-06); a number you take stays unique.
@@ -44,8 +44,8 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 ## Safety rules of the product
 
-- **Ask the owner only for the hard floor** (owner 2026-10-31): money, customers, deleting shared data, a credential only the owner holds, a physical action, force-push. A reversible technical step backed by evidence ends `needs-manager`, never `needs-owner`. Unsure: ask Opus (`scripts/ask-opus.js`), then Fable.
-- **Autonomy by default** (owner 2026-10-14): the manager decides merges, pushes, deploys and the recommended option itself and shows it to the owner.
+- **Ask the owner only for the hard floor** (owner 2026-10-31): money, customers, deleting shared data, a credential only the owner holds, a physical action, force-push. A reversible technical step backed by evidence is yours to do, never a `needs-owner` question. Unsure: ask Opus (`scripts/ask-opus.js`), then Fable.
+- **Autonomy by default** (owner 2026-10-14): take the recommended option without asking.
 - **Product facts**: a session is closed only by the one that opened it; no login (Tailscale policy is the gate); pages go out with `page publish <file>`, never a claude.ai Artifact.
 
 ## This repo is public: never leak anything

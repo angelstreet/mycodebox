@@ -63,8 +63,8 @@ test('secret values are redacted before a model sees the diff, and the prompt na
 
 test('the returned-request text: an infra hold the AI approver covers says wait, not needs-manager', () => {
   const t = approvalNextText({ branch: 'b', repo: 'mycodebox', branchSha: 'a'.repeat(40), outcome: 'needs_approval', infraPaths: ['merge-policy.js'], aiApprover: true });
-  assert.match(t, /STATUS: waiting: approval of b/); assert.match(t, /do not end needs-manager/);
-  assert.match(approvalNextText({ branch: 'b', outcome: 'needs_approval', infraPaths: ['x'] }), /STATUS: needs-manager/);
+  assert.match(t, /STATUS: waiting: approval of b/); assert.doesNotMatch(t, /needs-manager/);
+  assert.match(approvalNextText({ branch: 'b', outcome: 'needs_approval', infraPaths: ['x'] }), /STATUS: waiting: approval of b/);
 });
 
 test('withBinDir: the runtimes\' ~/.local/bin goes on a service PATH that lacks it, once', () => {

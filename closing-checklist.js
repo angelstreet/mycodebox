@@ -7,7 +7,7 @@
 // closing turn; one that recommends nothing writes nothing and is not held.
 // Dependency-free on purpose: done-check.js imports it, and it imports none of them.
 export const CLOSING_ITEMS = [
-  { key: 'status', text: 'one final `STATUS:` line with one of the eight STATUS words, the true one (done only when every Done-when line passes)' },
+  { key: 'status', text: 'one final `STATUS:` line with one of the seven STATUS words, the true one (done only when every Done-when line passes)' },
   { key: 'summary', text: 'a `Summary:` block just before `Verification:`: 1 to 10 short plain lines, bullet points fine, each under 160 characters (what happened, what it means, what the owner must do)' },
   { key: 'verification', text: 'a `Verification:` block with one `pass | fail | not checked` row per Done-when line, same numbers, each with its evidence; for done every row is `pass`' },
   { key: 'suggestions', text: 'if you recommend an improvement, a `Suggestions:` block between the `Verification:` rows and the STATUS line (numbered, `Worth doing:` / `Smaller:`, one `Recommendation:` line naming only what you recommend); optional, write nothing when you have none' },

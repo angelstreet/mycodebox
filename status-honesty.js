@@ -197,13 +197,13 @@ export function fixableNeedsManagerOf(text) {
 export function fixableNeedsManagerMessage(f) {
   return `Status check: your STATUS is needs-manager, but it asks for something you or the lane can do yourself (${f.asks.join(', ')}). Owner rule 2026-12-03: when you find something wrong and can fix it, `
     + 'and it is reversible and not critical, do it now and do not wait for the manager: restore or reattach it, retry, re-request, cancel your own superseded request, delete your own branch. '
-    + 'Do it, check the result, then restate your STATUS with what you did. Escalate with `STATUS: needs-manager` only if the fix fails (name the command and its error) or it touches money, credentials, customers, publishing, deleting data, a physical action or the deploy approval policy. One push only.';
+    + 'Do it, check the result, then restate your STATUS with what you did. There is no manager: if the fix fails end `blocked` or `failed` (name the command and its error); only money, credentials, customers, publishing, deleting data or a physical action is `needs-owner`. One push only.';
 }
 // blocked lines, unknown words and fixable needs-manager lines are what done-check (I) looks at
 export const blockedOrUnknownStatus = (text) => { const st = lastStatus(text); return !!st && (st.kind === 'blocked' || st.kind === 'failed' || !TOLERATED.has(st.kind) || !!fixableNeedsManagerOf(text)); };
 export function unknownStatusWordMessage(f) {
   return `Status check: \`STATUS: ${f.word}\` is not a STATUS word. The seven: done (goal reached, proof in hand, nothing of yours running) · running (work of yours still goes: your background job, a worker you started) · `
-    + 'waiting (you depend on something not yours that ends by itself: lane, deploy, lease ticket, another session, a time) · needs-manager (you need a decision or an answer) · needs-starter (another agent session started you: your questions and suggestion lists go to it) · needs-owner (money, customers, deleting shared data, an owner-only credential, a physical action, a confirmation a tool accepts only from a person; a reversible technical step with evidence is needs-manager) · '
+    + 'waiting (you depend on something not yours that ends by itself: lane, deploy, lease ticket, another session, a time) · needs-starter (another agent session started you: your questions and suggestion lists go to it) · needs-owner (money, customers, deleting shared data, an owner-only credential, a physical action, a confirmation a tool accepts only from a person; a reversible technical step with evidence is yours to do) · '
     + 'blocked (you cannot work and nothing running will fix it: `blocked: <what stops you> · tried: <list> · need: <who must do what>`) · failed (`failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>`). Rewrite your STATUS line with the true one of the seven. One push only.';
 }
 // Pure. `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>` -> { why, tried } | null.
@@ -259,10 +259,9 @@ const BUG_OR_IDEA = /\b(?:bug|idea)-[0-9a-f]{6,}\b/gi;
 // told the first session to claim and fix them). Every push that asks for open work to be finished carries it.
 // No manager runs and the stop reviewer is off (owner 2026-12-06), so `needs-manager: record ... (accept_final)` waited for nobody (2026-12-07,
 // offline-map-status-report). The session records its own result: the server allows that only while no manager can answer (server.js, `self`).
-export const DECIDED_RULE = 'If the manager or the owner already moved or accepted an item, or it is a check you deliberately did not run (unsafe, or outside what was asked), '
+export const DECIDED_RULE = 'If the owner already moved or accepted an item, or it is a check you deliberately did not run (unsafe, or outside what was asked), '
   + 'do not take it back or redo it, and do not reword the line to hide it: record your result yourself with POST /api/manager/accept-final/<your session> '
-  + '{"by":"<your session>","note":"<items>"} on the ghosty server, then end `STATUS: done` with the items still listed; once it is recorded no check pushes you. '
-  + 'Only if that call is refused because a manager can answer, end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`.';
+  + '{"by":"<your session>","note":"<items>"} on the ghosty server, then end `STATUS: done` with the items still listed; once it is recorded no check pushes you.';
 // Pure. Is the leftovers text nothing but bug ids that other live sessions have claimed? (a bracket note after an id is about that id)
 const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()]*\)/g, ' ').replace(BUG_OR_IDEA, (id) => (theirs.includes(id.toLowerCase()) ? ' ' : id))
   .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
@@ -310,7 +309,7 @@ export function doneWithOpenMessage(f, { tester = false } = {}) {
     + `Finish or verify each other item now (${tester ? 'you are a tester: do not claim or fix a bug you filed, it goes to another session; name it in `bugs: reported <id>`, not in leftovers'
       : 'a bug of yours: `found-bug --claim <id>`, exit 3 means someone else is fixing it: leave it; else fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`'}), ` + 'then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
     + `${DECIDED_RULE} `
-    + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `needs-manager`, `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.');
+    + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.');
 }
 
 // ---- (4) blocked is not a wait (owner, 2026-11-11 evening) ----
@@ -453,4 +452,4 @@ export function verificationMessage(v, parts = []) {
     + `The Done-when list of this task: ${parts.slice(0, 6).map((p, i) => `${i + 1}. ${String(p).slice(0, 70)}`).join(' ')}. `
     + 'Write `Verification:` then `<n>. pass | fail | not checked — <evidence that resolves, or why>` for each line, then the STATUS line. All pass = done; any fail or not checked = `running`, `waiting` or `failed`. Never change the Done-when list to fit what you did. A side request you finished on the way is not the task: while a Done-when line is open the status is running or waiting. One push only.');
 }
-export const timeBoxWakeMessage = (box) => `Time box reached (${Math.round(box / 6e4)} min): write \`Verification:\` as it stands (one row per Done-when line) and end \`failed\` (with \`cause:\` and \`plan:\`) or \`needs-manager\` with what would unblock it. You do not extend your own time box: the manager or the owner does.`;
+export const timeBoxWakeMessage = (box) => `Time box reached (${Math.round(box / 6e4)} min): write \`Verification:\` as it stands (one row per Done-when line) and end \`failed\` (with \`cause:\`, \`plan:\` and what would unblock it). You do not extend your own time box: the owner does.`;

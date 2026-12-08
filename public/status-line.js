@@ -3,7 +3,7 @@
 export const unmark = (s) => String(s || '').replace(/[*`]+|(?<!\w)_+|_+(?!\w)/g, '');   // markdown marks out, snake_case ids kept
 
 // ---- the STATUS vocabulary: one list for the whole codebase ----
-// The eight words of the owner's table (docs/STATUS-TABLE.md), the two the server tolerates on a finished turn (`handoff`,
+// The words of the owner's table (and `needs-manager`, retired 2026-12-08 but still read) (docs/STATUS-TABLE.md), the two the server tolerates on a finished turn (`handoff`,
 // `acknowledged`), the done aliases it reads instead of `done` (`ack`, `ok`, `shipped`, ...) and the words that are no end state
 // (`not fully confirmed`, `partial`). The done-check (status-honesty.js), the stall classifier (stall.js) and the reporter plugin
 // (claude-plugin/ghosty-reporter) all read the words from here: the plugin once kept its own list, so its Stop hook sent a valid
@@ -13,7 +13,7 @@ export const STATUS_ALIASES = ['ack', 'noted', 'ok', 'shipped', 'complete', 'com
 export const STATUS_NOT_ENDS = ['not fully confirmed', 'partial', 'not'];
 export const STATUS_WORD_SET = new Set([...STATUS_WORDS, ...STATUS_ALIASES, ...STATUS_NOT_ENDS]);
 // The words of the owner's table alone (no handoff, no alias): the table in AGENTS.md and docs/STATUS-TABLE.md.
-export const TABLE_WORDS = STATUS_WORDS.filter((w) => w !== 'handoff' && w !== 'acknowledged');
+export const TABLE_WORDS = STATUS_WORDS.filter((w) => w !== 'needs-manager' && w !== 'handoff' && w !== 'acknowledged');
 // Pure. Is this word a STATUS word the server knows?
 export const isStatusWord = (word) => STATUS_WORD_SET.has(String(word || '').trim().toLowerCase());
 

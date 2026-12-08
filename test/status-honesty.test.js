@@ -139,16 +139,16 @@ test('done-check (G): a proof without evidence is warned once; (F) wins on the s
   assert.deepEqual(d.doneButFailed, ['a']);
 });
 
-test('the STATUS table (docs/STATUS-TABLE.md) is verbatim in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the eight words and points at it', async () => {
+test('the STATUS table (docs/STATUS-TABLE.md) is verbatim in the cbsession preamble, the MAC-HOOK snippet and REFERENCE; the sheet carries the seven words and points at it', async () => {
   const { readFileSync } = await import('node:fs');
   const ROOT = join(import.meta.dirname, '..');
   const norm = (x) => x.replace(/\s+/g, ' ').trim();
   const table = norm(readFileSync(join(ROOT, 'docs/STATUS-TABLE.md'), 'utf8'));
-  assert.match(table, /`running`/); assert.match(table, /`needs-manager`/);
+  assert.match(table, /`running`/); assert.doesNotMatch(table, /\| `needs-manager` \|/);
   for (const f of ['scripts/cbsession', 'docs/MAC-HOOK.md', 'docs/REFERENCE.md']) assert.ok(norm(readFileSync(join(ROOT, f), 'utf8')).includes(table), f);
-  // the sheet is the short form (owner 2026-12-04): the eight words and the pointer, not the whole table
+  // the sheet is the short form (owner 2026-12-04): the seven words and the pointer, not the whole table
   const sheet = norm(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8'));
-  for (const w of ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed']) assert.match(sheet, new RegExp('`' + w + '`'), w);
+  for (const w of ['done', 'running', 'waiting', 'needs-starter', 'needs-owner', 'blocked', 'failed']) assert.match(sheet, new RegExp('`' + w + '`'), w);
   assert.match(sheet, /docs\/STATUS-TABLE\.md/);
 });
 
@@ -266,7 +266,7 @@ test('Verification: one row per stored Done-when line, same count and numbering,
 });
 test('time box parse and wake text', () => {
   assert.equal(timeBoxOf('Goal: x\nTime box: 2 h\n'), 2 * 3600e3); assert.equal(timeBoxOf('Time box: 90 min'), 90 * 60e3); assert.equal(timeBoxOf('time box: 6h'), 6 * 3600e3);
-  assert.equal(timeBoxOf('no box'), null); assert.match(timeBoxWakeMessage(120 * 60e3), /Time box reached \(120 min\).*failed.*needs-manager/);
+  assert.equal(timeBoxOf('no box'), null); assert.match(timeBoxWakeMessage(120 * 60e3), /Time box reached \(120 min\).*failed.*unblock/);
 });
 test('done-check (K)/(L): done without a complete Verification is sent back once and rows journalled; all pass skips the goal question; the time box wakes once (dry journals), then one manager item', async () => {
   const entry = { goal: 'ship it', parts: PARTS, timeBoxMs: 3600e3, at: new Date(Date.now() - 2 * 3600e3).toISOString() };

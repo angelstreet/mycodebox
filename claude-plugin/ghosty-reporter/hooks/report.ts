@@ -73,7 +73,7 @@ export function notesOf(body: string | null): Note[] {
 // not something the owner typed: they are reported, marked, and ghosty never reads them as the owner's reply.
 export const isSynthetic = (text: string): boolean => /^\s*<(?:task-notification|system-reminder|local-command|command-name|command-message)\b/.test(text)
 
-// The last-line verdict a session ends its turn with: "STATUS: done | running | waiting | needs-manager | needs-starter | needs-owner |
+// The last-line verdict a session ends its turn with: "STATUS: done | running | waiting | needs-starter | needs-owner |
 // blocked | failed | handoff | acknowledged", plus the aliases the server reads as done.
 // The words and the parser are the server's own (./status-line.js, a copy of public/status-line.js): the done-check (status-honesty.js),
 // the closing guard hook (scripts/closing-guard-hook.js) and this hook read the same ones, so they can never disagree. This hook kept its
@@ -90,7 +90,6 @@ const STATUS_FORMS: Record<string, string> = {
   done: '`STATUS: done — <useful info: commits/branch, what is tested, what is left>`',
   running: '`STATUS: running: <job id / worker names> — <what is left>`',
   waiting: '`STATUS: waiting: <integration / deploy id, lease ticket, time>`',
-  'needs-manager': '`STATUS: needs-manager: <what to approve>`',
   'needs-starter': '`STATUS: needs-starter: <question>`',
   'needs-owner': '`STATUS: needs-owner: <one-line question> [options]`',
   blocked: '`STATUS: blocked: <what>`',
@@ -100,7 +99,7 @@ const STATUS_FORMS: Record<string, string> = {
 }
 
 export const STATUS_REASON =
-  'End the turn with a final line in this format (one of): ' + STATUS_WORDS.map((w) => STATUS_FORMS[w] || `\`STATUS: ${w}\``).join(' | ')
+  'End the turn with a final line in this format (one of): ' + STATUS_WORDS.filter((w) => w !== 'needs-manager').map((w) => STATUS_FORMS[w] || `\`STATUS: ${w}\``).join(' | ')
   + '. Example: `STATUS: done — branch x pushed (abc123), tsc+lint pass, browser not checked, left: 23 tables`. ' +
   'Ghosty measures and adds the tokens and elapsed time itself: do not write them. ' +
   'Reply with the same closing text plus that line; do not redo any work.'
