@@ -294,7 +294,7 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   // (exit 2, "creation overrides are unsupported on resume"): a resumed turn sends none of them. A narrowed toolset list
   // is honoured by resumeSessionId(), which starts a new session instead of resuming.
   const launch = sessionId ? ['--resume', sq(sessionId)] : ['--provider', sq(provider), '-m', sq(model), '-t', sq(ts.join(','))];
-  const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$(cat)"'];
+  const args = ['-p', sq(profileOf(id)), ...launch, '--usage-file', '"$U"', '-z', '"$M"'];
   // The tool log (scripts/hermes/mcb_tool_log.py, a post_tool_call hook) is one file per Hermes session in the profile's
   // folder, handed back after the usage. A bot that runs one turn at a time owns the whole folder (subagent calls are in
   // it too); a parallel turn touches only its own session's file, whose id a new session reports in the usage file.
@@ -303,8 +303,12 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   const sid = parallel ? `S=$(grep -o '"session_id": *"[A-Za-z0-9._-]*"' "$U" 2>/dev/null | head -n 1 | cut -d '"' -f 4); S=\${S:-${sessionId ? sq(sessionId) : ''}}; ` : '';
   const after = parallel ? `[ -n "$S" ] && { tail -c ${TOOL_LOG_MAX} ${dir}/"$S".jsonl; rm -f ${dir}/"$S".jsonl; } 2>/dev/null; true`
     : `cat ${dir}/*.jsonl 2>/dev/null | tail -c ${TOOL_LOG_MAX}; rm -rf ${dir}`;
-  return `U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 sh -c ${sq(IDLE_WATCH)} sh ${timeoutS} ${dir} timeout -k 30 ${maxS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}`;
+  return `M=$(cat) && T=$(date +%s) && U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 sh -c ${sq(IDLE_WATCH)} sh ${timeoutS} ${dir} timeout -k 30 ${maxS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; X=; case $R in ${IDLE_RC}|124|137) printf %s "$M" | ${stopAgent(id, '"$T"', h)} || X=1;; esac; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}; [ -z "$X" ] || { echo; echo ${STOP_FAILED}; }`;
 }
+// Killing the CLI only detaches it: the agent works on in the gateway until it is interrupted (scripts/hermes/
+// mcb_stop_turn.py). The message goes on stdin, `since` is the turn's start in epoch seconds.
+const STOP_FAILED = '__MCB_STOP_FAILED';
+const stopAgent = (id, since, h) => `HERMES_HOME=${remotePath(h.home)}/profiles/${sq(profileOf(id))} timeout 30 ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_stop_turn.py ${since} >&2`;
 const toolLogDir = (id, h) => `${remotePath(h.shared)}/toollog/${sq(profileOf(id))}`;
 export const TOOL_LOG_MAX = 200000;
 
@@ -347,9 +351,11 @@ export function parseWait({ stdout = '', stderr = '', sshCode = 0, timedOut = fa
   return { state: m[1], stdout: m[1] === 'done' ? s.slice(m.index + m[0].length) : '' };
 }
 // Kills the whole turn (its session: `timeout` puts Hermes in a process group of its own, so a group kill would miss it).
-export function turnKillCommand(turnId, h = HERMES_DEFAULTS) {
+export function turnKillCommand(turnId, id, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
   const d = turnDir(turnId, h);
-  return `D=${d}; ${SAME_BOOT} || exit 0; P=$(cat "$D/pid" 2>/dev/null); [ -n "$P" ] && pkill -KILL -s "$P" 2>/dev/null; true`;
+  return `D=${d}; ${SAME_BOOT} || exit 0; P=$(cat "$D/pid" 2>/dev/null); [ -n "$P" ] && pkill -KILL -s "$P" 2>/dev/null; `
+    + `[ -f "$D/in" ] && ${stopAgent(id, '"$(stat -c %Y "$D/in")"', h)} < "$D/in"; true`;
 }
 export function turnAckCommand(turnId, h = HERMES_DEFAULTS) { return `rm -rf ${turnDir(turnId, h)}`; }
 // Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs. Args stay
@@ -520,7 +526,7 @@ export function fileDirs(id, { repo = null, base = '' } = {}, h = HERMES_DEFAULT
 }
 
 // The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
-export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py'];
+export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py', 'mcb_stop_turn.py'];
 export function installCommand(name, h = HERMES_DEFAULTS) {
   need(HOST_SCRIPTS.includes(name), 'script');
   const s = remotePath(h.shared);
@@ -582,7 +588,9 @@ export function soulWriteCommand(id, h = HERMES_DEFAULTS) {
 export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = false }) {
   const cut = stdout.lastIndexOf('\n__MCB_TOOLS');
   const tools = cut >= 0 ? parseToolLog(stdout.slice(cut)) : [];
-  return { ...parseAnswer({ stdout: cut >= 0 ? stdout.slice(0, cut) : stdout, stderr, sshCode, timedOut }), tools };
+  const answer = parseAnswer({ stdout: cut >= 0 ? stdout.slice(0, cut) : stdout, stderr, sshCode, timedOut });
+  if (cut >= 0 && stdout.slice(cut).split('\n').includes(STOP_FAILED)) answer.reason = `${answer.reason} (the agent could not be stopped and may still be working)`;
+  return { ...answer, tools };
 }
 function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
   if (timedOut) return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
@@ -598,8 +606,8 @@ function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
   const tail = stdout.slice(m.index + m[0].length).trim();
   if (tail) { try { usage = JSON.parse(tail); } catch { usage = null; } }
   const sessionId = isSessionId(usage?.session_id) ? usage.session_id : null;
-  if (rc === IDLE_RC) return { ok: false, reason: 'timeout: Hermes showed no activity for too long', reply, usage, sessionId };
-  if (rc === 124) return { ok: false, reason: 'timeout: Hermes did not finish in time', reply, usage, sessionId };
+  if (rc === IDLE_RC) return { ok: false, reason: `timeout: Hermes showed no activity for too long`, reply, usage, sessionId };
+  if (rc === 124) return { ok: false, reason: `timeout: Hermes did not finish in time`, reply, usage, sessionId };
   if (rc !== 0 || usage?.failed) return { ok: false, reason: `Hermes failed (exit ${rc})${usage?.turn_exit_reason ? `: ${usage.turn_exit_reason}` : ''}${reply ? `: ${reply.slice(0, 200)}` : lastLine(stderr) ? `: ${lastLine(stderr)}` : ''}`, reply, usage, sessionId };
   if (!reply) return { ok: false, reason: 'Hermes returned an empty reply', reply, usage, sessionId };
   return { ok: true, reply, usage, sessionId };
