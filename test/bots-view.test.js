@@ -229,6 +229,14 @@ test('working bubble: the last tool calls are listed, numbered, with time taken,
   // what the call ran, and why it failed, under the row: escaped, one block each
   assert.match(h, /<span class="c">\$ git log &lt;origin&gt;<\/span><span class="e">REFUSED: no push &amp; nothing ran<\/span>/);
   assert.equal((h.match(/class="c"/g) || []).length, 1);   // a call without a command (skills_list) shows none
-  assert.match(progressHtml(p), /bt-steps/);
+  // the list is collapsible (owner 2026-12-08): closed by default, the summary names the last command so the
+  // collapsed bubble still says what the bot is doing; a tap opens the rows
+  const reveal = progressHtml(p);
+  assert.match(reveal, /<details class="bt-steps-wrap"><summary class="bt-prog">/);
+  assert.doesNotMatch(reveal, /<details[^>]* open/);
+  assert.match(reveal, /<span class="bt-prog-c">\$ git log &lt;origin&gt;<\/span><span class="bt-prog-e">REFUSED: no push &amp; nothing ran<\/span><\/summary><ol class="bt-steps">/);
+  assert.match(reveal, /bt-steps/);
   assert.equal(stepsHtml({ steps: [] }), '');
+  // a turn with no call yet keeps the plain line: no empty, collapsible list
+  assert.match(progressHtml({ running: true, started: true }), /^(?!.*bt-steps-wrap).*bt-prog/);
 });
