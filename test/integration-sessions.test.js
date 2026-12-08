@@ -475,3 +475,13 @@ test('own-jobs: a watch survives a server restart (store) and still wakes the se
   assert.deepEqual(await c.tick(), []);
   assert.deepEqual(JSON.parse(saved), {});
 });
+
+test('deploy adapter: the lane never waits on a running deploy past the 20 min timeout + 5 min (was 3 h; 2026-12-08)', async () => {
+  let t = 0;
+  const registry = async (argv) => (argv[1] === 'list' ? { code: 0, stdout: JSON.stringify({ deploys: [{ id: 'd-1', env: 'env-a', state: 'running' }] }), stderr: '' } : { code: 1, stdout: '', stderr: 'no' });
+  const d = createIntegrationDeploys({ registry, now: () => t, sleep: async (ms) => { t += ms; } });
+  const w = await d.wait('d-1');
+  assert.deepEqual([w.ok, w.state], [false, 'timeout']);
+  assert.match(w.error, /within 25 min \(lane hard cap\)/);
+  assert.ok(t <= 25 * 60000 + 5000, `gave up at ${t / 60000} min`);
+});

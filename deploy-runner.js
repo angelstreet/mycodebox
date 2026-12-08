@@ -143,11 +143,11 @@ export function defaultRegistry() {
 // they must not be deleted. systemd must also leave the child alone on stop: the unit needs KillMode=process.
 // update_core prints one of these once it holds its lease (or when it needs none): from then on the hold clock runs.
 const HOLD_RE = /^(holding lease \S+ on |restart of .* only: no lease needed|Windows-only deploy: nothing to claim|every requested host is leased by another agent)/;
-const DEFAULT_MAX_MS = 3 * 60 * 60 * 1000;
+const DEFAULT_MAX_MS = 25 * 60 * 1000;   // a lane deploy must never take longer (owner 2026-12-08: real runs take 7 min at most)
 // Progress, not wall time (owner 2026-11-01): the hold clock (timeoutMs) restarts every time a host reports health ok|skipped, so a
 // long rollout of healthy hosts is not killed at 11 min; a stuck host still is. HOLD_CEILING_MS is the hard limit for the whole hold.
 export const RESTART_WAIT_MARGIN_MS = 5 * 60 * 1000;
-export const DEFAULT_HOLD_CEILING_MS = 45 * 60 * 1000;
+export const DEFAULT_HOLD_CEILING_MS = 20 * 60 * 1000;
 const PROGRESS_DONE_RE = /^VPT_PROGRESS (\{.*"phase":"health".*\})\s*$/;
 export const isHostDone = (line) => {
   const m = PROGRESS_DONE_RE.exec(String(line || '')); if (!m) return null;
@@ -456,6 +456,23 @@ export function createDeployRunner({
     }, 0);
   }
 
+  // A start that errored but still left the deploy `running` in the registry (the service committed the start, then failed) has no
+  // run, no lease and no local file, so finishOrphan never sees it and the lane waited on it for hours (2026-12-08, 12f0092e).
+  // It is finished as failed at once: the lane hears the failure in seconds and the next request of that env can start.
+  async function failStartedNotRun(d, r) {
+    if (running.has(d.id)) return;
+    let cur = null;
+    try { cur = (JSON.parse((await reg(['deploy', 'list', '--json'])).stdout).deploys || []).find((x) => x.id === d.id); } catch { return; }
+    if (!cur || cur.state !== 'running' || cur.runner !== RUNNER_AGENT) return;
+    const why = String(r.stderr || r.stdout || `exit ${r.code}`).trim().slice(0, 300);
+    const line = `# start failed after the registry marked it running, nothing was run: ${why}`;
+    await note(d.id, line);
+    const fin = await reg(['deploy', 'finish', d.id, '--status', 'failed', '--tail-stdin'], { stdin: line });
+    if (fin.code !== 0) { log.error?.(`[deploy] finish never-run ${d.id} failed: ${fin.stderr}`); return; }
+    handledOrphans.add(d.id);
+    alert(`deploy:${d.id}:start-failed`, { title: `deploy ${d.env} ${d.scope} failed to start`, body: why, priority: 'high', ntfyTags: 'warning', tag: `ghosty-deploy-${d.id}`, url: '/?deploys=1' }, 0);
+  }
+
   async function runDeploy(d, deploys, adopt = null) {
     const flags = flagsFor(d.scope);
     const envCfg = envs[d.env];
@@ -685,7 +702,7 @@ export function createDeployRunner({
                 if (b.size) { everBlocked.add(d.id); const m = blockedBy.get(d.id) || new Map(); for (const [k, v] of b) if (!m.has(k)) m.set(k, v); blockedBy.set(d.id, m); }
                 continue;
               }                 // resources busy: try a narrower request behind it
-              if (r.code !== 0) { log.error?.(`[deploy] start ${d.id}: ${r.stderr}`); continue; }
+              if (r.code !== 0) { log.error?.(`[deploy] start ${d.id}: ${r.stderr}`); await failStartedNotRun(d, r); continue; }
               blockedIds.delete(d.id);                    // it starts now: no longer waiting on anything
               // `vpt-lease deploy start` prints the single word "running", never the lease id: read the deploy's own lease
               // (system lease, deploy_id == d.id) back from `deploy list --json`, so the child can join it (VPT_LEASE_ID)
