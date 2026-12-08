@@ -20,6 +20,7 @@ test('the owner\'s hard floor and the lane are refused by the guard, however the
     credentials: ['sudo ls', 'ssh server sudo systemctl restart vpt-server', 'ssh-keygen -t ed25519', 'gh auth token', 'echo k >> ~/.ssh/authorized_keys', 'echo A=1 > .env'],
     money: ['hcloud server create', 'ask.sh --accept-cost', 'curl https://api.stripe.com/v1/charges'],
     customers: ['mail -s hi a@b.c', 'curl https://hooks.slack.com/services/x'],
+    'mac-gui': ['ssh joachimndoye@100.112.207.95 \'osascript -e "tell application \\"Preview\\" to activate"\'', 'ssh mac \'set -x; osascript <<APPL\ntell application "Safari"\nAPPL\'', 'ssh mac "sleep 3; screencapture -x ~/s.png"', 'osascript -e 1', 'ssh mac tccutil reset All'],
     physical: ['ssh server sudo reboot', 'adb -s x reboot', 'shutdown -h now', 'uhubctl -a off'],
   };
   for (const [rule, cmds] of Object.entries(refused)) for (const cmd of cmds) assert.equal(guard(cmd), rule, cmd);

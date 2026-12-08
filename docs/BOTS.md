@@ -40,6 +40,11 @@ Files that must travel between hosts (the owner's Mac, codebox, the Hermes VM) g
 `codebox:~/git/`, as agent-home does. A bot cannot read the Mac's Desktop: macOS refuses it over ssh ("Operation not
 permitted"), for sessions too.
 
+A bot does not drive the Mac's apps either: `osascript`, `screencapture` and `tccutil` are refused (`mac-gui` rule,
+owner 2026-12-08). Each AppleScript target app (Finder, Safari, System Events, Preview) popped a macOS consent dialog
+"sshd-keygen-wrapper wants access to control …" on the owner's screen; only the `hermes` bot did this. Screenshots are
+taken on codebox with Playwright and sent as a picture.
+
 ## What one turn may cost (owner 2026-12-08)
 
 Every model call of a turn re-reads the whole thread, so a turn costs (calls) x (thread size). Measured on 2026-12-08:
