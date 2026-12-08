@@ -2659,8 +2659,8 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
 - **Host:** `GHOSTY_HERMES_HOST` (ssh alias, default `openclaw`); Hermes lives in `~/hermes` there (`home`, `venv314`,
   `work/<id>`). Only `~/hermes/home/profiles/mcb-*` and `~/hermes/work/<id>` are touched. `GHOSTY_HERMES_TIMEOUT_S`
   (default 300; at least 900 with the codebox connector) is how long a turn may go with no tool call ending.
-  `GHOSTY_HERMES_MAX_TURN_S` (default 28800) is the hard cap on its total time. Either stop ends only the CLI client:
-  the agent may keep working in the Hermes gateway.
+  `GHOSTY_HERMES_MAX_TURN_S` (default 28800) is the hard cap on its total time. Either stop also interrupts the
+  agent in the Hermes gateway (`scripts/hermes/mcb_stop_turn.py`): killing the CLI client alone only detaches it.
 - **A turn:** `timeout <max> hermes -p mcb-<id> --provider minimax -m <model> -t <allowlist> --usage-file <tmp> [--resume
   <session_id>] -z "$(cat)"`, the text on stdin. The usage file gives the `session_id` the thread resumes next time.
 - **A turn runs in the bot's repo copy (2026-12-06, TASK-280 Phase A step 1):** a bot with a `repo` starts its turn in

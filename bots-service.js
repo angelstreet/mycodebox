@@ -530,7 +530,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
         res = M.parseTurn({ ...r, stdout: '' });   // ssh down / timeout read the same as before
         if (r.sshCode !== 255 && !r.timedOut) res.reason = `could not start the turn on the Hermes host${lastLine(r.stderr) ? `: ${redact(lastLine(r.stderr))}` : ''}`;
         // a start that timed out may still have started: make sure nothing runs that the thread calls failed
-        if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});
+        if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});
       } else {
         const deadline = new Date(start + (maxTurnS + GRACE_S) * 1000).toISOString();
         setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
@@ -552,7 +552,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       if (w.state === 'lost') return { ok: false, reason: 'the Hermes host lost the turn (its process ended with no answer; the host may have restarted)', reply: '', usage: null };
       if (w.state === 'unknown') return { ok: false, reason: 'the turn is not on the Hermes host', reply: '', usage: null };
       if (now() >= end) {
-        await run(hostOf(b), M.turnKillCommand(turnId, hermes), { timeoutMs: 30000 }).catch(() => {});
+        await run(hostOf(b), M.turnKillCommand(turnId, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});
         return { ok: false, reason: 'timeout: no answer in time', reply: '', usage: null };
       }
       if (w.state === 'error') await sleep(retryMs);   // host unreachable: keep trying until the deadline

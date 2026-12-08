@@ -95,7 +95,7 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
   assert.match(c, / -p 'mcb-ops' /);
   assert.match(c, / -t 'todo,memory,session_search,skills' /);
   assert.doesNotMatch(c, /whatsapp|--resume/);
-  assert.match(c, /-z "\$\(cat\)"/);
+  assert.match(c, /-z "\$M"/);
   assert.match(c, /HERMES_HOME="\$HOME"\/'hermes\/home'/);
   assert.match(c, / sh 300 \S+ timeout -k 30 28800 /);
   assert.match(c, / --provider 'minimax' -m '[^']+' -t /);
@@ -214,7 +214,7 @@ setTimeout(() => {
   // killed mid-turn (or the host rebooted): no output and no process -> lost
   const id2 = 'a1b2c3d4-0000-4000-8000-000000000002';
   assert.ok(M.turnStarted(sh(M.turnStartCommand(id2, body, h), 'x', { FAKE_MS: '20000' })));
-  sh(M.turnKillCommand(id2, h));
+  sh(M.turnKillCommand(id2, 'ops', h));
   assert.equal(M.parseWait({ stdout: sh(M.turnWaitCommand(id2, 5, h)) }).state, 'lost');
   // a folder from before a host reboot (another boot id) is lost, and a kill leaves the pid's process alone
   fs.writeFileSync(path.join(h.turns, id2, 'boot'), 'another-boot\n');
@@ -482,14 +482,21 @@ test('turn limits: a working turn outlives the inactivity limit; a silent one an
   const bin = path.join(root, 'hermes');
   const turn = (script, limits) => {
     fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-    const h = { ...M.HERMES_DEFAULTS, home: path.join(root, 'home'), work: path.join(root, 'work'), shared: path.join(root, 'shared'), bin };
+    const h = { ...M.HERMES_DEFAULTS, home: path.join(root, 'home'), work: path.join(root, 'work'), shared: path.join(root, 'shared'), python: '/bin/sh', bin };
     return M.parseTurn({ stdout: execFileSync('sh', ['-c', M.turnCommand({ id: 'ops', ...limits }, h)], { input: 'hi', encoding: 'utf8' }), sshCode: 0 });
   };
   const call = `mkdir -p ${log}; echo '{"tool":"t"}' >> ${log}/s.jsonl`;
   try {
     const busy = turn(`for i in 1 2 3 4 5 6; do ${call}; sleep 1; done; echo finished`, { timeoutS: 3 });
     assert.deepEqual([busy.ok, busy.reply], [true, 'finished']);
-    assert.match(turn('sleep 20', { timeoutS: 2 }).reason, /no activity/);
+    // no stop script installed here: the failure says the agent may still be working
+    assert.match(turn('sleep 20', { timeoutS: 2 }).reason, /no activity.*may still be working/);
+    // with one (a stand-in), it gets the turn's message and the profile's home, and the reason stays plain
+    const stopLog = path.join(root, 'stopped');
+    fs.mkdirSync(path.join(root, 'shared', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'shared', 'bin', 'mcb_stop_turn.py'), `echo "$HERMES_HOME $(cat)" > ${stopLog}\n`);
+    assert.equal(turn('sleep 20', { timeoutS: 2 }).reason, 'timeout: Hermes showed no activity for too long');
+    assert.equal(fs.readFileSync(stopLog, 'utf8'), `${path.join(root, 'home', 'profiles', 'mcb-ops')} hi\n`);
     assert.match(turn(`while true; do ${call}; sleep 1; done`, { timeoutS: 3, maxS: 4 }).reason, /did not finish in time/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
