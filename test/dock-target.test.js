@@ -21,12 +21,12 @@ test('target switch: the open card\'s bot, else the session (no card, Shared row
   assert.equal(T.dockBot(), null);
 });
 
-test('bar for a bot: name, keys and multi greyed, attach only with Vision or Files, Send greyed while it answers', () => {
-  assert.deepEqual(T.botBar(bots[0]), { name: 'Ops', send: true, attach: true, voice: true, keys: false, multi: false });
-  const b = T.botBar(bots[1]);
-  assert.equal(b.send, false); assert.equal(b.attach, false); assert.equal(b.voice, true);
+test('bar for a bot: name, keys and multi greyed, attach only with Vision or Files, Send kept on while it answers (queued)', () => {
+  assert.deepEqual(T.botBar(bots[0]), { name: 'Ops', send: true, running: false, attach: true, voice: true, keys: false, multi: false });
+  const b = T.botBar(bots[1], 't1');
+  assert.equal(b.send, true); assert.equal(b.running, true); assert.equal(b.attach, false); assert.equal(b.voice, true);
   const par = { label: 'P', runningThreads: ['t1'], maxTurns: 3 };
-  assert.deepEqual(['t1', 't2', null].map((th) => T.botBar(par, th).send), [false, true, true]);
+  assert.deepEqual(['t1', 't2', null].map((th) => T.botBar(par, th).running), [true, false, false]);
   assert.equal(T.botReadsFiles({ toolsets: ['file'] }), true);
   assert.equal(T.botReadsFiles({ toolsets: [] }), false);
   assert.equal(T.botReadsFiles(null), false);

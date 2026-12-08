@@ -717,6 +717,7 @@ body{ display:flex; flex-direction:column; }
 }
 .dstat.on{ opacity:1; transform:none; }
 .dstat.sent{ color:var(--ink); }
+.dstat.queued{ color:var(--ink); }
 .dstat.delivered{ color:var(--working); border-color:rgba(63,207,122,.45); }
 .dstat.error{ color:#ffd0d0; background:rgba(255,95,95,.22); border-color:var(--waiting); pointer-events:auto; min-height:36px; display:flex; align-items:center; }
 
@@ -3987,6 +3988,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-status.s-running{ border-left-color:var(--working); }
 .bt-status.s-failed, .bt-status.s-blocked, .bt-status.s-needs-owner{ border-left-color:var(--waiting); }
 .bt-m.working{ color:var(--working); }
+.bt-stop{ margin-left:10px; border:1px solid var(--line, rgba(255,255,255,.25)); background:transparent; color:var(--ink); border-radius:8px; padding:1px 10px; font:inherit; font-size:12px; cursor:pointer; }
+.bt-stop:hover:not(:disabled){ border-color:var(--waiting); color:var(--waiting); }
+.bt-m.me.queued{ opacity:.6; }
+.bt-m.me.queued .bt-link{ margin-left:8px; color:#fff; }
 /* the live line of a running turn (owner 2026-12-07): elapsed on the first line, the last tool call below it */
 .bt-m.working .bt-elapsed{ color:var(--ink-2); font-variant-numeric:tabular-nums; }
 .bt-prog{ margin-top:2px; font-size:11.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; white-space:normal; overflow-wrap:anywhere; }

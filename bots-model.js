@@ -112,7 +112,7 @@ export const maxTurnsOf = (connectors = []) => (connectors.some(isWriteConnector
 // The running turns of a state. A state written before parallel turns holds one object instead of a list.
 export const runsOf = (st) => (Array.isArray(st?.running) ? st.running : st?.running ? [st.running] : []);
 
-// The state after an event. Pure: returns a new object. Events: send, started, reply, fail, seen. An event with a
+// The state after an event. Pure: returns a new object. Events: send, started, reply, fail, stopped, seen. An event with a
 // `thread` touches only that thread's turn.
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
@@ -122,6 +122,7 @@ export function nextState(st = {}, ev = {}) {
   if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel } : r)) } : s;
   if (ev.type === 'reply') return { ...s, running: left(), unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: left(), unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
+  if (ev.type === 'stopped') return { ...s, running: left() };   // the owner stopped it: no unread, no error
   if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(runsOf(s).length ? {} : { lastError: null, lastErrorAt: null }) };
   return s;
 }
@@ -142,7 +143,7 @@ export function renameThread(store, threadId, title) {
 
 // Close = hide from the list; the messages and the Hermes session stay on disk.
 export function closeThread(store, threadId, at) {
-  return { threads: (store?.threads || []).map((t) => (t.id === threadId ? { ...t, closedAt: at } : t)) };
+  return { threads: (store?.threads || []).map((t) => { if (t.id !== threadId) return t; const { queue: _, ...rest } = t; return { ...rest, closedAt: at }; }) };
 }
 
 export function addThread(store, { id, text, at }) {
@@ -153,6 +154,24 @@ export function addThread(store, { id, text, at }) {
 // `toolsets`: the -t list of a launched (not resumed) session, kept with it for resumeSessionId().
 export function touchThread(store, threadId, { at, sessionId, toolsets } = {}) {
   return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId, ...(Array.isArray(toolsets) ? { toolsets } : {}) } : {}) })) };
+}
+// The queue (owner 2026-12-08, as in ChatGPT/Claude Code): a message sent while its thread answers (or while the bot
+// answers its most threads) waits in the thread's `queue` [{id, text, at}], not in messages.jsonl, so it lands in the
+// thread after the reply it waited for. Each queued message is its own turn, oldest first.
+export const MAX_QUEUE = 20;
+export const queueOf = (store, threadId) => findThread(store, threadId)?.queue || [];
+export function setQueue(store, threadId, queue) {
+  return { threads: (store?.threads || []).map((t) => {
+    if (t.id !== threadId) return t;
+    const { queue: _, ...rest } = t;
+    return queue.length ? { ...rest, queue } : rest;
+  }) };
+}
+// The thread whose queued message runs next: the one whose head has waited longest, among open threads not running.
+export function nextQueued(store, busy = new Set()) {
+  const ready = (store?.threads || []).filter((t) => !t.closedAt && t.queue?.length && !busy.has(t.id));
+  ready.sort((a, b) => String(a.queue[0].at).localeCompare(String(b.queue[0].at)));
+  return ready[0] || null;
 }
 export const findThread = (store, threadId) => (store?.threads || []).find((t) => t.id === threadId) || null;
 export const sortedThreads = (store) => [...(store?.threads || [])].filter((t) => !t.closedAt).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));

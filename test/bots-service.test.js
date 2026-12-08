@@ -104,7 +104,6 @@ test('send: working, then done + unread + notify + trace; the thread resumes its
   await svc.create({ label: 'Ops', project: 'mycodebox' });
   const r = svc.send('ops', { text: 'disk left?' });
   assert.equal(svc.list().bots[0].status, 'working');
-  assert.throws(() => svc.send('ops', { text: 'again', thread: r.thread }), (e) => e.status === 409 && e.code === 'busy');
   await svc.inflight.get('ops');
   let b = svc.list().bots[0];
   assert.equal(b.status, 'done'); assert.equal(b.unread, 1);
@@ -673,19 +672,80 @@ test('readFile: a file the bot named is read on its host, with the file panel na
   assert.equal((await svc.readFile('nobody', 'a.md')).status, 404);
 });
 
-test('parallel threads: a second thread is taken while the first answers, the same thread and a fourth are refused', async () => {
+const settle = async (svc, id) => { while (svc.inflight.has(id)) await svc.inflight.get(id); };
+
+test('parallel threads: a second thread is taken while the first answers; the same thread and a fourth are queued and run after', async () => {
   const { svc } = setup();
   await svc.create({ label: 'Ops' });
   const a = svc.send('ops', { text: 'one' }), b = svc.send('ops', { text: 'two' });
   assert.deepEqual(svc.list().bots[0].runningThreads, [a.thread, b.thread]);
-  assert.throws(() => svc.send('ops', { text: 'again', thread: a.thread }), (e) => e.status === 409 && /this thread/.test(e.message));
+  const again = svc.send('ops', { text: 'again', thread: a.thread });
+  assert.equal(again.queued, true); assert.equal(again.thread, a.thread);
+  assert.deepEqual(svc.queued('ops', a.thread).map((m) => m.text), ['again']);
+  assert.deepEqual(svc.thread('ops', a.thread).map((m) => m.text), ['one'], 'a queued message is not in the thread yet');
   svc.send('ops', { text: 'three' });
-  assert.throws(() => svc.send('ops', { text: 'four' }), (e) => e.status === 409 && /already answering 3 threads/.test(e.message));
-  assert.equal(svc.threads('ops').length, 3);
-  await svc.inflight.get('ops');
+  const four = svc.send('ops', { text: 'four' });
+  assert.equal(four.queued, true);
+  assert.equal(svc.threads('ops').length, 4);
+  await settle(svc, 'ops');
   assert.deepEqual(svc.list().bots[0].runningThreads, []);
-  assert.equal(svc.inflight.has('ops'), false);
-  for (const t of [a, b]) assert.deepEqual(svc.thread('ops', t.thread).map((m) => m.from), ['owner', 'bot']);
+  assert.deepEqual(svc.thread('ops', a.thread).map((m) => [m.from, m.text]), [['owner', 'one'], ['bot', 'echo: one'], ['owner', 'again'], ['bot', 'echo: again']]);
+  assert.deepEqual(svc.thread('ops', four.thread).map((m) => m.from), ['owner', 'bot']);
+  assert.deepEqual(svc.queued('ops', a.thread), []);
+  for (const t of [b]) assert.deepEqual(svc.thread('ops', t.thread).map((m) => m.from), ['owner', 'bot']);
+});
+
+test('a queued message can be removed before it runs; closing the thread drops its queue', async () => {
+  const { svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const a = svc.send('ops', { text: 'one' });
+  const q = svc.send('ops', { text: 'never', thread: a.thread });
+  assert.deepEqual(svc.unqueue('ops', a.thread, q.msg.id), { removed: true });
+  assert.deepEqual(svc.unqueue('ops', a.thread, q.msg.id), { removed: false });
+  svc.send('ops', { text: 'dropped', thread: a.thread });
+  svc.closeThread('ops', a.thread);
+  await settle(svc, 'ops');
+  assert.deepEqual(svc.thread('ops', a.thread).map((m) => m.text), ['one', 'echo: one']);
+});
+
+test('stop kills the running turn on the host, the thread says Stopped (no failure), and its queue runs next', async () => {
+  const { f, notes, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  // the first turn runs until it is killed: the wait answers `running`, then `lost` once the kill came
+  let killed = false, first = null;
+  f.set((cmd) => {
+    if (/__MCB_STARTED/.test(cmd) && !first) first = turnIdOf(cmd);
+    if (/pkill -KILL -s/.test(cmd)) { killed = true; return { stdout: '', stderr: '', sshCode: 0 }; }
+    if (/__MCB_TURN=/.test(cmd) && turnIdOf(cmd) === first) {
+      return killed ? { stdout: '__MCB_TURN=lost\n', stderr: '', sshCode: 0 } : new Promise((r) => setTimeout(() => r({ stdout: '__MCB_TURN=running\n', stderr: '', sshCode: 0 }), 5));
+    }
+    return null;
+  });
+  const a = svc.send('ops', { text: 'long job' });
+  svc.send('ops', { text: 'do this instead', thread: a.thread });
+  await new Promise((r) => setTimeout(r, 20));   // the turn has started on the host
+  assert.deepEqual(await svc.stop('ops', a.thread), { stopped: true });
+  assert.equal(killed, true);
+  await settle(svc, 'ops');
+  assert.deepEqual(svc.thread('ops', a.thread).map((m) => [m.from, m.text]), [['owner', 'long job'], ['system', 'Stopped.'], ['owner', 'do this instead'], ['bot', 'echo: do this instead']]);
+  const b = svc.list().bots[0];
+  assert.notEqual(b.status, 'failed'); assert.equal(b.error, null);
+  assert.equal(notes.some((n) => /failed/.test(n.title)), false);
+  assert.deepEqual(await svc.stop('ops', a.thread), { stopped: false }, 'nothing runs: nothing to stop');
+});
+
+test('stop on a turn no process follows (stale state) ends it at once', async () => {
+  const { state, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  const a = svc.send('ops', { text: 'one' });
+  await settle(svc, 'ops');
+  const file = path.join(state, 'bots', 'ops', 'state.json');
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...st, running: [{ thread: a.thread, msgId: 'abc-1', at: new Date().toISOString(), started: true }] }));
+  assert.deepEqual(svc.list().bots[0].runningThreads, [a.thread]);
+  assert.deepEqual(await svc.stop('ops', a.thread), { stopped: true });
+  assert.deepEqual(svc.list().bots[0].runningThreads, []);
+  assert.equal(svc.thread('ops', a.thread).at(-1).text, 'Stopped.');
 });
 
 test('a dashboard restart with two threads running reattaches both: one reply each, nothing sent again', async () => {
