@@ -72,6 +72,7 @@ const releaseBotLeases = (id) => new Promise((resolve, reject) => {
 export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
   uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'), stopOrphan = stopOrphanProcess,
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
+  maxTurnS = Number(process.env.GHOSTY_HERMES_MAX_TURN_S) || M.MAX_TURN_S,
   scriptsDir = SCRIPTS_DIR, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 5000 } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
   const botsFile = path.join(stateDir, 'bots.json');
   const sharedFile = path.join(stateDir, 'bots-shared.json');
@@ -522,7 +523,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
       const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
       const parallel = M.maxTurnsOf(on) > 1;
-      const cmd = M.turnCommand({ parallel, id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, repo: b.repo?.clone || null }, hermes);
+      const cmd = M.turnCommand({ parallel, id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, maxS: maxTurnS, repo: b.repo?.clone || null }, hermes);
       if (!sessionId) launchToolsets = all;
       const r = await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input: await withUploads(b, text), timeoutMs: 60000 });
       if (!M.turnStarted(r.stdout)) {
@@ -531,7 +532,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
         // a start that timed out may still have started: make sure nothing runs that the thread calls failed
         if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});
       } else {
-        const deadline = new Date(start + (turnS + GRACE_S) * 1000).toISOString();
+        const deadline = new Date(start + (maxTurnS + GRACE_S) * 1000).toISOString();
         setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
         res = await collect(b, msg.id, deadline);
       }
@@ -542,7 +543,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   // Waits for a started turn: short waits in a loop, so an ssh that drops (network, dashboard restart) costs nothing.
   // Past the deadline the turn is killed on the host and failed here.
   async function collect(b, turnId, deadline) {
-    const end = Date.parse(deadline) || (now() + (M.ACT_TIMEOUT_S + GRACE_S) * 1000);
+    const end = Date.parse(deadline) || (now() + (M.MAX_TURN_S + GRACE_S) * 1000);
     for (;;) {
       const left = Math.floor((end - now()) / 1000);
       const r = await run(hostOf(b), M.turnWaitCommand(turnId, Math.max(0, Math.min(M.WAIT_S, left)), hermes), { timeoutMs: (M.WAIT_S + 30) * 1000 });

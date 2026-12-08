@@ -266,13 +266,23 @@ export function resumeSessionId(thread, toolsets) {
 // the turn starts in the bot's work folder, as before.
 // A turn that runs commands is longer than one that only reads (a live device probe took 400 s).
 export const ACT_TIMEOUT_S = 900;
+// turnTimeout is how long a turn may go with no tool call ending, not how long it may run: a turn that keeps working
+// runs up to the hard cap (owner 2026-12-08: a turn was reported failed at 15 min and worked on until 5 h 14).
+export const MAX_TURN_S = 8 * 3600;
+export const IDLE_RC = 98;
+// sh -c IDLE_WATCH sh <idle seconds> <tool log dir> <command...>: runs the command, stops it after that long with no
+// write in the dir (any session of the profile, so a subagent's calls count) and exits IDLE_RC.
+const IDLE_WATCH = 'I=$1; D=$2; shift 2; "$@" & P=$!; L=$(date +%s); while kill -0 $P 2>/dev/null; do sleep 1; '
+  + 'A=$(find "$D" -name "*.jsonl" -printf "%T@\\n" 2>/dev/null | sort -n | tail -n 1); A=${A%.*}; [ -n "$A" ] && [ "$A" -gt "$L" ] && L=$A; '
+  + `[ $(($(date +%s) - L)) -lt "$I" ] || { kill $P 2>/dev/null; wait $P; exit ${IDLE_RC}; }; done; wait $P`;
 export const turnTimeout = (connectors = [], base) => (connectors.some((c) => c.kind === 'codebox') ? Math.max(base, ACT_TIMEOUT_S) : base);
-export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, repo = null, parallel = false }, h = HERMES_DEFAULTS) {
+export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', toolsets, connectors = [], sessionId = null, timeoutS = DEFAULT_TIMEOUT_S, maxS = MAX_TURN_S, repo = null, parallel = false }, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
   need(isModel(model), 'model');
   need(PROVIDER_RE.test(provider), 'provider');
   need(sessionId === null || isSessionId(sessionId), 'session id');
   need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
+  need(Number.isInteger(maxS) && maxS > 0 && maxS <= 86400, 'max turn time');
   need(Array.isArray(connectors) && connectors.every((c) => CONNECTOR_RE.test(c)), 'connector ids');
   need(repo === null || repo === undefined || CLONE_RE.test(repo), 'repo clone');
   const ts = turnToolsets(toolsets, connectors);
@@ -293,7 +303,7 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   const sid = parallel ? `S=$(grep -o '"session_id": *"[A-Za-z0-9._-]*"' "$U" 2>/dev/null | head -n 1 | cut -d '"' -f 4); S=\${S:-${sessionId ? sq(sessionId) : ''}}; ` : '';
   const after = parallel ? `[ -n "$S" ] && { tail -c ${TOOL_LOG_MAX} ${dir}/"$S".jsonl; rm -f ${dir}/"$S".jsonl; } 2>/dev/null; true`
     : `cat ${dir}/*.jsonl 2>/dev/null | tail -c ${TOOL_LOG_MAX}; rm -rf ${dir}`;
-  return `U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 timeout -k 30 ${timeoutS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}`;
+  return `U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 sh -c ${sq(IDLE_WATCH)} sh ${timeoutS} ${dir} timeout -k 30 ${maxS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}`;
 }
 const toolLogDir = (id, h) => `${remotePath(h.shared)}/toollog/${sq(profileOf(id))}`;
 export const TOOL_LOG_MAX = 200000;
@@ -588,6 +598,7 @@ function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
   const tail = stdout.slice(m.index + m[0].length).trim();
   if (tail) { try { usage = JSON.parse(tail); } catch { usage = null; } }
   const sessionId = isSessionId(usage?.session_id) ? usage.session_id : null;
+  if (rc === IDLE_RC) return { ok: false, reason: 'timeout: Hermes showed no activity for too long', reply, usage, sessionId };
   if (rc === 124) return { ok: false, reason: 'timeout: Hermes did not finish in time', reply, usage, sessionId };
   if (rc !== 0 || usage?.failed) return { ok: false, reason: `Hermes failed (exit ${rc})${usage?.turn_exit_reason ? `: ${usage.turn_exit_reason}` : ''}${reply ? `: ${reply.slice(0, 200)}` : lastLine(stderr) ? `: ${lastLine(stderr)}` : ''}`, reply, usage, sessionId };
   if (!reply) return { ok: false, reason: 'Hermes returned an empty reply', reply, usage, sessionId };

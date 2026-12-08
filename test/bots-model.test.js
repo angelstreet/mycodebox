@@ -97,13 +97,13 @@ test('turn command: -p mcb-<id>, only allowlisted -t, --resume only with a sessi
   assert.doesNotMatch(c, /whatsapp|--resume/);
   assert.match(c, /-z "\$\(cat\)"/);
   assert.match(c, /HERMES_HOME="\$HOME"\/'hermes\/home'/);
-  assert.match(c, /timeout -k 30 300 /);
+  assert.match(c, / sh 300 \S+ timeout -k 30 28800 /);
   assert.match(c, / --provider 'minimax' -m '[^']+' -t /);
   const r = M.turnCommand({ id: 'ops', sessionId: 'local-d813', model: 'MiniMax-M2.7-highspeed', timeoutS: 60 });
   assert.match(r, / --resume 'local-d813' /);
   // Hermes refuses a resume that passes a creation flag differing from the launch (exit 2): a resume passes none
   assert.doesNotMatch(r, / -m | -t |--provider/);
-  assert.match(r, /timeout -k 30 60 /);
+  assert.match(r, / sh 60 \S+ timeout -k 30 28800 /);
   assert.throws(() => M.turnCommand({ id: 'ops', sessionId: "x'; rm -rf ~" }), /invalid session id/);
   assert.throws(() => M.turnCommand({ id: 'Ops;ls' }), /invalid bot id/);
   assert.throws(() => M.turnCommand({ id: 'ops', model: "a'b" }), /invalid model/);
@@ -363,7 +363,7 @@ test('resume: a thread keeps its session unless a toolset of its launch is now o
 
 test('tool log: the turn hands it back, one redacted span per call under the turn (TASK-280 Phase A, step 2)', () => {
   const cmd = M.turnCommand({ id: 'vpt', toolsets: ['todo'] });
-  assert.match(cmd, /HERMES_ACCEPT_HOOKS=1 timeout/);
+  assert.match(cmd, /HERMES_ACCEPT_HOOKS=1 sh -c /);
   assert.match(cmd, /rm -rf \S*toollog\/'mcb-vpt' && /);          // emptied before the turn
   assert.match(cmd, /echo "__MCB_TOOLS"; cat \S+\*\.jsonl 2>\/dev\/null \| tail -c 200000;/);
   const log = [
@@ -474,4 +474,22 @@ console.log('ok');
   const p = M.parseTurn({ stdout: execFileSync('bash', ['-c', cmd], { input: 'hi', encoding: 'utf8' }), sshCode: 0 });
   assert.deepEqual(p.tools.map((c) => c.tool), ['mine']);
   assert.deepEqual(fs.readdirSync(logs), ['s-other.jsonl']);
+});
+
+test('turn limits: a working turn outlives the inactivity limit; a silent one and one past the hard cap are stopped', () => {
+  const root = tmp('bot-idle-');
+  const log = path.join(root, 'shared', 'toollog', 'mcb-ops');
+  const bin = path.join(root, 'hermes');
+  const turn = (script, limits) => {
+    fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    const h = { ...M.HERMES_DEFAULTS, home: path.join(root, 'home'), work: path.join(root, 'work'), shared: path.join(root, 'shared'), bin };
+    return M.parseTurn({ stdout: execFileSync('sh', ['-c', M.turnCommand({ id: 'ops', ...limits }, h)], { input: 'hi', encoding: 'utf8' }), sshCode: 0 });
+  };
+  const call = `mkdir -p ${log}; echo '{"tool":"t"}' >> ${log}/s.jsonl`;
+  try {
+    const busy = turn(`for i in 1 2 3 4 5 6; do ${call}; sleep 1; done; echo finished`, { timeoutS: 3 });
+    assert.deepEqual([busy.ok, busy.reply], [true, 'finished']);
+    assert.match(turn('sleep 20', { timeoutS: 2 }).reason, /no activity/);
+    assert.match(turn(`while true; do ${call}; sleep 1; done`, { timeoutS: 3, maxS: 4 }).reason, /did not finish in time/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

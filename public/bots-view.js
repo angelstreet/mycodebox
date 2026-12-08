@@ -95,7 +95,7 @@ export const fmtClock = (s) => {
   const n = Math.max(0, Math.round(Number(s) || 0));
   if (n < 60) return `${n}s`;
   const m = Math.floor(n / 60);
-  return m < 60 ? `${m}m ${String(n % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(n % 60).padStart(2, '0')}m`;
+  return m < 60 ? `${m}m ${String(n % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 };
 // What a running turn is doing right now (GET /api/bots/:id/progress): the tool count, the last tool and how long ago,
 // and the margin left before the host's timeout. A quiet turn (no tool call for 2 min) and an unreachable host are said
