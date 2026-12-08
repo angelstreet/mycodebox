@@ -409,7 +409,7 @@ export function progressOf(text, { now = Date.now(), startedAt = null, deadline 
   }));
   const last = steps.filter((x) => x.at).at(-1) || null;
   return {
-    steps: steps.slice(-5),
+    steps: steps.slice(-8),
     toolCount: steps.length,
     lastTool: last?.tool || null,
     lastAt: last?.at ? new Date(last.at).toISOString() : null,
