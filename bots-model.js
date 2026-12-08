@@ -119,7 +119,7 @@ export function nextState(st = {}, ev = {}) {
   const mine = (r) => ev.thread === undefined || r.thread === ev.thread;
   const left = () => { const l = runsOf(s).filter((r) => !mine(r)); return l.length ? l : null; };
   if (ev.type === 'send') return { ...s, running: [...runsOf(s).filter((r) => r.thread !== ev.thread), { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 }] };
-  if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel, fallback: !!ev.fallback } : r)) } : s;
+  if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, model: ev.model || null, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel, fallback: !!ev.fallback } : r)) } : s;
   if (ev.type === 'reply') return { ...s, running: left(), unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: left(), unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
   if (ev.type === 'stopped') return { ...s, running: left() };   // the owner stopped it: no unread, no error

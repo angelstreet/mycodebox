@@ -2668,7 +2668,9 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   entry; the dashboard runs the later ones. Before sending, a provider whose quota window is at 100% (`GET /api/quota`)
   is skipped; with all of them full the turn fails at once and names the next reset. A turn that fails or goes silent
   moves to the next stage, with the recent messages and the calls already made; not after Stop, the hard cap, or a stop
-  that was refused. A `claude-code` turn (`scripts/hermes/mcb_claude_turn.py`) runs `claude -p` on the host's Claude
+  that was refused. Switching is silent (owner 2026-12-08): nothing is added to the thread, the server log says why,
+  and the model badge (`activeModel` in `GET /api/bots`) shows the running turn's model, else the one the next message
+  would go to. A `claude-code` turn (`scripts/hermes/mcb_claude_turn.py`) runs `claude -p` on the host's Claude
   login (API key variables removed) with only the bot's connectors, plus web search when the bot has it: no shell, no
   file tools, memory read-only. After an answer from a later stage the thread starts a new Hermes session, handed the
   recent messages.
