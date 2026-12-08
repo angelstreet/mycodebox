@@ -32,7 +32,7 @@ test('the light mode: safe mode, Bash only, and a short descriptive system promp
 });
 
 test('a light session on a repo auto ship covers carries the one ship line on its first message', () => {
-  const line = 'ship it: commit by path, push the branch, end STATUS: done';
+  const line = 'when you finish a change, ship it to main yourself, without asking: commit by path, push the branch, end STATUS: done (that stop merges the branch into main)';
   assert.equal(BARE_SHIP_LINE, line);
   assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'], prompt: 'fix the row' }), { prompt: `fix the row\n\n${line}` });
   assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'] }), { note: line });
