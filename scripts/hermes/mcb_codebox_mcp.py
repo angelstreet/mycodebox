@@ -2,7 +2,7 @@
 """The codebox tools of a mycodebox Hermes bot (TASK-280 Phase A, step 3). Python standard library only.
 
 One MCP server per bot (--bot ID --target USER@HOST). It decides nothing: each call is one JSON request over ssh with a
-key whose forced command on codebox is scripts/bot-gate.js, so the guards, the sandbox and the limits are all over there.
+key whose forced command on codebox is scripts/bot-gate.js, so the guards, the worktree and the limits are all over there.
 The key and the pinned host key live in ~/hermes/shared/keys/ (mcb_gate, known_hosts), outside every folder a bot reads.
 
 Protocol: MCP over stdio, one JSON-RPC message per line.
@@ -23,8 +23,9 @@ def tool(name, desc, props, required=()):
 
 
 TOOLS = [
-    tool('run_command', 'Run a shell command on codebox, in your own clone of your repository (git, node, python3, curl, jq, ssh to the lab server). '
-         'Guarded like every session: lease before a device, no push, merge, deploy or restart. Commit on a bot/<your id>-<topic> branch, then ship_branch.',
+    tool('run_command', 'Run a shell command on codebox exactly as a session does: the owner\'s home, GitHub login (gh), ssh hosts and secrets, '
+         'starting in your own worktree of your repository (~/<repo>-bot-<your id>). Guarded like every session: lease before a device, '
+         'no force-push, code reaches main only through the integration lane. Commit on a bot/<your id>-<topic> branch, then ship_branch.',
          {'command': STR, 'timeout_s': {**INT, 'description': 'default 120, at most 240'}}, ['command']),
     tool('lease', 'The lab lease registry, as yourself. Claim before you drive a device, release as soon as you are done.',
          {'action': {**STR, 'enum': ['claim', 'release', 'list', 'inventory']}, 'env': STR, 'resources': LIST,

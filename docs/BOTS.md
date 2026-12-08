@@ -24,17 +24,21 @@ A bot with the `codebox` connector but no entry in `bots-gate.json` has no shell
 tools`. To fix it, add `"<id>": {"checkout": "<path>", "lane": "<repo key>"}` under `bots`; the gate reads the file on
 every call, so nothing is restarted. A new bot is not listed by itself.
 
-A listed bot is still not a session. `run_command` runs in a sandbox (`sandboxArgs` in `scripts/bot-gate.js`):
+A listed bot is a session (owner 2026-12-06 "same everything", restated 2026-12-08; the bubblewrap sandbox it had
+before is gone). `run_command` runs as the owner, starting in the bot's own worktree of its `checkout`,
+`~/<repo>-bot-<id>` on `feat/bot-<id>`, made like a session's by `session-worktree.js` (never in the checkout itself).
+It has the owner's home, the GitHub login (`gh`), the ssh hosts and keys, and `~/.config/agent-home/secrets.env`, sourced
+as `cbsession` sources it. Commits are authored `bot <id>`; `MYCODEBOX_SESSION=bot-<id>` names it to `integrate`.
 
-| | Session | Bot `run_command` |
-|---|---|---|
-| Home folder | the owner's | the bot's own home and clone only |
-| GitHub login | yes | no; code leaves through `ship_branch` |
-| Keys, `.env`, tmux, dashboard state | readable | not there |
-| Push, merge, deploy, restart | per the session rules | refused (`bot-guard.js`) |
+It is refused what a session may not do (`bot-guard.js`): the owner's floor (force-push or deleting a remote branch,
+merging past the lane, deleting data, money, customers, physical steps, changing or printing a credential, `sudo`),
+driving a device without its own lease, and the session guard (`scripts/session-guard-hook.js`). Code reaches main
+through the lane: `ship_branch`, which pushes `bot/<id>-<topic>` from the worktree and files the request, or a push and
+`integrate request`, as a session does.
 
-Work that needs what the sandbox hides goes through `start_session`: that session runs in the bot's `checkout` with a
-session's own access.
+Files that must travel between hosts (the owner's Mac, codebox, the Hermes VM) go through the shared git hub,
+`codebox:~/git/`, as agent-home does. A bot cannot read the Mac's Desktop: macOS refuses it over ssh ("Operation not
+permitted"), for sessions too.
 
 ## What one turn may cost (owner 2026-12-08)
 
