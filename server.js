@@ -179,7 +179,7 @@ import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems } f
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, recordAcceptAsk, OPUS_APPROVER } from './final-accept.js';
+import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, recordAcceptAsk, OPUS_APPROVER, handOverOpen, openOfDoneTurn } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -1920,7 +1920,11 @@ async function startFreshForSuggestions(name, items) {
     return null;   // nothing to build: the items go back to the backlog
   }
   const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
-  const text = [`Goal: ${goal}`, `Done when:`, ...taken.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
+  // the source stopped on a done with open items and no manager can accept it (final-accept.js handOverOpen, owner 2026-12-08): the builder takes them over
+  const handOver = !finalAccept.has(name) && !(await managerAvailableNow().catch(() => true))
+    ? handOverOpen({ open: stallOf(name)?.doneWithOpen || openOfDoneTurn(suggestions.get(name)?.context), fresh, taken: taken.length }) : null;
+  const done = [...taken.map((d) => `Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), ...(handOver?.lines || [])];
+  const text = [`Goal: ${goal}`, `Done when:`, ...done.map((l, i) => `${i + 1}. ${l}`), 'Time box: 2 h',
     `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
   const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
   writeFileSync(promptFile, text + '\n');
@@ -1935,6 +1939,10 @@ async function startFreshForSuggestions(name, items) {
     throw e;
   }
   logEvent({ type: 'suggestion-builder', session: name, fresh, builder: builder.key, fellBack: tried.map((t) => t.key), items: taken.map((i) => i.n) });
+  if (handOver && !finalAccept.has(name)) {
+    acceptFinal(name, OPUS_APPROVER, handOver.note, starterOf(name), { approver: true });
+    afterSend(name, () => noteReadyToClose(name));
+  }
   return { name: fresh, builder: builder.key };
 }
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
