@@ -4,6 +4,7 @@
 // sends the session nothing and raises no ask for it. A later owner / manager task message reopens it. State: <state>/accepted-final.json, journal .jsonl.
 import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { doneWithOpenOf } from './status-honesty.js';
 
 // What every manager event for a stopped session carries: a decision only typed to the session records nothing, and the checks push on.
 export const acceptHint = (session) => `final? record it: POST /api/manager/accept-final/${session} {"by":"manager-agent"}`;
@@ -42,6 +43,23 @@ export const unmuteOnReopen = (reopen, drop) => (task, o) => {
 export const laneAsksWork = (r) => (r?.state === 'returned' && r.outcome !== 'main_red') || r?.state === 'deploy_failed' || r?.state === 'returned_after_deploy';
 // Pure. Is a `needs-manager:` ask nothing but "record my result as final"? Anchored at the start: an ask for a decision that only mentions it is not one.
 const ACCEPT_ASK = /^\W*(?:please\s+)?(?:record\s+(?:the\s+|my\s+)?(?:accepted\s+final\s+result|final\s+acceptance|accept_final)|accept_final)\b/i;
+// Pure. Open items handed to a suggestion builder (owner 2026-12-08: interactive-choice-dialogs said done with "unverified: whether a live bot
+// uses the block", Opus approved the suggestion that checks exactly that and started a builder, and with no manager the done still fell to the
+// owner after 5 min). The source stop's open items become Done-when lines of the builder (at most 5 in all, the goal rule), so they are
+// really handed over, and the source's done is accepted with a note naming the builder. -> null when there is nothing open to hand over.
+export function handOverOpen({ open = [], fresh, taken = 0 } = {}) {
+  const items = (open || []).map((o) => String(o).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, Math.max(0, 5 - taken));
+  if (!items.length || !fresh) return null;
+  return { lines: items.map((o) => `Verified or done (left open by the original session): ${o.slice(0, 300)}`),
+    note: `open items handed to ${fresh} with its approved suggestions: ${items.join(' · ')}`.slice(0, 400) };
+}
+// Pure. The open items of a turn that ended on STATUS: done (the suggestions ledger's context of the listing turn): the triage can start the
+// builder before the stop's own classification lands (2026-12-08: triage 08:51:31, stall 08:51:33). -> [] when the turn's last STATUS is not done.
+export function openOfDoneTurn(text) {
+  const t = String(text || ''), at = t.lastIndexOf('STATUS:');
+  if (at < 0 || !/^STATUS:\s*done\b/i.test(t.slice(at))) return [];
+  return doneWithOpenOf(t.slice(at))?.open || [];
+}
 export const isAcceptAsk = (text) => ACCEPT_ASK.test(String(text || ''));
 // With no manager able to answer, that ask waits for nobody and the session may record it itself (`self`), so the harness records it: nothing is
 // typed and no event is raised (owner 2026-12-07, "all is automatic"). -> true when recorded; false: the ask goes on to the manager as before.
