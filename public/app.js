@@ -388,12 +388,12 @@ async function newBot() {
     openBotCard(j.bot.id);
   } catch (e) { toast(`bot not created: ${e.message}`, 5000); }
 }
-function setBotsFilter(on) {
+function setBotsFilter(on, { layout = true } = {}) {
   state.fBots = on;
   lsSet(LS_FBOTS, on ? '1' : '0');
   $('#sideBotsBtn')?.classList.toggle('on', on);
   $('#sideBotsBtn')?.setAttribute('aria-pressed', String(on));
-  layoutSide();
+  if (layout) layoutSide();
 }
 function toast(msg, ms=1800) {
   els.toast.textContent = msg;
@@ -1401,8 +1401,11 @@ function onStatus() {
   const known = state.sessions.map((s) => s.name);
   const changedSet = names.length !== known.length || names.some((n) => !known.includes(n));
   if (changedSet) {
+    const added = known.length ? names.filter((n) => !known.includes(n)) : [];   // empty on the first status: nothing is "new" yet
     state.sessions = names.map((n) => state.sessions.find((s) => s.name === n) || { name: n, cmd: state.status[n].cmd || '' });
     sortSessions();
+    // a session that just started (or was resumed from Parked) opens the group it landed in, so it is not hidden by a fold
+    for (const n of added) revealInSide(n);
     if (state.active && !names.includes(state.active) && !pendingNew(state.active)) state.active = null;
     if (!state.active && state.mode !== 'card' && state.sessions[0]) state.active = state.sessions[0].name;
     // QF-12: drop the lock when the locked session goes away (killed, renamed, daemon restart
@@ -1681,6 +1684,11 @@ async function fetchInitial() {
     state.links = data.links || {};   // configured langfuse / https PUBLIC_URL (server env), either may be null
     sortSessions();
     if (!state.active && state.mode !== 'card' && state.sessions[0]) state.active = state.sessions[0].name;
+    // the saved layout (the folds) must be in before the reveal: on a new device the cache has no fold yet, and the reveal must
+    // open the group the server saved as folded, not a group this browser has not heard of
+    await layoutReady;
+    // the card that comes back on a reload is visible in the list too, even when its project group was folded
+    if (state.active) revealInSide(state.active, { filter: true });
     for (const s of state.sessions) state.prevState[s.name] = stateOf(s.name);
     renderAll();
   } catch (err) {
@@ -1783,8 +1791,9 @@ async function parkSession(name) {
     // listed and a second Park says "no such session" (owner 2026-11-23). "no such session" means the same: it is not running.
     const gone = r.ok || r.status === 404 || /no such session|invalid session name/.test(String(j?.error || ''));   // a row the server cannot park at all is removed from the list too (owner 2026-11-25)
     if (gone && state.status[name]) { delete state.status[name]; onStatus(); }
-    if (r.ok) { const n = killedNote(j); if (n) topToast(`${name} parked${n}`, 9000); else toast(`${name} parked`, 1800); }
-    else if (gone) toast(`${name} is not running (already parked)`, 3000);
+    // Parked opens on the session just parked: its Resume row must be in reach, not behind a folded header
+    if (r.ok) { state.parkedClosed = false; const n = killedNote(j); if (n) topToast(`${name} parked${n}`, 9000); else toast(`${name} parked`, 1800); }
+    else if (gone) { state.parkedClosed = false; toast(`${name} is not running (already parked)`, 3000); }
     else topToast(parkRefusal(name, j, r.status), 9000);
   } catch (err) { topToast(`Can't park ${name}: ${err.message}`, 9000); }
   fetchParking();
@@ -2531,6 +2540,25 @@ function renderSide() {
 // Sections of the list: Pinned, then each named group, then the rest. Headers show only when a pin or group exists.
 const autoGroupOf = (n) => (state.layout.groupBy === 'project' ? (projectOf(n) || 'no repo') : '');
 const secOfName = (n) => (state.layout.pins.includes(n) ? 'pin' : (state.layout.groups[n] || autoGroupOf(n)) ? `g:${state.layout.groups[n] || autoGroupOf(n)}` : 'other');
+// A session the owner has open (or one that just appeared) must not disappear inside a folded project group (owner 2026-12-08:
+// "i dont see in left panel vpt-voicebox-bot-token", its mycodebox group was collapsed). Opening a normal session also leaves the
+// bots-only filter: that filter is for browsing bots, not for hiding the card on screen.
+function revealInSide(name, { filter = false } = {}) {
+  if (!name || !state.sessions.some((s) => s.name === name)) return false;
+  let changed = false;
+  if (filter && state.fBots && listBots().length) {
+    const bot = state.status[name]?.bot;
+    const thread = !!(bot && listBots().some((b) => b.id === bot));
+    if (!thread) { setBotsFilter(false, { layout: false }); changed = true; }
+  }
+  const key = secOfName(name);
+  if (state.layout.collapsed.includes(key)) {
+    state.layout.collapsed = state.layout.collapsed.filter((k) => k !== key);
+    saveLayout();
+    changed = true;
+  }
+  return changed;
+}
 // The group sections of the list, in the order the owner set with the arrows on the header: the saved order first, then the
 // groups that are new (a project that appeared since) by name. Pinned stays on top and the rest stays at the bottom.
 function groupSections() {
@@ -4183,6 +4211,7 @@ function focusSession(name) {
   }
   state.active = name;
   lsSet('ghosty.active', name);   // a refresh comes back on the same focused card
+  revealInSide(name, { filter: true });   // the focused session is always visible in the list
   // grid: a session that isn't on screen takes the slot of the selected card, not the last one
   if (state.mode === 'grid' && !cellOf(name) && (slot || (prev && prev !== name && cellOf(prev)))) {
     const at = slot || prev;
@@ -7203,7 +7232,7 @@ applyRows();
 $('#wsSelect').onchange = (e) => setFilters({ fProject: e.target.value ? [e.target.value] : [] });
 applyRes();
 wireSideDnd();
-loadLayout();
+const layoutReady = loadLayout();   // fetchInitial reveals the open card once the folds are known
 window.addEventListener('focus', loadLayout);
 applyDock();
 els.backBtn.onclick   = () => setMode(state.prevMode);
