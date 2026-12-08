@@ -1703,30 +1703,22 @@ async function fetchParking() {
 function renderParking() {
   const box = document.getElementById('parkBox');
   if (!box) return;
-  const pk = state.parking || { parked: [], over: 0, manual: [], live: 0, cap: 0, candidates: [], ramSavedMb: 0 };
+  const pk = state.parking || { parked: [], ramSavedMb: 0 };
   const hid = state.layout.hidden.filter((n) => state.sessions.some((s) => s.name === n));
   syncHiddenMenu();
-  if (!pk.parked.length && !pk.over) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  if (!pk.parked.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
   const q = String(state.parkQ || '').trim().toLowerCase(), hit = (n) => !q || String(n).toLowerCase().includes(q);
   const had = document.activeElement?.id === 'parkQ', caret = had ? document.activeElement.selectionStart : 0;
   const idleText = (m) => (m == null ? '?' : m < 1 ? '<1m' : m >= 2880 ? `${Math.round(m / 1440)}d` : m >= 120 ? `${Math.round(m / 60)}h` : `${m}m`);
-  // Two separate folds: Parked (the session cap + what ghosty closed to free RAM, with Resume) and Notes (sessions parked by hand).
+  // One fold: Parked (what ghosty closed to free RAM, with Resume); no live-over-the-limit candidates are shown.
   let h = '';
-  if (pk.parked.length || pk.over) {
+  if (pk.parked.length) {
     const po = state.parkedClosed !== true;
-    const bits = [`${pk.live} live / ${pk.cap} max`];
-    if (pk.parked.length) bits.push(`${Math.round(pk.ramSavedMb / 100) / 10} GB saved`);
-    h += `<button class="ph pfold${pk.over ? ' over' : ''}" data-pfold="parkedClosed" aria-expanded="${po}" title="${bits.join(' \u00b7 ')}"><span class="uch${po ? ' on' : ''}"></span>Parked (${pk.parked.length})</button>`;
+    const bits = [`${Math.round(pk.ramSavedMb / 100) / 10} GB saved`];
+    h += `<button class="ph pfold" data-pfold="parkedClosed" aria-expanded="${po}" title="${bits.join(' \u00b7 ')}"><span class="uch${po ? ' on' : ''}"></span>Parked (${pk.parked.length})</button>`;
     if (po) {
       // search: a long parked list is found by name (owner 2026-11-25); the time on a row is the time since its last message, Resume shows on hover
-      if (pk.parked.length + (pk.candidates || []).length > 6 || q) h += `<input id="parkQ" class="parkq" type="search" placeholder="find a session" autocomplete="off" spellcheck="false" value="${escapeHtml(state.parkQ || '')}">`;
-      if (pk.over) {
-        // These are LIVE sessions (not parked ones): only the idlest `over` of them, and none touched in the last 10 min or pinned, so a session just
-        // resumed does not sit under Parked (owner 2026-11-25: cockpit was resumed and still listed)
-        const cands = (pk.candidates || []).filter((c) => (c.idleMin ?? 0) >= 10 && !state.layout.pins.includes(c.name)).slice(0, pk.over);
-        if (cands.length) h += `<div class="pnote">${pk.over} live over the limit \u00b7 idlest, park them to free memory:</div>`;
-        for (const c of cands) if (hit(c.name)) h += `<div class="prow"><span class="pn">${escapeHtml(c.name)}</span><span class="pm">${idleText(c.idleMin)}</span></div>`;
-      }
+      if (pk.parked.length > 6 || q) h += `<input id="parkQ" class="parkq" type="search" placeholder="find a session" autocomplete="off" spellcheck="false" value="${escapeHtml(state.parkQ || '')}">`;
       const ago = (p) => { const t = p.lastActivity || p.parkedAt; return t ? idleText(Math.max(0, Math.round((Date.now() - t) / 60000))) : '?'; };
       for (const p of pk.parked) if (hit(p.session)) h += `<div class="prow park"><span class="pn" title="${escapeHtml(p.cwd)} · ${p.rssMb || '?'} MB">${escapeHtml(p.session)}</span><span class="pm">${ago(p)}</span><button class="sbtn" data-resume="${escapeHtml(p.session)}" title="Resume ${escapeHtml(p.session)}">Resume</button><button class="pclr" data-forget="${escapeHtml(p.session)}" aria-label="Remove ${escapeHtml(p.session)} from Parked" title="Remove from Parked (the conversation file stays)">${icon('x', 12)}</button></div>`;
     }
