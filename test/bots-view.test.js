@@ -39,6 +39,10 @@ test('done transitions, thread chips, messages, tools', () => {
   // the working bubble has Stop; the messages still queued show under it, each with Cancel (owner 2026-12-08)
   assert.match(m, /<button class="bt-stop" data-stop/);
   assert.doesNotMatch(V.messagesHtml([], {}), /data-stop/);
+  // the working bubble names no bot: the Stop button sits alone in its meta line (owner 2026-12-08)
+  const plain = V.messagesHtml([], { working: true, label: 'Voicebox' });
+  assert.doesNotMatch(plain, /Voicebox|Hermes/);
+  assert.match(plain, /<div class="bt-meta"><button class="bt-stop" data-stop/);
   const qd = V.messagesHtml([], { working: true, queued: [{ id: 'q1', text: 'then <this>', at: '2026-12-05T10:00:00Z' }] });
   assert.match(qd, /bt-m me queued">then &lt;this&gt;<div class="bt-meta">Queued · [^<]*<button class="bt-link" data-unqueue="q1">Cancel/);
   assert.ok(qd.indexOf('working') < qd.indexOf('queued'), 'queued under the working bubble');
