@@ -24,6 +24,8 @@ test('the X on a Parked row posts JSON (the server refuses a POST without a JSON
   assert.match(fs.readFileSync(new URL('../public/http.js', import.meta.url), 'utf8'), /'content-type': 'application\/json'/);
 });
 
-test('Parked lists only the idlest live candidates: as many as are over the limit, none idle under 10 min, none pinned', () => {
-  assert.match(app, /idleMin \?\? 0\) >= 10 && !state\.layout\.pins\.includes\(c\.name\)\)\.slice\(0, pk\.over\)/);
+test('the sidebar shows only Parked rows: no live-over-the-limit warning and no parking candidates', () => {
+  assert.doesNotMatch(app, /live over the limit/);
+  assert.doesNotMatch(app, /park them to free memory/);
+  assert.doesNotMatch(app, /pk\.candidates/);
 });
