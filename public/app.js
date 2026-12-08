@@ -5827,9 +5827,9 @@ async function sendToBot(text, isRetry) {
   const p = dock.pending = { text, targets: [], bot: true, at: Date.now(), snap: {}, phase: 'sending', done: new Set(), failed: [] };
   renderDockStatus();
   try {
-    await botsView.send(text);
+    const j = await botsView.send(text);
     if (dock.pending !== p) return true;
-    p.phase = 'delivered';                               // the bot's thread holds it: the reply comes in the card
+    p.phase = j?.queued ? 'queued' : 'delivered';        // the bot's thread holds it (queued: after the current reply)
     if (!isRetry) pushHist(text);
     renderDockStatus();
     dock.hideTimer = setTimeout(() => { if (dock.pending === p) { dock.pending = null; renderDockStatus(); } }, 2800);
@@ -5883,6 +5883,7 @@ function renderDockStatus() {
   if (p.phase === 'sending') t = 'sending…';
   else if (p.phase === 'sent') t = multi ? `sent ✓ ${p.targets.length - p.failed.length}/${p.targets.length}` : 'sent ✓';
   else if (p.phase === 'delivered') t = multi ? `delivered ✓✓ ${p.done.size}/${p.targets.length}` : 'delivered ✓✓';
+  else if (p.phase === 'queued') t = 'queued ✓';
   else {
     const what = p.reason === 'disk_full' ? 'disk full' : 'failed';
     t = multi && p.failed.length < p.targets.length ? `${p.failed.length} ${what} · retry` : `${what} · retry`;
@@ -6137,7 +6138,8 @@ function onDockKey(e) {
   // Empty input: Enter / Escape go straight to the session as keys (confirm a
   // prompt, interrupt the agent). Escape is always passed through.
   const empty = els.sendInput.value.trim() === '';
-  if (barBot() && empty && (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey))) { e.preventDefault(); return; }   // no keys for a bot
+  if (barBot() && e.key === 'Escape' && botsView) { e.preventDefault(); botsView.stop().then((on) => { if (on) toast('stopping…', 1200); }).catch((er) => toast(er.message, 4000)); return; }   // Esc stops the bot's reply, as in a session
+  if (barBot() && empty && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return; }   // no keys for a bot
   if (e.key === 'Escape') { e.preventDefault(); for (const t of dockTargets()) sendKey(t, 'Escape'); toast('esc →', 700); return; }
   if (e.key === 'Enter' && !e.shiftKey && empty) { e.preventDefault(); for (const t of dockTargets()) sendKey(t, 'Enter'); toast('⏎ →', 700); return; }
   if (e.key === 'Enter' && !e.shiftKey && !COARSE) { e.preventDefault(); send(); return; }

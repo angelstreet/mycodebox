@@ -163,7 +163,8 @@ const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' 
 // chip(text) -> the play button of a bot reply (app.js passes the session reader's audio chip; none in the tests)
 // bot: the bot's id. Its reply links the way a session's reader does (owner 2026-12-07): a URL opens in a new tab, a file path
 // opens the file panel (session `bot:<id>`: GET /api/file reads it on the Hermes host, bots-service.js readFile).
-export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null, progress = null, bot = '' } = {}) {
+// queued: the thread's messages still waiting (GET thread .queued), shown under the working bubble with a Cancel each.
+export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = null, progress = null, bot = '', queued = [] } = {}) {
   const links = (html) => (bot ? linkFilePaths(linkUrls(html), `bot:${bot}`) : linkUrls(html));
   const list = msgs || [];
   let lastOwner = null;
@@ -182,7 +183,8 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = n
     const ask = choicesHtml(questions, { msgId: m.id || '', live: !working && i === list.length - 1 });
     return `<div class="bt-m"><div class="mdbody">${links(renderMd(body))}</div>${ask}${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
-  if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta">${esc(label)}</div></div>`);
+  if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta">${esc(label)}<button class="bt-stop" data-stop title="Stop this reply (Esc)">Stop</button></div></div>`);
+  for (const q of queued || []) out.push(`<div class="bt-m me queued">${linkUrls(esc(q.text))}<div class="bt-meta">Queued · ${hhmm(q.at)}<button class="bt-link" data-unqueue="${esc(q.id)}">Cancel</button></div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
   return out.join('');
 }
@@ -422,7 +424,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (barKey !== v.barKey) { v.barKey = barKey; onThread(); }
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress, bot: b.id });
+    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, label: b.label || 'Hermes', chip, progress, bot: b.id, queued: v.queued });
     if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
     v.msgsHtml = html;
     box.innerHTML = html;
@@ -475,9 +477,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (v.thread && !v.threads.some((t) => t.id === v.thread)) v.thread = null;
     if (v.thread === undefined || (v.thread === null && v.autoPick)) v.thread = v.threads[0]?.id || null;
     v.autoPick = false;
-    if (!v.thread) { v.msgs = []; setUsage(null); return; }
+    if (!v.thread) { v.msgs = []; v.queued = []; setUsage(null); return; }
     const j = await api(`/api/bots/${b.id}/thread?thread=${encodeURIComponent(v.thread)}`);
-    v.msgs = j.messages;
+    v.msgs = j.messages; v.queued = j.queued || [];
     setUsage(j.usage);
   }
   async function markSeen() {
@@ -591,6 +593,15 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     return j;
   }
 
+  // Stop the turn of the thread on screen (the bubble's Stop, Escape in the bar); its queued messages run next.
+  async function stopTurn() {
+    const b = bot();
+    if (!b || !v.thread || !(b.runningThreads || []).includes(v.thread)) return false;
+    await api(`/api/bots/${b.id}/stop`, { method: 'POST', body: { thread: v.thread } });
+    clearTimeout(v.timer); tick();
+    return true;
+  }
+
   // the picks of a choice dialog, read from its buttons and Other fields; Send is on once every question has an answer
   function askPicks(card, questions) {
     return questions.map((_, i) => ({
@@ -692,6 +703,12 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       card.querySelectorAll('button, input').forEach((x) => { x.disabled = true; });
       try { await sendText(text); }
       catch (er) { toast(er.message, 4000); card.querySelectorAll('button, input').forEach((x) => { x.disabled = false; }); askReady(card, questions); }
+      return;
+    }
+    if ('stop' in t.dataset) { t.disabled = true; t.textContent = 'Stopping…'; try { await stopTurn(); } catch (er) { toast(er.message, 4000); } return; }
+    if (t.dataset.unqueue !== undefined && b) {
+      try { await api(`/api/bots/${b.id}/queue`, { method: 'POST', body: { thread: v.thread, remove: t.dataset.unqueue } }); await refresh(); }
+      catch (er) { toast(er.message, 4000); }
       return;
     }
     // the lost-turn bubble: send the owner's message to the thread again, without retyping it (owner 2026-12-07)
@@ -807,6 +824,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     thread: () => v.thread || null,
     // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
     async send(text) { return sendText(text); },
+    stop: () => stopTurn(),
   };
   (async () => {
     paint(); await tick(); loadPanel();

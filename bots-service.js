@@ -81,6 +81,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   const iso = () => new Date(now()).toISOString();
   const inflight = new Map();   // bot id -> promise of all its running turns (tests await it)
   const live = new Set();   // `<bot id>/<thread id>` of the turns this process runs or collects
+  const stopping = new Set();   // turn ids the owner stopped: their turn ends as `stopped`, not failed
   const syncing = new Map();   // bot id -> the profile write in progress, so parallel turns share it
   const progressCache = new Map();   // `<bot id>/<thread id>` -> { key, at, data }: the dashboard polls faster than a live host read should
   const PROGRESS_CACHE_MS = 4000;
@@ -296,6 +297,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
           .catch((e) => finishTurn(b, threadId, msgId, text, { ok: false, reason: `could not collect the turn: ${e.message}`, reply: '', usage: null }, start, launchToolsets));
         track(b.id, threadId, p);
       }
+      try { drain(b.id); } catch (e) { console.error(`[bots] queue ${b.id}:`, e.message); }   // a queue kept across the restart
     }
   }
   // Follow one turn of a bot: inflight.get(id) settles when all of them have.
@@ -305,6 +307,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const one = promise.finally(() => {
       live.delete(key);
       if (![...live].some((k) => k.startsWith(`${id}/`))) inflight.delete(id);
+      try { drain(id); } catch (e) { console.error(`[bots] queue ${id}:`, e.message); }   // after live.delete: the next turn of this thread is tracked anew
     });
     inflight.set(id, Promise.all([inflight.get(id), one]));
   }
@@ -463,9 +466,9 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const raw = String(text ?? '').trim();
     if (!raw) throw httpErr(400, 'empty message');
     const runs = M.runsOf(stateOf(id)), max = maxTurns(b);
-    const busy = (why) => httpErr(409, why, { code: 'busy' });
-    if (threadId && (live.has(`${id}/${threadId}`) || runs.some((r) => r.thread === threadId))) throw busy(`${b.label} is still answering in this thread; wait for the reply`);
-    if (runs.length >= max) throw busy(max === 1 ? `${b.label} answers one thread at a time (it can change things); wait for the reply` : `${b.label} is already answering ${max} threads; wait for a reply`);
+    // busy: queued, not refused (owner 2026-12-08); it runs when the thread (or a turn slot) is free
+    const wait = (threadId && (live.has(`${id}/${threadId}`) || runs.some((r) => r.thread === threadId))) || runs.length >= max
+      || (threadId && M.queueOf(threadsOf(id), threadId).length > 0);
     // A long message goes as a text file the bot reads, like a session's long prompt: the uploads folder is copied to the
     // Hermes host before the turn (withUploads), so `Read <path>` is one line in the thread instead of a 200-line paste.
     let t = raw;
@@ -482,10 +485,63 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     let store = threadsOf(id), th;
     if (threadId) { th = M.findThread(store, threadId); if (!th || th.closedAt) throw httpErr(404, 'no such thread'); }
     else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: raw, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
+    if (wait) {
+      const q = M.queueOf(store, th.id);
+      if (q.length >= M.MAX_QUEUE) throw httpErr(409, `${M.MAX_QUEUE} messages already wait in this thread`, { code: 'busy' });
+      const item = { id: randomUUID(), text: redact(t), at: iso() };
+      setThreads(id, M.setQueue(store, th.id, [...q, item]));
+      return { msg: { ...item, thread: th.id, from: 'owner', queued: true }, thread: th.id, queued: true };
+    }
     const msg = appendMsg(id, { thread: th.id, from: 'owner', text: t });
     setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
     launch(b, th, t, msg);
     return { msg, thread: th.id };
+  }
+
+  // Start the queued messages that can run now: one per free thread, oldest first, up to the bot's turn slots. The
+  // message enters the thread (messages.jsonl) only now, after the reply it waited for.
+  function drain(id) {
+    let b; try { b = hermesBot(id); } catch { return; }
+    const max = maxTurns(b);
+    for (;;) {
+      const runs = M.runsOf(stateOf(id));
+      if (runs.length >= max) return;
+      const busy = new Set([...runs.map((r) => r.thread), ...[...live].filter((k) => k.startsWith(`${id}/`)).map((k) => k.slice(id.length + 1))]);
+      const store = threadsOf(id), th = M.nextQueued(store, busy);
+      if (!th) return;
+      const [item, ...rest] = th.queue;
+      setThreads(id, M.setQueue(store, th.id, rest));
+      const msg = appendMsg(id, { id: item.id, thread: th.id, from: 'owner', text: item.text });
+      setThreads(id, M.touchThread(threadsOf(id), th.id, { at: msg.at }));
+      launch(b, M.findThread(threadsOf(id), th.id), item.text, msg);
+    }
+  }
+  // Remove a message still waiting in the queue -> {removed}
+  function unqueue(id, threadId, msgId) {
+    hermesBot(id);
+    const store = threadsOf(id), q = M.queueOf(store, threadId);
+    if (!q.some((x) => x.id === msgId)) return { removed: false };
+    setThreads(id, M.setQueue(store, threadId, q.filter((x) => x.id !== msgId)));
+    return { removed: true };
+  }
+  const queued = (id, threadId) => { hermesBot(id); return M.queueOf(threadsOf(id), threadId); };
+
+  // Stop the thread's running turn (owner 2026-12-08): kill it on the Hermes host; the thread says "Stopped." and its
+  // queue (if any) runs next, so stop + a queued message = interrupt with a new instruction. -> {stopped}
+  async function stop(id, threadId) {
+    const b = hermesBot(id);
+    const r = M.runsOf(stateOf(id)).find((x) => x.thread === threadId);
+    if (!r) return { stopped: false };
+    const kill = () => (r.msgId && M.TURN_ID_RE.test(r.msgId) ? run(hostOf(b), M.turnKillCommand(r.msgId, hermes), { timeoutMs: 30000 }).catch(() => {}) : null);
+    if (!live.has(`${id}/${threadId}`)) {   // nothing in this process follows it (a stale state): end it here
+      await kill();
+      finishTurn(b, threadId, r.msgId && M.TURN_ID_RE.test(r.msgId) ? r.msgId : randomUUID(), '', { ok: false, stopped: true, reason: 'stopped by the owner', reply: '', usage: null }, Date.parse(r.at) || now(), null);
+      drain(id);
+      return { stopped: true };
+    }
+    stopping.add(r.msgId);
+    if (r.started) await kill();   // not started yet: turn() sees `stopping` before it starts the turn
+    return { stopped: true };
   }
 
   // The files the message attaches (`@<codebox upload>`), copied to the Hermes host: the bot gets their path there.
@@ -525,8 +581,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const parallel = M.maxTurnsOf(on) > 1;
       const cmd = M.turnCommand({ parallel, id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, maxS: maxTurnS, repo: b.repo?.clone || null }, hermes);
       if (!sessionId) launchToolsets = all;
-      const r = await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input: await withUploads(b, text), timeoutMs: 60000 });
-      if (!M.turnStarted(r.stdout)) {
+      const input = await withUploads(b, text);
+      const r = stopping.has(msg.id) ? null : await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input, timeoutMs: 60000 });
+      if (!r) res = STOPPED();
+      else if (!M.turnStarted(r.stdout)) {
         res = M.parseTurn({ ...r, stdout: '' });   // ssh down / timeout read the same as before
         if (r.sshCode !== 255 && !r.timedOut) res.reason = `could not start the turn on the Hermes host${lastLine(r.stderr) ? `: ${redact(lastLine(r.stderr))}` : ''}`;
         // a start that timed out may still have started: make sure nothing runs that the thread calls failed
@@ -534,6 +592,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       } else {
         const deadline = new Date(start + (maxTurnS + GRACE_S) * 1000).toISOString();
         setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
+        if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
         res = await collect(b, msg.id, deadline);
       }
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
@@ -549,6 +608,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       const r = await run(hostOf(b), M.turnWaitCommand(turnId, Math.max(0, Math.min(M.WAIT_S, left)), hermes), { timeoutMs: (M.WAIT_S + 30) * 1000 });
       const w = M.parseWait(r);
       if (w.state === 'done') return M.parseTurn({ stdout: w.stdout, sshCode: 0 });
+      if (stopping.has(turnId)) {
+        if (w.state === 'running') await run(hostOf(b), M.turnKillCommand(turnId, hermes), { timeoutMs: 30000 }).catch(() => {});
+        return STOPPED();
+      }
       if (w.state === 'lost') return { ok: false, reason: 'the Hermes host lost the turn (its process ended with no answer; the host may have restarted)', reply: '', usage: null };
       if (w.state === 'unknown') return { ok: false, reason: 'the turn is not on the Hermes host', reply: '', usage: null };
       if (now() >= end) {
@@ -562,6 +625,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
   // The end of a turn, live or recovered: reply/failure in the thread, state, notify, lease release, trace, then the
   // host's turn folder is removed. A turn already in the thread (collected twice) is not stored again.
   function finishTurn(b, threadId, turnId, text, res, start, launchToolsets) {
+    stopping.delete(turnId);
     if (messagesOf(b.id, threadId).some((m) => m.turnId === turnId)) return;
     const end = now();
     const at = new Date(end).toISOString();
@@ -570,7 +634,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     if (!others && S.connectorView(sharedCfg(), b).some((c) => c.on && c.kind === 'codebox')) {
       Promise.resolve().then(() => releaseLeases(b.id)).catch((e) => console.error(`[bots] lease release for ${b.id}:`, e.message));
     }
-    if (res.ok) {
+    if (res.stopped) {
+      appendMsg(b.id, { thread: threadId, turnId, from: 'system', text: 'Stopped.', error: 'stopped' });
+      setState(b.id, { type: 'stopped', thread: threadId, at });
+    } else if (res.ok) {
       res.reply = M.closeReply(res.reply, res.tools);
       appendMsg(b.id, { thread: threadId, turnId, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
@@ -668,9 +735,10 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     return soul(id);
   }
 
-  return { readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 
+const STOPPED = () => ({ ok: false, stopped: true, reason: 'stopped by the owner', reply: '', usage: null });
 function lastLine(s) { return String(s || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || ''; }
 function safe(fn) { try { const r = fn(); if (r?.catch) r.catch((e) => console.error('[bots] notify:', e.message)); } catch (e) { console.error('[bots] notify:', e.message); } }

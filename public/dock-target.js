@@ -18,12 +18,11 @@ export function dockBot({ cardBot = null, bots = [], multi = false } = {}) {
 export const botReadsFiles = (b) => !!b && (b.toolsets || []).some((t) => t === 'vision' || t === 'file');
 
 // What the bar offers for a bot target. Anything a bot cannot take is greyed (disabled), never explained in a line:
-// the terminal keys, multi-target, a picture without Vision / Files, Send while this thread is still being answered
-// or the bot runs as many threads as it takes.
+// the terminal keys, multi-target, a picture without Vision / Files. Send stays on while the bot answers: the message
+// is queued and runs after the reply (owner 2026-12-08); `running` says Escape stops this thread's turn.
 export function botBar(b, thread = null) {
-  const running = b.runningThreads || [];
-  const send = !(thread && running.includes(thread)) && running.length < (b.maxTurns || 1);
-  return { name: b.label, send, attach: botReadsFiles(b), voice: true, keys: false, multi: false };
+  const running = !!thread && (b.runningThreads || []).includes(thread);
+  return { name: b.label, send: true, running, attach: botReadsFiles(b), voice: true, keys: false, multi: false };
 }
 
 // What the play button of a bot reply reads: the reply's `Summary:` lines when it has some (as for a session), else the
