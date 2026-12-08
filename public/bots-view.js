@@ -101,6 +101,9 @@ export const fmtClock = (s) => {
 // What a running turn is doing right now (GET /api/bots/:id/progress): the tool count, the last tool and how long ago,
 // and the margin left before the host's timeout. A quiet turn (no tool call for 2 min) and an unreachable host are said
 // in the waiting colour, not silently shown as progress.
+// The last calls are a collapsible list (owner 2026-12-08): the line is its summary, with the last command under it, so
+// the collapsed bubble still says what the bot is doing. A tap opens the history; paintChat keeps that open state
+// across the 4 s polls. No step yet: the plain line alone, no empty list.
 export function progressHtml(p) {
   if (!p || !p.running) return '';
   const bits = [];
@@ -110,7 +113,15 @@ export function progressHtml(p) {
   else if (p.hostOk === false) bits.push('the Hermes host is not answering');
   else bits.push('no tool call yet');
   if (Number.isFinite(p.leftS)) bits.push(`${fmtClock(p.leftS)} left`);
-  return `<div class="bt-prog${(Number.isFinite(p.idleS) && p.idleS >= 120) || p.hostOk === false ? ' quiet' : ''}">${esc(bits.join(' · '))}</div>${stepsHtml(p)}`;
+  const quiet = (Number.isFinite(p.idleS) && p.idleS >= 120) || p.hostOk === false;
+  const steps = Array.isArray(p?.steps) ? p.steps : [];
+  const lastStep = steps.at(-1);
+  if (lastStep?.status && lastStep.status !== 'ok' && !lastStep.err) bits.push(lastStep.status);
+  const lastCmd = lastStep?.cmd;   // the call in flight; no command for a tool that ran no shell
+  const lastErr = lastStep?.err;
+  const line = `${esc(bits.join(' · '))}${lastCmd ? `<span class="bt-prog-c">$ ${esc(String(lastCmd))}</span>` : ''}${lastErr ? `<span class="bt-prog-e">${esc(String(lastErr))}</span>` : ''}`;
+  if (!steps.length) return `<div class="bt-prog${quiet ? ' quiet' : ''}">${line}</div>`;
+  return `<details class="bt-steps-wrap"><summary class="bt-prog${quiet ? ' quiet' : ''}">${line}</summary>${stepsHtml(p)}</details>`;
 }
 // The turn's last tool calls, oldest first (owner 2026-12-08: see the progression, not only a clock): number, name, time
 // taken, how long ago, and (owner 2026-12-08) the run_command line and the error it returned, so a failed call says why.
@@ -427,10 +438,14 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (barKey !== v.barKey) { v.barKey = barKey; onThread(); }
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    const wasOpen = box.querySelector('.bt-steps-wrap')?.open;   // the owner's choice, kept across the poll
     const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, chip, progress, bot: b.id, queued: v.queued });
     if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
     v.msgsHtml = html;
     box.innerHTML = html;
+    // the working bubble's call list is collapsible (owner 2026-12-08): a 4 s repaint must not reopen it under the owner
+    const stepsBox = box.querySelector('.bt-steps-wrap');
+    if (stepsBox && wasOpen !== undefined) stepsBox.open = wasOpen;
     wireChips(box);
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
