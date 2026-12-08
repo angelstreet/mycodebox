@@ -113,7 +113,8 @@ export function progressHtml(p) {
   return `<div class="bt-prog${(Number.isFinite(p.idleS) && p.idleS >= 120) || p.hostOk === false ? ' quiet' : ''}">${esc(bits.join(' · '))}</div>${stepsHtml(p)}`;
 }
 // The turn's last tool calls, oldest first (owner 2026-12-08: see the progression, not only a clock): number, name, time
-// taken, how long ago. Names only: the arguments never leave the Hermes host.
+// taken, how long ago, and (owner 2026-12-08) the run_command line and the error it returned, so a failed call says why.
+// Only the command field and the error text leave the host; the other arguments stay there.
 // "Ago" counts from the server's idleS for the last call, so a client clock off from the host's changes nothing.
 export function stepsHtml(p) {
   const steps = Array.isArray(p?.steps) ? p.steps : [];
@@ -124,7 +125,9 @@ export function stepsHtml(p) {
     const bad = x.status && x.status !== 'ok';
     const ago = Number.isFinite(x.at) && Number.isFinite(p.idleS) ? Math.max(0, Math.round(p.idleS + (ref - x.at) / 1000)) : null;
     const bits = [fmtSecs(x.ms), ago === null ? '' : ago < 5 ? 'just now' : `${fmtClock(ago)} ago`, bad ? x.status : ''].filter(Boolean);
-    return `<li class="${bad ? 'bad' : ''}"><span class="n">${first + i}</span>${esc(String(x.tool || '?').replace(/^mcp_+codebox_+/, 'codebox.'))}${bits.length ? ` <span class="t">${esc(bits.join(' · '))}</span>` : ''}</li>`;
+    const cmd = x.cmd ? `<span class="c">$ ${esc(String(x.cmd))}</span>` : '';
+    const err = x.err ? `<span class="e">${esc(String(x.err))}</span>` : '';
+    return `<li class="${bad ? 'bad' : ''}"><span class="n">${first + i}</span>${esc(String(x.tool || '?').replace(/^mcp_+codebox_+/, 'codebox.'))}${bits.length ? ` <span class="t">${esc(bits.join(' · '))}</span>` : ''}${cmd}${err}</li>`;
   });
   return `<ol class="bt-steps">${rows.join('')}</ol>`;
 }

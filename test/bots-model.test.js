@@ -410,7 +410,7 @@ test('tool log hook: one line per call in <shared>/toollog/<profile>/<session>.j
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('live progress: the turn clock and the last tool call, args never leave the host', () => {
+test('live progress: the turn clock and the last tool calls, with the run_command line and the error; other args stay on the host', () => {
   const cmd = M.progressCommand('vpt');
   assert.match(cmd, /cat "\$HOME"\/'hermes\/shared'\/toollog\/'mcb-vpt'\/\*\.jsonl 2>\/dev\/null \| tail -c 40000/);
   assert.match(M.progressCommand('vpt', { parallel: true, sessionId: 's-1' }), /tail -c 40000 \S+\/'s-1\.jsonl'/);
@@ -418,13 +418,18 @@ test('live progress: the turn clock and the last tool call, args never leave the
   assert.throws(() => M.progressCommand("x'; rm -rf ~"), /invalid bot id/);
   const lines = [
     JSON.stringify({ tool: 'skills_list', args: '{}', ms: 4, status: 'ok', end: 1000 }),
-    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"command":"token=secret"}', ms: 452, status: 'ok', end: 4000 }),
+    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"command":"git status\\n  --short","token":"s3cret"}', ms: 452, status: 'error', error: 'fatal: not a git repository', end: 4000 }),
   ].join('\n') + '\n{"tool": "cut';
   const p = M.progressOf(lines, { now: 43000, startedAt: 1000, deadline: 160000 });
   assert.deepEqual([p.toolCount, p.lastTool, p.idleS, p.elapsedS, p.leftS], [2, 'mcp__codebox__run_command', 39, 42, 117]);
   assert.equal(p.lastAt, new Date(4000).toISOString());
-  assert.equal(JSON.stringify(p).includes('secret'), false);
   assert.deepEqual(p.steps.map((s) => s.tool), ['skills_list', 'mcp__codebox__run_command']);
+  assert.deepEqual([p.steps[0].cmd, p.steps[0].err], [null, null]);
+  assert.deepEqual([p.steps[1].cmd, p.steps[1].err], ['git status --short', 'fatal: not a git repository']);
+  assert.equal(JSON.stringify(p).includes('s3cret'), false);   // only the command field leaves, not the other arguments
+  // the previews are bounded, so a script or a stack trace cannot grow the working bubble forever
+  const long = M.progressOf(JSON.stringify({ tool: 'mcp__codebox__run_command', args: JSON.stringify({ command: 'x'.repeat(999) }), status: 'error', error: 'y'.repeat(999), end: 1 }));
+  assert.deepEqual([long.steps[0].cmd.length, long.steps[0].err.length], [M.CMD_PREVIEW_MAX, M.ERR_PREVIEW_MAX]);
   // no call yet / no clock: null, never a guess
   const empty = M.progressOf('');
   assert.deepEqual([empty.toolCount, empty.lastTool, empty.elapsedS, empty.leftS, empty.idleS], [0, null, null, null, null]);

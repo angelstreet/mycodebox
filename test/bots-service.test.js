@@ -156,14 +156,15 @@ test('progress: a running turn reports its clock and its last tool call; the fas
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ unread: 0, running }));
   const lines = [
     JSON.stringify({ tool: 'skills_list', args: '{}', status: 'ok', ms: 4, end: clock - 120000 }),
-    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"token":"secret"}', status: 'ok', ms: 452, end: clock - 3000 }),
+    JSON.stringify({ tool: 'mcp__codebox__run_command', args: '{"command":"git log --oneline","token":"secret"}', status: 'error', error: 'exit 128', ms: 452, end: clock - 3000 }),
   ].join('\n');
   f.set((cmd) => (/toollog/.test(cmd) ? { stdout: lines, stderr: '', sshCode: 0, timedOut: false } : null));
   const p = await svc.progress('ops');
   assert.equal(p.running, true);
   assert.deepEqual([p.started, p.thread, p.toolCount, p.lastTool, p.idleS, p.elapsedS, p.leftS, p.hostOk],
     [true, 't1', 2, 'mcp__codebox__run_command', 3, 39, 1161, true]);
-  assert.equal(JSON.stringify(p).includes('secret'), false);   // tool args stay on the host
+  assert.deepEqual([p.steps[1].cmd, p.steps[1].err], ['git log --oneline', 'exit 128']);
+  assert.equal(JSON.stringify(p).includes('secret'), false);   // only the command field leaves, not the other arguments
   const calls = f.calls.length;
   assert.deepEqual(await svc.progress('ops'), p);              // inside the 4 s cache: no second ssh
   assert.equal(f.calls.length, calls);

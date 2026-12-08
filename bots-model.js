@@ -377,9 +377,10 @@ export function turnKillCommand(turnId, id, h = HERMES_DEFAULTS) {
     + `[ -f "$D/in" ] && ${stopAgent(id, '"$(stat -c %Y "$D/in")"', h)} < "$D/in"; true`;
 }
 export function turnAckCommand(turnId, h = HERMES_DEFAULTS) { return `rm -rf ${turnDir(turnId, h)}`; }
-// Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs. Args stay
-// on the host: the dashboard only gets the tool name, its status and its timing. A parallel turn reads its session's
-// file; a new session has no id yet, so it reads the files written since the turn started, minus the other threads'.
+// Live progress (owner 2026-12-07): the tool-log hook appends one JSON line per tool call while the turn runs. The
+// dashboard gets the tool name, its status and timing, and (owner 2026-12-08) the run_command line and the error text;
+// every other argument stays on the host. A parallel turn reads its session's file; a new session has no id yet, so it
+// reads the files written since the turn started, minus the other threads'.
 export const PROGRESS_LOG_MAX = 40000;
 export function progressCommand(id, { parallel = false, sessionId = null, turnId = null, others = [] } = {}, h = HERMES_DEFAULTS) {
   need(ID_RE.test(id || ''), 'bot id');
@@ -423,14 +424,32 @@ export function parseToolLog(text) {
   // several session files (subagents) are concatenated: back in the order the calls ended
   return out.sort((a, b) => (Number(a.end) || 0) - (Number(b.end) || 0));
 }
-// The log tail -> what the working bubble shows: the last tool call, how long since it, the turn's clock and its margin
-// before the host's timeout. Unknown values are null, never guessed (a turn that has not called a tool yet has no lastAt).
+// The command a call ran (owner 2026-12-08: the owner must see what failed, not only that it did). Only the `command`
+// field of a run_command leaves the host; the rest of the arguments, tokens above all, stays there. One bounded line.
+export const CMD_PREVIEW_MAX = 240;
+export function commandOf(args) {
+  let a; try { a = JSON.parse(String(args || '')); } catch { return null; }
+  const cmd = typeof a?.command === 'string' ? a.command : '';
+  const line = cmd.replace(/\s+/g, ' ').trim();
+  return line ? line.slice(0, CMD_PREVIEW_MAX) : null;
+}
+// The error text of a failed call, one bounded line; null when the call carries none.
+export const ERR_PREVIEW_MAX = 400;
+export function errorOf(c) {
+  const err = typeof c?.error === 'string' ? c.error.replace(/\s+/g, ' ').trim() : '';
+  return err ? err.slice(0, ERR_PREVIEW_MAX) : null;
+}
+// The log tail -> what the working bubble shows: the last tool calls (name, command, status, error), the turn's clock and
+// its margin before the host's timeout. Unknown values are null, never guessed (a turn that has not called a tool yet
+// has no lastAt).
 export function progressOf(text, { now = Date.now(), startedAt = null, deadline = null } = {}) {
   const steps = parseToolLog(text).map((c) => ({
     tool: String(c.tool || ''),
     status: typeof c.status === 'string' ? c.status : null,
     ms: Number.isFinite(Number(c.ms)) ? Number(c.ms) : null,
     at: Number.isFinite(Number(c.end)) ? Number(c.end) : null,
+    cmd: commandOf(c.args),
+    err: errorOf(c),
   }));
   const last = steps.filter((x) => x.at).at(-1) || null;
   return {
