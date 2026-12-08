@@ -56,6 +56,35 @@ There were 131 calls, an average context of **94,505 tokens**, growing from **22
 **148,607** on the last. The final transcript is ~149k tokens; 12.38M is that same conversation re-sent
 **~83 times**. It is not 11M tokens of unique content.
 
+## At a glance: seven avoidable patterns, eight fixes
+
+**Seven avoidable patterns** (each measured in the sections below):
+
+1. Whole-file reads early: ~1.41M for two files.
+2. Broad command outputs: ~0.75M for two greps.
+3. Two skills loaded into the main loop: ~0.60M.
+4. Unused tool schemas: 69% of the wire bytes, ~0.67M.
+5. One tool per call: 153 uses / 131 calls; 8 edits to one file, five in 13 s; 31 calls with <=150 output tokens
+   carried 3.06M of context.
+6. Shipping/verification churn: 8 vitest runs (~0.81M, not 3), 5 push/ls-remote calls (~0.58M), 3 calls just to
+   locate `check_release_notes.py` (~0.33M), and 9 post-"done" calls (~1.31M).
+7. 17 of 148 request attempts produced no response; 320 s (21.6%) of API time went to retries, an unrecorded hidden
+   cost if the provider billed them.
+
+**Eight fixes** (no product change; the savings overlap, so the combined range is the honest one):
+
+1. Batch round trips: several reads/greps per message, one patch or write per logical edit, one script for lint +
+   test + typecheck. ~1.5-2.5M.
+2. Keep early context lean: grep/rg first, offset/limit reads. ~0.8-1.5M.
+3. Cap command output at the source: `head -c`, `grep -m`, `sed -n`, `--stat`. ~0.4-0.7M.
+4. Run verification skills in a subagent. ~0.6M plus its own exploration context.
+5. Disable unused tools. ~0.5-0.7M.
+6. Compact or hand over before the verification tail at ~110k. ~1-2M.
+7. Write `Summary:`, `Verification:` and `STATUS:` in one pass. ~0.3-1.0M.
+8. Check the 17 no-response attempts for retry/timeout waste.
+
+Combined: **3-5M (25-40%)** without weakening verification.
+
 ### Repartition by origin
 
 Shares are of the 12.46M weighted context; the ledger's raw context total is 12.38M.
