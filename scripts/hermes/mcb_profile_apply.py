@@ -19,7 +19,9 @@ import sys
 from ruamel.yaml import YAML
 
 MANAGED = {'skills.external_dirs', 'mcp_servers', 'model', 'fallback_providers', 'agent.api_max_retries', 'hooks.post_tool_call',
-           'approvals.mcp_reload_confirm'}   # mycodebox reloads the gateway's MCP servers itself: no prompt on it
+           'approvals.mcp_reload_confirm',   # mycodebox reloads the gateway's MCP servers itself: no prompt on it
+           # what one turn may cost: model calls, the wrap-up notice, the compaction point (bots-shared.js TURN_LIMITS)
+           'agent.max_turns', 'agent.budget_warning_ratio', 'compression.threshold_tokens'}
 
 
 def atomic(path, text):
