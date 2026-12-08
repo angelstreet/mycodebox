@@ -119,8 +119,8 @@ test('mcp entries: the read-only script, placeholders filled, no shell anywhere'
 
 test('personality: shared base + own additions', () => {
   const s = shared();
-  assert.equal(S.soulOf({ soul: 'Base.' }, {}), 'Base.\n');
-  assert.equal(S.soulOf({ soul: 'Base.' }, { soulOwn: '  Codebox only.  ' }), 'Base.\n\n## This bot\n\nCodebox only.\n');
+  assert.equal(S.soulOf({ soul: 'Base.' }, {}), `Base.\n\n${S.CHOICES_BLOCK}\n`);
+  assert.equal(S.soulOf({ soul: 'Base.' }, { soulOwn: '  Codebox only.  ' }), `Base.\n\n${S.CHOICES_BLOCK}\n\n## This bot\n\nCodebox only.\n`);
   assert.match(S.profileApply(s, repoBot({ soulOwn: 'X' })).soul, /^You are one of the owner's mycodebox bots[\s\S]*## This bot\n\nX\n$/);
 });
 
@@ -185,15 +185,15 @@ test('reconcileBot: a Hermes edit of the model and the personality is taken in; 
   const bot = { id: 'ops', soulOwn: 'Short.' };
   const applied = appliedOf(shared, bot);
   assert.equal(applied.soul.length, 40);
-  const sh1 = (await import('node:crypto')).createHash('sha1').update('Base rules.\n\n## This bot\n\nShort.\n').digest('hex'); assert.equal(applied.soul, sh1);
-  const TEXT = 'Base rules.\n\n## This bot\n\nShort.\n';
+  const sh1 = (await import('node:crypto')).createHash('sha1').update(`Base rules.\n\n${S.CHOICES_BLOCK}\n\n## This bot\n\nShort.\n`).digest('hex'); assert.equal(applied.soul, sh1);
+  const TEXT = `Base rules.\n\n${S.CHOICES_BLOCK}\n\n## This bot\n\nShort.\n`;
   const b = { ...bot, applied };
   assert.deepEqual(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: TEXT }).pulled, []);
-  const r = reconcileBot(shared, b, { model: 'MiniMax-M2', soul: 'Base rules.\n\n## This bot\n\nVery short.\n', modelAt: 1, soulAt: 1 });
+  const r = reconcileBot(shared, b, { model: 'MiniMax-M2', soul: `Base rules.\n\n${S.CHOICES_BLOCK}\n\n## This bot\n\nVery short.\n`, modelAt: 1, soulAt: 1 });
   assert.deepEqual(r.pulled, ['model', 'personality']);
   assert.equal(r.bot.model, 'MiniMax-M2'); assert.equal(r.bot.soulOwn, 'Very short.'); assert.ok(!r.bot.soulFull);
   assert.equal(reconcileBot(shared, b, { model: 'MiniMax-M3', soul: 'Whole new text', soulAt: 1 }).bot.soulFull, true);
-  assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), 'Whole\n');
+  assert.equal(soulOf(shared, { soulOwn: 'Whole', soulFull: true }), `${S.CHOICES_BLOCK}\n\nWhole\n`);
   // back to the shared main model drops the own model
   assert.ok(!('model' in reconcileBot(shared, { ...b, model: 'MiniMax-M2', applied: { ...applied, model: 'MiniMax-M2' } }, { model: 'MiniMax-M3', soul: TEXT }).bot));
 });
@@ -205,7 +205,18 @@ test('goals: cleaned, capped at 10, written into SOUL.md and dropped from a pull
   const bot = { id: 'vpt', goals: ['Keep the lab green'], soulOwn: 'Mine', repo: { github: 'o/n', clone: '~/hermes/work/repos/n' } };
   const soul = S.soulOf(shared, bot);
   assert.match(soul, /## Your goals\n\n- Keep the lab green\n\n.*docs\/goals\/README\.md.*## This bot\n\nMine\n$/s);
-  assert.equal(S.soulOf(shared, { id: 'x' }), `${shared.soul.trim()}\n`);
+  assert.equal(S.soulOf(shared, { id: 'x' }), `${shared.soul.trim()}\n\n${S.CHOICES_BLOCK}\n`);
   const r = S.reconcileBot(shared, { ...bot, applied: S.appliedOf(shared, bot) }, { soul: `${soul}More from Hermes\n` });
   assert.equal(r.bot.soulOwn, 'Mine\nMore from Hermes');
+});
+
+test('choices: every SOUL.md tells the bot how to ask with buttons; a pull from Hermes drops the block', () => {
+  const shared = { soul: 'Base rules.', models: { main: { provider: 'minimax', model: 'MiniMax-M3' }, fallbacks: [] }, toolsets: [], connectors: [] };
+  const bot = { id: 'ops', soulOwn: 'Mine' };
+  const soul = S.soulOf(shared, bot);
+  assert.match(soul, /```choices\n\{"questions":/);
+  assert.ok(JSON.parse(/```choices\n(.*)\n```/.exec(S.CHOICES_BLOCK)[1]).questions[0].options.length >= 2);
+  const r = S.reconcileBot(shared, { ...bot, applied: S.appliedOf(shared, bot) }, { soul: `${soul}Edited\n`, soulAt: 1 });
+  assert.equal(r.bot.soulOwn, 'Mine\nEdited');
+  assert.doesNotMatch(r.bot.soulOwn, /mcb-choices/);
 });

@@ -289,11 +289,27 @@ export function goalsBlock(bot = {}) {
   return `<!-- mcb-goals -->\n${lines.join('\n')}\n<!-- /mcb-goals -->`;
 }
 
+// How a bot asks the owner to choose (owner 2026-12-08): the dashboard turns this block into a dialog of buttons
+// (public/bot-choices.js). Its shape is Claude Code's AskUserQuestion input, so nothing new to learn. Generated like the
+// goals block: every profile gets it, and a pull from Hermes drops it.
+const CHOICES_RE = /\n*<!-- mcb-choices -->[\s\S]*?<!-- \/mcb-choices -->\n*/g;
+export const CHOICES_BLOCK = `<!-- mcb-choices -->
+## Asking the owner to choose
+
+When you need the owner to pick between options, end your reply with one fenced block the dashboard shows as buttons (the owner can always type another answer):
+
+\`\`\`choices
+{"questions":[{"question":"Public or private repo?","header":"Visibility","multiSelect":false,"options":[{"label":"Private","description":"flip to public later"},{"label":"Public"}]}]}
+\`\`\`
+
+Valid JSON on its own lines; 1 to 6 questions, 2 to 8 options each, labels of a few words, the recommended option first. multiSelect true lets the owner pick several. The answer comes back as your next message: the picked label, or one "<header>: <answer>" line per question. Do not repeat the options as a list in the text above the block.
+<!-- /mcb-choices -->`;
+
 export function soulOf(shared, bot = {}) {
   const own = String(bot.soulOwn || '').trim();
   // soulFull = edited whole in Hermes: the profile's text is the bot's, the shared base is not prepended
   const base = bot.soulFull ? '' : String(shared.soul || '').trim();
-  return `${[base, goalsBlock(bot), own && (bot.soulFull ? own : `## This bot\n\n${own}`)].filter(Boolean).join('\n\n')}\n`;
+  return `${[base, goalsBlock(bot), CHOICES_BLOCK, own && (bot.soulFull ? own : `## This bot\n\n${own}`)].filter(Boolean).join('\n\n')}\n`;
 }
 
 const sha = (t) => createHash('sha1').update(String(t)).digest('hex');
@@ -320,7 +336,7 @@ export function reconcileBot(shared, bot, cur) {
   }
   const s = mergeField({ base: ap.soul, own: sha(soulOf(shared, bot)), theirs: typeof cur?.soul === 'string' ? sha(cur.soul) : undefined, ownAt: at.soul, theirsAt: cur?.soulAt });
   if (s.source === 'hermes') {
-    const text = cur.soul.replace(GOALS_RE, '\n\n').trim(), base = String(shared.soul || '').trim();
+    const text = cur.soul.replace(GOALS_RE, '\n\n').replace(CHOICES_RE, '\n\n').trim(), base = String(shared.soul || '').trim();
     if (base && text.startsWith(base)) { next.soulOwn = text.slice(base.length).replace(/^\s*## This bot\s*/, '').trim(); delete next.soulFull; }
     else { next.soulOwn = text; next.soulFull = true; }
     pulled.push('personality');

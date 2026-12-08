@@ -9,6 +9,7 @@ import { copyText } from './copy-prompt.js';
 import { icon } from './icons.js';
 import { esc } from './escape.js';
 import { readJson } from './http.js';
+import { choicesOf, choicesHtml, answerOf, sendsOnClick } from './bot-choices.js';
 export { esc };
 
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
@@ -175,8 +176,11 @@ export function messagesHtml(msgs, { working = false, label = 'Hermes', chip = n
         ? `<div class="bt-retry-row"><button class="bt-retry" data-retry="${esc(lastOwner.id)}">Retry</button></div>` : '';
       return `<div class="bt-m err">${esc(m.text)}${retry}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
     }
-    const { body, status } = splitStatus(m.text);
-    return `<div class="bt-m"><div class="mdbody">${links(renderMd(body))}</div>${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
+    const { body: text, status } = splitStatus(m.text);
+    // a question with choices is a dialog (owner 2026-12-08): live on the last reply while the bot waits, past on older ones
+    const { body, questions } = choicesOf(text);
+    const ask = choicesHtml(questions, { msgId: m.id || '', live: !working && i === list.length - 1 });
+    return `<div class="bt-m"><div class="mdbody">${links(renderMd(body))}</div>${ask}${statusHtml(status)}${statsHtml(m, m.at, chip ? chip(m.text) : '')}</div>`;
   });
   if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta">${esc(label)}</div></div>`);
   if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
@@ -587,6 +591,27 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     return j;
   }
 
+  // the picks of a choice dialog, read from its buttons and Other fields; Send is on once every question has an answer
+  function askPicks(card, questions) {
+    return questions.map((_, i) => ({
+      picked: [...card.querySelectorAll(`[data-q="${i}"] [data-opt][aria-pressed="true"]`)].map((o) => Number(o.dataset.opt.split(':')[1])),
+      other: card.querySelector(`[data-other="${i}"]`)?.value || '',
+    }));
+  }
+  function askReady(card, questions) {
+    const send = card.querySelector('[data-ask-send]');
+    if (send) send.disabled = !answerOf(questions, askPicks(card, questions));
+  }
+  root.addEventListener('input', (e) => {
+    const card = e.target.closest?.('[data-ask]');
+    const m = card && v.msgs.find((x) => x.id === card.dataset.ask);
+    if (m) askReady(card, choicesOf(splitStatus(m.text).body).questions);
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches?.('[data-other]')) return;
+    e.preventDefault();
+    e.target.closest('[data-ask]')?.querySelector('[data-ask-send]:not(:disabled)')?.click();
+  });
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
@@ -648,6 +673,25 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (t.dataset.copyMsg !== undefined) {
       const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
       if (m) toast((await copyText(m.text)) ? 'reply copied' : 'could not copy the reply', 1600);
+      return;
+    }
+    // a choice dialog (bot-choices.js): a pick toggles; one single-pick question sends on the click, like a bot's buttons
+    if (t.dataset.opt !== undefined || 'askSend' in t.dataset) {
+      const card = t.closest('[data-ask]'); if (!card || !b) return;
+      const m = v.msgs.find((x) => x.id === card.dataset.ask); if (!m) return;
+      const { questions } = choicesOf(splitStatus(m.text).body);
+      if (t.dataset.opt !== undefined) {
+        const [qi] = t.dataset.opt.split(':').map(Number);
+        const q = questions[qi]; if (!q) return;
+        if (!q.multi) card.querySelectorAll(`[data-q="${qi}"] [data-opt]`).forEach((o) => { if (o !== t) o.setAttribute('aria-pressed', 'false'); });
+        t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true'));
+        if (!sendsOnClick(questions)) return askReady(card, questions);
+      }
+      const text = answerOf(questions, askPicks(card, questions));
+      if (!text) return askReady(card, questions);
+      card.querySelectorAll('button, input').forEach((x) => { x.disabled = true; });
+      try { await sendText(text); }
+      catch (er) { toast(er.message, 4000); card.querySelectorAll('button, input').forEach((x) => { x.disabled = false; }); askReady(card, questions); }
       return;
     }
     // the lost-turn bubble: send the owner's message to the thread again, without retyping it (owner 2026-12-07)
