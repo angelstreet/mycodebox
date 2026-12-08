@@ -180,6 +180,26 @@ test('displayState: a done turn whose STATUS is "waiting" on its own job reads a
   assert.equal(displayState(w({ deployHint: { id: 'd-42' } })), 'working');
 });
 
+test('displayState: a wait on the session\'s own merged/deployed integration shows done, with no AI turn (owner 2026-12-08)', () => {
+  const lane = (state) => ({ state: 'done', stall: { status: 'waiting', case: 'own_job_wait' }, waitLane: { id: 'int-1a25', state } });
+  // the routine success states: the harness does not wake the session for these, so the card reads done by itself
+  for (const state of ['merged', 'deployed', 'merged_ci_superseded']) assert.equal(displayState(lane(state)), 'done', state);
+  // a lane that is not settled (still running, returned, failed) keeps the old green wait rule
+  for (const state of ['queued', 'running', 'returned', 'deploy_failed', 'merged_ci_red', 'cancelled']) {
+    assert.equal(displayState(lane(state)), 'working', state);
+  }
+  // the lane alone is not enough: it must be the stall's wait on its own job, not another session's merge
+  assert.equal(displayState({ state: 'done', stall: { status: 'waiting', case: 'merge_wait' }, waitLane: { id: 'int-1a25', state: 'merged' } }), 'working');
+  assert.equal(displayState({ state: 'done', stall: { status: 'waiting', case: 'waiting_deploy' }, waitLane: { id: 'int-1a25', state: 'merged' } }), 'working');
+  // a live prompt, a real spinner and offline still win; a real queued deploy is still violet
+  assert.equal(displayState({ ...lane('merged'), state: 'waiting' }), 'waiting');
+  assert.equal(displayState({ ...lane('merged'), state: 'working' }), 'working');
+  assert.equal(displayState({ ...lane('merged'), state: 'offline' }), 'offline');
+  assert.equal(displayState({ ...lane('merged'), deployWait: { kind: 'requested', id: 'd1' } }), 'deploy');
+  // no waitLane: the old rule (green) is unchanged
+  assert.equal(displayState({ state: 'done', stall: { status: 'waiting', case: 'own_job_wait' } }), 'working');
+});
+
 test('displayState: waiting on another session\'s merge is not a blue done (owner 2026-11-28)', () => {
   const stall = { status: 'waiting', case: 'merge_wait', no_status: false, source: 'rule', question: "ghosty-sonnet-takeover's merge adding the intlog- prefix, which fixes the" };
   assert.equal(displayState({ state: 'done', stall }), 'working');
