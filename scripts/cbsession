@@ -305,6 +305,14 @@ printf '\n%s\n' 'Before you fix a filed bug, run `found-bug --claim <id>` (exit 
 # Answer at the size of the question (owner 2026-12-04): the opencode seats answered a simple question with a wall of
 # bullets, so the rule travels in every prompt of every provider, next to the Summary rule it does not replace.
 printf '\n%s\n' 'Answer at the size of the question (owner 2026-12-04): a simple question gets one to three sentences and no headings; add detail only when the answer needs it. Do not restate the question, explain background nobody asked for, or end with an offer or a list of next steps; bullets only when the answer is a list. This does not replace the Summary of a closing turn.' >> "$P"
+# Token discipline (owner 2026-12-08, stb-orchtnet-ui-link audit): round trips and context both cost, because every
+# turn re-reads the whole conversation. A repo whose AGENTS.md carries the harness rules gets the one-line gist (its
+# sheet has the detail); any other repo gets the full list. test/cbsession-prompt.test.js guards the lean brief's word cap.
+if [ "$RULES_IN_REPO" = 1 ]; then
+  printf '\n%s\n' 'Token discipline (owner 2026-12-08, stb-orchtnet-ui-link audit): batch reads and edits, grep first, cap output, verify in a subagent, skip unused tools, compact before the verification tail, close out in one pass, never blind-retry.' >> "$P"
+else
+  printf '\n%s\n' 'Token discipline (owner 2026-12-08, stb-orchtnet-ui-link audit): every turn re-reads the whole conversation, so round trips and context both cost. (1) Batch: several reads or greps in one message, one patch or write per logical edit, one script for lint + test + typecheck. (2) Start lean: grep or rg first; read with offset and limit or a line range, never a whole large file for one section. (3) Cap output at the source: head -c, grep -m, sed -n, git --stat; summarize instead of printing. (4) Run a verification skill in a subagent and return only the assertions and the artefact path. (5) Do not use tools this task does not need. (6) Compact or hand over before a long verification tail, not after it. (7) Put Summary, Verification and STATUS in the first done message so later status, goal and stop hooks do not force a rewrite at a large context. (8) Do not blind-retry a request that timed out; check the cause first.' >> "$P"
+fi
 # Goal, Done when, Time box (owner 2026-11-11, docs/GOAL-RULE.md): a task opens and closes with the same list. The Done-when lines and the time box come from -D / -T,
 # else from the brief (`Done when:` numbered lines, `Time box:`); they go into the prompt, and the server stores them with the goal in goals.json (outside the worktree).
 # A start with no checkable Done-when line is REFUSED (exit 2). Exceptions that get one auto line instead (and a warning): a -t one-liner, and -A (automation: generated

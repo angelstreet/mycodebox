@@ -20,6 +20,8 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 
 **Answer at the size of the question** (owner 2026-12-04): one to three sentences, no headings; no restating, background, offer or next-steps list.
 
+**Token discipline** (owner 2026-12-08, stb-orchtnet-ui-link audit): every turn re-reads the whole conversation, so round trips and context both cost. Batch reads and edits (several reads or greps per message, one patch or write per edit, one `lint` + `test` + `typecheck` script); grep first and read with offset/limit or a line range; cap output at the source (`head -c`, `grep -m`, `sed -n`, `git --stat`); run verification skills in a subagent; use only the tools the task needs; compact or hand over before a long verification tail; put `Summary:`, `Verification:` and the STATUS line in the first done message; never blind-retry a timed-out request.
+
 **Short closing** (owner 2026-11-28; short 2026-12-05; bullets 2026-12-06): a final `done`/`failed`/`blocked` turn is `Summary:` (1 to 10 short lines, bullets fine, [READER-SUMMARY](docs/READER-SUMMARY.md)), `Verification:`, your suggestions if any, the STATUS line, nothing more: no steps or test output. A `needs-*` turn that only asks or confirms gets the STATUS line alone, with a plain `Summary:` when the owner must read it. A follow-up after a done gets the done STATUS line alone. A question, even in a task, gets the answer and STATUS only unless it cites a commit (`bareTurnOf`, 2026-12-06); so does a 3-line lane or judge reply.
 
 **Closing review** (owner 2026-12-06): before a `done`, finish the leftovers and name the unverified. The line carries `closing review: leftovers none · unverified none`; no `docs` segment.

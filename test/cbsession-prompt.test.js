@@ -88,6 +88,33 @@ test('every prompt kind (-H, -t, -f) carries the answer-at-the-size rule (owner 
   }
 });
 
+// The stb-orchtnet audit (2026-12-08): the eight token rules travel in every prompt kind too, not only in the repo docs.
+test('every prompt kind (-H, -t, -f) carries the token-discipline rules (owner 2026-12-08)', () => {
+  const pf = path.join(home, 'p3.md'); fs.writeFileSync(pf, 'do the thing\nDone when:\n1. the check passes with a run id\n');
+  for (const [n, args] of [['cbt-s1', ['-H', handover]], ['cbt-s2', ['-t', 'do the thing']], ['cbt-s3', ['-f', pf]]]) {
+    const r = run('-x', '-n', n, '-d', work, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    const p = promptOf(n);
+    assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
+    for (const m of ['Batch: several reads or greps', 'Start lean: grep or rg first', 'Cap output at the source',
+      'Run a verification skill in a subagent', 'Do not use tools this task does not need',
+      'Compact or hand over before a long verification tail', 'first done message', 'Do not blind-retry']) {
+      assert.ok(p.includes(m), `missing token rule: ${m}`);
+    }
+  }
+});
+
+// The lean brief points at this repo's AGENTS.md, so the sheet itself has to carry the rules the brief no longer repeats.
+test('the mycodebox AGENTS.md carries the token-discipline rules the lean brief points at (owner 2026-12-08)', () => {
+  const sheet = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(sheet, /\*\*Token discipline\*\* \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
+  for (const m of ['Batch reads and edits', 'grep first', 'cap output at the source', 'run verification skills in a subagent',
+    'only the tools the task needs', 'compact or hand over before a long verification tail', 'first done message',
+    'never blind-retry']) {
+    assert.ok(sheet.includes(m), `missing token rule in AGENTS.md: ${m}`);
+  }
+});
+
 test('the handover prompt has one merge rule: ship through auto ship in mycodebox, `integrate request` in another repo, never "merge your own tested work" (2026-11-11; auto ship 2026-12-06)', () => {
   const r = run('-x', '-n', 'cbp-m', '-d', work, '-H', handover);
   assert.equal(r.status, 0, r.stderr);
@@ -208,8 +235,9 @@ test('cbsession: a repo whose AGENTS.md carries the harness rules gets a pointer
     assert.match(p.split('\n').slice(0, 4).join('\n'), /Ship rule/);
     assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
     assert.doesNotMatch(p, /\| 8 \| `failed` \|/); assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/);
+    assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\): batch reads and edits/);
     assert.match(p, /\nDone when:\n1\. /); assert.match(p, /\*\*No workers\*\*/); assert.match(p, /found-bug --claim <id>/);
-    assert.ok(words(p) <= 720, `${n}: ${words(p)} words`);   // 700 until 2026-12-05: the closing block gained the reflection answer (the `Suggestions:` block or `no suggestions`); the sheet is 15.6 KB, the brief stays a summary
+    assert.ok(words(p) <= 775, `${n}: ${words(p)} words`);   // 720 until 2026-12-08: the lean brief gained the one-line token-discipline gist (the sheet carries the detail); the sheet is 15.6 KB, the brief stays a summary
     assert.equal((p.match(/`integrate request <branch> \[--deploy/g) || []).length, 1, 'the ship rule is stated once');
   }
   assert.match(promptOf('cbr-h'), /`vpt-lease claim <env> --any <group> --wait`/);
@@ -230,7 +258,9 @@ test('cbsession: the mycodebox AGENTS.md itself is recognised whatever the word 
   assert.match(p, /The rules the harness checks are in the AGENTS\.md of this repo: read it before your first message/);
   assert.doesNotMatch(p, /\| 8 \| `failed` \|/, 'the STATUS table is not repeated in the brief');
   assert.doesNotMatch(p, /\*\*Goal first, verification last \(owner/, 'the goal rule is not repeated in the brief');
-  assert.ok(p.split(/\s+/).filter(Boolean).length <= 720, 'the brief stays short');
+  assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\): batch reads and edits/, 'the lean brief carries the one-line gist');
+  assert.doesNotMatch(p, /\(1\) Batch: several reads or greps/, 'the full token list is left to the sheet');
+  assert.ok(p.split(/\s+/).filter(Boolean).length <= 775, 'the brief stays short');
 });
 
 test('a brief for a session the manager started says needs-manager; an owner-started one does not (manager-owned.js)', () => {

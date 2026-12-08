@@ -65,6 +65,16 @@ test('every OpenCode session, dashboard or shell, loads the answer-size rule on 
   assert.match(readFileSync(OPENCODE_INSTRUCTIONS, 'utf8'), /Answer at the size of the question/);
 });
 
+test('every OpenCode session carries the token-discipline rules (owner 2026-12-08)', () => {
+  const s = readFileSync(OPENCODE_INSTRUCTIONS, 'utf8');
+  assert.match(s, /\*\*Token discipline\*\* \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
+  for (const m of ['Batch several reads or greps', 'Start lean: grep or rg first', 'Cap output at the source',
+    'Run a verification skill in a subagent', 'Do not use tools the task does not need',
+    'Compact or hand over before a long', 'first done message', 'Do not blind-retry']) {
+    assert.ok(s.includes(m), `missing token rule: ${m}`);
+  }
+});
+
 test('the launch line carries a listed model and the prompt file, never a key; another model is refused', () => {
   const cmd = launchConfig({}).commands.opencode;
   assert.ok(cmd.endsWith('/scripts/opencode-agent'));
