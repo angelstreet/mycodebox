@@ -155,7 +155,10 @@ export const isHostDone = (line) => {
   return (j.state === 'ok' || j.state === 'skipped') && j.host ? { host: String(j.host).trim().toLowerCase(), role: j.role } : null;
 };
 // "=== Lease check (<env>: a b c) [..] ===": the hosts update_core means to walk
-export const leaseCheckHosts = (line) => { const m = /^=== Lease check \([^:)]*: ([^)]*)\)/.exec(String(line || '')); return m ? m[1].trim().split(/\s+/).filter(Boolean).map((x) => x.toLowerCase()) : []; };
+// Only real host names: update_core.sh also prints `=== Lease check (vpt-windows: *) ===`, and a '*' taken as a host never finished,
+// went into a catch-up and from there into the ledger, where it crashed every later host deploy start (2026-12-08).
+const HOST_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const leaseCheckHosts = (line) => { const m = /^=== Lease check \([^:)]*: ([^)]*)\)/.exec(String(line || '')); return m ? m[1].trim().split(/\s+/).filter(Boolean).map((x) => x.toLowerCase()).filter((x) => HOST_NAME_RE.test(x)) : []; };
 const WRAP = '"$@"; rc=$?; echo $rc > "$0.tmp" && mv "$0.tmp" "$0"; exit $rc';
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const pidFile = (dir, id) => join(dir, `${id}.pid`);
@@ -302,7 +305,7 @@ export const riskLine = (runs) => `server restart will lose ${runs.length} runni
 
 export function createDeployRunner({
   stateDir, alert = () => {}, managerItem = null, onChange = () => {}, isEnabled = () => false,
-  registry = defaultRegistry(), run = defaultRun, timeoutMs = 11 * 60 * 1000, maxMs = DEFAULT_MAX_MS, holdCeilingMs = DEFAULT_HOLD_CEILING_MS, pollMs = 30000, restartWaitMs = 10 * 60 * 1000, restartPollMs = 30000,
+  registry = defaultRegistry(), run = defaultRun, timeoutMs = 6 * 60 * 1000, maxMs = DEFAULT_MAX_MS, holdCeilingMs = DEFAULT_HOLD_CEILING_MS, pollMs = 30000, restartWaitMs = 10 * 60 * 1000, restartPollMs = 30000,
   orphanIdleMs = DEFAULT_ORPHAN_IDLE_MS, followPollMs = 1000, catchUp = true, follow = followDetached, log = console,
   isAncestor = gitContains(deployRepoDir()),   // (newer, older) => true|false|null: does ref `newer` contain `older`
   backoffBaseMs = BACKOFF_BASE_MS,      // the per-host back-off between two catch-up tries (tests shorten it)

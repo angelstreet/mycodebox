@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmp as mkTmp } from './helpers-tmp.js';
 import { deploysIndependent, DEFAULT_SERVER_BOXES } from '../lease-service.js';
 import { newerDeployedRef, ledgerDeploys, deployRepoDir } from '../catchup-supersede.js';
-import { deployKeys, keysOverlap, CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan } from '../deploy-runner.js';
+import { deployKeys, keysOverlap, CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan, leaseCheckHosts } from '../deploy-runner.js';
 
 // In-memory registry that mimics `vpt-lease deploy ...` (start = atomic check against leases + one running per env).
 // `armCatchUp` models the central registry: it arms the re-arm itself when a deploy finishes with skipped hosts
@@ -1227,4 +1227,9 @@ test('a start refused while the deploy stays queued is left alone (no finish)', 
   await runner.tick();
   assert.equal(reg.deploys[0].state, 'queued');
   assert.ok(!reg.calls.some((c) => c.startsWith('deploy finish')));
+});
+
+test('leaseCheckHosts keeps only real host names: the Windows line "vpt-windows: *" plans no "*" host (2026-12-08)', () => {
+  assert.deepEqual(leaseCheckHosts('=== Lease check (vpt-windows: *) ==='), []);
+  assert.deepEqual(leaseCheckHosts('=== Lease check (node1-vpt: vpt-pi1 VPT-Unoq *) [skip-leased] ==='), ['vpt-pi1', 'vpt-unoq']);
 });
