@@ -39,10 +39,18 @@ export function closedWaitOn(st, id) {
 }
 // 2026-12-07 (offline-map-status-report slept after its deploy): a closing that still names open work is not settled. A Verification row that
 // failed or waits on the deploy, or a closing review whose leftovers / unverified is not `none`, needs the lane result: the wake is typed.
+// 2026-12-08 (offline-map-handover slept after its merge): the same holds for a free-form closing review, which never states both are `none`.
 export function closingOpenItems(text) {
   const t = String(text || '');
   const review = /closing review\W*:?\s*leftovers\s+(.*?)\s*[·|,;]\s*unverified\s+(.*)$/im.exec(t);
-  if (review && (!/^none\b/i.test(review[1].trim()) || !/^none\b/i.test(review[2].trim()))) return true;
+  if (review) {
+    if (!/^none\b/i.test(review[1].trim()) || !/^none\b/i.test(review[2].trim())) return true;
+  } else if (/(?:^[^\w\n]*|[·|]\s*)closing[ -]review\b[^\n]*:/im.test(t)) {
+    // The line the rules ask for is `leftovers none · unverified none`. Any other closing review does not say
+    // that, so its lane result may still matter. A passing mention in prose (not labelled at the line/segment
+    // start) is not a review and stays settled.
+    return true;
+  }
   const ver = /^\W*Verification\W*:([\s\S]*?)(?=^\W*(?:closing review|STATUS)\b|$(?![\s\S]))/im.exec(t);
   return !!ver && /\b(fail(?:ed|s)?|pending)\b/i.test(ver[1]);
 }
