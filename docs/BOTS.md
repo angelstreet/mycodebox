@@ -39,6 +39,10 @@ in one step (Hermes takes several entries in `tool_call`'s `calls` list; measure
 exactly one call, and 4 steps in 5 carried a single tool call), view a skill only when needed, move work of more than
 about 40 tool calls to a session. Worst case for one turn is now 60 x 80k = 4.8M tokens.
 
+The block's rules are the sessions' token-discipline rules: both come from one list, `token-rules.js` (`botRules()`
+for a bot, `sessionRules()` for the prompt `scripts/cbsession` writes). `test/token-rules.test.js` fails when
+`scripts/cbsession`, `AGENTS.md` or `opencode-instructions.md` drifts from it. A rule is changed there first.
+
 Not covered: a turn that fails or times out stores no usage, so the Bots tab undercounts (it showed 12M of the
 Voicebox thread's 65M); the true figure is in the profile's `state.db` (`sessions.input_tokens`, `api_call_count`).
 
