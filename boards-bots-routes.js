@@ -39,10 +39,10 @@ export function isGatedPath(p) {
   return /^\/api\/(?:boards|bots)(?:\/|$)/.test(p) || p === '/api/pages/refresh-ops';
 }
 
-export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun }) {
+export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota }) {
   const secrets = createSecretsStore(stateDir);
   const auth = createAuth();
-  const bots = createBotsService({ stateDir, notify, trace, redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
+  const bots = createBotsService({ stateDir, notify, trace, ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
   try { bots.recover(); } catch (e) { console.error('[bots] recover:', e.message); }
 
   function send(res, status, body) {

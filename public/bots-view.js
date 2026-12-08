@@ -189,7 +189,7 @@ export function messagesHtml(msgs, { working = false, chip = null, progress = nu
       // An older restart bubble (one already resent) shows no button: only the last bubble is a turn still to send.
       const retry = !working && m.error === 'restart' && i === list.length - 1 && lastOwner?.id
         ? `<div class="bt-retry-row"><button class="bt-retry" data-retry="${esc(lastOwner.id)}">Retry</button></div>` : '';
-      return `<div class="bt-m err">${esc(m.text)}${retry}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
+      return `<div class="bt-m ${m.error ? 'err' : 'note'}">${esc(m.text)}${retry}<div class="bt-meta">${hhmm(m.at)}</div></div>`;
     }
     const { body: text, status } = splitStatus(m.text);
     // a question with choices is a dialog (owner 2026-12-08): live on the last reply while the bot waits, past on older ones

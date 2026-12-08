@@ -2663,6 +2663,15 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   agent in the Hermes gateway (`scripts/hermes/mcb_stop_turn.py`): killing the CLI client alone only detaches it.
 - **A turn:** `timeout <max> hermes -p mcb-<id> --provider minimax -m <model> -t <allowlist> --usage-file <tmp> [--resume
   <session_id>] -z "$(cat)"`, the text on stdin. The usage file gives the `session_id` the thread resumes next time.
+- **Which model (2026-12-08, `bots-ladder.js`):** the shared chain is a ladder: MiniMax M3, M3.1 Flash, Sonnet on the
+  host's Claude Code (provider `claude-code`), then Codex. Hermes switches inside a turn only up to the `claude-code`
+  entry; the dashboard runs the later ones. Before sending, a provider whose quota window is at 100% (`GET /api/quota`)
+  is skipped; with all of them full the turn fails at once and names the next reset. A turn that fails or goes silent
+  moves to the next stage, with the recent messages and the calls already made; not after Stop, the hard cap, or a stop
+  that was refused. A `claude-code` turn (`scripts/hermes/mcb_claude_turn.py`) runs `claude -p` on the host's Claude
+  login (API key variables removed) with only the bot's connectors, plus web search when the bot has it: no shell, no
+  file tools, memory read-only. After an answer from a later stage the thread starts a new Hermes session, handed the
+  recent messages.
 - **A turn runs in the bot's repo copy (2026-12-06, TASK-280 Phase A step 1):** a bot with a `repo` starts its turn in
   that folder (`repo.clone`, under `~/hermes/work/repos/`), so the repo's own rules file (`AGENTS.md`) loads and the bot
   works under the same rules as a session. A copy that is not on the host falls back to `~/hermes/work/<id>` (the turn

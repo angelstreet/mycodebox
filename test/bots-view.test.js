@@ -33,7 +33,7 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(V.threadsHtml([{ id: 'a', title: 'A <b>' }], 'a'), /Rename thread A &lt;b&gt;/);
   // the chip is the name and the rename pencil only: a thread's tokens are not shown on it (owner 2026-12-06)
   assert.doesNotMatch(V.threadsHtml([{ id: 'a', title: 'Disk', usage: { totalTokens: 1234567, windowDays: 14 } }], 'a'), /bt-th-tok|tokens in the last/);
-  const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', at: 'x' }], { working: true });
+  const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', error: 'timeout', at: 'x' }], { working: true });
   assert.match(m, /&lt;script&gt;/); assert.match(m, /<b>ok<\/b>/); assert.match(m, /bt-stats/); assert.match(m, /2\.1s/); assert.match(m, /data-copy-msg="b1"/);
   assert.match(m, /bt-m err">Failed: timeout/); assert.match(m, /Working…/);
   // the working bubble has Stop; the messages still queued show under it, each with Cancel (owner 2026-12-08)

@@ -8,6 +8,7 @@
 // (reply, unread, push) or `failed` (reason). One turn per thread, several threads in parallel (maxTurnsOf). A server restart during a turn sends the
 // owner's message again once (only when no acting connector was on), so its reply is not lost; otherwise the cut turn
 // fails and the bubble offers Retry.
+import * as L from './bots-ladder.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -69,7 +70,7 @@ const releaseBotLeases = (id) => new Promise((resolve, reject) => {
   execFile(path.join(os.homedir(), '.local/bin/vpt-lease'), ['release', '--agent', leaseAgent(id)], { timeout: 30000 }, (err) => (err ? reject(err) : resolve()));
 });
 
-export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
+export function createBotsService({ quota = () => null, releaseLeases = releaseBotLeases, stateDir, run = sshRunner(), notify = () => {}, trace = null, now = () => Date.now(), redact = (s) => s,
   uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'), stopOrphan = stopOrphanProcess,
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
   maxTurnS = Number(process.env.GHOSTY_HERMES_MAX_TURN_S) || M.MAX_TURN_S,
@@ -287,13 +288,13 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     for (const b of cfg.bots) {
       for (const running of M.runsOf(stateOf(b.id))) {
         if (live.has(`${b.id}/${running.thread}`)) continue;
-        const { thread: threadId, msgId, at, deadline, launchToolsets = null } = running;
+        const { thread: threadId, msgId, at, deadline, launchToolsets = null, fallback = false } = running;
         // not started on the host (the restart hit while preparing, or a turn from before detached turns): nothing to reattach
         if (b.type !== 'hermes' || !running.started || !msgId || !M.TURN_ID_RE.test(msgId)) { recoverTurn(b, running); continue; }
         const text = (messagesOf(b.id, threadId).find((m) => m.id === msgId) || {}).text || '';
         const start = Date.parse(at) || now();
         const p = collect(b, msgId, deadline)
-          .then((res) => finishTurn(b, threadId, msgId, text, res, start, launchToolsets))
+          .then((res) => finishTurn(b, threadId, msgId, text, res, start, launchToolsets, fallback))
           .catch((e) => finishTurn(b, threadId, msgId, text, { ok: false, reason: `could not collect the turn: ${e.message}`, reply: '', usage: null }, start, launchToolsets));
         track(b.id, threadId, p);
       }
@@ -567,9 +568,26 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
 
   // One turn: prepare (profile, uploads), start it detached on the Hermes host, then collect its output. The turn does
   // not live in this process: a dashboard restart reattaches through recover() (owner 2026-12-07).
+  // One model's try at the turn: start it detached on the host and wait for its answer.
+  async function attempt(b, th, msg, cmd, input, { launchToolsets, sessionId, parallel, fallback }) {
+    const r = stopping.has(msg.id) ? null : await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input, timeoutMs: 60000 });
+    if (!r) return STOPPED();
+    if (!M.turnStarted(r.stdout)) {
+      const res = M.parseTurn({ ...r, stdout: '' });   // ssh down / timeout read the same as before
+      if (r.sshCode !== 255 && !r.timedOut) res.reason = `could not start the turn on the Hermes host${lastLine(r.stderr) ? `: ${redact(lastLine(r.stderr))}` : ''}`;
+      // a start that timed out may still have started: make sure nothing runs that the thread calls failed
+      if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});
+      return { ...res, retry: false };   // the host, not the model
+    }
+    const deadline = new Date(now() + (maxTurnS + GRACE_S) * 1000).toISOString();
+    setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel, fallback });
+    if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
+    return collect(b, msg.id, deadline);
+  }
+
   async function turn(b, th, text, msg) {
     const start = now();
-    let res, launchToolsets = null;
+    let res, launchToolsets = null, fallback = false;
     try {
       // Once per server process: a deploy must reach the profile (SOUL.md, the tool log hook) before the bot's next
       // reply (2026-12-08: the first live reply after the choices block merged had no block, because the process serving
@@ -584,29 +602,44 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       }
       if (!syn.ok) throw new Error(`could not prepare the bot profile: ${syn.error}`);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
-      // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
-      const repoReady = await repoOnHost(b);
-      const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
-      const all = M.turnToolsets(toolsets, connectors), sessionId = M.resumeSessionId(th, all);
-      const parallel = M.maxTurnsOf(on) > 1;
-      const cmd = M.turnCommand({ parallel, id: b.id, model: chain.main.model, provider: chain.main.provider, toolsets, connectors, sessionId, timeoutS: turnS, maxS: maxTurnS, repo: b.repo?.clone || null }, hermes);
-      if (!sessionId) launchToolsets = all;
-      const input = await withUploads(b, text);
-      const r = stopping.has(msg.id) ? null : await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input, timeoutMs: 60000 });
-      if (!r) res = STOPPED();
-      else if (!M.turnStarted(r.stdout)) {
-        res = M.parseTurn({ ...r, stdout: '' });   // ssh down / timeout read the same as before
-        if (r.sshCode !== 255 && !r.timedOut) res.reason = `could not start the turn on the Hermes host${lastLine(r.stderr) ? `: ${redact(lastLine(r.stderr))}` : ''}`;
-        // a start that timed out may still have started: make sure nothing runs that the thread calls failed
-        if (r.timedOut) run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});
-      } else {
-        const deadline = new Date(start + (maxTurnS + GRACE_S) * 1000).toISOString();
-        setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel });
-        if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
-        res = await collect(b, msg.id, deadline);
+      let plan = L.planLadder(chain, null, now());
+      try { plan = L.planLadder(chain, quota(), now()); } catch (e) { console.error('[bots] quota:', e.message); }
+      if (!plan.stages.length) res = { ok: false, reason: L.allFullReason(plan.full), reply: '', usage: null };
+      else {
+        // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
+        const repoReady = await repoOnHost(b);
+        const toolsets = S.toolsetView(shared, b).filter((x) => x.on).map((x) => x.id), on = S.connectorView(shared, b, null, { repoReady: repoReady !== false }).filter((c) => c.on), connectors = on.map((c) => c.id), turnS = M.turnTimeout(on, timeoutS);
+        const all = M.turnToolsets(toolsets, connectors);
+        const parallel = M.maxTurnsOf(on) > 1;
+        const input = await withUploads(b, text);
+        const history = () => { const list = messagesOf(b.id, th.id); const i = list.findIndex((m) => m.id === msg.id); return i < 0 ? list : list.slice(0, i); };
+        const done = [];
+        let why = L.fullNote(plan.full);
+        for (const [i, stage] of plan.stages.entries()) {
+          const { provider, model } = stage.models[0];
+          const claude = stage.kind === 'claude';
+          const sessionId = stage.primary && !th.handover ? M.resumeSessionId(th, all) : null;
+          fallback = !stage.primary;
+          launchToolsets = !sessionId && stage.primary ? all : null;
+          // said without a turnId: finishTurn reads a message with one as the turn's answer
+          if (why) appendMsg(b.id, { thread: th.id, from: 'system', text: `${why}. Answering with ${L.providerName(provider)} (${model}).` });
+          const common = { parallel, id: b.id, model, connectors, timeoutS: turnS, maxS: maxTurnS, repo: b.repo?.clone || null };
+          const cmd = claude
+            ? M.claudeTurnCommand({ ...common, turnId: msg.id, web: toolsets.some((t) => t === 'web' || t === 'search') }, hermes)
+            : M.turnCommand({ ...common, provider, toolsets, sessionId }, hermes);
+          const handed = sessionId ? input : L.handoverMessage(input, { history: fallback || th.handover ? history() : [], done });
+          res = await attempt(b, th, msg, cmd, handed, { launchToolsets, sessionId, parallel, fallback });
+          const tools = res.tools || [];
+          res.tools = [...done, ...tools];
+          if (claude && res.reason) res.reason = res.reason.replace(/\bHermes\b/g, 'Claude');
+          if (res.ok || !res.retry || stopping.has(msg.id) || i === plan.stages.length - 1) break;
+          done.push(...tools);
+          why = `${L.providerName(provider)} failed (${redact(res.reason).slice(0, 160)})`;
+          await run(hostOf(b), M.turnAckCommand(msg.id, hermes), { timeoutMs: 30000 });   // its output must not read as the next one's
+        }
       }
     } catch (e) { res = { ok: false, reason: `could not run the turn: ${e.message}`, reply: '', usage: null }; }
-    finishTurn(b, th.id, msg.id, text, res, start, launchToolsets);
+    finishTurn(b, th.id, msg.id, text, res, start, launchToolsets, fallback);
   }
 
   // Waits for a started turn: short waits in a loop, so an ssh that drops (network, dashboard restart) costs nothing.
@@ -634,7 +667,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
 
   // The end of a turn, live or recovered: reply/failure in the thread, state, notify, lease release, trace, then the
   // host's turn folder is removed. A turn already in the thread (collected twice) is not stored again.
-  function finishTurn(b, threadId, turnId, text, res, start, launchToolsets) {
+  function finishTurn(b, threadId, turnId, text, res, start, launchToolsets, fallback = false) {
     stopping.delete(turnId);
     if (messagesOf(b.id, threadId).some((m) => m.turnId === turnId)) return;
     const end = now();
@@ -651,6 +684,7 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
       res.reply = M.closeReply(res.reply, res.tools);
       appendMsg(b.id, { thread: threadId, turnId, from: 'bot', text: res.reply, ms: end - start, model: res.usage?.model || b.model || M.DEFAULT_MODEL, usage: M.usageOfTurn(res.usage) });
       setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at, sessionId: res.sessionId, toolsets: launchToolsets }));
+      setThreads(b.id, M.setHandover(threadsOf(b.id), threadId, fallback));
       setState(b.id, { type: 'reply', thread: threadId, at });
       safe(() => notify({ title: `${b.label} replied`, body: res.reply.replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
     } else {

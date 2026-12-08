@@ -119,7 +119,7 @@ export function nextState(st = {}, ev = {}) {
   const mine = (r) => ev.thread === undefined || r.thread === ev.thread;
   const left = () => { const l = runsOf(s).filter((r) => !mine(r)); return l.length ? l : null; };
   if (ev.type === 'send') return { ...s, running: [...runsOf(s).filter((r) => r.thread !== ev.thread), { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 }] };
-  if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel } : r)) } : s;
+  if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel, fallback: !!ev.fallback } : r)) } : s;
   if (ev.type === 'reply') return { ...s, running: left(), unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
   if (ev.type === 'fail') return { ...s, running: left(), unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
   if (ev.type === 'stopped') return { ...s, running: left() };   // the owner stopped it: no unread, no error
@@ -154,6 +154,17 @@ export function addThread(store, { id, text, at }) {
 // `toolsets`: the -t list of a launched (not resumed) session, kept with it for resumeSessionId().
 export function touchThread(store, threadId, { at, sessionId, toolsets } = {}) {
   return { threads: (store?.threads || []).map((t) => (t.id !== threadId ? t : { ...t, lastAt: at || t.lastAt, ...(isSessionId(sessionId) ? { sessionId, ...(Array.isArray(toolsets) ? { toolsets } : {}) } : {}) })) };
+}
+// After a reply from a model that does not hold the thread's Hermes session, that session lacks the exchange: drop it, so
+// the next turn starts a new one and is handed the recent messages (`handover`).
+export function setHandover(store, threadId, on) {
+  return { threads: (store?.threads || []).map((t) => {
+    if (t.id !== threadId) return t;
+    const { handover, ...rest } = t;
+    if (!on) return rest;
+    const { sessionId, toolsets, ...bare } = rest;
+    return { ...bare, handover: true };
+  }) };
 }
 // The queue (owner 2026-12-08, as in ChatGPT/Claude Code): a message sent while its thread answers (or while the bot
 // answers its most threads) waits in the thread's `queue` [{id, text, at}], not in messages.jsonl, so it lands in the
@@ -240,7 +251,7 @@ export function settingsPatch(body = {}) {
 // ---------------------------------------------------------------------------------------------------------------
 export const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared', webPort: 9120 };
+export const HERMES_DEFAULTS = { home: '~/hermes/home', bin: '~/hermes/venv314/bin/hermes', work: '~/hermes/work', python: '~/hermes/venv314/bin/python', shared: '~/hermes/shared', claude: '~/.local/bin/claude', webPort: 9120 };
 // The folder the repo copies live in on the Hermes host (one per repo, the same one the fs connector mounts). A turn
 // starts inside the bot's own copy of the repo, so the repo's rules file (AGENTS.md) loads and the bot works under the
 // same rules as a session (TASK-280 Phase A, step 1).
@@ -323,6 +334,21 @@ export function turnCommand({ id, model = DEFAULT_MODEL, provider = 'minimax', t
   const after = parallel ? `[ -n "$S" ] && { tail -c ${TOOL_LOG_MAX} ${dir}/"$S".jsonl; rm -f ${dir}/"$S".jsonl; } 2>/dev/null; true`
     : `cat ${dir}/*.jsonl 2>/dev/null | tail -c ${TOOL_LOG_MAX}; rm -rf ${dir}`;
   return `M=$(cat) && T=$(date +%s) && U=$(mktemp) && ${before} && mkdir -p ${work} && ${cwd} && ${env(h)} HERMES_ACCEPT_HOOKS=1 sh -c ${sq(IDLE_WATCH)} sh ${timeoutS} ${dir} timeout -k 30 ${maxS} ${remotePath(h.bin)} ${args.join(' ')}; R=$?; X=; case $R in ${IDLE_RC}|124|137) printf %s "$M" | ${stopAgent(id, '"$T"', h)} || X=1;; esac; echo; echo "__MCB_RC=$R"; cat "$U" 2>/dev/null; ${sid}rm -f "$U"; echo; echo "__MCB_TOOLS"; ${after}; [ -z "$X" ] || { echo; echo ${STOP_FAILED}; }`;
+}
+// The same turn on the host's Claude Code (bots-ladder.js `claude-code`): same input and same output as turnCommand.
+export function claudeTurnCommand({ id, turnId, model, connectors = [], web = false, timeoutS = DEFAULT_TIMEOUT_S, maxS = MAX_TURN_S, repo = null, parallel = false }, h = HERMES_DEFAULTS) {
+  need(ID_RE.test(id || ''), 'bot id');
+  need(TURN_ID_RE.test(turnId || ''), 'turn id');
+  need(isModel(model), 'model');
+  need(Number.isInteger(timeoutS) && timeoutS > 0 && timeoutS <= 3600, 'timeout');
+  need(Number.isInteger(maxS) && maxS > 0 && maxS <= 86400, 'max turn time');
+  need(Array.isArray(connectors) && connectors.every((c) => CONNECTOR_RE.test(c)), 'connector ids');
+  need(repo === null || repo === undefined || CLONE_RE.test(repo), 'repo clone');
+  const work = `${remotePath(h.work)}/${sq(id)}`, dir = toolLogDir(id, h);
+  const cwd = repo ? `{ cd ${remotePath(repo)} 2>/dev/null || cd ${work}; }` : `cd ${work}`;
+  const args = ['--profile', `${remotePath(h.home)}/profiles/${sq(profileOf(id))}`, '--model', sq(model), '--claude', remotePath(h.claude),
+    '--connectors', sq(connectors.join(',')), ...(web ? ['--web'] : []), '--idle', timeoutS, '--max', maxS, '--log', `${dir}/${sq(`claude-${turnId}.jsonl`)}`];
+  return `${parallel ? 'true' : `rm -rf ${dir}`} && mkdir -p ${work} && ${cwd} && ${remotePath(h.python)} ${remotePath(h.shared)}/bin/mcb_claude_turn.py ${args.join(' ')}`;
 }
 // Killing the CLI only detaches it: the agent works on in the gateway until it is interrupted (scripts/hermes/
 // mcb_stop_turn.py). The message goes on stdin, `since` is the turn's start in epoch seconds.
@@ -564,7 +590,7 @@ export function fileDirs(id, { repo = null, base = '' } = {}, h = HERMES_DEFAULT
 }
 
 // The host-side scripts (scripts/hermes/*.py) go to <shared>/bin on stdin; the shared folders are made on the way.
-export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py', 'mcb_stop_turn.py'];
+export const HOST_SCRIPTS = ['mcb_ro_mcp.py', 'mcb_profile_apply.py', 'mcb_tool_log.py', 'mcb_codebox_mcp.py', 'mcb_stop_turn.py', 'mcb_claude_turn.py'];
 export function installCommand(name, h = HERMES_DEFAULTS) {
   need(HOST_SCRIPTS.includes(name), 'script');
   const s = remotePath(h.shared);
@@ -627,7 +653,10 @@ export function parseTurn({ stdout = '', stderr = '', sshCode = 0, timedOut = fa
   const cut = stdout.lastIndexOf('\n__MCB_TOOLS');
   const tools = cut >= 0 ? parseToolLog(stdout.slice(cut)) : [];
   const answer = parseAnswer({ stdout: cut >= 0 ? stdout.slice(0, cut) : stdout, stderr, sshCode, timedOut });
-  if (cut >= 0 && stdout.slice(cut).split('\n').includes(STOP_FAILED)) answer.reason = `${answer.reason} (the agent could not be stopped and may still be working)`;
+  if (cut >= 0 && stdout.slice(cut).split('\n').includes(STOP_FAILED)) {
+    answer.reason = `${answer.reason} (the agent could not be stopped and may still be working)`;
+    answer.retry = false;   // a second model beside it could do the same work twice
+  }
   return { ...answer, tools };
 }
 function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
@@ -644,10 +673,10 @@ function parseAnswer({ stdout, stderr, sshCode, timedOut }) {
   const tail = stdout.slice(m.index + m[0].length).trim();
   if (tail) { try { usage = JSON.parse(tail); } catch { usage = null; } }
   const sessionId = isSessionId(usage?.session_id) ? usage.session_id : null;
-  if (rc === IDLE_RC) return { ok: false, reason: `timeout: Hermes showed no activity for too long`, reply, usage, sessionId };
+  if (rc === IDLE_RC) return { ok: false, reason: `timeout: Hermes showed no activity for too long`, reply, usage, sessionId, retry: true };
   if (rc === 124) return { ok: false, reason: `timeout: Hermes did not finish in time`, reply, usage, sessionId };
-  if (rc !== 0 || usage?.failed) return { ok: false, reason: `Hermes failed (exit ${rc})${usage?.turn_exit_reason ? `: ${usage.turn_exit_reason}` : ''}${reply ? `: ${reply.slice(0, 200)}` : lastLine(stderr) ? `: ${lastLine(stderr)}` : ''}`, reply, usage, sessionId };
-  if (!reply) return { ok: false, reason: 'Hermes returned an empty reply', reply, usage, sessionId };
+  if (rc !== 0 || usage?.failed) return { ok: false, reason: `Hermes failed (exit ${rc})${usage?.turn_exit_reason ? `: ${usage.turn_exit_reason}` : ''}${reply ? `: ${reply.slice(0, 200)}` : lastLine(stderr) ? `: ${lastLine(stderr)}` : ''}`, reply, usage, sessionId, retry: rc !== 137 && !/max_iterations|budget/.test(usage?.turn_exit_reason || '') };
+  if (!reply) return { ok: false, reason: 'Hermes returned an empty reply', reply, usage, sessionId, retry: true };
   return { ok: true, reply, usage, sessionId };
 }
 function lastLine(s) { return String(s || '').trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || ''; }

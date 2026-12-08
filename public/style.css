@@ -3963,6 +3963,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-cs input:checked + span{ box-shadow:0 0 0 2px var(--bg-2), 0 0 0 4px var(--ink); }
 .bt-cs input:focus-visible + span{ outline:2px solid var(--accent); outline-offset:3px; }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
+.bt-m.note{ color:var(--ink-2); font-size:.85em; }
 /* a lost turn's one-tap resend (owner 2026-12-07) */
 /* a bot's question with choices is a dialog of buttons (owner 2026-12-08; public/bot-choices.js) */
 .bt-ask{ margin-top:10px; display:flex; flex-direction:column; gap:12px; border-top:1px solid var(--line); padding-top:10px; }
