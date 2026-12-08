@@ -37,6 +37,8 @@ const RULES = [
   ['physical', (c) => cmdRe(String.raw`poweroff|shutdown|halt|reboot|init\s+[06]`).test(c) || cmdRe('systemctl', String.raw`\s+(?:poweroff|reboot|halt|suspend)`).test(c) || /\badb\b[^;&|\n]*\breboot\b/.test(c)
     || /\b(?:uhubctl|power[-_]?cycle|poweroff_?device)\b/i.test(c),
     `powering or rebooting a machine may need someone on site. ${OWNER}`],
+  ['mac-gui', (c) => cmdRe(String.raw`osascript|screencapture|tccutil`).test(c),
+    'AppleScript and screen capture on the owner\'s Mac pop a macOS permission dialog on the owner\'s screen ("sshd-keygen-wrapper wants access to control …"), one per app. Take screenshots on codebox (Playwright) and send the picture; move files through the git hub. Do not drive the Mac\'s apps.'],
   ['credentials', (c) => cmdRe(String.raw`ssh-keygen|ssh-copy-id|passwd|chpasswd|useradd|usermod|visudo|sudo`).test(c)
     || cmdRe('gh', String.raw`\s+auth\s+(?:logout|refresh|token|setup-git)`).test(c)
     || /[<>]\s*\S*(?:authorized_keys|\.env\b|id_ed25519(?!\.pub)|id_rsa(?!\.pub)|\.git-credentials)/.test(c),
