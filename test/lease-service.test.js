@@ -1358,3 +1358,11 @@ test('a host deploy with no host list starts even when the ledger holds a key th
   assert.deepEqual(r.granted, ['host:host-1']);
   assert.equal((await d.list({ env: 'env-a' })).deploys.find((x) => x.id === q.id).state, 'running');
 });
+
+test('deploy record and request drop a "*" from host lists, so it never reaches the ledger (2026-12-08)', async () => {
+  const d = harness().svc.deploy;
+  assert.ok((await d.record({ env: 'env-a', scope: 'host', agent: 'u', status: 'failed', ref: 'r1', hosts: 'host-1,*', skipped_hosts: 'host-1,*' })).ok);
+  assert.equal((await d.last({ env: 'env-a' })).envs['env-a']['*'], undefined);
+  const q = await d.request({ env: 'env-a', scope: 'host', ref: 'r2', agent: 'a', approved: true, hosts: 'host-2,*' });
+  assert.deepEqual((await d.list({ env: 'env-a' })).deploys.find((x) => x.id === q.id).hosts, ['host-2']);
+});

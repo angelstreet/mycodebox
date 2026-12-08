@@ -1268,7 +1268,8 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   const tick = () => mutate(() => ({ ok: true }));
 
   // ---- deploy queue (registry semantics, vpt-lease deploy ...) -----------------------------------------------------
-  const hostList = (v) => listOf(v).map((h) => String(h).toLowerCase());
+  // only real host names: a '*' (the Windows lease check line) in a host list reached the ledger and crashed deploy start (2026-12-08)
+  const hostList = (v) => listOf(v).map((h) => String(h).toLowerCase()).filter((h) => nameOk(h));
   // Why a host was left out of the deploy: its restart was deferred because the host was leased. The holder is the provenance
   // of the deferral (the code was synced, the service was not restarted into it).
   const skipReason = (env, hosts) => {

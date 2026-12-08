@@ -1486,7 +1486,7 @@ const deployRunner = createDeployRunner({
   stateDir: STATE_DIR, alert, isEnabled: deployRunnerOn, perTargetQueues: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
   // runner off + a request without --approved: a manager item (feed event, no owner push), never an owner tap (§19); `opsToManager: false` reverts
   managerItem: (e) => { let on = true; try { on = readManagerConfig().opsToManager !== false; } catch { /* default on */ } if (!on) return alert(e.key.replace(/manager-item$/, 'approve'), { ...e, priority: 'high', ntfyTags: 'warning' }, 0); managerEvents.record({ ...e, at: new Date().toISOString() }).catch((err) => console.error('[deploy-approve]', err.message)); }, registry: leaseSource.deployRegistry(), catchUp: leaseSource.authority() !== 'central',
-  pollMs: Number(process.env.DEPLOY_POLL_MS || 30000), timeoutMs: Number(process.env.DEPLOY_TIMEOUT_MS || 11 * 60 * 1000),
+  pollMs: Number(process.env.DEPLOY_POLL_MS || 30000), timeoutMs: Number(process.env.DEPLOY_TIMEOUT_MS || 6 * 60 * 1000),   // no host finished for 6 min = stuck (owner 2026-12-08: a host takes < 1 min)
   onChange: (d) => broadcastStatus({ type: 'deploys', deploys: d }),
 });
 // Lease <-> session binding (lease-watch.js): lease:* manager events, release of ended holders, narrow of idle server leases.
