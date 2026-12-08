@@ -105,6 +105,18 @@ test('closedWaitOn: a closing that still names open work is not settled, so the 
   assert.equal(closedWaitOn(st(CLOSED), 'int-1'), true, 'no closing review line: still settled');
 });
 
+// 2026-12-08: offline-map-handover closed on its wait with a free-form closing review that never said
+// `leftovers none · unverified none`; the merged result was dropped and the session slept still waiting.
+test('closedWaitOn: a free-form closing review that does not say none is not settled', () => {
+  const FREEFORM = CLOSED.replace('\n\nSTATUS', '\nClosing review: I did not check every row by eye; three older pictures remain.\n\nSTATUS');
+  assert.equal(closedWaitOn(st(FREEFORM), 'int-1'), false, 'a free-form review names work');
+  const INLINE = CLOSED.replace('\n\nSTATUS', '\n\nSTATUS')
+    .replace('STATUS: waiting: integration int-1', 'STATUS: waiting: integration int-1 · closing review: I did not check every row');
+  assert.equal(closedWaitOn(st(INLINE), 'int-1'), false, 'a free-form review on the STATUS line');
+  const MENTION = CLOSED.replace('\n\nSTATUS', '\nI updated the closing review: it is now cleaner.\n\nSTATUS');
+  assert.equal(closedWaitOn(st(MENTION), 'int-1'), true, 'a passing mention is not the review');
+});
+
 test('a clean merge of the awaited request is not typed into a session that closed on its wait; a return is', async () => {
   const sent = [];
   const notify = createIntegrationNotify({ status: () => st(CLOSED), isRemote: () => false, canSend: () => true, settled: settledFor,
