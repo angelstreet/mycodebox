@@ -17,9 +17,14 @@ export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 
 // Display only: status.state is left untouched so the manager / auto-answer logic is unaffected.
 // A closing "STATUS: waiting" line is never "done": the session is woken when the thing ends and goes on (its own test run, another session's
 // merge, a lane request: owner 2026-11-28, one showed a blue done dot). Waiting for me is green/red, never this, so a wait that names no owner
-// word reads as working.
+// word reads as working. The one exception is a lane that already merged/deployed: see LANE_DONE_STATES below.
 const OWNER_WORDS = /\b(?:you|your|owner|approval|approve|decision|decide|go-ahead|answer|permission|input|review|confirm|sign[- ]?off|credentials?|token)\b|\?/i;
 const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true && !OWNER_WORDS.test(stall.question || '');
+
+// The routine success states a lane request ends in without waking the session (owner 2026-12-06). When the closing
+// wait names that same integration and the lane is already here, the wait is over: the card reads done with no AI turn
+// (owner 2026-12-08). Display only: status.state stays raw for the manager and the auto-answer rules.
+const LANE_DONE_STATES = new Set(['merged', 'deployed', 'merged_ci_superseded']);
 
 // An explicit "STATUS: done" closing line (stall.source 'rule', case 'done'): by our own status rules nothing of the session's is still
 // running, so a reporter count of background tasks / crons does not outrank it (owner 2026-11-23: a session that said done for 33 min stayed
@@ -67,8 +72,16 @@ export function displayState(status) {
   if (status?.managerStarted && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && (status.stall?.status === 'needs-owner' || status.stall?.status === 'needs-starter')))))) return 'manager';
   // A session spawned by a live agent session (status.starter, owner 2026-11-30) waits on that spawner: its prompt, any needs-* line or open suggestions.
   if (status?.starter && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && /^needs-(?:owner|manager|starter)$/.test(status.stall?.status || '')))))) return 'starter';
+  // The closing wait names the session's own integration and the lane already merged/deployed it: the wait is over
+  // and the harness does not wake it for a routine result (owner 2026-12-06). Show done, with no AI turn (owner
+  // 2026-12-08). 'working', a live 'waiting' prompt and 'offline' keep winning, so the flip only makes a stale wait
+  // read as finished; a real queued deploy still shows violet below.
+  const laneDone = !!(status?.waitLane && LANE_DONE_STATES.has(status.waitLane.state)
+    && status.stall?.status === 'waiting' && status.stall?.case === 'own_job_wait');
+  const laneFinished = laneDone && status.state !== 'working' && status.state !== 'waiting' && status.state !== 'offline';
+  if (laneFinished) s = 'done';
   // A finished turn that still waits on a scheduled wakeup (/loop, ScheduleWakeup) or on background tasks is not "done": it shows as working (green)
-  if (s === 'done' && isLoopWaiting(status)) s = 'working';
+  if (s === 'done' && !laneFinished && isLoopWaiting(status)) s = 'working';
   // A script-wrapped `claude -p` / `sleep` child in the pane means the pane is still doing work, even when the raw
   // state classifier marked it idle. The reporter / paneBackground signals keep the old "idle stays idle" rule
   // (a finished turn waiting on a cron is still not actively working).
