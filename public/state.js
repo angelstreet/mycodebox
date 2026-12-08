@@ -66,6 +66,11 @@ export function displayState(status) {
   if (s !== 'waiting' && s !== 'offline' && !accepted && status && status.stall && status.stall.case === 'needs_manager') s = 'manager';
   // Opus is answering its suggestions (suggestion-triage.js, owner 2026-11-27): it reads as working, not stuck and not the owner's turn; it is told within minutes.
   if (status?.suggestions?.state === 'triaging' && s !== 'offline' && status.state !== 'waiting') return 'working';
+  // A done whose closing review lists open items is not a manager item (owner 2026-12-08: there is no manager to send it back or accept it):
+  // it reads 'needs you'. A live spawner still answers it (the 'starter' branch below), a manager-started one stays with the manager
+  // (manager-owned.js), and an accepted final stays done.
+  const doneOpen = !accepted && !!status?.stall?.doneWithOpen?.length && !status?.starter && !status?.managerStarted;
+  if (doneOpen && s !== 'offline' && status?.state !== 'working') return 'waiting';
   // Its stop is a step only the owner can do (owner 2026-11-30): it reads 'needs you'. 'manager' means the manager has something left to do.
   if (status && isOwnerStep(status)) return 'waiting';
   // Anything else of a session the manager started is the manager's: its prompt, technical needs-owner line or open suggestions.

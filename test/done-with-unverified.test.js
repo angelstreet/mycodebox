@@ -1,6 +1,6 @@
-// A STATUS done whose closing review lists unverified items or leftovers is "not fully confirmed": the session shows as needs-manager
-// (the manager sends it back or accepts it as final), never as done / ready to close. 2026-11-28: token-audit-followup-20261128 said done
-// with five unverified items and the manager acted on it as finished.
+// A STATUS done whose closing review lists unverified items or leftovers is "not fully confirmed": never done / ready to close.
+// The stop stays `needs_manager` internally (the 5-minute escalation to the owner), but the card reads needs you: there is no
+// manager to send it back or accept it (owner 2026-12-06/08). A manager-started session or a live spawner keeps it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyStall } from '../stall.js';
@@ -19,13 +19,16 @@ const WRAPPED = [
   '  cost, manager-calls label match crude · bugs: none',
 ];
 
-test('done-with-unverified: the 2026-11-28 done line is a manager item, not done', () => {
+test('done-with-unverified: the 2026-11-28 done line is needs you, not done and not a manager item', () => {
   const r = classifyStall({ plain: pane(WRAPPED), raw: null, state: 'done' });
   assert.equal(r.case, 'needs_manager');
   assert.equal(r.status, 'needs-manager');
   assert.match(r.doneWithOpen.join(' '), /^unverified: manager restart advisory not yet fired live/);
   assert.match(r.managerAsk, /^said done, not fully confirmed: unverified: manager restart/);
-  assert.equal(displayState({ state: 'done', stall: r }), 'manager');
+  assert.equal(displayState({ state: 'done', stall: r }), 'waiting');
+  assert.equal(displayState({ state: 'done', stall: r, acceptedFinal: true }), 'done', 'an accepted final is done');
+  assert.equal(displayState({ state: 'done', stall: r, managerStarted: true }), 'manager', 'a manager-started one stays with it');
+  assert.equal(displayState({ state: 'done', stall: r, starter: 'other' }), 'starter', 'a live spawner answers it');
 });
 
 test('done-with-unverified: filed leftovers hold the line the same way', () => {

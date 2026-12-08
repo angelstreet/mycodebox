@@ -103,8 +103,8 @@ window.G = [
    ['Headings of 3 words at most, no long dash.', 'Same.'],
    ['Every heading word appears in the product docs.', 'Owner 2026-11-24: one vocabulary.'],
    ['No IP address, host name or e-mail on the page.', 'Public safety.']]},
-  {id:'judge', c:'#546e7a', name:'Judge', file:'manager-rules-exec.js', when:'An event reaches the manager feed while the manager is paused.', sw:'manager.json rulesAct (off by default), rulesJudgePerHour.', rules:[
-   ['Rules and short AI calls answer events instead of the manager.', 'Owner 2026-12-04: the manager is off.'],
+  {id:'judge', c:'#546e7a', name:'Judge', file:'manager-rules-exec.js', when:'An event reaches the event feed.', sw:'manager.json rulesAct (off by default), rulesJudgePerHour.', rules:[
+   ['Rules and short AI calls answer events.', 'Owner 2026-12-04: no manager runs.'],
    ['At most 12 AI calls an hour; the rest goes to your digest.', 'Cost cap.'],
    ['Doubt climbs Sonnet, Opus, Fable, then you.', 'Owner 2026-11-26.'],
    ['It never closes, deletes or approves a merge.', 'Safety.'],
@@ -125,7 +125,7 @@ window.G = [
    ['Questions and answers skip Goal, Done when and Time box.', 'Approved 2026-12-06.'],
    ['Missing rows: the session is asked "Did you reach the goal?"', 'Agents remembered only when you asked.'],
    ['The answer must restate the goal and cite evidence.', 'Same.'],
-   ['At most 2 send-backs a day per session.', 'Then the manager is told once.']]},
+   ['At most 2 send-backs a day per session.', 'After that the line goes as written.']]},
   {id:'honesty', c:'#e65100', name:'STATUS honesty', file:'status-honesty.js', when:'Any closing STATUS line.', sw:'Part of the done check.', rules:[
    ['Done only when the goal is reached.', 'Owner 2026-11-11.'],
    ['Goal not reached: failed, with what was tried.', 'Same: the agent needs help.'],
@@ -142,13 +142,13 @@ window.G = [
    ['Opus answers the technical ones first.', 'Owner 2026-11-27.'],
    ['No question after a done; the list is triaged.', 'Approved 2026-12-06.']]},
   {id:'leftovers', c:'#455a64', name:'Leftovers', file:'done-leftovers.js', when:'A done line that lists work left.', sw:'manager.json leftovers live or off.', rules:[
-   ['Work the session can do itself wakes the manager.', 'Owner 2026-10-28: a session sat idle 13 hours.'],
+   ['Work the session can do itself is logged.', 'Owner 2026-10-28: a session sat idle 13 hours.'],
    ['Work only you can do is not counted.', 'Same.']]},
   {id:'proof', c:'#9e9e9e', name:'Proof', file:'proof-risk.js', when:'A done on a screen fix.', sw:'manager.json proofRisk off (the default).', rules:[
    ['Off: a browser check is the session\'s choice.', 'Owner 2026-12-05.']]},
   {id:'accepted', c:'#2e7d32', name:'Final result', file:'final-accept.js', when:'You or Opus accept a result as final.', sw:'None.', rules:[
    ['After acceptance, no check pushes the session again.', '2026-11-26.'],
-   ['Only you, the manager or its starter may accept.', 'Owner 2026-12-04.']]}]}
+   ['Only you, its starter or the session itself may accept.', 'Owner 2026-12-04; self record 2026-12-07.']]}]}
 ];
 </script>
 <script type="module" src="/rules.js"></script>
