@@ -18,6 +18,24 @@ How the Bots tab works: what a bot is, where it runs, and how one turn goes from
   (`mcb_ro_mcp.py`), except `codebox`, which acts only through the gate on codebox (`scripts/bot-gate.js`,
   `<state>/bots-gate.json`). A lease a turn took is released when the turn ends.
 
+## Bot shell versus session shell
+
+A bot with the `codebox` connector but no entry in `bots-gate.json` has no shell: every call answers `has no codebox
+tools`. To fix it, add `"<id>": {"checkout": "<path>", "lane": "<repo key>"}` under `bots`; the gate reads the file on
+every call, so nothing is restarted. A new bot is not listed by itself.
+
+A listed bot is still not a session. `run_command` runs in a sandbox (`sandboxArgs` in `scripts/bot-gate.js`):
+
+| | Session | Bot `run_command` |
+|---|---|---|
+| Home folder | the owner's | the bot's own home and clone only |
+| GitHub login | yes | no; code leaves through `ship_branch` |
+| Keys, `.env`, tmux, dashboard state | readable | not there |
+| Push, merge, deploy, restart | per the session rules | refused (`bot-guard.js`) |
+
+Work that needs what the sandbox hides goes through `start_session`: that session runs in the bot's `checkout` with a
+session's own access.
+
 ## Parallel threads (owner 2026-12-07)
 
 A bot answers several threads at once: one running turn per thread, at most 3 (`MAX_PARALLEL_TURNS`). A second message in
