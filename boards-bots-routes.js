@@ -19,8 +19,10 @@
 //   POST   /api/bots/:id/send             {text, thread?} -> {ok, msg, thread, queued?}  (no thread = a new thread; busy = queued, runs after the reply)
 //   POST   /api/bots/:id/stop             {thread} -> {ok, stopped}   kills the thread's running turn; its queue runs next
 //   POST   /api/bots/:id/queue            {thread, remove:<msg id>} -> {ok, removed}   drops a message still waiting
-//   GET    /api/bots/:id/progress?thread= -> {ok, running, started, elapsedS, leftS, toolCount, lastTool, idleS, hostOk}
-//                                              (a running turn's clock and last tool call, from the host's live tool log)
+//   GET    /api/bots/:id/progress?thread= -> {ok, running, started, elapsedS, leftS, toolCount, lastTool, idleS, hostOk,
+//                                              steps:[{tool, status, ms, at, cmd, err}]}
+//                                              (a running turn's clock and last tool calls, with the run_command line and the
+//                                               error text, from the host's live tool log)
 //   POST   /api/bots/:id/seen             -> {ok, bot}   unread 0, done -> idle
 //   GET    /api/bots/:id/memory           -> {ok, memory, user}       POST /api/bots/:id/memory/clear {confirm:<id>}
 //   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category,source:'own'|'shared',shadowed?}]}

@@ -218,13 +218,17 @@ test('messages: a URL in a reply opens in a new tab, a file path opens the file 
   assert.match(me, /<a class="rd-url" href="https:\/\/example\.com\/x" target="_blank"/); assert.match(me, /&lt;b&gt;/);
 });
 
-test('working bubble: the last tool calls are listed, numbered, with time taken and age (owner 2026-12-08)', async () => {
+test('working bubble: the last tool calls are listed, numbered, with time taken, age, command and error (owner 2026-12-08)', async () => {
   const { stepsHtml, progressHtml } = await import('../public/bots-view.js');
   const p = { running: true, toolCount: 9, lastTool: 'mcp__codebox__run_command', idleS: 30,
-    steps: [{ tool: 'skills_list', status: 'ok', ms: 400, at: 10000 }, { tool: 'mcp__codebox__run_command', status: 'error', ms: 65000, at: 100000 }] };
+    steps: [{ tool: 'skills_list', status: 'ok', ms: 400, at: 10000 },
+      { tool: 'mcp__codebox__run_command', status: 'error', ms: 65000, at: 100000, cmd: 'git log <origin>', err: 'REFUSED: no push & nothing ran' }] };
   const h = stepsHtml(p);
   assert.match(h, /<span class="n">8<\/span>skills_list <span class="t">0\.4s · 2m 00s ago<\/span>/);
   assert.match(h, /<li class="bad"><span class="n">9<\/span>codebox\.run_command <span class="t">1m 05s · 30s ago · error<\/span>/);
+  // what the call ran, and why it failed, under the row: escaped, one block each
+  assert.match(h, /<span class="c">\$ git log &lt;origin&gt;<\/span><span class="e">REFUSED: no push &amp; nothing ran<\/span>/);
+  assert.equal((h.match(/class="c"/g) || []).length, 1);   // a call without a command (skills_list) shows none
   assert.match(progressHtml(p), /bt-steps/);
   assert.equal(stepsHtml({ steps: [] }), '');
 });
