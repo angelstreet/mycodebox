@@ -3963,6 +3963,21 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .bt-cs input:focus-visible + span{ outline:2px solid var(--accent); outline-offset:3px; }
 .bt-m.err{ border-color:var(--waiting); color:var(--ink-2); }
 /* a lost turn's one-tap resend (owner 2026-12-07) */
+/* a bot's question with choices is a dialog of buttons (owner 2026-12-08; public/bot-choices.js) */
+.bt-ask{ margin-top:10px; display:flex; flex-direction:column; gap:12px; border-top:1px solid var(--line); padding-top:10px; }
+.bt-askt{ font-weight:600; margin-bottom:6px; }
+.bt-askh{ display:inline-block; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--accent); border:1px solid var(--accent); border-radius:6px; padding:0 6px; margin-right:6px; vertical-align:1px; }
+.bt-opts{ display:flex; flex-direction:column; gap:6px; }
+.bt-opt{ text-align:left; display:flex; flex-direction:column; gap:2px; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:10px; padding:7px 12px; font:inherit; font-size:13.5px; }
+.bt-opt:hover:not(:disabled){ border-color:var(--accent); }
+.bt-opt[aria-pressed="true"]{ border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
+.bt-opt.rec em{ font-style:normal; font-size:11px; color:var(--accent); margin-left:4px; }
+.bt-opt-d{ font-size:12px; opacity:.7; }
+.bt-opt:disabled{ cursor:default; opacity:.6; }
+.bt-other{ margin-top:6px; width:100%; box-sizing:border-box; border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; }
+.bt-ask-foot{ display:flex; justify-content:flex-end; }
+.bt-ask-send{ border:1px solid var(--accent); background:var(--accent); color:var(--bg); border-radius:8px; padding:5px 14px; font:inherit; font-size:13px; font-weight:600; }
+.bt-ask-send:disabled{ opacity:.45; cursor:default; }
 .bt-retry-row{ margin-top:8px; }
 .bt-retry{ border:1px solid var(--waiting); background:transparent; color:var(--ink); border-radius:8px; padding:4px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
 .bt-retry:hover:not(:disabled){ border-color:var(--accent); color:var(--accent); }
