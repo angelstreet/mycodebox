@@ -571,8 +571,18 @@ export function createBotsService({ releaseLeases = releaseBotLeases, stateDir, 
     const start = now();
     let res, launchToolsets = null;
     try {
-      // once per server process: a deploy must reach the profile (the tool log hook) before the bot's next turn
-      await ensureSynced(b);
+      // Once per server process: a deploy must reach the profile (SOUL.md, the tool log hook) before the bot's next
+      // reply (2026-12-08: the first live reply after the choices block merged had no block, because the process serving
+      // it had started before the merge; the deploy restarted it only later). So the first turn after a start checks the
+      // sync: a failed write fails the turn instead of letting the bot answer with its older personality, and the next
+      // turn (Retry) syncs again. A successful write is logged so a later miss can be told from a missed deploy.
+      const first = !syncedProfiles.has(b.id);
+      const syn = await ensureSynced(b);
+      if (first) {
+        if (syn.ok) console.log(`[bots] first turn of ${b.id}: profile synced${syn.changed?.length ? ` (${syn.changed.join(', ')})` : ''}`);
+        else console.error(`[bots] first turn of ${b.id}: profile sync failed: ${syn.error}`);
+      }
+      if (!syn.ok) throw new Error(`could not prepare the bot profile: ${syn.error}`);
       const shared = sharedCfg(), chain = S.modelChain(shared, b);
       // A repo copy that is not on the host is never handed to the turn: the fs connector on {clone} would fail to mount.
       const repoReady = await repoOnHost(b);

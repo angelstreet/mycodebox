@@ -215,6 +215,31 @@ test('an attached upload is copied to the Hermes host and the bot gets its path 
   assert.ok(!f.calls.slice(n).some((c) => / -z /.test(c.cmd)));
 });
 
+test('a first turn whose profile sync fails never answers with the old personality, and the next one syncs again (2026-12-08)', async () => {
+  const { state, f, svc } = setup();
+  await svc.create({ label: 'Ops' });
+  // a deploy restarted the dashboard: this process has not written the profile yet. Its first write now fails.
+  const applyFails = (cmd, opts) => (/mcb_profile_apply\.py$/.test(cmd) && !/"read":true/.test(opts.input || '') ? { stdout: '', stderr: 'disk full', sshCode: 1 } : null);
+  f.set(applyFails);
+  const svc2 = createBotsService({ stateDir: state, run: f.run, host: 'hermes-host' });
+  const r = svc2.send('ops', { text: 'are you up to date?' });
+  await svc2.inflight.get('ops');
+  assert.equal(svc2.list().bots[0].status, 'failed');
+  assert.match(svc2.thread('ops', r.thread).at(-1).text, /^Failed: could not run the turn: could not prepare the bot profile: disk full/);
+  assert.ok(!f.calls.some((c) => /__MCB_STARTED/.test(c.cmd)), 'the bot never started its turn with the older profile');
+  // the next turn (Retry) writes it again and then runs; a written profile is not synced a second time in this process
+  f.set(null);
+  const applies = () => f.calls.filter((c) => /mcb_profile_apply\.py$/.test(c.cmd) && !/"read":true/.test(c.input || '')).length;
+  const runs = svc2.send('ops', { text: 'and now?', thread: r.thread });
+  await svc2.inflight.get('ops');
+  assert.equal(svc2.list().bots[0].status, 'done');
+  assert.equal(svc2.thread('ops', runs.thread).at(-1).text, 'echo: and now?');
+  const n = applies();
+  svc2.send('ops', { text: 'one more', thread: r.thread });
+  await svc2.inflight.get('ops');
+  assert.equal(applies(), n, 'the profile is written once per server process');
+});
+
 test('a long message goes as a text file the bot reads, not a 200-line paste', async () => {
   const up = tmp('bots-long-');
   const { f, svc } = setup({ uploadsDir: up });
