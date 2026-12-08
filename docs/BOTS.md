@@ -49,6 +49,10 @@ A bot turn does not live in the dashboard process, the same way a session lives 
 2. **Prepare** (`turn`): the profile is synced once per server process, attached uploads are copied to the host, and
    the Hermes command is built (`turnCommand`: cwd, `-p`, `--resume` or launch flags, `--usage-file`, `-z "$(cat)"`,
    then `__MCB_RC`, the usage JSON and `__MCB_TOOLS` + the tool log).
+   A bot's first turn after a server start checks that write: if it failed, the turn fails with "could not prepare the
+   bot profile" instead of letting the bot answer with the personality from before the deploy, and the next turn (Retry)
+   syncs again. The successful write is logged with the files it changed, so a reply that misses a new personality block
+   can be told from a deploy that never restarted the dashboard.
    The turn runs under `timeout -k 30`: a Hermes that outlives its time limit is killed 30 s later, dashboard up or not.
 3. **Start** (`turnStartCommand`): one short ssh writes the message to `turns/<turnId>/in` and runs the command under
    `setsid nohup sh -c ...`, its output going to `out.tmp`, renamed to `out` when it ends (`out` is the done mark). The
