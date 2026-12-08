@@ -1791,9 +1791,9 @@ async function parkSession(name) {
     // listed and a second Park says "no such session" (owner 2026-11-23). "no such session" means the same: it is not running.
     const gone = r.ok || r.status === 404 || /no such session|invalid session name/.test(String(j?.error || ''));   // a row the server cannot park at all is removed from the list too (owner 2026-11-25)
     if (gone && state.status[name]) { delete state.status[name]; onStatus(); }
-    // Parked opens on the session just parked: its Resume row must be in reach, not behind a folded header
-    if (r.ok) { state.parkedClosed = false; const n = killedNote(j); if (n) topToast(`${name} parked${n}`, 9000); else toast(`${name} parked`, 1800); }
-    else if (gone) { state.parkedClosed = false; toast(`${name} is not running (already parked)`, 3000); }
+    // The Parked fold stays as the owner left it: opening it after a park dumped the whole parked list into the sidebar
+    if (r.ok) { const n = killedNote(j); if (n) topToast(`${name} parked${n}`, 9000); else toast(`${name} parked`, 1800); }
+    else if (gone) toast(`${name} is not running (already parked)`, 3000);
     else topToast(parkRefusal(name, j, r.status), 9000);
   } catch (err) { topToast(`Can't park ${name}: ${err.message}`, 9000); }
   fetchParking();
