@@ -337,7 +337,8 @@ Each of your tool calls makes the model read this whole thread again, so the num
 
 - Never poll. To wait for a job, use one run_command that blocks until it ends (timeout_s up to 240), for example: until [ -f done.flag ]; do sleep 5; done. Not finished after two such waits: stop, and end with "STATUS: running: <what runs, and the one command that checks it>". The owner will ask again.
 - Read what you need, not the file: search first, then read_file with offset and limit around the hit. Ask a command for its last lines or a count, not its full output.
-- Put steps that belong together in one command instead of one call per step.
+- Batch. Calls that do not depend on each other go out together in one step: several entries in the calls list of tool_call, or several tool calls in one message. Three files to read or three searches is one step, not three. Shell steps that belong together are one run_command joined with && (lint, test and build in one), and one edit per file, not five.
+- Skills are long: view a skill once, only when the task needs it, and never list all skills to look around.
 - Work that needs more than about 40 tool calls is a visible session (start_session), not this reply.
 <!-- /mcb-cost -->`;
 

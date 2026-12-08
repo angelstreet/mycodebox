@@ -20,6 +20,28 @@ How the Bots tab works: what a bot is, where it runs, and how one turn goes from
 
 
 
+## What one turn may cost (owner 2026-12-08)
+
+Every model call of a turn re-reads the whole thread, so a turn costs (calls) x (thread size). Measured on 2026-12-08:
+the VPT bot spent 33M tokens in one turn (152 calls at 216k each), the Voicebox thread 65M over 394 calls, 250 of them
+in turns that timed out, most of those a `sleep 150` then a check. Hermes ships with no cap on a turn's calls and
+compacts a thread at half the model's window: 500k tokens on MiniMax M3, so never. `profileApply` now writes three
+limits into every profile (`TURN_LIMITS` in `bots-shared.js`; a `limits` object in `bots-shared.json` overrides them):
+
+| Limit | Default | Hermes key | Effect |
+|---|---|---|---|
+| `maxCalls` | 60 | `agent.max_turns` | at the cap Hermes writes a summary as the reply; the owner says "continue" |
+| `warnAt` | 0.75 | `agent.budget_warning_ratio` | the bot is told once, at 45 calls, to wrap up |
+| `compressAtTokens` | 80000 | `compression.threshold_tokens` | the thread is compacted past 80k tokens, whatever the window |
+
+`SOUL.md` also gets a generated block (`COST_BLOCK`): never poll, read a slice and not the file, batch independent calls
+in one step (Hermes takes several entries in `tool_call`'s `calls` list; measured, the two bots sent 969 batches of
+exactly one call, and 4 steps in 5 carried a single tool call), view a skill only when needed, move work of more than
+about 40 tool calls to a session. Worst case for one turn is now 60 x 80k = 4.8M tokens.
+
+Not covered: a turn that fails or times out stores no usage, so the Bots tab undercounts (it showed 12M of the
+Voicebox thread's 65M); the true figure is in the profile's `state.db` (`sessions.input_tokens`, `api_call_count`).
+
 ## Parallel threads (owner 2026-12-07)
 
 A bot answers several threads at once: one running turn per thread, at most 3 (`MAX_PARALLEL_TURNS`). A second message in
