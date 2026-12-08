@@ -87,7 +87,7 @@ tool line. If a turn ends with a tool line (still working), Brief shows the newe
 A Codex or MiniMax pane has no tool records: there the pane fallback's tool lines (`transcriptOf`) and the `NOISE_LINE` /
 `CHROME_LINE` rules already in `server.js` do the same job.
 
-The STATUS colours reuse the dashboard tokens: done `--done`, running `--working`, waiting `--idle`, needs-manager
+The STATUS colours reuse the dashboard tokens: done `--done`, running `--working`, waiting `--idle`, needs-manager (retired)
 `--manager`, needs-owner and failed `--waiting`, blocked `--accent`.
 
 ## 4. The summary: format, parsing, how each agent writes it

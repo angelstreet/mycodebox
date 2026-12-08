@@ -18,7 +18,7 @@ test('approvalPaths keeps only what a manager approval clears, with the lane flo
   assert.deepEqual(approvalPaths(['.env', 'db/migrations/001.sql'], ['mycodebox']), [], 'a secret or a migration is not approvable: not this hint');
   assert.equal(approvalAheadText([], { branch: 'b', repo: 'r' }), '');
   assert.equal(approvalAheadText([{ file: 'deploy-live.js', why: 'guard-auth' }], { branch: 'fix/x', repo: 'mycodebox' }),
-    'Needs manager approval: it touches deploy-live.js. The lane returns it unless a manager session approves it (integrate request fix/x --repo mycodebox --approved-by manager --sha <commit>, from its own session): ask the manager now with STATUS: needs-manager, do not wait on the lane.');
+    'Needs approval: it touches deploy-live.js. The lane returns it and an AI reviewer or the owner approves it: nothing to ask or fix, end STATUS: waiting: approval of fix/x.');
 });
 
 test('approvalAheadOf reads the branch diff in the worktree; no worktree or a git error says nothing', async () => {

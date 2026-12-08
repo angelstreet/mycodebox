@@ -117,7 +117,7 @@ window.G = [
    ['The done line needs the closing review: leftovers, unverified.', 'Owner 2026-11-10.', 'donecheck.closingReview'],
    ['After a fix, the bugs line says what was fixed.', 'Optional when no bug was fixed or filed (2026-12-06).', 'donecheck.bugRecord'],
    ['A release note after merged code, VirtualPyTest only.', 'Owner 2026-12-03: none on mycodebox.', 'donecheck.releaseNote'],
-   ['A done that lists open or unverified items goes back; settled items end in needs-manager to be recorded.', 'Owner 2026-11-12: done only with nothing open.', 'donecheck.openItems'],
+   ['A done that lists open or unverified items goes back; settled items are recorded by the session itself.', 'Owner 2026-11-12: done only with nothing open.', 'donecheck.openItems'],
    ['Long-lived branches are not judged.', 'Owner 2026-10-28: false wakes.']]},
   {id:'goal', c:'#b8860b', name:'Goal check', file:'goal-check.js', when:'A done line the done check accepted.', sw:'manager.json goalCheck live, dry or off.', rules:[
    ['Two or more bugs filed in its own area: sent back to fix them.', 'Owner 2026-11-11: fix, do not file.'],

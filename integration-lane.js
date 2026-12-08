@@ -3490,7 +3490,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     try {
       Promise.resolve(managerItem({ key: `lane:self-approval:${r.id}`,
         title: `${who} passed --approved-by on ${r.branch}`,
-        body: `${who} asked for the merge floor to be skipped (approval: ${refused.by}), but only a manager session may approve. The approval was ignored: the request is queued and evaluated as if none was given, so an infra-path or migration floor still returns it. Ask the manager to approve it from a manager session.`,
+        body: `${who} asked for the merge floor to be skipped (approval: ${refused.by}), but an agent session cannot approve. The approval was ignored: the request is queued and evaluated as if none was given, so an infra-path or migration floor still returns it. The owner can approve it on the dashboard (Integration).`,
         priority: 'high', url: '/?integration=1' })).catch((e) => log('manager item failed', e?.message));
     } catch (e) { log('manager item failed', e?.message); }
   }

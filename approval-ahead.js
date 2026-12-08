@@ -26,8 +26,8 @@ export async function approvalAheadOf({ worktree, branch, target, remote = 'orig
 }
 
 // The line of the first reply. -> '' when nothing needs an approval
-export function approvalAheadText(paths, { branch, repo } = {}) {
+export function approvalAheadText(paths, { branch } = {}) {
   if (!paths?.length) return '';
-  return `Needs manager approval: it touches ${paths.map((p) => p.file).join(', ')}. The lane returns it unless a manager session approves it `
-    + `(integrate request ${branch} --repo ${repo} --approved-by manager --sha <commit>, from its own session): ask the manager now with STATUS: needs-manager, do not wait on the lane.`;
+  return `Needs approval: it touches ${paths.map((p) => p.file).join(', ')}. The lane returns it and an AI reviewer or the owner approves it: `
+    + `nothing to ask or fix, end STATUS: waiting: approval of ${branch || 'the branch'}.`;
 }

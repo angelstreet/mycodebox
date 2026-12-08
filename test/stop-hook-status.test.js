@@ -38,6 +38,6 @@ test('the plugin reads the same STATUS line as the server, and knows the same wo
 
 test('the message that asks for a STATUS line names the server\'s words, and no other', () => {
   const named = new Set([...STATUS_REASON.matchAll(/STATUS: ([a-z][\w-]*)/gi)].map((m) => m[1].toLowerCase()));
-  for (const w of STATUS_WORDS) assert.ok(named.has(w), w);
+  for (const w of STATUS_WORDS) assert.equal(named.has(w), w !== 'needs-manager', w);   // retired: read, never asked for
   for (const w of named) assert.ok(isStatusWord(w), w);
 });

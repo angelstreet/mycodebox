@@ -55,7 +55,7 @@ test('a non-manager session is refused: the claim is ignored, and the agent\'s r
   assert.equal(ev.length, 1, JSON.stringify(items.map((i) => i.key)));
   assert.equal(ev[0].key, `lane:self-approval:${r.id}`);
   assert.equal(ev[0].title, 'worker passed --approved-by on infra');
-  assert.match(ev[0].body, /ignored/); assert.match(ev[0].body, /only a manager session may approve/);
+  assert.match(ev[0].body, /ignored/); assert.match(ev[0].body, /an agent session cannot approve/);
   // the owner is told once, as information: nothing waits on it
   const told = items.filter((i) => String(i.key || '').startsWith('lane:self-approved:'));
   assert.equal(told.length, 1, JSON.stringify(items.map((i) => i.key)));
@@ -122,7 +122,7 @@ test('the printed approval command repeats the deploy that was asked, and has no
     const asked = items.find((i) => i.kind === 'merge');
     const want = new RegExp(`--approved-by manager --sha ${r.branchSha.slice(0, 12)}${scope ? ' --deploy server' : '$'}`, 'm');
     assert.match(asked.text, want);
-    assert.match(integrationText({ ...r }), scope ? /--sha [0-9a-f]{12} --deploy server/ : /^(?![\s\S]*--deploy )/);
+    assert.doesNotMatch(integrationText({ ...r }), /--approved-by|needs-manager/);   // the session is given no command: the owner approves
     // a push after the approver's read: the refusal's command keeps the scope too
     const tip = 'a'.repeat(40);
     assert.throws(() => lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', approveSha: r.branchSha, sha: tip }),
