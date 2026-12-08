@@ -226,9 +226,10 @@ started; the gate checks the recorded starter, the dashboard records the close a
 `scripts/bot-gate.js` (`restrict,from=...,command=...` in `authorized_keys`). The gate:
 - refuses by text (`bot-guard.js`): the owner's floor (force-push, deleting data, credentials, money, customers,
   physical), pushing, merging, deploying, restarting, a device without the bot's own lease, then the session guard;
-- runs the command in a bubblewrap sandbox: the bot's own clone, no home directory, no key file, no GitHub login, an
-  ssh agent that signs only for the listed lab hosts;
-- ships a `bot/<id>-...` branch itself (unforced) and files the integration request; the lane stays the only way in;
+- runs the command as a session does (owner 2026-12-08: "session and bot should be same"; the bubblewrap sandbox that
+  hid the home, keys and GitHub login is gone): the owner's environment and secrets, in the bot's own worktree
+  `~/<repo>-bot-<id>`; see docs/BOTS.md "Bot shell versus session shell";
+- ships a `bot/<id>-...` branch from the bot's worktree (unforced) and files the integration request; the lane stays the only way in;
 - starts at most two visible sessions per bot, with the brief checked against the same floor;
 - releases the bot's leases when its turn ends (mycodebox does it).
 
@@ -239,13 +240,12 @@ session, took a lease or committed and gave no line gets `STATUS: blocked: ...` 
 
 **To switch a bot on** (state and hosts only, never in this repo): an ed25519 key at `~/hermes/shared/keys/mcb_gate`
 with codebox's host key in `keys/known_hosts` beside it; the `authorized_keys` line above on codebox; the bot listed in
-`<state>/bots-gate.json` (`{"sshHosts": ["<alias>"], "bots": {"<id>": {"checkout": "<path>", "lane": "<repo key>"}}}`);
+`<state>/bots-gate.json` (`{"bots": {"<id>": {"checkout": "<path>", "lane": "<repo key>"}}}`; `sshHosts` is no longer read: the bot has the owner's ssh config);
 a `codebox` connector with `target: "<user>@<codebox>"`. Rollback: remove the connector or the `authorized_keys` line.
 
 **Limits, known.**
-- The text guard reads the command: the sandbox, the destination-limited agent and the lane are the hard half. The
-  listed lab host is a full shell guarded by text only.
-- The sandbox shares the network, so the dashboard on loopback is reachable; writing to it is refused by text only.
+- Since 2026-12-08 the guard is text only, as for a session: the lane is the hard half for code. A bot holds the owner's
+  GitHub login and ssh keys, like every session on codebox.
 - The gate trusts the bot id the Hermes host sends: any bot listed in `bots-gate.json` shares one key.
 - Right after a bot's tool list changes, the first turn may not see the new tools (the gateway loads them meanwhile);
   an old thread does not gain them, a new one does.
