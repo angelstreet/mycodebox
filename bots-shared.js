@@ -13,6 +13,7 @@
 import { stagesOf, CLAUDE_CODE } from './bots-ladder.js';
 import { createHash } from 'node:crypto';
 import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS, CLONES, MAX_GOALS, MAX_GOAL } from './bots-model.js';
+import { botRules } from './token-rules.js';
 
 export const SHARED_ROOT = '~/hermes/shared';
 export const SHARED_SKILLS = `${SHARED_ROOT}/skills`;
@@ -331,16 +332,13 @@ Valid JSON on its own lines; 1 to 6 questions, 2 to 8 options each, labels of a 
 // What keeps a turn cheap (owner 2026-12-08): every model call re-reads the whole thread, so a bot that polls or reads
 // whole files pays the thread again each time. Generated like the choices block: every profile gets it, a pull drops it.
 const COST_RE = /\n*<!-- mcb-cost -->[\s\S]*?<!-- \/mcb-cost -->\n*/g;
+// The rules themselves are the sessions' rules, from one list (token-rules.js): a rule is never written twice.
 export const COST_BLOCK = `<!-- mcb-cost -->
 ## Keeping a turn cheap
 
 Each of your tool calls makes the model read this whole thread again, so the number of calls is what a turn costs.
 
-- Never poll. To wait for a job, use one run_command that blocks until it ends (timeout_s up to 240), for example: until [ -f done.flag ]; do sleep 5; done. Not finished after two such waits: stop, and end with "STATUS: running: <what runs, and the one command that checks it>". The owner will ask again.
-- Read what you need, not the file: search first, then read_file with offset and limit around the hit. Ask a command for its last lines or a count, not its full output.
-- Batch. Calls that do not depend on each other go out together in one step: several entries in the calls list of tool_call, or several tool calls in one message. Three files to read or three searches is one step, not three. Shell steps that belong together are one run_command joined with && (lint, test and build in one), and one edit per file, not five.
-- Skills are long: view a skill once, only when the task needs it, and never list all skills to look around.
-- Work that needs more than about 40 tool calls is a visible session (start_session), not this reply.
+${botRules().map((r) => `- ${r}`).join('\n')}
 <!-- /mcb-cost -->`;
 
 export function soulOf(shared, bot = {}) {
