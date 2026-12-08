@@ -10,6 +10,7 @@
 // writes the merge into each profile's config.yaml and SOUL.md (profileApply). Connectors are read-only by construction:
 // they run scripts/hermes/mcb_ro_mcp.py (fs | gh | http GET), which has no write tool; a connector reaches a bot only
 // through its `mcp-<id>` toolset on the -t allowlist.
+import { stagesOf, CLAUDE_CODE } from './bots-ladder.js';
 import { createHash } from 'node:crypto';
 import { TOOLSETS, PROFILE_PREFIX, ID_RE, HERMES_DEFAULTS, CLONES, MAX_GOALS, MAX_GOAL } from './bots-model.js';
 
@@ -97,14 +98,13 @@ export function defaultShared() {
     ],
     models: {
       main: { provider: 'minimax', model: 'MiniMax-M3' },
-      // A rate limit is usually account-wide (MiniMax throttles every model on the same key), so the chain needs one
-      // rung on a different provider: OpenCode Go already holds its own key on the host. DeepSeek Flash is the cheap
-      // one the sessions use; without a Go key Hermes skips it and the Flash rung still answers. The Anthropic rung
-      // waits for the owner's yes on a key.
+      // A rate limit is usually account-wide (MiniMax throttles every model on the same key), so the chain leaves the
+      // provider: Sonnet on the host's own Claude Code login, then Codex (owner 2026-12-08). Hermes switches only up to
+      // the `claude-code` entry; the dashboard runs the rest and skips a full plan before sending (bots-ladder.js).
       fallbacks: [
         { provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true },
-        { provider: 'opencode-go', model: 'deepseek-v4.1-flash', enabled: true, note: 'a different provider and key: survives a MiniMax-wide rate limit' },
-        { provider: 'anthropic', model: 'claude-sonnet-5-5', enabled: false, note: 'waits for the owner\'s yes on an Anthropic key on the Hermes host' },
+        { provider: 'claude-code', model: 'claude-sonnet-5-5', enabled: true, note: 'the host\'s Claude Code on its subscription, only the bot\'s connectors' },
+        { provider: 'openai-codex', model: 'gpt-5.5', enabled: true },
       ],
     },
     // Hermes applies this as `agent.api_max_retries`, which also bounds the rebuilt-message restarts that walk the
@@ -177,6 +177,7 @@ export function validateShared(cfg) {
   if (!Array.isArray(cfg.connectors) || cfg.connectors.length > 20) e.push('connectors: a list (at most 20)');
   else { cfg.connectors.forEach((c, i) => e.push(...validateConnector(c, `connectors.${i}`))); e.push(...idsUnique(cfg.connectors, 'connectors')); }
   e.push(...validateModel(cfg.models?.main, 'models.main'));
+  if (cfg.models?.main?.provider === CLAUDE_CODE) e.push(`models.main.provider: ${CLAUDE_CODE} is a fallback only`);
   if (!Array.isArray(cfg.models?.fallbacks) || cfg.models.fallbacks.length > 5) e.push('models.fallbacks: a list (at most 5)');
   else cfg.models.fallbacks.forEach((f, i) => e.push(...validateModel(f, `models.fallbacks.${i}`)));
   if (cfg.limits !== undefined) {
@@ -394,6 +395,9 @@ export function effectiveToolsets(shared, bot = {}) {
 export function profileApply(shared, bot) {
   if (!ID_RE.test(bot?.id || '')) throw new Error('invalid bot id');
   const chain = modelChain(shared, bot);
+  // Hermes switches only within the ladder's first stage; the later ones are the dashboard's (bots-ladder.js)
+  const [main, ...inTurn] = stagesOf(chain)[0].kind === 'hermes' ? stagesOf(chain)[0].models : [chain.main];
+  const later = stagesOf(chain).slice(1).filter((s) => s.kind === 'hermes').flatMap((s) => s.models);
   const limits = limitsOf(shared);
   const servers = {};
   const checkEnv = [];
@@ -402,13 +406,13 @@ export function profileApply(shared, bot) {
     profile: `${PROFILE_PREFIX}${bot.id}`,
     checkEnv,   // the host answers which of these names are set (never a value)
     // key names (never values) the chain runs on: the applier seeds a missing one in the profile .env from the home one
-    seedEnv: [...new Set([chain.main.provider, ...chain.fallbacks.filter((f) => f.enabled).map((f) => f.provider)]
+    seedEnv: [...new Set([main, ...inTurn, ...later].map((m) => m.provider)
       .map((p) => PROVIDER_KEY_ENV[p]).filter(Boolean))],
     set: {
       'skills.external_dirs': [shared.skillsDir || SHARED_SKILLS],
       mcp_servers: servers,
       model: { default: chain.main.model, provider: chain.main.provider },
-      fallback_providers: chain.fallbacks.filter((f) => f.enabled).map((f) => ({ provider: f.provider, model: f.model })),
+      fallback_providers: inTurn,
       'agent.api_max_retries': Number.isInteger(shared.retriesBeforeFallback) ? shared.retriesBeforeFallback : 1,
       // the cost of one turn (TURN_LIMITS): a cap on its model calls with a wrap-up notice, and a compaction point in tokens
       'agent.max_turns': limits.maxCalls,

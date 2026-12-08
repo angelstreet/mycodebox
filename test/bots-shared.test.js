@@ -7,13 +7,13 @@ import { settingsPatch } from '../bots-model.js';
 const shared = () => S.defaultShared();
 const repoBot = (extra = {}) => ({ id: 'codebox', label: 'Codebox bot', type: 'hermes', repo: { github: 'acme/mycodebox', clone: '~/hermes/work/repos/mycodebox' }, ...extra });
 
-test('the seed is valid, read-only, and holds the model chain with the Sonnet slot disabled', () => {
+test('the seed is valid, read-only, and holds the ladder MiniMax, Sonnet on Claude Code, Codex', () => {
   const s = shared();
   assert.deepEqual(S.validateShared(s), []);
   assert.equal(s.readOnly, true);
   assert.equal(s.skillsDir, '~/hermes/shared/skills');
   assert.deepEqual(s.models.main, { provider: 'minimax', model: 'MiniMax-M3' });
-  assert.deepEqual(s.models.fallbacks.map((f) => [f.model, f.enabled]), [['MiniMax-M3.1-Flash', true], ['deepseek-v4.1-flash', true], ['claude-sonnet-5-5', false]]);
+  assert.deepEqual(s.models.fallbacks.map((f) => [f.model, f.enabled]), [['MiniMax-M3.1-Flash', true], ['claude-sonnet-5-5', true], ['gpt-5.5', true]]);
   // a rate limit is account-wide: the chain needs a provider other than the main one
   assert.ok(S.modelChain(s).fallbacks.some((f) => f.enabled && f.provider !== s.models.main.provider));
   // no address, key or host name in the seed
@@ -40,20 +40,18 @@ test('model chain: main, then enabled fallbacks only; the bot model replaces mai
   const s = shared();
   const a = S.profileApply(s, repoBot());
   assert.deepEqual(a.set.model, { default: 'MiniMax-M3', provider: 'minimax' });
-  assert.deepEqual(a.set.fallback_providers, [{ provider: 'minimax', model: 'MiniMax-M3.1-Flash' },
-    { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }]);
-  assert.equal(a.set['agent.api_max_retries'], 2);   // also the fallback-restart budget: 2 enabled rungs
-  assert.deepEqual(a.seedEnv, ['MINIMAX_API_KEY', 'OPENCODE_GO_API_KEY']);   // names only: the host seeds a missing key
-  assert.ok(!a.seedEnv.includes('ANTHROPIC_API_KEY'));   // a disabled rung's key is not seeded
+  assert.deepEqual(a.set.fallback_providers, [{ provider: 'minimax', model: 'MiniMax-M3.1-Flash' }]);   // up to claude-code only
+  assert.equal(a.set['agent.api_max_retries'], 2);   // also the fallback-restart budget: at least the rungs inside Hermes
+  assert.deepEqual(a.seedEnv, ['MINIMAX_API_KEY']);   // names only: the host seeds a missing key
+  assert.ok(!a.seedEnv.includes('ANTHROPIC_API_KEY'));   // the Claude rung uses the host's login, no API key
   assert.equal(a.set['approvals.mcp_reload_confirm'], false);   // mycodebox issues /reload mcp itself, without a prompt
   assert.equal(S.modelChain(s, repoBot()).source, 'shared');
   assert.equal(S.modelChain(s, repoBot({ model: 'MiniMax-M3' })).source, 'shared');
   const own = S.modelChain(s, repoBot({ model: 'MiniMax-M2.7-highspeed' }));
   assert.deepEqual([own.main.model, own.source], ['MiniMax-M2.7-highspeed', 'own']);
-  // the owner says yes to Sonnet later: one flag, the slot joins the chain
-  s.models.fallbacks.find((f) => f.provider === 'anthropic').enabled = true;
-  assert.deepEqual(S.profileApply(s, repoBot()).set.fallback_providers.map((f) => f.model), ['MiniMax-M3.1-Flash', 'deepseek-v4.1-flash', 'claude-sonnet-5-5']);
-  assert.ok(S.profileApply(s, repoBot()).seedEnv.includes('ANTHROPIC_API_KEY'));
+  // without the Claude entry everything is Hermes' own chain
+  s.models.fallbacks.find((f) => f.provider === 'claude-code').enabled = false;
+  assert.deepEqual(S.profileApply(s, repoBot()).set.fallback_providers.map((f) => f.model), ['MiniMax-M3.1-Flash', 'gpt-5.5']);
 });
 
 test('tools: shared list + own switches; write toolsets blocked while read-only; legacy full lists become switches', () => {
