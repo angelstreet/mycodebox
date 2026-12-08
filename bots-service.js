@@ -335,11 +335,19 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return true;
   }
 
+  // The model badge: what the running turn is on, else what the next message would be sent to.
+  function activeModel(b, s) {
+    const running = M.runsOf(s).findLast((r) => r.model);
+    if (running) return running.model;
+    try { return L.planLadder(S.modelChain(sharedCfg(), b), quota(), now()).stages[0]?.models[0].model || b.model || M.DEFAULT_MODEL; }
+    catch { return b.model || M.DEFAULT_MODEL; }
+  }
+
   function publicBot(b) {
     const s = stateOf(b.id);
     const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, goals: b.goals || [], color: M.colorOf(b), unread: s.unread || 0 };
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
-    return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL,
+    return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
       usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
       toolsets: safeToolsets(b), profile: M.profileOf(b.id), lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: maxTurns(b) };
   }
@@ -569,7 +577,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   // One turn: prepare (profile, uploads), start it detached on the Hermes host, then collect its output. The turn does
   // not live in this process: a dashboard restart reattaches through recover() (owner 2026-12-07).
   // One model's try at the turn: start it detached on the host and wait for its answer.
-  async function attempt(b, th, msg, cmd, input, { launchToolsets, sessionId, parallel, fallback }) {
+  async function attempt(b, th, msg, cmd, input, { model, launchToolsets, sessionId, parallel, fallback }) {
     const r = stopping.has(msg.id) ? null : await run(hostOf(b), M.turnStartCommand(msg.id, cmd, hermes), { input, timeoutMs: 60000 });
     if (!r) return STOPPED();
     if (!M.turnStarted(r.stdout)) {
@@ -580,7 +588,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
       return { ...res, retry: false };   // the host, not the model
     }
     const deadline = new Date(now() + (maxTurnS + GRACE_S) * 1000).toISOString();
-    setState(b.id, { type: 'started', thread: th.id, deadline, launchToolsets, sessionId, parallel, fallback });
+    setState(b.id, { type: 'started', thread: th.id, deadline, model, launchToolsets, sessionId, parallel, fallback });
     if (stopping.has(msg.id)) await run(hostOf(b), M.turnKillCommand(msg.id, b.id, hermes), { timeoutMs: 30000 }).catch(() => {});   // stopped while it started
     return collect(b, msg.id, deadline);
   }
@@ -614,27 +622,26 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
         const input = await withUploads(b, text);
         const history = () => { const list = messagesOf(b.id, th.id); const i = list.findIndex((m) => m.id === msg.id); return i < 0 ? list : list.slice(0, i); };
         const done = [];
-        let why = L.fullNote(plan.full);
+        // switching models is silent in the thread (owner 2026-12-08): the model badge shows it, the server log says why
+        if (plan.full.length) console.log(`[bots] ${b.id}: ${L.fullNote(plan.full)}`);
         for (const [i, stage] of plan.stages.entries()) {
           const { provider, model } = stage.models[0];
           const claude = stage.kind === 'claude';
           const sessionId = stage.primary && !th.handover ? M.resumeSessionId(th, all) : null;
           fallback = !stage.primary;
           launchToolsets = !sessionId && stage.primary ? all : null;
-          // said without a turnId: finishTurn reads a message with one as the turn's answer
-          if (why) appendMsg(b.id, { thread: th.id, from: 'system', text: `${why}. Answering with ${L.providerName(provider)} (${model}).` });
           const common = { parallel, id: b.id, model, connectors, timeoutS: turnS, maxS: maxTurnS, repo: b.repo?.clone || null };
           const cmd = claude
             ? M.claudeTurnCommand({ ...common, turnId: msg.id, web: toolsets.some((t) => t === 'web' || t === 'search') }, hermes)
             : M.turnCommand({ ...common, provider, toolsets, sessionId }, hermes);
           const handed = sessionId ? input : L.handoverMessage(input, { history: fallback || th.handover ? history() : [], done });
-          res = await attempt(b, th, msg, cmd, handed, { launchToolsets, sessionId, parallel, fallback });
+          res = await attempt(b, th, msg, cmd, handed, { model, launchToolsets, sessionId, parallel, fallback });
           const tools = res.tools || [];
           res.tools = [...done, ...tools];
           if (claude && res.reason) res.reason = res.reason.replace(/\bHermes\b/g, 'Claude');
           if (res.ok || !res.retry || stopping.has(msg.id) || i === plan.stages.length - 1) break;
           done.push(...tools);
-          why = `${L.providerName(provider)} failed (${redact(res.reason).slice(0, 160)})`;
+          console.log(`[bots] ${b.id}: ${L.providerName(provider)} failed (${redact(res.reason).slice(0, 160)}), trying the next model`);
           await run(hostOf(b), M.turnAckCommand(msg.id, hermes), { timeoutMs: 30000 });   // its output must not read as the next one's
         }
       }

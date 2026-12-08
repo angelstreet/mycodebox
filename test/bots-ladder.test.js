@@ -84,7 +84,7 @@ async function bot(extra) {
     await svc.inflight.get(b.id);
     return fs.readFileSync(path.join(state, 'bots', b.id, 'messages.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   };
-  return { state, f, say };
+  return { state, f, say, svc };
 }
 
 test('service: a MiniMax failure is answered by Claude in the same turn, and the next turn is handed the history', async () => {
@@ -92,7 +92,7 @@ test('service: a MiniMax failure is answered by Claude in the same turn, and the
   const msgs = await say('first');
   assert.deepEqual(f.calls.map((c) => c.claude), [false, true]);
   assert.equal(msgs.at(-1).text, 'from Sonnet');
-  assert.match(msgs.at(-2).text, /^MiniMax failed \(.*rate-limiting.*Answering with Claude \(claude-sonnet-5-5\)\.$/);
+  assert.deepEqual(msgs.map((m) => m.from), ['owner', 'bot'], 'the switch says nothing in the thread');
   await say('second');
   assert.doesNotMatch(f.calls.at(-2).cmd, /--resume/);
   assert.match(f.calls.at(-2).input, /Owner: first[\s\S]*You: from Sonnet[\s\S]*second$/);
@@ -102,7 +102,9 @@ test('service: MiniMax full goes straight to Claude; everything full is said at 
   const at = Date.now() / 1000 + 3600;
   const q = (plans) => () => ({ plans: plans.map((plan) => ({ plan, windows: [{ usedPercent: 100, resetsAt: at }] })) });
   const a = await bot({ quota: q(['minimax']) });
-  assert.equal((await a.say('x')).at(-1).text, 'from Sonnet');
+  assert.equal(a.svc.list().bots[0].activeModel, 'claude-sonnet-5-5', 'the badge moves before anything is sent');
+  assert.equal(a.svc.list().bots[0].model, 'MiniMax-M3', 'the setting is untouched');
+  assert.deepEqual((await a.say('x')).map((m) => m.text), ['x', 'from Sonnet']);
   assert.deepEqual(a.f.calls.map((c) => c.claude), [true]);
   const b = await bot({ quota: q(['minimax', 'claude', 'codex']) });
   assert.match((await b.say('x')).at(-1).text, /^Failed: every model is full/);

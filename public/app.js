@@ -287,7 +287,7 @@ state.fBots = false;
 const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
 function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function onBots(bots) {
-  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.usage?.totalTokens, b.usage?.todayTokens]));
+  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.activeModel, b.usage?.totalTokens, b.usage?.todayTokens]));
   const changed = sig(bots) !== sig(state.bots);
   state.bots = bots || [];
   state.botProjects = listBots().map((b) => b.project).filter(Boolean);
@@ -299,7 +299,7 @@ function onBots(bots) {
 // and the bar targets the session as before.
 const barBot = () => (botsView ? dockBot({ cardBot: botsView.selected(), bots: state.bots, multi: dock.multi }) : null);
 // The bot target's line under the input: the usage of the thread on screen (GET .../thread) and the bot's model.
-const botDockInfo = () => { const b = barBot(); return b ? { model: b.model || '', usage: botsView?.usage() || null } : null; };
+const botDockInfo = () => { const b = barBot(); return b ? { model: b.activeModel || b.model || '', usage: botsView?.usage() || null } : null; };
 const botReplyChip = (text) => { const s = botSpeech(text); return audioChipHtml(s ? { text: s, label: 'Read the reply aloud' } : { label: 'Nothing to read aloud', off: 'This reply is too long to read aloud' }); };
 function openBotCard(bot = null, { panel = false } = {}) {
   closeSide();
@@ -361,10 +361,11 @@ function paintBotRow(li, b) {
   li.querySelector('.name').textContent = b.label;
   if (b.color) li.style.setProperty('--bot', b.color); else li.style.removeProperty('--bot');
   li.title = `${b.label}: ${st}${b.error ? ` (${b.error})` : ''}`;
-  // the primary model rides the row: the token chip counts its turns, so the model it counts is visible, not only in the tooltip
+  // the model in use rides the row (a fallback when the primary is full); the token chip still counts the primary's turns
   // the same pill as a session row's model badge, in the same column, so the bot lines up with its sessions (owner 2026-12-06)
   const ag = li.querySelector('.ag');
-  const agH = b.model ? `<span class="agent ${modelProvider(b.model) || 'bash'}" title="${escapeHtml(b.model)} · primary model">${escapeHtml(listBadgeLabel(b.model, b.model))}</span>` : '';
+  const m = b.activeModel || b.model;
+  const agH = m ? `<span class="agent ${modelProvider(m) || 'bash'}" title="${escapeHtml(m)}">${escapeHtml(listBadgeLabel(m, m))}</span>` : '';
   if (ag.dataset.h !== agH) { ag.dataset.h = agH; ag.innerHTML = agH; }
   paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
