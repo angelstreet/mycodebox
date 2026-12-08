@@ -44,7 +44,10 @@ function pickVersion(map, { id, scope, agent } = {}) {
   return e ? String(e.version || '') : '';
 }
 
-export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = 5000, timeoutMin = 60,
+// a deploy still running at the timeout gets this much more before the lane gives up on it
+export const HARD_GRACE_MS = 5 * 60000;
+
+export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, pollMs = 5000, timeoutMin = 20,   // owner 2026-12-08: a lane deploy past 20 min is a failure (real runs take 7 min at most)
   // Called once a deploy is queued: the runner ticks at once instead of on its 30 s poll (2026-11-03, saves up to 30 s per deploy).
   onRequested = null } = {}) {
   const reg = async (argv, opts) => { try { return await registry(argv, opts); } catch (e) { return { code: 255, stdout: '', stderr: String(e?.message || e) }; } };
@@ -124,8 +127,8 @@ export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise
         if (++misses >= 20) return { ok: false, state: 'unknown', version: null, tail: '', error: `deploy ${id} is not in the registry` };
       }
       if (now() - t0 > timeoutMs) {
-        // never report failure for a deploy that may still run later: a started deploy is waited out (up to 3x the timeout); a queued one is cancelled first,
-        // and if it cannot be cancelled (or the state is unknown) the wait goes on
+        // never report failure for a deploy that may still run later: a queued one is cancelled first, and if it cannot be cancelled
+        // (or the state is unknown) the wait goes on until the hard cap below
         const st = String(d?.state || '').toLowerCase();
         if (d && !RUNNING.has(st)) {
           const c = await reg(['deploy', 'cancel', String(id)]);
@@ -133,7 +136,9 @@ export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise
           if (c.code === 0 && (!after || FINAL[String(after.state || '').toLowerCase()] === 'cancelled')) return { ok: false, state: 'timeout', version: null, tail: '', error: `deploy ${id} was still queued after ${Math.round(timeoutMs / 60000)} min and has been cancelled` };
         }
       }
-      if (now() - t0 > timeoutMs * 3) return { ok: false, state: 'timeout', version: null, tail: '', error: `deploy ${id} is still running after ${Math.round(timeoutMs * 3 / 60000)} min` };   // hard cap on a started deploy
+      // hard cap (owner 2026-12-08, was 3x the timeout = 3 h): the lane never waits on a deploy longer than this; the runner's own
+      // hold ceiling and max (deploy-runner.js) kill a deploy that is really still running
+      if (now() - t0 > timeoutMs + HARD_GRACE_MS) return { ok: false, state: 'timeout', version: null, tail: '', error: `deploy ${id} did not finish within ${Math.round((timeoutMs + HARD_GRACE_MS) / 60000)} min (lane hard cap)` };
       await sleep(pollMs);
     }
   }

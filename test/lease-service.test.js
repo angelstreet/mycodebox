@@ -502,13 +502,15 @@ test('a claim joining the running deploy does not queue behind tickets that were
   await d.finish({ id: r.id, status: 'done' });
 });
 
-test('running deploy fails after 90 minutes without finish; queued expires after its ttl', async () => {
+test('running deploy fails after 30 minutes without finish; queued expires after its ttl', async () => {
   const h = harness();
   const d = h.svc.deploy;
   const a = await d.request({ env: 'env-a', scope: 'frontend', ref: 'r', agent: 'a', approved: true });
   await d.start({ id: a.id });
   const b = await d.request({ env: 'env-a', scope: 'server', ref: 'r', agent: 'a', approved: true, ttl_min: 30 });
-  await h.advance(91 * MIN);
+  await h.advance(29 * MIN);
+  assert.equal((await d.list({ env: 'env-a' })).deploys.find((x) => x.id === a.id).state, 'running', 'not before 30 min');
+  await h.advance(2 * MIN);
   const all = (await d.list({ env: 'env-a', all: true })).deploys;
   assert.equal(all.find((x) => x.id === a.id).state, 'failed');
   assert.equal(all.find((x) => x.id === b.id).state, 'cancelled');
@@ -1341,4 +1343,18 @@ test('deploy queue (server boxes): a server deploy waits for a running host depl
   assert.equal((await h2.svc.deploy.start({ id: p1.id })).code, 'E_HELD', 'a host deploy of the box waits for the running server deploy');
   const p2 = await qd(h2, 'host', 'r3', { hosts: ['host-2'] });
   assert.equal((await h2.svc.deploy.start({ id: p2.id })).state, 'running');
+});
+
+test('a host deploy with no host list starts even when the ledger holds a key that is not a host name (2026-12-08, "*" crashed start)', async () => {
+  const h = harness();
+  const d = h.svc.deploy;
+  await d.record({ env: 'env-a', scope: 'host', hosts: 'host-1', agent: 'u', status: 'done', ref: 'r0' });
+  await d.record({ env: 'env-a', scope: 'full', agent: 'u', status: 'done', ref: 'r0' });
+  const env = (await d.last({ env: 'env-a' })).envs['env-a'];
+  env['*'] ??= { ref: 'r0' };   // the live ledger had this key; force it whatever record writes for a full deploy
+  const q = await d.request({ env: 'env-a', scope: 'host', ref: 'r1', agent: 'a', approved: true });
+  const r = await d.start({ id: q.id });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.granted, ['host:host-1']);
+  assert.equal((await d.list({ env: 'env-a' })).deploys.find((x) => x.id === q.id).state, 'running');
 });

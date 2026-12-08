@@ -35,18 +35,18 @@ test('without progress the deploy lease still lapses at deployLeaseMin', async (
   assert.equal(await deployLease(svc, id), undefined);
 });
 
-test('each progress report renews the deploy lease: a 30 min rollout of healthy hosts keeps it', async () => {
+test('each progress report renews the deploy lease: an 18 min rollout of healthy hosts (past the 12 min lease) keeps it', async () => {
   const { svc, advance } = lease();
   const id = await startDeploy(svc);
-  for (let i = 0; i < 6; i++) { await advance(5 * MIN); const r = await svc.deploy.progress({ id }); assert.ok(r.ok, JSON.stringify(r)); }
-  assert.ok(await deployLease(svc, id), 'still held after 30 min of progress');
+  for (let i = 0; i < 3; i++) { await advance(6 * MIN); const r = await svc.deploy.progress({ id }); assert.ok(r.ok, JSON.stringify(r)); }
+  assert.ok(await deployLease(svc, id), 'still held after 18 min of progress');
 });
 
-test('the renewal never passes the hard ceiling (45 min from the start)', async () => {
+test('the renewal never passes the hard ceiling (20 min from the start)', async () => {
   const { svc, advance } = lease();
   const id = await startDeploy(svc);
-  for (let i = 0; i < 8; i++) { await advance(5 * MIN); await svc.deploy.progress({ id }); }   // 40 min
-  await advance(4 * MIN); await svc.deploy.progress({ id });                                    // 44 min: renewed, but only to 45
+  for (let i = 0; i < 3; i++) { await advance(5 * MIN); await svc.deploy.progress({ id }); }   // 15 min
+  await advance(4 * MIN); await svc.deploy.progress({ id });                                    // 19 min: renewed, but only to 20
   assert.ok(await deployLease(svc, id));
   await advance(2 * MIN);
   assert.equal(await deployLease(svc, id), undefined, 'gone at the ceiling although progress was reported');
@@ -55,10 +55,10 @@ test('the renewal never passes the hard ceiling (45 min from the start)', async 
 test('releaseHosts (rolling) renews too; progress on unknown or finished deploy is refused', async () => {
   const { svc, advance } = lease();
   const id = await startDeploy(svc);
-  await advance(10 * MIN);
+  await advance(9 * MIN);
   await svc.deploy.releaseHosts({ id, hosts: ['host-1'] });
-  await advance(10 * MIN);
-  assert.ok(await deployLease(svc, id), 'host-2 is still held 20 min in');
+  await advance(9 * MIN);
+  assert.ok(await deployLease(svc, id), 'host-2 is still held 18 min in (past the 12 min lease)');
   assert.equal((await svc.deploy.progress({ id: 'nope' })).code, 'E_NOT_FOUND');
   await svc.deploy.finish({ id, status: 'done' });
   assert.equal((await svc.deploy.progress({ id })).code, 'E_INVALID');

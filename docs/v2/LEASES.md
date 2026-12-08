@@ -85,7 +85,7 @@ holder cannot reuse and that is rechecked before acting; **TTL** = holder loses 
   `:319-321`, `:361`). Two runner processes would not see each other except through the registry.
 - Poll failure starts nothing (`deploy-runner.js:183-184`, gated at `:325`): fail-closed for starts.
 - The deploy child gets only `VPT_LEASE_AGENT=manager:deploy` and the deploy id (`deploy-runner.js:276`); there is no
-  fencing token, so a deploy that outlives its registry entry (e.g. 90 min expiry, `deploy-runner.js:235-237`) cannot
+  fencing token, so a deploy that outlives its registry entry (e.g. 30 min expiry, `deploy-runner.js:235-237`) cannot
   be stopped by fencing. Orphans are detected after the fact by log idleness (`deploy-runner.js:238-259`) and
   re-adopted after a restart (`deploy-runner.js:339-349`).
 - `blockersOf` (`deploy-runner.js:201-214`) recomputes blocking leases locally only for alerts; it does not gate.

@@ -753,7 +753,7 @@ test('the lease granted at deploy start is read back from the list and handed to
   const { runner, ran } = make(reg);
   await runner.tick();
   await until(() => reg.deploys.find((d) => d.id === '7').state === 'done');
-  assert.equal(ran[0].remoteCmd, 'VPT_LEASE_AGENT=manager:deploy VPT_DEPLOY_ID=7 DEPLOY_LEASE_TTL_MIN=45 VPT_LEASE_ID=L7 bash update_core.sh main --server --skip-leased');
+  assert.equal(ran[0].remoteCmd, 'VPT_LEASE_AGENT=manager:deploy VPT_DEPLOY_ID=7 DEPLOY_LEASE_TTL_MIN=20 VPT_LEASE_ID=L7 bash update_core.sh main --server --skip-leased');
 });
 
 test('runner on: only the in-process requester (the lane) or a named manager client is auto-approved; any other token goes to the manager', async () => {
@@ -1202,4 +1202,29 @@ test('bug-680c10a6: the containment repo falls back to ~/virtualpytest when DEPL
   assert.equal(deployRepoDir({ DEPLOY_REPO_DIR: '/x' }), '/x');
   assert.equal(deployRepoDir({ HOME: '/nonexistent-home' }), '');
   assert.equal(deployRepoDir({}), '');
+});
+
+test('a start that errors but leaves the deploy running in the registry is finished as failed at once, nothing is run (2026-12-08)', async () => {
+  const reg = fakeRegistry({ deploys: [dep('9', { scope: 'host' })] });
+  const inner = reg.fn;
+  reg.fn = async (args, o) => {
+    if (args[1] === 'start') { await inner(args, o); reg.deploys[0].runner = 'manager:deploy'; return { code: 2, stdout: '', stderr: "UNAVAILABLE (internal error: Cannot read properties of null (reading 'type'))" }; }
+    return inner(args, o);
+  };
+  const { runner, ran, alerts } = make(reg);
+  await runner.tick();
+  await until(() => reg.deploys[0].state === 'failed');
+  assert.equal(ran.length, 0, 'update_core never ran');
+  assert.match(reg.deploys[0].tail, /start failed after the registry marked it running/);
+  assert.ok(alerts.some(([k]) => k === 'deploy:9:start-failed'));
+});
+
+test('a start refused while the deploy stays queued is left alone (no finish)', async () => {
+  const reg = fakeRegistry({ deploys: [dep('8', { scope: 'host' })] });
+  const inner = reg.fn;
+  reg.fn = async (args, o) => (args[1] === 'start' ? { code: 2, stdout: '', stderr: 'UNAVAILABLE' } : inner(args, o));
+  const { runner } = make(reg);
+  await runner.tick();
+  assert.equal(reg.deploys[0].state, 'queued');
+  assert.ok(!reg.calls.some((c) => c.startsWith('deploy finish')));
 });

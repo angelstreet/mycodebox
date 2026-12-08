@@ -191,7 +191,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   const cfg = {
     envs: [], ttlDefaultMin: 120, ttlMaxMin: 480, ttlCapMin: 24 * 60, reserveMs: 60 * 1000, passMax: 3, strictAgeMs: 15 * MIN, catchUpYieldMs: 10 * MIN, catchUpBlockMs: 30 * MIN, deployGateMaxMs: 10 * MIN, deployStarveMs: 30 * MIN,catchUpCooldownMs: 10 * MIN, requestKeepMs: 24 * 60 * MIN, missFactor: 3, holderCheckMs: 30 * 1000, holderDeadChecks: 2, ticketIdleMs: 90 * 1000, goneGraceMs: 2 * MIN,
     perTargetDeploys: true,      // false = the old rule: only a frontend and a host deploy run side by side (config.perTargetDeploys may be a function)
-    snapshotEvery: 200, runningMaxMin: 90, deployLeaseMin: 12, deployCeilingMin: 45,
+    snapshotEvery: 200, runningMaxMin: 30, deployLeaseMin: 12, deployCeilingMin: 20,   // owner 2026-12-08: no deploy may run for half an hour
     // Priority (owner 2026-10-20): every lease and ticket carries its holder's P0..P2 (P0 highest). A lease of priority `lowPriority` or lower is capped at
     // `lowPriorityMaxTtlMin` per claim/renew and cannot be renewed while a ticket of strictly higher priority waits on a resource it blocks (`yield`).
     defaultPriority: 'P1', lowPriority: 'P2', lowPriorityMaxTtlMin: 10,
@@ -1400,13 +1400,17 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
           nd.splitTo = c.id;
           emit({ t: 'dep_set', deploy: c, event: 'request', at: t });
         } else delete nd.splitTo;
-        emit({ t: 'dep_set', deploy: nd, event: 'start', at: t });
         // check and claim in one step (inside the mutex): the deploy's own lease, so nothing can slip in between. Joiners claim with its deploy_id.
+        // The resources are worked out BEFORE the start frame: a throw after it left the deploy `running` with no lease and no runner
+        // (2026-12-08: a ledger key '*' gave `host:*`, which does not parse; the lane then waited on a deploy nobody ran for 30 min).
         const skip = new Set(leasedHosts.map((x) => x.host));
-        const known = Object.keys(S.deployed[d.env] || {}).filter((k) => !GENERIC.includes(k) && !skip.has(k));
+        const known = Object.keys(S.deployed[d.env] || {}).filter((k) => !GENERIC.includes(k) && !skip.has(k) && parseResource(`host:${k}`));
         const raw = d.scope === 'frontend' ? ['frontend'] : d.scope === 'server' ? ['server'] : d.scope === 'host' && d.hosts?.length ? d.hosts.filter((h) => !skip.has(String(h).toLowerCase())).map((h) => `host:${h}`)
           : d.scope === 'host' && known.length ? known.map((h) => `host:${h}`) : ['*'];
-        const resources = [...new Set(raw.map((r) => canonical(parseResource(r))))].sort();
+        const parsed = raw.map((r) => parseResource(r));
+        if (parsed.some((r) => !r)) return fail('E_INVALID', `deploy ${d.id} names a host that is not a valid name: ${raw.filter((r, i) => !parsed[i]).join(',').slice(0, 120)}`);
+        const resources = [...new Set(parsed.map(canonical))].sort();
+        emit({ t: 'dep_set', deploy: nd, event: 'start', at: t });
         // every named host is only device-leased: update_core syncs them without a lease, so the deploy holds nothing
         if (!resources.length) return { ok: true, state: 'running', deploy: deployView(nd), granted: [], leased_hosts: leasedHosts, skipped_hosts: leasedHosts.map((x) => x.host) };
         const lease = makeLease({ env: d.env, resources, mode: 'exclusive', kind: d.scope === 'host' ? 'host' : 'server', agent, client: typeof a.client === 'string' ? a.client : INTERNAL, session: null,
