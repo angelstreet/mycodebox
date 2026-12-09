@@ -5622,10 +5622,6 @@ async function handleHttp(req, res) {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
-  if (req.method === 'POST' && p === '/api/code-review/block') {   // the review button on a code block (code-review-trial.js reviewBlock)
-    try { const r = await codeReviewTrial.reviewBlock((await readJsonBody(req)).code); return json(res, r.ok ? 200 : r.status, r.ok ? r : { ok: false, error: r.error }); }
-    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
-  }
   if (req.method === 'GET' && p === '/api/code-review/rows') { const all = codeReviewTrial.read(), done = new Set(all.filter((x) => !x.pending).map((x) => x.request)); return json(res, 200, { ok: true, rows: all.filter((x) => !x.pending || !done.has(x.request)).slice(-200) }); }   // code review trial rows (code-review-trial.js)
   if (req.method === 'POST' && p === '/api/tester/defer') {   // a "Done when" line that waits on a date (tester-worker.js defer)
     try { return await deferLine(res, req, await readJsonBody(req)); }
