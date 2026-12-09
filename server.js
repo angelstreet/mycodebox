@@ -312,7 +312,7 @@ import { createScriptRunSource } from './wait-ids.js';
 import { findUnanswered, classifyUnanswered, ownerLine, repeatLine, repeatText, reminderText, reminderTarget, mayRemind, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
-import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone, closedWaitOn, settledFor } from './integration-notify.js';
+import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone, closedWaitOn, settledFor, settledWhy } from './integration-notify.js';
 import { createCrashResumer, findClaudeSessionId } from './crash-resume.js';
 import { createQuotaResumer } from './quota-resume.js';
 import { createClaudeRotation } from './claude-rotation.js';
@@ -1582,7 +1582,11 @@ const pendingWakes = createPendingWakes({
     const st = (latest || lastPolled)?.status?.[e.session];
     if (saidDone(st)) return 'the session already ended on STATUS: done';
     const [, id, state] = /^integration:([^:]+):([^:]+)/.exec(e.key || '') || [];
-    return isQuietState(state) && closedWaitOn(st, id) ? 'the session closed on its wait for this integration (closing block given)' : null;
+    if (!isQuietState(state)) return null;
+    if (closedWaitOn(st, id)) return 'the session closed on its wait for this integration (closing block given)';
+    // 2026-12-09: a stale "nothing new" made obsolete by the session's newer request, or a merge its closing already reports (knownResult)
+    const r = integrationLane.get(id);
+    return r && r.state === state ? settledWhy(st, r) : null;
   },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
