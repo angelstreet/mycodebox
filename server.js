@@ -3809,7 +3809,8 @@ async function parkFacts(name) {
   const table = await processTable();
   const idx = await claudeIndex.get(true);
   const pane = panes.get(name);
-  const claude = claudeOfPane(pane?.pid || 0, table, idx);
+  // A `claude attach <job>` pane: the background session it shows is the one to park (parking.js stops it with `claude stop`).
+  const claude = claudeOfPane(pane?.pid || 0, table, idx) || claudeAttachedOfPane(pane?.pid || 0, table, idx);
   // MiniMax (minimax-code / mcode) and Codex (`codex`) have no per-pane session file: cwd comes from the pane, and Codex's
   // conversation id from the rollout proven to be this pane's (codexIn; a failed lookup never fails the poll loop).
   const codex = claude ? null : await codexIn(name, pane, table);
@@ -3874,6 +3875,13 @@ async function parkSession(name, { limitStop = false, force = false, killGraceMs
     claudeAlive: pidAlive,
     readPane: async (n) => (await exec(TMUX, ['capture-pane', '-p', '-t', `=${n}:`], { timeout: 5000 })).stdout,
     busyNow: async () => { const f = await parkFacts(name); return f.busy; },
+    // `claude stop <job>` under the background session's own CLAUDE_CONFIG_DIR (its account's daemon)
+    stopBackground: async (job, pid) => {
+      let cfg = null;
+      try { cfg = /(?:^|\0)CLAUDE_CONFIG_DIR=([^\0]*)/.exec(readFileSync(`/proc/${pid}/environ`, 'utf8'))?.[1] || null; } catch { /* gone */ }
+      const bin = process.env.CLAUDE_BIN || (existsSync(join(homedir(), '.local/bin/claude')) ? join(homedir(), '.local/bin/claude') : 'claude');   // the service PATH has no ~/.local/bin
+      await exec(bin, ['stop', job], { timeout: 20000, env: { ...process.env, ...(cfg ? { CLAUDE_CONFIG_DIR: cfg } : {}) } });
+    },
   });
   latest = null;
   const { killed = [], ...parked } = rec;

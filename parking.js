@@ -127,13 +127,13 @@ export function claudeOfPane(panePid, table, index) {
 
 // A pane can hold only `claude attach <job>`: a client of a background session run by the Claude daemon (`claude bg-spare`), outside the
 // pane's process tree, so claudeOfPane finds no session file there. The daemon's own session record names the job (jobId, the
-// conversation id's first characters). Its conversation, read-only: the pid is the daemon's, never one to signal or park from the pane.
+// conversation id's first characters). Its pid is that session's own process: park stops it with `claude stop <job>`, never a signal.
 export function claudeAttachedOfPane(panePid, table, index) {
   for (const pid of claudePidsUnder(panePid, table)) {
     const job = (table.args.get(pid) || '').match(/(?:^|\/)claude\s+attach\s+([0-9a-f][0-9a-f-]{5,})(?:\s|$)/i)?.[1]?.toLowerCase();
     if (!job) continue;
     for (const info of index.values()) {
-      if (info && (info.jobId === job || (typeof info.sessionId === 'string' && info.sessionId.startsWith(job)))) return { pid: info.pid, info };
+      if (info && (info.jobId === job || (typeof info.sessionId === 'string' && info.sessionId.startsWith(job)))) return { pid: info.pid, info, args: table.args.get(info.pid) || '', attachJob: job };
     }
   }
   return null;
@@ -450,7 +450,9 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
     // force (owner-initiated): only "no agent / no session id" refuse; busy, running children, jobs, leases, an attached terminal
     // do not. `interrupt()` runs before /exit (Escape + kill of the agent's own children) and returns what it killed.
     // keepDraft() true = the input box holds a person's unsent text: the /exit typed here would be added to it and submit it.
-    async park(name, facts, { claudeAlive, readPane, busyNow, force = false, interrupt = null, keepDraft = null }) {
+    // stopBackground(job, pid): a `claude attach <job>` pane (facts.claude.attachJob) has no agent of its own to /exit; the
+    // background session is stopped with `claude stop <job>` (its conversation is kept) and the pane closed once its pid is gone.
+    async park(name, facts, { claudeAlive, readPane, busyNow, force = false, interrupt = null, keepDraft = null, stopBackground = null }) {
       await load();
       let killed = [];
       let reasons = this.checks(facts);
@@ -482,6 +484,25 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now(), ...(facts.noHarness ? { noHarness: true } : {}), ...(facts.seat ? { seat: facts.seat } : {}) };
         data.parked[name] = rec;
         await save();                       // the id is on disk before anything is closed
+        if (facts.claude.attachJob) {
+          let gone = false;
+          try {
+            if (typeof stopBackground !== 'function') throw new Error('no way to stop a background session');
+            await stopBackground(facts.claude.attachJob, facts.claude.pid);
+            for (const t0 = now(); now() - t0 < exitWaitMs; await sleep(pollMs)) if (!(await claudeAlive(facts.claude.pid))) { gone = true; break; }
+          } catch (e) {
+            delete data.parked[name];
+            await save();
+            throw err(500, `background session ${facts.claude.attachJob} not stopped: ${String(e?.message || e).slice(0, 160)}; session left running, nothing killed`);
+          }
+          if (!gone) {
+            delete data.parked[name];
+            await save();
+            throw err(500, 'the background session did not stop within the wait; session left running, nothing killed');
+          }
+          await closePane(name);
+          return killed.length ? { ...rec, killed } : rec;
+        }
         await clearBox(name);               // a preserved prompt (usage-limit stop) would swallow /exit
         await tmux.sendText(name, '/exit');
         await sleep(300);
