@@ -25,6 +25,30 @@ export async function findSessionFile(id, roots = defaultRoots()) {
   }
   return null;
 }
+// A finished Claude session has no live pid to name its conversation file any more (the CLI exited, the tmux pane stays). Find it by
+// the pane's own folder: the newest session files under <projects>/<cwd with / and . as ->/, the first whose last reply carries
+// `match` (a line the pane shows). No match, no guess: a wrong conversation is worse than the pane's own visible window.
+const normText = (s) => String(s || '').replace(/\s+/g, '');   // the pane wraps a word where the file has none: compare without spaces
+export async function findSessionFileForPane(cwd, match, { roots = defaultRoots(), max = 12 } = {}) {
+  const needle = normText(match);
+  if (!cwd || needle.length < 12) return null;   // a short "Done." would match any transcript
+  const dir = String(cwd).replace(/ \(deleted\)$/, '').replace(/[/.]/g, '-');
+  for (const root of roots) {
+    const folder = join(root, dir);
+    let files;
+    try { files = (await fsp.readdir(folder)).filter((f) => f.endsWith('.jsonl')); } catch { continue; }
+    const dated = [];
+    for (const f of files) { try { dated.push({ f, t: (await fsp.stat(join(folder, f))).mtimeMs }); } catch { /* gone */ } }
+    dated.sort((a, b) => b.t - a.t);
+    for (const { f } of dated.slice(0, max)) {
+      const path = join(folder, f);
+      const reply = await lastReplyText(path).catch(() => '');
+      if (reply && normText(reply).includes(needle)) return path;
+    }
+  }
+  return null;
+}
+
 export function defaultRoots(home = homedir()) { return [join(home, '.claude', 'projects'), ...accountRoots(home)]; }
 function accountRoots(home) { try { return readdirSync(join(home, '.claude-accounts')).map((a) => join(home, '.claude-accounts', a, 'projects')); } catch { return []; } }
 

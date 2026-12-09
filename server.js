@@ -226,7 +226,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
-import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, lastPromptText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
+import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { ownLaneOf } from './public/lane-note.js';
@@ -851,24 +851,41 @@ function doneClockMs(lines, end, now) {
   return null;
 }
 
+// A Claude pane outlives its CLI: after the agent exits, status.claudeSessionId is null though the conversation file is still on disk.
+// The reader then fell back to the pane window (one screen, no overflow) and could not scroll. Find the file by the pane's own folder and
+// the last message it still shows; a wrong conversation is worse than the pane, so findSessionFileForPane refuses to guess.
+const paneFileFound = new Map();   // session -> { key, at, file }
+const flatText = (x) => String(x || '').replace(/\s+/g, '');   // a short line is no identity; neither is a wrapped one
+async function claudeTranscriptFile(session) {
+  const st = (latest || lastPolled)?.status?.[session] || {};
+  if (st.claudeSessionId) {
+    const file = await findSessionFile(st.claudeSessionId).catch(() => null);
+    if (file) return file;
+  }
+  if (st.agent !== 'claude' || !st.cwd || flatText(st.lastMessage).length < 12) return null;
+  const key = `${st.cwd}\n${st.lastMessage}`;
+  const hit = paneFileFound.get(session);
+  if (hit && hit.key === key && Date.now() - hit.at < 30000) return hit.file;   // a scan is a readdir and up to twelve file reads
+  const file = await findSessionFileForPane(st.cwd, st.lastMessage).catch(() => null);
+  paneFileFound.set(session, { at: Date.now(), key, file });
+  return file;
+}
+
 // A Claude session's full last reply, from its conversation file ('' for another agent or when the file is not found).
 async function transcriptReplyOf(session) {
-  const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
-  const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+  const file = await claudeTranscriptFile(session);
   return file ? lastReplyText(file) : '';
 }
 
 // The message that started a Claude session's last turn ('' when the file is not found): the done check judges answer-only turns by it.
 async function transcriptPromptOf(session) {
-  const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
-  const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+  const file = await claudeTranscriptFile(session);
   return file ? lastPromptText(file) : '';
 }
 
 // The replies a Claude session gave since its last goal question, and whether a person wrote since (null: no conversation file).
 async function transcriptExchangeOf(session) {
-  const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
-  const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+  const file = await claudeTranscriptFile(session);
   return file ? goalExchangeText(file, promptSenders.shown(session)) : null;
 }
 
@@ -3327,6 +3344,7 @@ async function pollOnce() {
   for (const k of [...metaCache.keys()]) if (!status[k]) metaCache.delete(k);
   for (const k of [...crashResumeStates.keys()]) if (!status[k]) crashResumeStates.delete(k);
   for (const k of [...lastSendText.keys()]) if (!status[k]) lastSendText.delete(k);
+  for (const k of [...paneFileFound.keys()]) if (!status[k]) paneFileFound.delete(k);
   pruneManager(new Set([...Object.keys(status), ...remote.names()]));   // Mac sessions (mac:<name>) have no tmux pane: they are not pruned with the tmux list
   if (listOk) { reporter.prune(new Set(Object.keys(status))); sessionNotes.prune(new Set(Object.keys(status))); }   // a failed tmux listing must not wipe the saved facts
   turnMeter.prune(new Set(Object.keys(status)));
@@ -4778,8 +4796,8 @@ async function handleHttp(req, res) {
       // `latest` is cleared after many actions: without an id the reader got the wrapped pane text (boxed lines, raw tables). The last poll
       // still knows it; only a session it never saw waits for a poll (several seconds on a loaded box).
       const cloud = cloudRemote.owns(session);
-      const sid = cloud ? null : ((latest || lastPolled)?.status?.[session] || (await poll().catch(() => null))?.status?.[session])?.claudeSessionId;
-      const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+      if (!cloud && !(latest || lastPolled)?.status?.[session]) await poll().catch(() => null);   // only a session no poll has seen waits
+      const file = cloud ? null : await claudeTranscriptFile(session);
       // ?max=N: only about the newest N characters (the reader's first load); `partial` says older text exists
       const max = tailChars(url.searchParams.get('max'));
       // ?since=<hash>: the reader already holds that text, so the answer is only "unchanged"
