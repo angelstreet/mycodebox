@@ -506,6 +506,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   // A queued or running deploy blocks a new exclusive claim exactly where its own virtual lease would conflict (the typed matrix):
   // a queued host deploy never blocks frontend, a server deploy does not block a kind=host device claim.
   function deployTouches(d, req) {
+    if (d.state !== 'queued' && d.state !== 'running') return false;                 // a finished or cancelled deploy touches nothing
     const v = (rs, kind = 'server') => ({ mode: 'exclusive', agent: '\0deploy', shared: false, resources: rs, kind });
     const r = { resources: req.resources, kind: req.kind, resKinds: req.resKinds, agent: req.agent, shared: req.shared, mode: 'exclusive', deployId: req.deployId };
     // rolling host deploy: a host the running deploy reported done (deploy.releaseHosts) is no longer touched by it
@@ -513,7 +514,10 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     if (d.scope === 'frontend') return leasesConflict(v(['frontend']), r);
     if (d.scope === 'server') return leasesConflict(v(['server']), r);
     if (d.scope === 'full') return leasesConflict(v(['*']), r);
-    if (d.hosts?.length) return leasesConflict(v(d.hosts.map((h) => `host:${h}`), 'host'), r);
+    if (d.hosts?.length) {
+      const ok = d.hosts.map((h) => `host:${h}`).filter((c) => parseResource(c)?.type === 'host');   // a stored invalid host ('*') is skipped, never thrown on
+      return ok.length ? leasesConflict(v(ok, 'host'), r) : false;
+    }
     return r.resources.some((c) => ['env', 'host', 'device'].includes(P(c).type));       // host deploy of every host
   }
   // A catch-up deploy is the runner's own opportunistic restart of a host it skipped: while it is only queued it never blocks a
@@ -1304,6 +1308,8 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
       if (!SCOPES.includes(a.scope)) return fail('E_INVALID', `scope must be ${SCOPES.join('|')}`);
       if (!isStr(a.ref, 300) || !isStr(a.agent)) return fail('E_INVALID', 'ref and agent required');
       const hosts = hostList(a.hosts);
+      const badHost = listOf(a.hosts).find((h) => { const p = parseResource(`host:${String(h)}`); return !p || p.type !== 'host' || String(h).trim().toLowerCase().includes(':'); });
+      if (badHost !== undefined) return fail('E_INVALID', `bad host name ${JSON.stringify(String(badHost).slice(0, 60))}`);
       if (hosts.length && a.scope !== 'host') return fail('E_INVALID', '--hosts only goes with --scope host');
       if (hosts.some((h) => !nameOk(h))) return fail('E_INVALID', 'bad host name');
       const ttl = a.ttl_min ?? cfg.deployTtlMin;
