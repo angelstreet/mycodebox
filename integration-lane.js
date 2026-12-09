@@ -899,7 +899,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (open && r.ownerEscalated) o.needsOwner = true;
     else if (r.ownerEscalated) o.needsOwner = false;
     // a critical-path hold the AI chain is reading (owner 2026-12-05): the board says so instead of "waits for your approval"
-    if (awaitsApproval(r) && r.aiApprover && (r.criticalPaths || []).length) o.aiReading = true;
+    // only while no verdict exists for this commit: an over-budget skip or a refusal is not "reading it now" (owner 2026-12-09)
+    if (awaitsApproval(r) && r.aiApprover && (r.criticalPaths || []).length && r.aiReview?.sha !== r.branchSha && !r.ownerEscalated) o.aiReading = true;
     return o;
   }
   // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
@@ -1684,7 +1685,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // The approver's diff budget (owner 2026-12-05): the reviewer must read the WHOLE diff, so it gets more than the advice read
   // (a 60k cut diff fails closed and a real change of 70k was refused for a reason that was not about the change: "the diff was
   // cut"). A diff that still does not fit stays refused: the verdict is only void when the budget grows (one read more).
-  const APPROVER_DIFF_MAX = 200000;
+  // owner 2026-12-09: the owner is asked only when Opus has a concern, never because Opus was not asked: a 273k branch skipped
+  // the chain and went straight to the owner. 600k characters (~150k tokens) still fit Opus whole; a hold refused at the old cap
+  // is void (cutVoid) and read again.
+  const APPROVER_DIFF_MAX = 600000;
   async function adviseOn(item) {
     const k = `${item.id}:${item.sha}`;
     if (!advise || advised.has(k)) return;

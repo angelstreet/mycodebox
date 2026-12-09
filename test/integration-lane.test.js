@@ -1155,7 +1155,7 @@ test('AI review gate: a refusal on the approver\'s own code comes to the owner a
 // asked and the request comes back with the split instruction the agent can act on. The owner keeps the manual approval item.
 test('AI review gate: a diff over the approver budget asks no reviewer and returns the split instruction', async () => {
   const w = makeWorld({ name: 'mycodebox' });
-  w.branch('mp', { 'merge-policy.js': '// a comment\n', 'big.txt': `${'b'.repeat(210000)}\n` });
+  w.branch('mp', { 'merge-policy.js': '// a comment\n', 'big.txt': `${'b'.repeat(610000)}\n` });
   const calls = [], owner = [];
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: () => {},
     aiApproverSteps: () => aiChain({ opus: { ok: true, text: PASS } }, calls), log: () => {} } });
@@ -1164,7 +1164,7 @@ test('AI review gate: a diff over the approver budget asks no reviewer and retur
   assert.equal(r.state, 'returned', JSON.stringify(r));
   assert.equal(r.outcome, 'needs_approval');
   assert.equal(calls.length, 0, 'no reviewer is asked: a cut diff cannot pass');
-  assert.match(r.reason, /over the 200000-character reviewer budget: split the branch into smaller ones/);
+  assert.match(r.reason, /over the 600000-character reviewer budget: split the branch into smaller ones/);
   assert.equal(owner.length, 1);
   assert.match(owner[0].title, /the diff is over the reviewer budget, split the branch/);
   assert.equal(w.main(), before, 'nothing merged');
