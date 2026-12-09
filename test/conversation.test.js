@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';  import path from 'node:path';
-import { renderConversation, findSessionFile, readConversation } from '../conversation.js';
+import { renderConversation, findSessionFile, findSessionFileForPane, readConversation } from '../conversation.js';
 
 const L = (o) => JSON.stringify(o);
 const sample = [
@@ -121,6 +121,27 @@ test('findSessionFile remembers a found path, searches again once it is gone, an
   fs.rmSync(at('-proj-b'));
   assert.equal(await findSessionFile(id, [root]), at('-proj-a'));
   assert.equal(await findSessionFile(id, [path.join(root, 'nowhere')]), null, 'another set of roots has its own answer');
+  fs.rmSync(root, { recursive: true });
+});
+
+test('findSessionFileForPane: a finished Claude pane finds its own conversation by folder and a line it still shows', async () => {
+  // The CLI exited (the pane stays): status.claudeSessionId is null, though the JSONL is on disk. The pane's cwd names the project folder.
+  const root = fs.realpathSync(makeTmp('convo-'));
+  const dir = path.join(root, '-home-u-work-v2'), elsewhere = path.join(root, '-home-u-work-v3');
+  fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(elsewhere, { recursive: true });
+  const reply = (t) => L({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
+  const shown = 'The shared ctl/view per board is one file.';
+  const older = path.join(dir, 'old.jsonl'), newer = path.join(dir, 'new.jsonl'), other = path.join(elsewhere, 'newest.jsonl');
+  fs.writeFileSync(older, reply(`Summary:\nEarlier plan.\n\n${shown}\n\nSTATUS: done — old`));
+  fs.writeFileSync(newer, reply(`Summary:\n${shown}\n\nSTATUS: done — new`));
+  fs.writeFileSync(other, reply(`Summary:\n${shown}\n\nSTATUS: done — elsewhere`));
+  fs.utimesSync(older, new Date('2026-01-01'), new Date('2026-01-01'));
+  fs.utimesSync(newer, new Date('2026-06-01'), new Date('2026-06-01'));
+  fs.utimesSync(other, new Date('2026-09-01'), new Date('2026-09-01'));
+  assert.equal(await findSessionFileForPane('/home/u/work.v2', shown, { roots: [root] }), newer, 'the newest matching file in the pane folder, not another folder');
+  assert.equal(await findSessionFileForPane('/home/u/work.v2', 'a line the pane never showed', { roots: [root] }), null, 'no match, no guess');
+  assert.equal(await findSessionFileForPane('/home/u/work.v2', 'Done.', { roots: [root] }), null, 'a short line would match any transcript');
+  assert.equal(await findSessionFileForPane('/home/u/nowhere', shown, { roots: [root] }), null);
   fs.rmSync(root, { recursive: true });
 });
 
