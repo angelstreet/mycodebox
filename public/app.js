@@ -303,6 +303,7 @@ const botDockInfo = () => { const b = barBot(); return b ? { model: b.activeMode
 const botReplyChip = (text) => { const s = botSpeech(text); return audioChipHtml(s ? { text: s, label: 'Read the reply aloud' } : { label: 'Nothing to read aloud', off: 'This reply is too long to read aloud' }); };
 function openBotCard(bot = null, { panel = false } = {}) {
   closeSide();
+  closePage();   // a bot row is picked in the same list: its card must not open behind the page over the board (owner 2026-12-09)
   if (bot && bot !== 'shared' && dock.multi) { dock.multi = false; dock.mtKey = ''; }   // picking a bot makes the bar target it: multi-send is sessions only
   if (botsView) { if (bot) botsView.select(bot, { panel }); syncDock(); return; }
   if (!/[?&]bots=1/.test(location.search)) history.replaceState(null, '', `/?bots=1${bot ? `&bot=${encodeURIComponent(bot)}` : ''}`);
@@ -4211,6 +4212,9 @@ function focusSession(name) {
   state.active = name;
   lsSet('ghosty.active', name);   // a refresh comes back on the same focused card
   revealInSide(name, { filter: true });   // the focused session is always visible in the list
+  // a session takes the screen, so the page over it (Integration, Leases, ...) closes (owner 2026-12-09: clicking a
+  // session in the left list must not leave the dialog in front of the card it opened)
+  closePage();
   // grid: a session that isn't on screen takes the slot of the selected card, not the last one
   if (state.mode === 'grid' && !cellOf(name) && (slot || (prev && prev !== name && cellOf(prev)))) {
     const at = slot || prev;
