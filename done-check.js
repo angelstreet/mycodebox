@@ -334,6 +334,7 @@ export function createDoneCheck({
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
   promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
+  prevStatusOf = async () => '',   // the STATUS line of the closing before the last prompt, '' when unknown (goal-check.js noticeShortReplyOf)
   lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
   const failedDone = (s, goal) => (testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
@@ -364,7 +365,8 @@ export function createDoneCheck({
   async function answerOnlyOf(s) {
     let entry = null; try { entry = await Promise.resolve(goalEntryOf(s.name)); } catch { entry = null; }
     let prompt = ''; try { prompt = await promptTextOf(s.name); } catch { prompt = ''; }
-    return bareTurnOf(s.text, entry, prompt || null);
+    let prev = ''; try { prev = await prevStatusOf(s.name); } catch { prev = ''; }
+    return bareTurnOf(s.text, entry, prompt || null, prev || '');
   }
   // (N) The same, plus one cbsession gave the synthetic answer-shaped Done-when row: it may attach a note after `none`
   // in its closing review (suggestion 3, session harness-ping, 2026-12-06).

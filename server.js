@@ -226,7 +226,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
-import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
+import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { ownLaneOf } from './public/lane-note.js';
@@ -2455,6 +2455,7 @@ const doneCheck = createDoneCheck({
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
   promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
+  prevStatusOf: async (name) => { const f = await claudeTranscriptFile(name); return f ? prevStatusLineText(f) : ''; },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // dry first: it types into sessions
   // (D) the session's own waiting ticket and its healthy free equivalents (lease service `equivalents_free`, health-filtered)
   equivalentOf: async (name) => {

@@ -25,7 +25,7 @@ import { closingReviewOf } from '../done-check.js';
 import { doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, verificationOf, verificationMessage } from '../status-honesty.js';
 import { TESTER_PREFIX } from '../tester-worker.js';
 import { checksSkip } from '../check-guard.js';
-import { lastPromptOf } from '../conversation.js';
+import { lastPromptOf, prevStatusLineOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
 import { switchValue, ruleOnIn, RULE_SWITCHES } from '../public/rule-switches.js';
 
@@ -85,12 +85,12 @@ export function managerConfigOf(read = (f) => readFileSync(f, 'utf8')) {
 }
 
 // Pure. -> the block reason, or null to let the turn end. `on`: gateSwitches(manager.json); default every check on.
-export function closingGap(text, entry = null, prompt = null, session = null, on = ALL_ON) {
+export function closingGap(text, entry = null, prompt = null, session = null, on = ALL_ON, prevStatus = '') {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
   // an answer-only turn (judged by this turn's own prompt) or a short reply to a lane / judge notice ends bare (owner 2026-12-06)
-  if (bareTurnOf(text, entry, prompt)) return null;
+  if (bareTurnOf(text, entry, prompt, prevStatus)) return null;
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
     if ((on.summary && !sm?.lines.length) || (on.verification && !/^\W*Verification\W*:/im.test(text))) return WAIT_INTEGRATION_REASON;
@@ -151,7 +151,9 @@ export function lastAssistantText(e) {
 }
 
 // The message that started this turn, from the newest 1 MiB of the transcript. Unreadable: null, the stored goal decides.
-export function lastPromptOfHook(e, bytes = 1024 * 1024) {
+export function lastPromptOfHook(e, bytes = 1024 * 1024) { return transcriptFactsOfHook(e, bytes).prompt; }
+// The prompt of this turn and the STATUS line of the closing before it, from one read of the newest `bytes`. Unreadable: { null, '' }.
+export function transcriptFactsOfHook(e, bytes = 1024 * 1024) {
   let fd = null;
   try {
     fd = openSync(e.transcript_path, 'r');
@@ -159,8 +161,8 @@ export function lastPromptOfHook(e, bytes = 1024 * 1024) {
     readSync(fd, buf, 0, len, size - len);
     let s = buf.toString('utf8');
     if (len < size) s = s.slice(s.indexOf('\n') + 1);   // the first line is cut
-    return lastPromptOf(s) || null;
-  } catch { return null; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
+    return { prompt: lastPromptOf(s) || null, prevStatus: prevStatusLineOf(s) };
+  } catch { return { prompt: null, prevStatus: '' }; } finally { if (fd !== null) try { closeSync(fd); } catch { /* closed */ } }
 }
 
 function tmuxSession() {
@@ -177,7 +179,8 @@ if (isEntry(import.meta.url, process.argv[1])) {
     const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = tmuxSession();
     if (applies(e, session)) {
-      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), lastPromptOfHook(e), session, gateSwitches(managerConfigOf()));
+      const t = transcriptFactsOfHook(e);
+      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), t.prompt, session, gateSwitches(managerConfigOf()), t.prevStatus);
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }
