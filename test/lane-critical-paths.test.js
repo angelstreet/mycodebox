@@ -172,11 +172,29 @@ test('critical path: a diff over the advice cap is read whole by the reviewer an
   assert.notEqual(w.main(), before);
 });
 
+// owner 2026-12-09: a 273k-character branch touching run_ffmpeg.sh skipped Opus and went to the owner. Opus reads it whole now.
+test('critical path: a 280k diff is read whole by Opus and a pass merges it', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST });
+  w.branch('mid', { [FF]: `${'c'.repeat(280000)}\n` });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const h = await go(lane, { branch: 'mid', session: 'worker' });
+  assert.equal(h.outcome, 'needs_approval');
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.equal(calls.length, 1, 'Opus reads it');
+  assert.match(calls[0].prompt, /c{270000}/, 'the whole diff');
+  assert.equal(owner.length, 0, 'the owner is not asked');
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:opus');
+});
+
 // suggestion 1 (aubreview-integration, owner 2026-12-05): a diff no reviewer can fit is not sent to the chain at all (a cut diff
 // fails closed), so no model is paid for a verdict that cannot pass. The owner gets it once, with the action that restores a read.
 test('critical path: a diff over the approver budget asks no reviewer and tells the owner to split the branch', async (t) => {
   const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST });
-  w.branch('huge', { [FF]: `${'b'.repeat(210000)}\n` });
+  w.branch('huge', { [FF]: `${'b'.repeat(610000)}\n` });
   const calls = [], owner = [];
   const { lane } = withChain(w, { opus: { ok: true, text: PASS }, sonnet: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
   const before = w.main();
@@ -186,9 +204,10 @@ test('critical path: a diff over the approver budget asks no reviewer and tells 
   assert.equal(calls.length, 0, 'no reviewer is asked: a cut diff cannot pass');
   assert.equal(owner.length, 1, 'the owner gets it once');
   assert.match(owner[0].title, /the diff is over the reviewer budget, split the branch/);
-  assert.match(owner[0].body, /over the 200000-character reviewer budget: split the branch into smaller ones/);
+  assert.match(owner[0].body, /over the 600000-character reviewer budget: split the branch into smaller ones/);
   const r = lane.get(h.id);
-  assert.equal(r.aiReview.pass, false); assert.equal(r.aiReview.cut, true); assert.ok(r.aiReview.size > 200000);
+  assert.equal(r.aiReview.pass, false); assert.equal(r.aiReview.cut, true); assert.ok(r.aiReview.size > 600000);
+  assert.notEqual(r.aiReading, true, 'the board does not say a reviewer is reading it');
   assert.equal(w.main(), before, 'nothing merged');
 });
 
