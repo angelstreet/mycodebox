@@ -210,7 +210,7 @@ export function createLeaseRoutes({ service, dir, cidrs = process.env.LEASE_ALLO
       const shadow = req.method === 'POST' ? body.shadow === true : bool(query.shadow);
       // shadow: a separate store that never grants anything real and is never read by the deploy runner
       out = shadow && !op.startsWith('shadow.') && op !== 'status' ? await service.shadow.op(op, args) : await run(op, args);
-    } catch { out = { ok: false, code: 'E_UNAVAILABLE', error: 'lease service error' }; }
+    } catch (e) { console.error(`[lease] ${req.method} ${sub} failed: ${String(e?.stack || e).slice(0, 600)}`); out = { ok: false, code: 'E_UNAVAILABLE', error: 'lease service error' }; }
     const { status: forced, ...rest } = out;
     send(res, out.ok === false ? (forced || STATUS[out.code] || 400) : 200, rest);
     return true;
