@@ -196,3 +196,21 @@ test('(h) a filtered `integrate request` is refused; a plain call, 2>&1, tee and
     assert.equal(integratePipe(c), null, c);
   assert.equal(guardCommand(seen, { leases: [], override: 'integrate-pipe' }), null, 'the owner override');
 });
+
+test('wholeCallNote: a refused call with several steps says none of them ran (vpt-player4-1080p30, 2026-12-09)', async () => {
+  const { wholeCallNote } = await import('../scripts/session-guard-hook.js');
+  const real = "cd /w\npython3 - <<'E'\nopen('README.md','a').write('x')\nE\ngit add README.md && git commit -qm docs; integrate request feat/x 2>&1 | tail -5";
+  assert.match(wholeCallNote(real), /NONE of its commands ran/);
+  assert.match(wholeCallNote('git commit -qm x && integrate request feat/x | head'), /NONE/);
+  assert.equal(wholeCallNote('integrate request feat/x | tail -3'), '', 'a single command needs no note');
+  assert.equal(wholeCallNote("cat <<'E' > f\na; b && c\nE"), '', 'separators inside a heredoc body do not count');
+});
+
+test('the hook process appends the note to a refused multi-step call', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const cmd = "git commit -qm docs && integrate request feat/x 2>&1 | tail -5";
+  const out = spawnSync(process.execPath, [new URL('../scripts/session-guard-hook.js', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: '/tmp' }), encoding: 'utf8', env: { ...process.env, GHOSTY_GUARD_OVERRIDE: '', TMUX: '' } });
+  const r = JSON.parse(out.stdout.trim()).hookSpecificOutput.permissionDecisionReason;
+  assert.match(r, /integrate-pipe/);
+  assert.match(r, /NONE of its commands ran/);
+});
