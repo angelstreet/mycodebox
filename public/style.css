@@ -73,8 +73,8 @@ html, body{
 a{ color:var(--accent); }
 .mdbody a{ color:var(--accent); text-decoration:underline; }
 .mdbody code{ background:var(--bg-2); padding:1px 5px; border-radius:4px; font-size:0.92em; color:var(--ink); }
-.mdbody pre{ background:var(--bg-2); padding:10px 12px; border-radius:6px; overflow-x:auto; margin:0 0 10px; border:1px solid var(--line-2); }
-.mdbody pre code{ background:transparent; padding:0; font-size:12px; line-height:1.5; }
+.mdbody pre{ background:var(--bg-2); padding:10px 12px; border-radius:6px; overflow-x:hidden; margin:0 0 10px; border:1px solid var(--line-2); }
+.mdbody pre code{ background:transparent; padding:0; font-size:12px; line-height:1.35; }
 .mdbody blockquote{ margin:0 0 10px; padding:6px 10px; border-left:3px solid var(--accent); color:var(--ink-2); background:rgba(160,112,255,0.06); border-radius:0 4px 4px 0; }
 .mdbody hr{ border:0; border-top:1px solid var(--line); margin:14px 0; }
 .mdbody table{ border-collapse:collapse; margin:0 0 10px; font-size:12px; }
@@ -352,9 +352,9 @@ body{ display:flex; flex-direction:column; }
 .reader b{ color:#fff; }
 .reader code{ font-family:'JetBrains Mono', ui-monospace, monospace; font-size:calc(var(--tf, 12) * 1px + .5px); background:var(--bg-3); padding:1px 5px; border-radius:4px; color:#ffc4a0; }
 .reader pre{
-  margin:0 0 .8em; padding:8px 10px; overflow-x:auto; white-space:pre; tab-size:4;
-  font-family:'JetBrains Mono', ui-monospace, monospace; font-size:calc(var(--tf, 12) * 1px); line-height:1.45;
-  background:var(--bg-in); border:1px solid var(--line); border-radius:8px; color:#cfd3dc;
+  margin:0 0 .8em; padding:6px 10px; overflow-x:hidden; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; tab-size:4;
+  font-family:'JetBrains Mono', ui-monospace, monospace; font-size:calc(var(--tf, 12) * 1px); line-height:1.32;
+  background:var(--bg-in); border:1px solid var(--line); border-radius:8px; color:#cfd3dc; max-width:100%;
 }
 .reader .rd-empty{ color:var(--ink-3); font-size:13px; padding:20px 0; text-align:center; }
 /* QF-16 — per-reply copy-to-clipboard + audio-transcript row at the bottom
@@ -1139,8 +1139,8 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 .mdbody .mdh{ font-weight:700; color:#fff; margin:1em 0 .4em; }
 .mdbody .mdh.h1{ font-size:1.3em; } .mdbody .mdh.h2{ font-size:1.15em; border-bottom:1px solid var(--line); padding-bottom:3px; } .mdbody .mdh.h3{ font-size:1.05em; } .mdbody .mdh.h4{ font-size:1em; color:var(--ink-2); }
 .mdbody code{ font-family:'JetBrains Mono',ui-monospace,monospace; font-size:.9em; background:var(--bg-3); padding:1px 5px; border-radius:4px; color:#ffc4a0; }
-.mdbody pre{ background:var(--bg-3); border-radius:8px; padding:10px; overflow-x:auto; font-size:.85em; margin:0 0 .8em; }
-.mdbody pre{ white-space:pre; font-family:'JetBrains Mono',ui-monospace,monospace; }
+.mdbody pre{ background:var(--bg-3); border-radius:8px; padding:8px 10px; overflow-x:hidden; font-size:.85em; margin:0 0 .8em; }
+.mdbody pre{ white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; font-family:'JetBrains Mono',ui-monospace,monospace; line-height:1.35; }
 .mdbody a{ color:var(--accent); }
 .mdbody hr{ border:0; border-top:1px solid var(--line-2); margin:1em 0; }
 .mdbody blockquote{ margin:0 0 .8em; padding:2px 12px; border-left:3px solid var(--line-2); color:var(--ink-2); }
@@ -1205,12 +1205,9 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
   /* the one header button a phone keeps (owner 2026-12-05): terminal / reader (a cloud card has no terminal) */
   .card-pane .cell:not(.cloudcell) .h .rd{ display:inline-flex !important; }
   /* Chat-raised 2026-10-21 (chat 1792614614185-0c230c): 'phone i should be able to
-     read without scrolling horizontal'. A reply with a fenced code block, a long
-     inline `code` span or a wide table pushed the paragraph sideways on a phone
-     and the owner had to swipe to finish a line. Wrap instead of scroll here;
-     the base rules keep the horizontal scrollbar, which is still the better
-     trade on a wide screen. */
-  .reader pre{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:hidden; word-break:break-word; }
+     read without scrolling horizontal'. A long inline `code` span pushed the
+     paragraph sideways on a phone; code blocks wrap at every width since 2026-12-09
+     (owner: code must respect the container). */
   .reader code{ overflow-wrap:anywhere; word-break:break-word; }
   /* Hide the red/orange alert row when every signal inside it is empty (chat-raised 2026-10-08).
      syncAlertRowVisibility() toggles .alert-empty based on NEEDS YOU + leases + deploy banner
@@ -1309,6 +1306,18 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 .mdbody .mdcode > .code-review{ background:var(--bg-3); border-color:var(--line-2); }
 .mdcode > .code-copy-tip{ inset-inline-end:64px; }
 .code-review-out{ margin-top:4px; padding:6px 8px; border:1px solid var(--line-2); border-radius:6px; background:var(--bg-2); color:var(--ink-2); font-size:12px; }
+/* A long code block starts collapsed to about 20 lines, with a footer that shows it all (owner 2026-12-09: a fenced
+   block "is often big" and took the whole card). The copy and review buttons still read the whole <pre>. */
+.mdcode.has-more{ margin:0 0 .8em; }
+.mdcode.has-more > pre{ margin-bottom:0; border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0; }
+.mdcode.collapsed > pre{ max-height:min(46vh, 340px); overflow:hidden; -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent); }
+.mdcode > .code-more{
+  display:block; inline-size:100%; margin:0; padding:5px 10px;
+  border:1px solid var(--line); border-bottom-left-radius:8px; border-bottom-right-radius:8px;
+  background:var(--bg-2); color:var(--ink-2); font:inherit; font-size:12px; font-weight:600; text-align:center; cursor:pointer;
+}
+.mdcode > .code-more:hover{ color:var(--accent); border-color:var(--accent); }
+.mdcode > .code-more:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .code-review-out ul{ margin:0; padding-inline-start:16px; }
 .code-review-out p{ margin:0; }
 .code-review-out .cr-high b{ color:var(--waiting); }
@@ -3326,7 +3335,7 @@ body.reading #diskBanner{ display:none !important; }
 .cell.rd-on .reader .rd-close p{ margin:0 0 .55em; }
 .cell.rd-on .reader .rd-close p:last-child{ margin-bottom:0; }
 .cell.rd-on .reader .rh{ font-size:inherit; }
-.cell.rd-on .reader pre{ font-size:inherit; line-height:1.34; }
+.cell.rd-on .reader pre{ font-size:inherit; line-height:1.3; }
 .cell.rd-on .reader code{ font-size:inherit; }
 .cell.rd-on .reader .rq{ margin:1.4em 0 1.2em; padding:2px 6px 2px 2ch; text-indent:-2ch; background:#3a3a3a; color:#fff; white-space:pre-wrap; overflow-wrap:anywhere; }
 .cell.rd-on .reader .rq::before{ content:'❯ '; color:#949494; }

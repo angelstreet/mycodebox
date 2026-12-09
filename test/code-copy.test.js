@@ -11,7 +11,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { codeBlockHtml, codeCopyButtonHtml, codeTextOf, wireCodeCopy } from '../public/code-copy.js';
+import { codeBlockHtml, codeCopyButtonHtml, codeTextOf, moreLabel, toggleMore, wireCodeCopy } from '../public/code-copy.js';
 import { renderMd } from '../public/md.js';
 
 test('codeBlockHtml: a code block gets a .mdcode wrapper, a <pre> and a copy button', () => {
@@ -86,4 +86,42 @@ test('reviewBlock: parses the reply, rejects empty code, caps per day, reports a
   reply = { ok: false, error: 'down' };
   assert.equal((await t.reviewBlock('code')).status, 502);
   assert.equal((await t.reviewBlock('code')).status, 429);
+});
+
+test('a long code block starts collapsed with a Show all footer; a short one keeps the old markup', () => {
+  assert.ok(!codeBlockHtml('a\nb').includes('code-more'), 'a short block needs no footer');
+  const code = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+  const html = codeBlockHtml(code);
+  assert.match(html, /class="mdcode has-more collapsed"/);
+  // the footer follows the <pre> (outside it), so the copied/reviewed text stays the code alone
+  assert.match(html, /<\/pre><button type="button" class="code-more" aria-expanded="false" data-lines="30" title="Show all 30 lines">Show all 30 lines<\/button><div class="code-review-out"/);
+  assert.match(html, /line 29/, 'the whole block stays in the DOM: copy and review read it');
+});
+
+test('moreLabel: the footer says what the click will do', () => {
+  assert.equal(moreLabel(42, true), 'Show all 42 lines');
+  assert.equal(moreLabel(42, false), 'Show fewer lines');
+});
+
+test('toggleMore: a click expands the block and a second click collapses it again', () => {
+  const classes = new Set(['has-more', 'collapsed']);
+  const more = {
+    dataset: { lines: '30' },
+    textContent: 'Show all 30 lines',
+    title: 'Show all 30 lines',
+    attrs: {},
+    closest: () => ({
+      classList: { toggle: (c) => (classes.has(c) ? (classes.delete(c), false) : (classes.add(c), true)) },
+    }),
+    setAttribute(k, v) { this.attrs[k] = v; },
+  };
+  assert.equal(toggleMore(more), true);          // expanded
+  assert.ok(!classes.has('collapsed'));
+  assert.equal(more.textContent, 'Show fewer lines');
+  assert.equal(more.attrs['aria-expanded'], 'true');
+  assert.equal(toggleMore(more), false);         // collapsed again
+  assert.ok(classes.has('collapsed'));
+  assert.equal(more.textContent, 'Show all 30 lines');
+  assert.equal(more.attrs['aria-expanded'], 'false');
+  assert.equal(toggleMore(null), false);         // no block: nothing to do
 });

@@ -58,6 +58,27 @@ test('the backwards reader cuts the same duplicate closing block (the reader tai
   assert.equal(await readConversation(f), '(summary sent here before the check; the newer one is below)\n\n> <pasted_content id="1">\n> Done check: rewrite the done line.\n> </pasted_content id="1">\n\nSummary:\nReal.\n\nSTATUS: done — real');
   fs.rmSync(root, { recursive: true });
 });
+test('a piece cannot leave its ``` fence open: the pieces after it stay prose, not code (owner 2026-12-09)', () => {
+  const jsonl = [
+    L({ type: 'assistant', thinkingDisplay: 'updates', message: { content: [{ type: 'thinking', thinking: 'Before.\n```js\nconst a = 1;' }] } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'Concern: `page.waitForSelector(x)` may be hidden.' }] } }),
+  ].join('\n');
+  // the thinking piece is cut mid-block by the next tool call: its fence is closed before the next piece
+  assert.equal(renderConversation(jsonl), 'Before.\n```js\nconst a = 1; · summary\n```\n\nConcern: `page.waitForSelector(x)` may be hidden.');
+  // a block a piece closes itself is left exactly as it was
+  const closed = L({ type: 'assistant', message: { content: [{ type: 'text', text: '```\nx\n```' }] } });
+  assert.equal(renderConversation(closed), '```\nx\n```');
+});
+test('the backwards reader closes a fence a piece left open too', async () => {
+  const root = fs.realpathSync(makeTmp('convo-fence-'));
+  const f = path.join(root, 's.jsonl');
+  fs.writeFileSync(f, [
+    L({ type: 'assistant', thinkingDisplay: 'updates', message: { content: [{ type: 'thinking', thinking: 'Before.\n```js\nlet x = 1;' }] } }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: 'After prose.' }] } }),
+  ].join('\n') + '\n');
+  assert.equal(await readConversation(f), 'Before.\n```js\nlet x = 1; · summary\n```\n\nAfter prose.');
+  fs.rmSync(root, { recursive: true });
+});
 
 test('findSessionFile finds <id>.jsonl under any project dir, refuses a bad id', async () => {
   const root = fs.realpathSync(makeTmp('convo-'));

@@ -30,18 +30,45 @@ export function codeReviewButtonHtml({ label = 'Review code' } = {}) {
   return `<button type="button" class="code-review" aria-label="${esc(label)}" title="${esc(label)}"><span class="code-review-ico">${icon('search', 14)}</span></button>`;
 }
 
-// A code block with its copy button and its bubble:
-//   <div class="mdcode"><button/><span class="code-copy-tip" role="status"/><pre>…</pre></div>
+// A block taller than this starts collapsed, with a footer that shows it all (owner 2026-12-09: "code block … is
+// often big"). Twenty lines is about a card's height in the reader; a few very long wrapped lines count too.
+export const COLLAPSE_LINES = 20;
+const COLLAPSE_CHARS = 1800;
+// The footer's words for a state (pure, so the toggle is tested without a DOM).
+export const moreLabel = (lines, collapsed) => (collapsed ? `Show all ${lines} lines` : 'Show fewer lines');
+
+// A code block with its copy button, its bubble and (for a long block) the Show all footer:
+//   <div class="mdcode"><button/><span class="code-copy-tip" role="status"/><pre>…</pre><button class="code-more"/></div>
 // The bubble lives outside the button (a button's children are presentational, so a live
-// region inside one is not reliably announced) and stays empty until a copy.
+// region inside one is not reliably announced) and stays empty until a copy. The footer
+// follows the <pre> instead of sitting inside it, and the copy/review buttons still read
+// the whole <pre>, so collapsing never changes what is copied or reviewed.
 export function codeBlockHtml(code, { label = 'Copy code' } = {}) {
-  return `<div class="mdcode">${codeCopyButtonHtml({ label })}${codeReviewButtonHtml()}<span class="code-copy-tip" role="status"></span><pre>${esc(code)}</pre><div class="code-review-out" role="status" hidden></div></div>`;
+  const lines = String(code).split('\n').length;
+  const big = lines > COLLAPSE_LINES || String(code).length > COLLAPSE_CHARS;
+  const more = big
+    ? `<button type="button" class="code-more" aria-expanded="false" data-lines="${lines}" title="Show all ${lines} lines">${moreLabel(lines, true)}</button>`
+    : '';
+  return `<div class="mdcode${big ? ' has-more collapsed' : ''}">${codeCopyButtonHtml({ label })}${codeReviewButtonHtml()}<span class="code-copy-tip" role="status"></span><pre>${esc(code)}</pre>${more}<div class="code-review-out" role="status" hidden></div></div>`;
 }
 
 // The text a block copies: the <pre>'s own text (no button text, no markup).
 export function codeTextOf(btn) {
   const pre = btn?.closest?.('.mdcode')?.querySelector?.('pre');
   return pre?.textContent ?? '';
+}
+
+// One Show all / Show fewer click on a block's footer (pure DOM calls, tested with fakes).
+// -> true when the block is now expanded.
+export function toggleMore(more) {
+  const box = more?.closest?.('.mdcode');
+  if (!box) return false;
+  const collapsed = box.classList.toggle('collapsed');
+  const words = moreLabel(Number(more.dataset?.lines) || 0, collapsed);
+  more.textContent = words;
+  more.title = words;
+  more.setAttribute?.('aria-expanded', String(!collapsed));
+  return !collapsed;
 }
 
 const timers = new WeakMap();
@@ -106,6 +133,13 @@ export function wireCodeCopy() {
   if (typeof document === 'undefined') return;
   document.addEventListener('click', async (e) => {
     if (e.defaultPrevented) return;      // another handler already took the click
+    const more = e.target?.closest?.('.code-more');
+    if (more) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleMore(more);
+      return;
+    }
     const rv = e.target?.closest?.('.code-review');
     if (rv) { e.preventDefault(); e.stopPropagation(); reviewBlock(rv); return; }
     const btn = e.target?.closest?.('.code-copy');
