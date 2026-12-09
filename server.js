@@ -284,7 +284,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant, closeLocalDialog } from './parking.js';
+import { createClaudeIndex, claudeOfPane, claudeAttachedOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexPidsUnder, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant, closeLocalDialog } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerInfo, sessionModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -3375,7 +3375,8 @@ async function pollOnce() {
     const la = lastActivityOf({ info: c?.info, reporterAt: reporter.lastActivity(k) });
     v.lastActivity = la ? la.at : null;
     v.lastActivitySource = la ? la.source : null;
-    v.claudeSessionId = c ? c.info.sessionId : null;
+    // a `claude attach` pane: its conversation is the background session's (the reader, live updates and usage read it; nothing acts on its pid)
+    v.claudeSessionId = c ? c.info.sessionId : (claudeAttachedOfPane(panes.get(k)?.pid || 0, table, claudeIdx)?.info?.sessionId || null);
     if (c?.info?.sessionId) crashResumeKnown.set(k, { claudeSessionId: c.info.sessionId, base: claudeAccounts.commandFor(launch.commands.claude) });
     v.claudeAccount = c ? claudeAccountOfPid(c.pid) : null;
     v.effort = c ? await effortCached(c.info.sessionId) : null;   // the dock shows it next to the model

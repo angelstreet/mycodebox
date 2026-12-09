@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, mkdirSync, utimesSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, opencodePidsUnder, opencodeOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
+import { createClaudeIndex, claudeOfPane, claudeAttachedOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, opencodePidsUnder, opencodeOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { tmp } from './helpers-tmp.js';
 import { BARE_FLAGS } from '../bare-mode.js';
@@ -19,6 +19,18 @@ test('claudeOfPane skips a bash -c wrapper and takes the claude that has a sessi
   const idx = new Map([[12, { pid: 12, sessionId: 's1', status: 'idle' }]]);
   assert.equal(claudeOfPane(10, t, idx).pid, 12);
   assert.equal(claudeOfPane(10, t, new Map()), null);
+});
+
+test('claudeAttachedOfPane finds the background session a `claude attach <job>` pane shows (session task317-streamer, 2026-12-09)', () => {
+  // the pane holds only the attach client; the daemon's bg process (outside the pane) owns the session record
+  const t = table([[10, 1, 'bash'], [11, 10, 'claude attach c240aa4e'], [50, 2, 'claude bg-spare --bg-spare /tmp/x.sock']]);
+  const idx = new Map([[50, { pid: 50, sessionId: 'c240aa4e-be2e-4b58-9ba2-82fcd7a83c15', jobId: 'c240aa4e' }], [60, { pid: 60, sessionId: 'ffff0000-1111' }]]);
+  assert.equal(claudeOfPane(10, t, idx), null);   // parking and resume stay as they were: nothing in the pane owns a session
+  assert.equal(claudeAttachedOfPane(10, t, idx).info.sessionId, 'c240aa4e-be2e-4b58-9ba2-82fcd7a83c15');
+  // a record without jobId is matched by the conversation id's prefix
+  assert.equal(claudeAttachedOfPane(10, t, new Map([[50, { pid: 50, sessionId: 'c240aa4e-be2e' }]])).pid, 50);
+  assert.equal(claudeAttachedOfPane(10, t, new Map([[60, { pid: 60, sessionId: 'ffff0000-1111' }]])), null);   // no such job: no guess
+  assert.equal(claudeAttachedOfPane(10, table([[10, 1, 'bash'], [11, 10, 'claude --resume x']]), idx), null);   // not an attach pane
 });
 
 test('busyChildren ignores MCP servers, reports other children', () => {

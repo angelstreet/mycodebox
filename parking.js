@@ -125,6 +125,20 @@ export function claudeOfPane(panePid, table, index) {
   return null;
 }
 
+// A pane can hold only `claude attach <job>`: a client of a background session run by the Claude daemon (`claude bg-spare`), outside the
+// pane's process tree, so claudeOfPane finds no session file there. The daemon's own session record names the job (jobId, the
+// conversation id's first characters). Its conversation, read-only: the pid is the daemon's, never one to signal or park from the pane.
+export function claudeAttachedOfPane(panePid, table, index) {
+  for (const pid of claudePidsUnder(panePid, table)) {
+    const job = (table.args.get(pid) || '').match(/(?:^|\/)claude\s+attach\s+([0-9a-f][0-9a-f-]{5,})(?:\s|$)/i)?.[1]?.toLowerCase();
+    if (!job) continue;
+    for (const info of index.values()) {
+      if (info && (info.jobId === job || (typeof info.sessionId === 'string' && info.sessionId.startsWith(job)))) return { pid: info.pid, info };
+    }
+  }
+  return null;
+}
+
 // Pids under `root` (breadth first, depth <= 8) whose args look like the codex CLI.
 export function codexPidsUnder(root, table) {
   const out = [];
