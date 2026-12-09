@@ -96,6 +96,16 @@ function dropOlderClosing(piece, state) {
   return piece;
 }
 
+// Each piece is its own message in the reader (the pieces are joined with a blank line), but the renderer tracks one
+// ``` fence across the whole text. A thinking piece cut off mid-block by the next tool call never closes its fence,
+// and every piece after it was painted as code — prose in monospace, running past the card (owner 2026-12-09).
+// Close what a piece leaves open, so a fence never outlives the piece that opened it. A prompt piece is quoted line
+// by line and cannot open one.
+export function balanceFences(piece) {
+  return piece.split('\n').filter((l) => /^\s*```/.test(l)).length % 2 ? `${piece}\n\`\`\`` : piece;
+}
+const balancedPieces = (ps) => ps.map((p) => (isPromptPiece(p) ? p : balanceFences(p)));
+
 // One session-file record -> the reader's text pieces: "> prompt" (also a prompt sent while the agent worked: a queued_command attachment),
 // the reply text, the progress updates the terminal shows ("updates" thinking, marked "· summary"), one `tool` line per tool call.
 // Other thinking is never shown (the terminal does not show it either). MiniMax marks its whole private reasoning "updates" too: it is
@@ -148,7 +158,7 @@ export function renderConversation(jsonl) {
       out.push(piece);
     }
   }
-  return out.filter((p) => p.trim()).join('\n\n');
+  return balancedPieces(out.filter((p) => p.trim())).join('\n\n');
 }
 
 export const MAX_CHARS = 200_000;          // enough conversation for a long scroll back
@@ -186,7 +196,7 @@ export async function readConversation(file, { maxChars = MAX_CHARS, maxScan = M
       }
       pos = start;
     }
-    return pieces.reverse().join('\n\n');
+    return balancedPieces(pieces.reverse()).join('\n\n');
   } finally { await fh.close(); }
 }
 
@@ -452,7 +462,7 @@ export function createConversationReader({ maxEntries = 40, record = renderRecor
         if (floor > 0 && st.recs[i].start <= floor) break;
         addPieces(st.recs[i].pieces); chars += st.recs[i].chars;
       }
-      return flat.reverse().join('\n\n');
+      return balancedPieces(flat.reverse()).join('\n\n');
     } finally { await fh.close(); }
   }
   return {
