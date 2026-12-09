@@ -397,14 +397,6 @@ body{ display:flex; flex-direction:column; }
 .cell .h .open{
   background:transparent; border:0; color:var(--ink-3); padding:2px; display:flex;
 }
-/* Rotate (owner 2026-12-05): park a long conversation and continue its work in a fresh session */
-.cell .h .rot{
-  flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; padding:2px;
-  background:none; border:0; color:var(--ink-3); cursor:pointer; opacity:.55; border-radius:4px;
-}
-.cell .h .rot:hover{ opacity:1; color:var(--accent); background:var(--bg-3); }
-.cell .h .rot:active{ opacity:1; color:var(--accent); background:var(--bg-3); }
-@media (hover:hover){ .cell .h .rot{ opacity:0; } .cell .h:hover .rot, .cell .h .rot:focus-visible{ opacity:.7; } }
 .cell .ask{
   display:flex; align-items:center; gap:6px; flex-wrap:wrap;
   padding:6px 10px; flex-shrink:0;
@@ -1204,7 +1196,6 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
   .cell .h .tgt,
   .cell .h .pp,
   .cell .h .pz,
-  .cell .h .rot,
   .cell .h .fsz,
   .cell .h .open,
   .cell .h .rd{ display:none; }
@@ -3722,7 +3713,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .newsess .nsmodelrow .nscloud{ align-self:center; flex:0 0 auto; }
 .newsess .nsmodelrow .nsfree{ align-self:center; flex:0 0 auto; }   /* the free tick sits on the same line as cloud and harness */
 /* a cloud card has no terminal, rename, priority or pause (cloud-remote.js); a cloud or Mac session cannot be rotated (no pane here) */
-.cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio, .cell.cloudcell .rot,
+.cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio,
 [data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz, [data-session^="cloud:"] .rot,
 [data-session^="mac:"] .rot{ display:none !important; }
 
