@@ -37,10 +37,18 @@ It stays on our Claude subscriptions: no API key, no per-token billing.
 ## Rules that still apply
 
 - Without the hooks and the automatic checks, nothing the session says is checked: read its work yourself.
-- **Shipping:** a light session has no AGENTS.md, so on a repo auto ship covers (mycodebox) the server puts one line on it
-  (owner 2026-12-07; names main since 2026-12-08, after a session asked for "ship it" instead of shipping):
-  `when you finish a change, ship it to main yourself, without asking: commit by path, push the branch, end STATUS: done (that stop merges the branch into main)`. It is appended to the first message,
-  or parked as a note for the next real turn when the session starts without one. Nothing else from AGENTS.md is added.
+- **Shipping:** a light session has no AGENTS.md, so in any repo the lane knows the server puts one line on it
+  (owner 2026-12-07; names main since 2026-12-08; every lane repo and every agent, Claude and the Codex / MiniMax /
+  OpenCode / OpenRouter seats, since 2026-12-09, after a virtualpytest session ended "Should I commit and open a PR?").
+  Both variants start `when you finish a change, ship it yourself, without asking (no PR, no question): work in this git
+  worktree, never the main checkout; run the tests you touched; commit by path; push the branch`, then:
+  - a repo auto ship covers (mycodebox): `end STATUS: done (that stop merges the branch into main and deploys it)`;
+  - any other lane repo: ``merge it into main with `integrate request <branch>`, adding `--deploy frontend|server|host|full`
+    when the change must be deployed; wait with `integrate wait <id>` (in the background); end STATUS: done once it is
+    merged (and deployed)``.
+
+  It is appended to the first message, or parked as a note for the next real turn when the session starts without one.
+  A folder outside any lane repo gets nothing. Nothing else from AGENTS.md is added.
 - Commands run with the session user's permissions. The mode adds no sandbox.
 - The setting follows the session: a park and resume, a rotation or a move onto a gateway seat restart it in the
   same light mode.

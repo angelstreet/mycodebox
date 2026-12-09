@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BARE_FLAGS, BARE_PROMPT_FILE, BARE_SHIP_LINE, bareShip } from '../bare-mode.js';
+import { BARE_FLAGS, BARE_PROMPT_FILE, BARE_SHIP_LINE, BARE_SHIP_LANE_LINE, bareShip } from '../bare-mode.js';
 
 const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 
@@ -31,12 +31,17 @@ test('the light mode: safe mode, Bash only, and a short descriptive system promp
   assert.match(prompt, /one tool, Bash/);
 });
 
-test('a light session on a repo auto ship covers carries the one ship line on its first message', () => {
-  const line = 'when you finish a change, ship it to main yourself, without asking: commit by path, push the branch, end STATUS: done (that stop merges the branch into main)';
+test('a light session in any lane repo carries one ship line on its first message: worktree, merge to main, deploy', () => {
+  const head = 'when you finish a change, ship it yourself, without asking (no PR, no question): work in this git worktree, never the main checkout; run the tests you touched; commit by path; push the branch';
+  const line = `${head}; end STATUS: done (that stop merges the branch into main and deploys it)`;
+  const lane = `${head}; merge it into main with \`integrate request <branch>\`, adding \`--deploy frontend|server|host|full\` when the change must be deployed; wait with \`integrate wait <id>\` (in the background); end STATUS: done once it is merged (and deployed)`;
   assert.equal(BARE_SHIP_LINE, line);
+  assert.equal(BARE_SHIP_LANE_LINE, lane);
   assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'], prompt: 'fix the row' }), { prompt: `fix the row\n\n${line}` });
   assert.deepEqual(bareShip({ bare: true, repo: 'mycodebox', repos: ['mycodebox'] }), { note: line });
-  assert.deepEqual(bareShip({ bare: true, repo: 'voicebox', repos: ['mycodebox'], prompt: 'x' }), {});
+  // owner 2026-12-09: another repo got no line and the session asked "Should I commit and open a PR?"
+  assert.deepEqual(bareShip({ bare: true, repo: 'virtualpytest', repos: ['mycodebox'], prompt: 'x' }), { prompt: `x\n\n${lane}` });
+  assert.deepEqual(bareShip({ bare: true, repo: 'voicebox', repos: ['mycodebox'] }), { note: lane });
   assert.deepEqual(bareShip({ bare: false, repo: 'mycodebox', repos: ['mycodebox'], prompt: 'x' }), {});
   assert.deepEqual(bareShip({ bare: true, repo: null, repos: ['mycodebox'], prompt: 'x' }), {});
 });

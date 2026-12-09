@@ -3645,9 +3645,10 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const wt = keepDir ? { dir: given, worktree: null, branch: null, created: false, packages: 'none' }
     : await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
   const dir = wt.dir;
-  // A light Claude Code drops AGENTS.md, so nothing tells it how to ship (bare-mode.js). On a repo auto ship covers,
-  // the first message carries the one line it needs; with no first message it waits as a note for the next real turn
-  // (owner 2026-12-07: the lane must still get a light session's change).
+  // A light Claude Code drops AGENTS.md, so nothing tells it how to ship (bare-mode.js). In any lane repo (every agent: Claude, and
+  // Codex, MiniMax, OpenCode, OpenRouter on their seats) the first message carries the one line it needs: worktree, merge to main,
+  // deploy; auto ship repos get the STATUS: done variant. With no first message it waits as a note for the next real turn
+  // (owner 2026-12-07: the lane must still get a light session's change; 2026-12-09: every lane repo, not only auto ship).
   let ship = {};
   if (bare) {
     let repo = null;
