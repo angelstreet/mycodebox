@@ -154,12 +154,14 @@ test('findSessionFileForPane: a finished Claude pane finds its own conversation 
   const shown = 'The shared ctl/view per board is one file.';
   const older = path.join(dir, 'old.jsonl'), newer = path.join(dir, 'new.jsonl'), other = path.join(elsewhere, 'newest.jsonl');
   fs.writeFileSync(older, reply(`Summary:\nEarlier plan.\n\n${shown}\n\nSTATUS: done — old`));
-  fs.writeFileSync(newer, reply(`Summary:\n${shown}\n\nSTATUS: done — new`));
+  fs.writeFileSync(newer, reply(`Summary:\n${shown} (checked: pushed head \`b683e2985d\`, merge withheld on purpose)\n\nSTATUS: done — new`));
   fs.writeFileSync(other, reply(`Summary:\n${shown}\n\nSTATUS: done — elsewhere`));
   fs.utimesSync(older, new Date('2026-01-01'), new Date('2026-01-01'));
   fs.utimesSync(newer, new Date('2026-06-01'), new Date('2026-06-01'));
   fs.utimesSync(other, new Date('2026-09-01'), new Date('2026-09-01'));
   assert.equal(await findSessionFileForPane('/home/u/work.v2', shown, { roots: [root] }), newer, 'the newest matching file in the pane folder, not another folder');
+  assert.equal(await findSessionFileForPane('/home/u/work.v2', 'b683e2985d, merge withheld on purpose', { roots: [root] }), newer, 'the terminal hides markdown marks: the pane line has no backticks');
+  assert.equal(await findSessionFileForPane('/home/u/work.v2', 'The shared ctl/vi\new per board is one file.', { roots: [root] }), newer, 'the pane wraps a word where the file has none');
   assert.equal(await findSessionFileForPane('/home/u/work.v2', 'a line the pane never showed', { roots: [root] }), null, 'no match, no guess');
   assert.equal(await findSessionFileForPane('/home/u/work.v2', 'Done.', { roots: [root] }), null, 'a short line would match any transcript');
   assert.equal(await findSessionFileForPane('/home/u/nowhere', shown, { roots: [root] }), null);

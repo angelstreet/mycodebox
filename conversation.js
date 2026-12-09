@@ -28,7 +28,9 @@ export async function findSessionFile(id, roots = defaultRoots()) {
 // A finished Claude session has no live pid to name its conversation file any more (the CLI exited, the tmux pane stays). Find it by
 // the pane's own folder: the newest session files under <projects>/<cwd with / and . as ->/, the first whose last reply carries
 // `match` (a line the pane shows). No match, no guess: a wrong conversation is worse than the pane's own visible window.
-const normText = (s) => String(s || '').replace(/\s+/g, '');   // the pane wraps a word where the file has none: compare without spaces
+// Letters and digits only, both sides: the terminal hides markdown marks (a pane line reads "head b683e2985d, merge", the file has
+// "head `b683e2985d`, merge") and wraps a word where the file has none. Punctuation and spacing are presentation, not identity.
+const normText = (s) => String(s || '').replace(/[^\p{L}\p{N}]+/gu, '');
 export async function findSessionFileForPane(cwd, match, { roots = defaultRoots(), max = 12 } = {}) {
   const needle = normText(match);
   if (!cwd || needle.length < 12) return null;   // a short "Done." would match any transcript
