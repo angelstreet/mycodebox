@@ -2971,7 +2971,6 @@ function buildCell(s) {
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
-      <button class="rot" aria-label="Rotate session" title="Rotate: park this long conversation and continue its work in a fresh session">${icon('rotate-ccw', 13)}</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
       <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
@@ -2990,7 +2989,6 @@ function buildCell(s) {
     </div>`;
   cell.querySelector('.rd').onclick = (e) => { e.stopPropagation(); cell.classList.remove('doc-on'); toggleReader(); };
   cell.querySelector('.td').onclick = (e) => { e.stopPropagation(); toggleTaskDoc(cell, s.name); };
-  cell.querySelector('.rot').onclick = (e) => { e.stopPropagation(); rotateSession(s.name); };
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
   // dock chip, grid card) is covered by the same check.
