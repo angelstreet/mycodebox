@@ -12,6 +12,12 @@
 //   - `defaultModelContextWindow` is only read for the runtime-default model selection (zJn()), so a session that picks a
 //     model itself runs on the model's own limit again.
 //
+// The catalog moved under it (2026-12-04): MiniMax M3 / M3.1-Flash now offer only 512k and 1M (M4: 400k and 1M), and the runtime
+// refuses any other window before it sends a single request ("Invalid model context_limit"). Writing 200k made EVERY mcode run fail
+// on this box from 2026-12-04 to 2026-12-09 (sessions, AI fallback, approver, conflict resolver: ~2 calls a day reached MiniMax).
+// So ensure() writes a window only when the default model offers it, and takes a stale line out when it does not: no saving is
+// better than no MiniMax at all.
+//
 // The file is YAML and this module edits exactly one line: it never reserializes the file and never touches anything else.
 // The write goes through config-write.js (temp file + rename, mode preserved): a half-written config would drop the owner's
 // provider keys and limits.
@@ -72,6 +78,44 @@ export function setContextWindow(text, value) {
   return { text: next, changed: next !== src };
 }
 
+// The windows the default model offers: its contextWindowOptions list, else [its limit.context]. null when the default model or its
+// entry cannot be found (then nothing is written: a guess could break every run, as 200k did).
+// A small indentation reader, not a YAML parser: the runtime writes this file in one fixed block style.
+export function offeredWindows(text) {
+  const lines = String(text || '').split('\n');
+  const dm = lines.map((l) => /^defaultModel:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l)).find(Boolean);
+  if (!dm) return null;
+  const id = dm[1].includes('/') ? dm[1].slice(dm[1].indexOf('/') + 1) : dm[1];
+  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const start = lines.findIndex((l) => new RegExp(`^(\\s+)['"]?${esc}['"]?:\\s*$`).test(l));
+  if (start < 0) return null;
+  const ind = (l) => l.length - l.trimStart().length;
+  const base = ind(lines[start]);
+  let limit = null, options = null, inOpts = -1, inLimit = -1;
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) continue;
+    const d = ind(l);
+    if (d <= base) break;
+    if (inOpts >= 0 && d > inOpts && /^\s*-\s*\d+\s*$/.test(l)) { options.push(Number(l.trim().slice(1))); continue; }
+    if (inOpts >= 0 && d <= inOpts) inOpts = -1;
+    if (inLimit >= 0 && d <= inLimit) inLimit = -1;
+    if (/^\s*contextWindowOptions:\s*$/.test(l)) { options = []; inOpts = d; continue; }
+    if (/^\s*limit:\s*$/.test(l)) { inLimit = d; continue; }
+    const c = /^\s*context:\s*(\d+)\s*$/.exec(l);
+    if (c && inLimit >= 0) limit = Number(c[1]);
+  }
+  if (options?.length) return options;
+  return limit ? [limit] : null;
+}
+
+// The same file without the top-level key. -> { text, changed }
+export function removeContextWindow(text) {
+  const src = String(text || '');
+  const next = src.split('\n').filter((l) => !RE.test(l)).join('\n');
+  return { text: next, changed: next !== src };
+}
+
 // Ensure the runtime config asks for `value` (the manager.json setting) as the working window.
 // IO is injected so the test never touches the real config.
 // -> { ok, changed?, window?, skipped?, error? }
@@ -84,6 +128,17 @@ export function createMinimaxConfig({ file = defaultConfigFile(), value = () => 
       let text = '';
       try { text = await readFile(file, 'utf8'); } catch (e) { return { ok: false, error: `cannot read ${file}: ${e.message}` }; }
       const current = readContextWindow(text);
+      const offered = offeredWindows(text);
+      if (!offered || !offered.includes(want)) {
+        // the model does not offer this window (or the catalog is unreadable): never write it, and drop a line the runtime would refuse
+        const skipped = offered ? 'not offered' : 'catalog unknown';
+        if (current == null || (offered && offered.includes(current))) return { ok: true, skipped, offered, window: current, changed: false };
+        if (!offered) return { ok: true, skipped, offered, window: current, changed: false };
+        const { text: next, changed } = removeContextWindow(text);
+        if (!changed) return { ok: true, skipped, offered, window: null, changed: false };
+        try { await writeFile(file, next); } catch (e) { return { ok: false, error: `cannot write ${file}: ${e.message}` }; }
+        return { ok: true, skipped, offered, window: null, changed: true, removed: current };
+      }
       if (current === want) return { ok: true, window: current, changed: false };
       const { text: next, changed } = setContextWindow(text, want);
       if (!changed) return { ok: true, window: current, changed: false };

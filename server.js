@@ -3718,7 +3718,8 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   if (cmd) {
     if (agent === 'minimax') {   // the runtime reads its config when it starts: assert the working window before it does
       const w = await minimaxConfig.ensure().catch((e) => ({ ok: false, error: e.message }));
-      if (w?.changed) console.log(`[createSession] ${real}: minimax context window -> ${w.window}`);
+      if (w?.changed && w.removed) console.log(`[createSession] ${real}: minimax context window ${w.removed} removed: the model offers only ${w.offered.join(' / ')}`);
+      else if (w?.changed) console.log(`[createSession] ${real}: minimax context window -> ${w.window}`);
       else if (w && w.ok === false) console.error(`[createSession] ${real}: minimax context window not set: ${w.error}`);
     }
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
