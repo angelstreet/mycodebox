@@ -16,18 +16,12 @@
 import { icon } from './icons.js';
 import { copyText } from './copy-prompt.js';
 import { esc } from './escape.js';
-import { sendJson, readJson } from './http.js';
 
 
 // The button markup. The label is what the owner reads on the button (aria + tooltip);
 // the icon inside is decorative (the aria-hidden svg of public/icons.js).
 export function codeCopyButtonHtml({ label = 'Copy code' } = {}) {
   return `<button type="button" class="code-copy" aria-label="${esc(label)}" title="${esc(label)}"><span class="code-copy-ico">${icon('clipboard', 14)}</span></button>`;
-}
-
-// The review button next to the copy one: it sends the block to a model that lists real defects.
-export function codeReviewButtonHtml({ label = 'Review code' } = {}) {
-  return `<button type="button" class="code-review" aria-label="${esc(label)}" title="${esc(label)}"><span class="code-review-ico">${icon('search', 14)}</span></button>`;
 }
 
 // A block taller than this starts collapsed, with a footer that shows it all (owner 2026-12-09: "code block … is
@@ -41,15 +35,15 @@ export const moreLabel = (lines, collapsed) => (collapsed ? `Show all ${lines} l
 //   <div class="mdcode"><button/><span class="code-copy-tip" role="status"/><pre>…</pre><button class="code-more"/></div>
 // The bubble lives outside the button (a button's children are presentational, so a live
 // region inside one is not reliably announced) and stays empty until a copy. The footer
-// follows the <pre> instead of sitting inside it, and the copy/review buttons still read
-// the whole <pre>, so collapsing never changes what is copied or reviewed.
+// follows the <pre> instead of sitting inside it, and the copy button still reads the
+// whole <pre>, so collapsing never changes what is copied.
 export function codeBlockHtml(code, { label = 'Copy code' } = {}) {
   const lines = String(code).split('\n').length;
   const big = lines > COLLAPSE_LINES || String(code).length > COLLAPSE_CHARS;
   const more = big
     ? `<button type="button" class="code-more" aria-expanded="false" data-lines="${lines}" title="Show all ${lines} lines">${moreLabel(lines, true)}</button>`
     : '';
-  return `<div class="mdcode${big ? ' has-more collapsed' : ''}">${codeCopyButtonHtml({ label })}${codeReviewButtonHtml()}<span class="code-copy-tip" role="status"></span><pre>${esc(code)}</pre>${more}<div class="code-review-out" role="status" hidden></div></div>`;
+  return `<div class="mdcode${big ? ' has-more collapsed' : ''}">${codeCopyButtonHtml({ label })}<span class="code-copy-tip" role="status"></span><pre>${esc(code)}</pre>${more}</div>`;
 }
 
 // The text a block copies: the <pre>'s own text (no button text, no markup).
@@ -102,27 +96,6 @@ function report(btn, ok) {
   }, 2000));
 }
 
-// The findings as plain rows (pure, so it is tested without a DOM).
-export function reviewHtml(r) {
-  if (!r?.ok) return `<p class="cr-err">Review failed: ${esc(r?.error || 'no answer')}</p>`;
-  const rows = (r.findings || []).map((f) => `<li class="cr-${esc(f.sev)}"><b>${esc(f.sev)}</b>${f.file && f.file !== '-' ? ` line ${esc(f.file)}` : ''}: ${esc(f.text)}</li>`).join('');
-  return (rows ? `<ul>${rows}</ul>` : '<p class="cr-ok">No defects found.</p>') + (r.cut ? '<p class="cr-note">Only the start of the block was read.</p>' : '');
-}
-
-async function reviewBlock(btn) {
-  const out = btn.closest('.mdcode')?.querySelector('.code-review-out');
-  const code = codeTextOf(btn);
-  if (!out || !code || btn.disabled) return;
-  btn.disabled = true;
-  out.hidden = false;
-  out.innerHTML = '<p class="cr-note">Reviewing…</p>';
-  try {
-    const res = await sendJson('/api/code-review/block', { code });
-    out.innerHTML = reviewHtml(await readJson(res, { ok: false, error: `HTTP ${res.status}` }));
-  } catch (err) { out.innerHTML = reviewHtml({ ok: false, error: err.message }); }
-  btn.disabled = false;
-}
-
 let wired = false;
 // Idempotent: safe to call from every render path. One document-level delegated
 // listener, so blocks created later are picked up without a re-wire. No-op outside
@@ -140,8 +113,6 @@ export function wireCodeCopy() {
       toggleMore(more);
       return;
     }
-    const rv = e.target?.closest?.('.code-review');
-    if (rv) { e.preventDefault(); e.stopPropagation(); reviewBlock(rv); return; }
     const btn = e.target?.closest?.('.code-copy');
     if (!btn) return;
     e.preventDefault();
