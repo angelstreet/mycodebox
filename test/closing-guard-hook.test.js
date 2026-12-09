@@ -286,3 +286,35 @@ test('a check switched off does not block the stop', () => {
   assert.equal(closingGap(wait), WAIT_REASON);
   assert.equal(closingGap(wait, null, null, null, gateSwitches({ goalCheck: 'off' })), null);
 });
+
+// 2026-12-09 (vpt-player4-1080p30): its two-line reply to a routine lane result kept `STATUS: failed` from its last closing and was
+// bounced into a full Summary / Verification block again.
+test('closingGap: a short reply to a routine lane result that restates the previous failed STATUS ends bare; a changed status or bad news does not', async () => {
+  const { unchangedAfterRoutine } = await import('../goal-check.js');
+  const PREV = 'STATUS: failed — goal not achieved: shown about 22 fps at 1080p (goal 29) and the display offers only 1280x720 · tried: 3-thread decode · plan: owner decides; the launcher is documented and works';
+  const SAME = 'STATUS: failed — goal not achieved: shown about 22 fps at 1080p (goal 29) and the display offers only 1280x720 · tried: 3-thread decode, 2 and 4 threads · plan: owner decides';
+  const reply = `That message is about the earlier request; the later one merged at 604c033cb9be, so nothing is lost.\n\n${SAME}`;
+  const stale = 'Integration int-1a25c2ab3dfc4cdde: nothing new: feat/vpt-player4-1080p30 at 3d09c0d73cbd is already in main, no commit of yours was merged';
+  const merged = 'Integration int-1a25c2b1f776fa666: merged feat/vpt-player4-1080p30 into main at 604c033cb9be.';
+  const entry = { goal: 'reach 30 fps at 1080p', parts: ['shown 29 fps', '1080p mode', 'merged'] };
+  assert.equal(closingGap(reply, entry, stale, null, undefined, PREV), null, 'nothing new + same failed headline');
+  assert.equal(closingGap(reply, entry, merged, null, undefined, PREV), null, 'merged + same failed headline');
+  assert.match(closingGap(reply, entry, merged), /add `Summary:`/, 'no previous closing known: the block is owed (as before)');
+  assert.match(closingGap(reply.replace('22 fps', '25 fps'), entry, merged, null, undefined, PREV), /add `Summary:`/, 'a changed headline');
+  assert.match(closingGap(reply, entry, 'Integration int-1: merged feat/x into main at abc but CI is red (tests).', null, undefined, PREV), /add `Summary:`/, 'bad news');
+  assert.match(closingGap(reply, entry, 'Integration int-1 (feat/x) returned: conflicts.', null, undefined, PREV), /add `Summary:`/, 'a return');
+  assert.match(closingGap('a\nb\nc\nd\n\n' + SAME, entry, merged, null, undefined, PREV), /add `Summary:`/, 'more than 3 prose lines');
+  assert.equal(unchangedAfterRoutine('STATUS: running: x', merged, 'STATUS: running: x'), false, 'only a settled status repeats');
+  assert.equal(unchangedAfterRoutine(SAME, '[ghosty over-cap judge] x', PREV), false, 'a judge notice is not a lane result');
+});
+
+test('prevStatusLineOf: the STATUS line of the closing before the newest prompt; hook feedback does not count as a prompt', async () => {
+  const { prevStatusLineOf } = await import('../conversation.js');
+  const a = (text) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  const u = (text, extra = {}) => ({ type: 'user', message: { content: text }, ...extra });
+  const rows = [u('fix it'), a('Work.\n\nSTATUS: failed — x · tried y'), u('Integration int-1: merged feat/x into main at abc.'),
+    a('Short.\n\nSTATUS: failed — x'), u('Stop hook feedback: Closing check', { isMeta: true })];
+  const j = rows.map((r) => JSON.stringify(r)).join('\n');
+  assert.equal(prevStatusLineOf(j), 'STATUS: failed — x · tried y');
+  assert.equal(prevStatusLineOf(JSON.stringify(u('hi'))), '');
+});

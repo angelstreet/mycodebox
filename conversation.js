@@ -232,6 +232,34 @@ export function lastPromptOf(jsonl) {
   }
   return out;
 }
+// The STATUS line of the reply that ended before the last prompt (the session's previous closing): the newest STATUS line the agent
+// wrote before the newest user text. A short reply to a routine lane result may end bare when it restates that line (goal-check.js
+// noticeShortReplyOf, 2026-12-09). '' when none.
+export function prevStatusLineOf(jsonl) {
+  let prev = '', cur = '';
+  for (const line of String(jsonl).split('\n')) {
+    if (!line.trim() || !worth(line)) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (!o || o.isSidechain || o.isMeta) continue;
+    const queued = o.type === 'attachment' && o.attachment?.type === 'queued_command' && strip(o.attachment.prompt || '');
+    const texts = queued ? [queued] : blocks(o.message?.content).filter((b) => b.type === 'text').map((b) => strip(b.text)).filter(Boolean);
+    if (!texts.length) continue;
+    if (o.type === 'assistant') { for (const t of texts) for (const l of t.split('\n')) if (/^\W*STATUS:/i.test(l.trim())) cur = l.trim(); continue; }
+    if (o.type === 'user' || queued) { prev = cur || prev; cur = ''; }
+  }
+  return prev;
+}
+export async function prevStatusLineText(file, bytes = 1024 * 1024) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);
+    return prevStatusLineOf(s);
+  } catch { return ''; } finally { await fh?.close().catch(() => {}); }
+}
 // What happened since the last "Goal check:" question: every finished reply (a block with a STATUS line; a Stop hook resend does not
 // erase the one before it) up to the next message a person sent, and whether there was one (`newAsk`). null: no question in this text.
 // ai: prompt-senders.js shown(), so that a message a program typed (lane result, done check) does not count as a person's.

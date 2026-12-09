@@ -302,16 +302,32 @@ export function answerOnlyPrompt(prompt) {
 // the turn before, so a `done` line and at most 3 lines of prose answer it. A reply to a judge that cites a commit or a run id reports
 // new work and keeps the full block; a lane result's own sha does not count. Only `done`: a failed deploy or a return keeps the block.
 export const NOTICE_PROSE_LINES = 3;
-export function noticeShortReplyOf(text, prompt) {
+export function noticeShortReplyOf(text, prompt, prevStatus = '') {
   if (!harnessNoticeOf(prompt)) return false;
   const rows = String(text || '').split('\n'), at = rows.findLastIndex((l) => /^\W*STATUS:/i.test(l.trim()));
-  if (at < 0 || !/^\W*STATUS:\s*done\b/i.test(rows[at].trim())) return false;
+  if (at < 0) return false;
   if (rows.slice(0, at).filter((l) => l.trim()).length > NOTICE_PROSE_LINES) return false;
+  if (!/^\W*STATUS:\s*done\b/i.test(rows[at].trim()) && !unchangedAfterRoutine(rows[at], prompt, prevStatus)) return false;
   return !/^\s*\[ghosty\b/i.test(prompt) || !evidenceOf(rows.slice(0, at).join('\n')).some((k) => k === 'commit' || k === 'run id');
+}
+// 2026-12-09 (vpt-player4-1080p30): a session that closed on `STATUS: failed` answered a routine lane result in two lines. The rule above
+// bounced it (only `done` ended bare), so it rewrote the whole Summary / Verification block it had just given. That happened twice.
+// A reply to a ROUTINE lane result (merged, nothing new, marked landed; not CI red, a failed deploy, a return or a NOT-live deploy) may also
+// end bare when its STATUS line restates the previous closing: the same word and the same headline (the text before the first ` · `).
+// A changed status, or a lane result with bad news, still owes the block.
+const ROUTINE_LANE = /^\s*Integration\s+int-[\w-]+\s*:\s*(?:merged\b|nothing new\b|marked landed\b)/i;
+const LANE_BAD_NEWS = /\b(?:CI is red|deploy failed|returned|NOT applied|NOT live)\b/i;
+const REPEATABLE = new Set(['failed', 'blocked', 'needs-owner', 'needs-manager']);
+const statusHead = (line) => { const m = /^\W*STATUS:\s*([\w-]+)\b(.*)$/i.exec(String(line || '').trim()); return m ? { kind: m[1].toLowerCase(), head: m[2].split(/\s+·\s+/)[0].replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() } : null; };
+export function unchangedAfterRoutine(line, prompt, prevStatus) {
+  const p = String(prompt || '');
+  if (!ROUTINE_LANE.test(p) || LANE_BAD_NEWS.test(p.split('\n')[0])) return false;
+  const a = statusHead(line), b = statusHead(prevStatus);
+  return !!a && !!b && REPEATABLE.has(a.kind) && a.kind === b.kind && !!a.head && a.head === b.head;
 }
 // Pure. The turn may end bare (no Summary, no Verification, no closing-review fields): an answer-only turn or a short reply to a notice.
 // The one test the Stop hook and the done check share.
-export const bareTurnOf = (text, entry = null, prompt = null) => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt);
+export const bareTurnOf = (text, entry = null, prompt = null, prevStatus = '') => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt, prevStatus);
 // Pure. A message the harness typed into the pane, not the owner's: a lane result ("Integration int-…: merged …") or a ghosty judge /
 // rules notice ("[ghosty over-cap judge (guidance)] …").
 export const harnessNoticeOf = (prompt) => /^\s*(?:\[ghosty\b|Integration\s+int-[\w-]+\s*:)/i.test(String(prompt || ''));
