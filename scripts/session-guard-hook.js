@@ -38,6 +38,13 @@ import { killFromSearch } from './kill-search-guard.js';
 import { isEntry } from './is-entry.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
+// 2026-12-09 (vpt-player4-1080p30): a README edit, a commit and a piped `integrate request` sent as one call were refused together. The agent
+// read only the integrate advice, requested again, and got a "nothing new" because the edit had never been written. That cost a second
+// request and two extra woken turns. A refusal of a call with several steps now says plainly that none of them ran.
+export function wholeCallNote(cmd) {
+  const c = withoutHeredocs(String(cmd || '')).trim();
+  return /\n|;|&&|\|\|/.test(c) ? ' This whole call was refused: NONE of its commands ran (file edits, commits and pushes included). Run the other steps again, then the corrected command.' : '';
+}
 
 // ---- (a) raw SQL writes ----
 const SQL_CLIENT = /(?:^|[\s;&|('"`])(?:\S*\/)?(?:psql|pgcli)(?=\s|$)/;
@@ -289,6 +296,6 @@ if (isEntry(import.meta.url, process.argv[1])) {
     let r = null;
     try { r = guardToolPath(paths, { cwd, live, tool, override: process.env.GHOSTY_GUARD_OVERRIDE || '' }); } catch { r = null; }   // a guard bug never blocks a session
     if (!r) { try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live, env: process.env }); } catch { r = null; } }
-    if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why } }));
+    if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why + wholeCallNote(cmd) } }));
   });
 }
