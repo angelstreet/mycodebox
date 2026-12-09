@@ -9,6 +9,7 @@ Start here to choose the right guide. Examples use placeholders; replace them lo
 | Understand the product | [README](../README.md), [goals](GOALS.md) | Overview and quick start; what the product is for and what is shipped |
 | Install or configure a machine | [Installation](INSTALL.md) | Prerequisites, Tailscale, service, verification, updates and removal |
 | Use the dashboard | [Usage](USAGE.md) | First session, sending replies, pause, notifications and troubleshooting |
+| Test the dashboard in a browser on the codebox | [Browser testing](BROWSER-TESTING.md) | Headless Playwright: the live read-only gate, a throwaway dashboard, mocked-payload repros, screenshots and the traps |
 | Run coding agents in Anthropic's cloud | [Cloud sessions](CLOUD.md) | Account, environment, setup scripts, code-only rules, starting parallel sessions, branch hand-off to the lane |
 | V2 Phase-0 baseline (historical) | [Baseline inventory](v2/CURRENT_STATE.md) | Source observations before V2 was built; line references are stale |
 | Find why the codebox disk is full | [Codebox storage](CODEBOX-STORAGE.md) | First checks, what filled the disk on 2026-11-30, what was removed, what is still open, safe removal |

@@ -4967,6 +4967,8 @@ after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-
 
 ## Browser checks that cannot write (2026-11-28)
 
+How to choose an isolation level, run the checks and read the screenshots: [BROWSER-TESTING](BROWSER-TESTING.md).
+
 A headless check against a running dashboard uses `scripts/live_check.py` (`with live_check(url, allow=["METHOD /path"]) as c`). The helper
 answers every request that is not GET / HEAD / OPTIONS itself and lists it in `c.blocked`, except an exact entry of `allow`; service workers
 are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}` replaces the websockets (the server ignores what a browser
