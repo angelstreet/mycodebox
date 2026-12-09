@@ -27,6 +27,7 @@ import { TESTER_PREFIX } from '../tester-worker.js';
 import { checksSkip } from '../check-guard.js';
 import { lastPromptOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
+import { switchValue, ruleOnIn, RULE_SWITCHES } from '../public/rule-switches.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it). done-check.js is imported for its parsers only:
 // it is already in this hook's closure (goal-check.js imports it), so the gate and the done-check read the same text the same way.
@@ -63,8 +64,28 @@ export function storedEntryOf(session, read = (f) => readFileSync(f, 'utf8')) {
   try { return JSON.parse(read(join(dir, 'goals.json')))?.[session] || null; } catch { return null; }
 }
 
-// Pure. -> the block reason, or null to let the turn end.
-export function closingGap(text, entry = null, prompt = null, session = null) {
+// The owner's switches (manager.json, the rules page; harness unhobbling review 2026-12-09): a check that is off or in dry run, and a
+// rule line in rulesOff, no longer blocks the stop either. Before, the switch silenced only the late done-check push while this gate,
+// the main enforcement since 2026-12-05, still sent the turn back. Unreadable config: every check on, as before.
+const SWITCH = Object.fromEntries(RULE_SWITCHES.map((s) => [s.key, s]));
+export function gateSwitches(cfg = {}) {
+  const live = (key) => switchValue(SWITCH[key], cfg) === 'live';
+  const ruleOn = ruleOnIn(cfg);
+  return {
+    summary: live('summaryCheck'),
+    review: live('doneCheck') && ruleOn('donecheck.closingReview'),
+    openItems: live('doneCheck') && ruleOn('donecheck.openItems'),
+    verification: live('goalCheck'),
+  };
+}
+export const ALL_ON = Object.freeze({ summary: true, review: true, openItems: true, verification: true });
+export function managerConfigOf(read = (f) => readFileSync(f, 'utf8')) {
+  const dir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+  try { return JSON.parse(read(join(dir, 'manager.json'))) || {}; } catch { return {}; }
+}
+
+// Pure. -> the block reason, or null to let the turn end. `on`: gateSwitches(manager.json); default every check on.
+export function closingGap(text, entry = null, prompt = null, session = null, on = ALL_ON) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
@@ -72,14 +93,14 @@ export function closingGap(text, entry = null, prompt = null, session = null) {
   if (bareTurnOf(text, entry, prompt)) return null;
   if (isIntegrationWait(st)) {
     const sm = summaryOf(text);
-    if (!sm?.lines.length || !/^\W*Verification\W*:/im.test(text)) return WAIT_INTEGRATION_REASON;
+    if ((on.summary && !sm?.lines.length) || (on.verification && !/^\W*Verification\W*:/im.test(text))) return WAIT_INTEGRATION_REASON;
     return null;
   }
   if (!SUMMARY_KINDS.has(st.kind) || isBareStatus(text)) return null;   // a bare done line answers a follow-up (short closing, owner 2026-12-05)
   const gaps = [];
   const sm = summaryOf(text);
-  if (!sm?.lines.length) gaps.push(SUMMARY_REASON);
-  gaps.push(...closingBlockGaps(text, entry, session));
+  if (on.summary && !sm?.lines.length) gaps.push(SUMMARY_REASON);
+  gaps.push(...closingBlockGaps(text, entry, session, on));
   if (!gaps.length) return null;
   return gaps.length === 1 ? gaps[0] : gaps.join('\n\n');   // one bounce, every gap named: the agent rewrites the block once
 }
@@ -88,18 +109,18 @@ export function closingGap(text, entry = null, prompt = null, session = null) {
 // closing prose and its summary card, so the owner read a check before the summary; the gate is invisible in the reader, the push is not).
 // Same parsers as done-check.js (closingReviewOf, doneWithOpenOf, verificationOf), so the gate and the push never disagree.
 // A session without a stored goal owes none of it: it is not a task session, and the done-check stays its backup.
-export function closingBlockGaps(text, entry = null, session = null) {
+export function closingBlockGaps(text, entry = null, session = null, on = ALL_ON) {
   const gaps = [];
   if (!entry) return gaps;
   if (String(session || '').startsWith(TESTER_PREFIX)) return gaps;   // a tester owes its verdict line, not a closing review
   if (checksSkip(session)) return gaps;                               // a throwaway zz- session owes nothing
   if (doneButFailedOf(text, entry.goal)) return gaps;                // a done line that reports a failure is restated as failed, not reviewed
   const cr = closingReviewOf(text);
-  if (cr?.missing) gaps.push(REVIEW_REASON);
-  const od = doneWithOpenOf(text, { anywhere: true });   // the review may sit in its own paragraph: read it there too
+  if (on.review && cr?.missing) gaps.push(REVIEW_REASON);
+  const od = on.openItems && doneWithOpenOf(text, { anywhere: true });   // the review may sit in its own paragraph: read it there too
   if (od) gaps.push(asGate(doneWithOpenMessage(od)));
   const parts = Array.isArray(entry.parts) ? entry.parts : [];
-  if (parts.length) {
+  if (on.verification && parts.length) {
     const v = verificationOf(text, parts);
     if (v && !v.ok) gaps.push(asGate(verificationMessage(v, parts)));
   }
@@ -156,7 +177,7 @@ if (isEntry(import.meta.url, process.argv[1])) {
     const e = JSON.parse(readFileSync(0, 'utf8') || '{}');
     const session = tmuxSession();
     if (applies(e, session)) {
-      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), lastPromptOfHook(e), session);
+      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), lastPromptOfHook(e), session, gateSwitches(managerConfigOf()));
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }

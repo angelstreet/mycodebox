@@ -97,7 +97,7 @@ test('every prompt kind (-H, -t, -f) carries the token-discipline rules (owner 2
     const p = promptOf(n);
     assert.match(p, /Token discipline \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
     for (const m of ['Batch: several reads or greps', 'Start lean: grep or rg first', 'Cap output at the source',
-      'Run a verification skill in a subagent', 'Do not use tools this task does not need',
+      'Hand a long verification to a subagent', 'Do not use tools this task does not need',
       'Compact or hand over before a long verification tail', 'first done message', 'Do not blind-retry']) {
       assert.ok(p.includes(m), `missing token rule: ${m}`);
     }
@@ -108,7 +108,7 @@ test('every prompt kind (-H, -t, -f) carries the token-discipline rules (owner 2
 test('the mycodebox AGENTS.md carries the token-discipline rules the lean brief points at (owner 2026-12-08)', () => {
   const sheet = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
   assert.match(sheet, /\*\*Token discipline\*\* \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
-  for (const m of ['Batch reads and edits', 'grep first', 'cap output at the source', 'run verification skills in a subagent',
+  for (const m of ['Batch reads and edits', 'grep first', 'cap output at the source', 'hand a long verification to a subagent',
     'only the tools the task needs', 'compact or hand over before a long verification tail', 'first done message',
     'never blind-retry']) {
     assert.ok(sheet.includes(m), `missing token rule in AGENTS.md: ${m}`);
