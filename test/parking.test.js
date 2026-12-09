@@ -25,8 +25,9 @@ test('claudeAttachedOfPane finds the background session a `claude attach <job>` 
   // the pane holds only the attach client; the daemon's bg process (outside the pane) owns the session record
   const t = table([[10, 1, 'bash'], [11, 10, 'claude attach c240aa4e'], [50, 2, 'claude bg-spare --bg-spare /tmp/x.sock']]);
   const idx = new Map([[50, { pid: 50, sessionId: 'c240aa4e-be2e-4b58-9ba2-82fcd7a83c15', jobId: 'c240aa4e' }], [60, { pid: 60, sessionId: 'ffff0000-1111' }]]);
-  assert.equal(claudeOfPane(10, t, idx), null);   // parking and resume stay as they were: nothing in the pane owns a session
+  assert.equal(claudeOfPane(10, t, idx), null);   // nothing in the pane itself owns a session
   assert.equal(claudeAttachedOfPane(10, t, idx).info.sessionId, 'c240aa4e-be2e-4b58-9ba2-82fcd7a83c15');
+  assert.equal(claudeAttachedOfPane(10, t, idx).attachJob, 'c240aa4e');   // park stops it with `claude stop <job>`
   // a record without jobId is matched by the conversation id's prefix
   assert.equal(claudeAttachedOfPane(10, t, new Map([[50, { pid: 50, sessionId: 'c240aa4e-be2e' }]])).pid, 50);
   assert.equal(claudeAttachedOfPane(10, t, new Map([[60, { pid: 60, sessionId: 'ffff0000-1111' }]])), null);   // no such job: no guess
@@ -144,6 +145,24 @@ test('a session without the harness keeps it: the parked record carries it and r
   const out = await h.p.resume('S', { base: 'claude --dangerously-skip-permissions', start: async (n, r, cmd) => started.push(cmd) });
   assert.equal(out.noHarness, true);
   assert.equal(started[0], `claude --dangerously-skip-permissions${BARE_FLAGS} --remote-control 'N' -n 'N' --resume sid`);
+});
+
+test('park: a `claude attach <job>` pane stops the background session, never types /exit (task317-streamer, 2026-12-09)', async () => {
+  const h = harness({ hasSendKey: true });
+  let alive = true;
+  const facts = { ...h.facts, claude: { ...h.facts.claude, attachJob: 'c240aa4e' } };
+  const stopped = [];
+  const rec = await h.p.park('S', facts, { claudeAlive: async () => alive, stopBackground: async (job, pid) => { stopped.push([job, pid]); alive = false; } });
+  assert.deepEqual(stopped, [['c240aa4e', 9]]);
+  assert.deepEqual(h.log, ['kill S']);                // the attach client gets no keystroke; the pane closes once the session is gone
+  assert.equal(rec.sessionId, 'sid');                 // resume is the usual `claude --resume <id>`
+  // a stop that fails or never takes leaves everything running and no record
+  const h2 = harness();
+  const f2 = { ...h2.facts, claude: { ...h2.facts.claude, attachJob: 'c240aa4e' } };
+  await assert.rejects(h2.p.park('S', f2, { claudeAlive: async () => true, stopBackground: async () => { throw new Error('boom'); } }), (e) => e.status === 500 && /not stopped: boom/.test(e.message));
+  await assert.rejects(h2.p.park('S', f2, { claudeAlive: async () => true, stopBackground: async () => {} }), /did not stop/);
+  assert.deepEqual(h2.log, []);
+  assert.deepEqual(await h2.p.list(), []);
 });
 
 test('park: claude that does not exit leaves the session alive and no record', async () => {
