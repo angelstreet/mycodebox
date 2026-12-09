@@ -855,7 +855,7 @@ function doneClockMs(lines, end, now) {
 // The reader then fell back to the pane window (one screen, no overflow) and could not scroll. Find the file by the pane's own folder and
 // the last message it still shows; a wrong conversation is worse than the pane, so findSessionFileForPane refuses to guess.
 const paneFileFound = new Map();   // session -> { key, at, file }
-const flatText = (x) => String(x || '').replace(/\s+/g, '');   // a short line is no identity; neither is a wrapped one
+const flatText = (x) => String(x || '').replace(/[^\p{L}\p{N}]+/gu, '');   // the pane hides markdown marks and wraps words: letters and digits are identity
 async function claudeTranscriptFile(session) {
   const st = (latest || lastPolled)?.status?.[session] || {};
   if (st.claudeSessionId) {
