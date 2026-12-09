@@ -2,7 +2,7 @@
 
 For agents working in, or installing, the `mycodebox` repository. Mycodebox rules only (owner 2026-12-03: one harness per project): a VirtualPyTest rule belongs in that folder's `AGENTS.md`. An index (owner 2026-12-04): each rule, then the file holding its full text.
 
-- Rules in full = [REFERENCE](docs/REFERENCE.md) · STATUS words = [STATUS-TABLE](docs/STATUS-TABLE.md) · goal rule = [GOAL-RULE](docs/GOAL-RULE.md) · who may do what = [CONTRACT](docs/CONTRACT.md) · owner wording = [READER-SUMMARY](docs/READER-SUMMARY.md) · install = [INSTALL](docs/INSTALL.md). [HANDOVER](HANDOVER.md) is context, not authority to deploy.
+- Rules in full = [REFERENCE](docs/REFERENCE.md) · STATUS words = [STATUS-TABLE](docs/STATUS-TABLE.md) · goal rule = [GOAL-RULE](docs/GOAL-RULE.md) · who may do what = [CONTRACT](docs/CONTRACT.md) · owner wording = [READER-SUMMARY](docs/READER-SUMMARY.md) · install = [INSTALL](docs/INSTALL.md) · browser tests = [BROWSER-TESTING](docs/BROWSER-TESTING.md). [HANDOVER](HANDOVER.md) is context, not authority to deploy.
 
 ## Ship rule (read first, owner 2026-11-11)
 
@@ -40,7 +40,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 - **Auto ship** (2026-12-06): every mycodebox change: push, end `STATUS: done`, no `integrate request`; the harness files the request, the lane merges and deploys it, and you hear back only on a conflict, a gate or a failed deploy. The lane's gates stay ([more](docs/REFERENCE.md#auto-ship)).
 - **No tester on mycodebox**: review your own code — read `git diff origin/main...HEAD` before you push and fix what you find; the closing text says `self-review: <what you checked>`.
 - **Session defaults**: a session does all the work itself; no worker unless the brief or the owner says `workers: allowed`. Batch: many searches per call, all edits in one turn. A `TASK-<number>` (`task new <slug>`) is optional (owner 2026-12-06); a number you take stays unique.
-- **Headless checks**: `scripts/live_check.py` answers every write itself; verify the UI on a temp-state server (`node scripts/test-dashboard.js -- <cmd>`). Restart `ghosty-sessions` with `scripts/safe-restart.sh`, never during a deploy.
+- **Headless checks**: `scripts/live_check.py` answers every write itself; verify the UI on a temp-state server (`node scripts/test-dashboard.js -- <cmd>`); recipes and traps in [BROWSER-TESTING](docs/BROWSER-TESTING.md). Restart `ghosty-sessions` with `scripts/safe-restart.sh`, never during a deploy.
 
 ## Safety rules of the product
 
