@@ -129,3 +129,50 @@ test('a clean merge of the awaited request is not typed into a session that clos
   assert.equal((await notify(req('returned', { outcome: 'conflict', reason: 'conflicts' }))).sent, true);
   assert.equal((await notify(req('merged', { id: 'int-2' }))).sent, true, 'another request still wakes it');
 });
+
+// 2026-12-09 (vpt-player4-1080p30): a session that closed on STATUS: failed was woken twice after its last closing.
+// The first wake was a stale "nothing new" its own newer request had covered. The second was a merge whose sha its closing already reported.
+// Each wake produced another full closing block.
+import { settledWhy, knownResult } from '../integration-notify.js';
+const FAILED = 'Summary\n• docs merged\n\nVerification\n1. fail — about 22 fps\n3. pass — merged into main (309d05da62ae, 604c033cb9be).\n\nSTATUS: failed — goal not achieved: about 22 fps';
+
+function failedWorld(closing = FAILED) {
+  const sent = [];
+  const notify = createIntegrationNotify({ status: () => st(closing), isRemote: () => false, canSend: () => true, settled: settledFor,
+    send: async (s, text) => { sent.push([s, text]); }, feed() {}, digest() {}, managerEvent: async () => {}, log: () => {} });
+  return { sent, notify };
+}
+
+test('a "nothing new" result made obsolete by the session\'s newer request is not typed, whatever the STATUS', async () => {
+  const w = failedWorld();
+  const r = await w.notify(req('merged', { id: 'int-a', alreadyMerged: true, branchSha: '3d09c0d73cbd00', newerRequest: 'int-b' }));
+  assert.equal(r.sent, false);
+  assert.match(r.why, /newer request/);
+  assert.equal(w.sent.length, 0);
+  // without a newer request it is still told: the session may have forgotten to push
+  const alone = await w.notify(req('merged', { id: 'int-c', alreadyMerged: true, branchSha: '3d09c0d73cbd00' }));
+  assert.equal(alone.sent, true);
+  assert.match(w.sent[0][1], /nothing new/);
+});
+
+test('a merge whose sha the closing already reports is not typed; an unreported one, or one with an instruction, still is', async () => {
+  const w = failedWorld();
+  const known = await w.notify(req('merged', { id: 'int-b', sha: '604c033cb9be1111' }));
+  assert.equal(known.sent, false);
+  assert.match(known.why, /already reports this merge/);
+  const other = await w.notify(req('merged', { id: 'int-d', sha: 'aaaaaaaaaaaa1111' }));
+  assert.equal(other.sent, true, 'a sha the closing does not name is news');
+  const mig = await w.notify(req('merged', { id: 'int-e', sha: '604c033cb9be1111', unappliedMigrations: ['db/001.sql'] }));
+  assert.equal(mig.sent, true, 'an unapplied migration is an instruction');
+  const dep = await w.notify(req('deployed', { id: 'int-f', sha: '604c033cb9be1111', version: 'v2', env: 'prod' }));
+  assert.equal(dep.sent, true, 'a deploy result is not covered by a merge sha');
+});
+
+test('knownResult / settledWhy: pure checks', () => {
+  assert.equal(knownResult(st(FAILED), req('merged', { sha: '604c033cb9be0000' })), 'reported');
+  assert.equal(knownResult(st(FAILED), req('merged', { sha: '604c033cb9be0000', supersededBy: 'ffff' })), null);
+  assert.equal(knownResult(st(FAILED), req('returned', { sha: '604c033cb9be0000' })), null);
+  assert.equal(knownResult(st(''), req('merged', { sha: '' })), null);
+  assert.equal(settledWhy(st(DONE), req('merged')), 'session already ended on STATUS: done');
+  assert.equal(settledWhy(st('STATUS: running: x'), req('merged')), null);
+});

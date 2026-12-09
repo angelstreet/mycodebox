@@ -54,8 +54,28 @@ export function closingOpenItems(text) {
   const ver = /^\W*Verification\W*:([\s\S]*?)(?=^\W*(?:closing review|STATUS)\b|$(?![\s\S]))/im.exec(t);
   return !!ver && /\b(fail(?:ed|s)?|pending)\b/i.test(ver[1]);
 }
-// The lane's "nothing left to do" test: done, or closed on a wait for this very request.
-export const settledFor = (st, request) => saidDone(st) || closedWaitOn(st, request?.id);
+// 2026-12-09 (vpt-player4-1080p30 token waste): a session that closed on `STATUS: failed` was woken twice after its last closing.
+// The first wake was a stale "nothing new" for a request its own later request had made obsolete. The second was a "merged at <sha>"
+// whose sha its closing already reported. Each wake cost a full closing block that said nothing new. A plain `merged` line adds nothing in two cases,
+// whatever STATUS the session closed on:
+//   'newer'    — nothing of this request was merged and the same session has a newer request for that branch (the lane sets `newerRequest`);
+//                that request's own result is the one that counts.
+//   'reported' — the closing already names this merge's sha.
+// A line with an instruction in it (unapplied migrations, a superseded CI run, a merge nobody reviewed) is still typed.
+export function knownResult(st, request) {
+  const n = request && typeof request === 'object' ? request : null;
+  if (!n || n.state !== 'merged' || n.revertOf || n.supersededBy || unappliedText(n) || notReviewed(n)) return null;
+  if (n.alreadyMerged && n.newerRequest) return 'newer';
+  const sha = sha12(n.sha);
+  return !n.alreadyMerged && /^[0-9a-f]{12}$/i.test(sha) && closingTextOf(st).includes(sha) ? 'reported' : null;
+}
+const KNOWN_WHY = { newer: 'a newer request of the session covers this branch (nothing new merged here)', reported: 'the session\'s closing already reports this merge sha' };
+// The lane's "nothing left to do" test: done, closed on a wait for this very request, or the result is already known (above).
+export const settledFor = (st, request) => saidDone(st) || closedWaitOn(st, request?.id) || !!knownResult(st, request);
+// why a routine result was not typed, for the log
+export const settledWhy = (st, request) => saidDone(st) ? 'session already ended on STATUS: done'
+  : closedWaitOn(st, request?.id) ? 'session closed on its wait for this integration (closing block given)'
+  : KNOWN_WHY[knownResult(st, request)] || null;
 
 // Pure: the manager.json switch. `integrationDigest` (default true) = the quiet states go into the digest
 // instead of the owner's feed; false restores one feed entry per integration event.
@@ -293,7 +313,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
           try { afterSend(target, request); } catch { /* best effort */ }
         } else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
-          else if (isQuietState(request.state) && settled(status(target), request)) why = saidDone(status(target)) ? 'session already ended on STATUS: done' : 'session closed on its wait for this integration (closing block given)';
+          else if (isQuietState(request.state) && settled(status(target), request)) why = settledWhy(status(target), request) || 'session settled';
           else {
             const st = status(target);
             const wait = !st || !(await canSend(st, target));

@@ -26,7 +26,7 @@ import { isTaskId } from './tasks.js';
 import { duplicateTaskNumbers, duplicateReason, TASK_DIR } from './task-number.js';
 import { attribute, createLedgerTailReader, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
-import { deployFlag } from './integration-notify.js';
+import { deployFlag, isFinal } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 import { resolveConflicts, createCheapChain, MAX_FILES as MAX_CHEAP_FILES } from './conflict-resolver.js';
 import { isFrontendFile } from './proof-risk.js';
@@ -900,6 +900,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     else if (r.ownerEscalated) o.needsOwner = false;
     // a critical-path hold the AI chain is reading (owner 2026-12-05): the board says so instead of "waits for your approval"
     // only while no verdict exists for this commit: an over-budget skip or a refusal is not "reading it now" (owner 2026-12-09)
+    // a "nothing new" result whose branch the same session already asked again for: that newer request's result is the one that counts (integration-notify.js knownResult)
+    if (r.alreadyMerged && isFinal(r.state)) { const nx = [...reqs.values()].find((x) => x.seq > r.seq && x.repo === r.repo && x.branch === r.branch && x.target === r.target && (x.forSession || x.session) === (r.forSession || r.session)); if (nx) o.newerRequest = nx.id; }
     if (awaitsApproval(r) && r.aiApprover && (r.criticalPaths || []).length && r.aiReview?.sha !== r.branchSha && !r.ownerEscalated) o.aiReading = true;
     return o;
   }
