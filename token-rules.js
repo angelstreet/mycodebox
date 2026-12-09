@@ -9,6 +9,8 @@
 //                          hold each rule's `sheet` / `opencode` words
 //   a bot       `bot`      bots-shared.js builds the cost block of every SOUL.md from botRules(); null = the rule has
 //                          no meaning for a bot (Hermes loads tools on demand and compacts by itself: TURN_LIMITS)
+// The skills rule says when a subagent is worth it instead of requiring one (harness unhobbling review 2026-12-09: a mandated
+// delegation costs more than one offered; docs/HARNESS-UNHOBBLING-2026-12-09.md).
 // test/token-rules.test.js fails when a copy drifts from this list, so a rule is changed here and nowhere else first.
 export const TOKEN_RULES_HEAD = 'Token discipline (owner 2026-12-08, stb-orchtnet-ui-link audit)';
 export const TOKEN_RULES = [
@@ -21,8 +23,8 @@ export const TOKEN_RULES = [
   { id: 'cap', gist: 'cap output', sheet: 'cap output at the source', opencode: 'Cap output at the source',
     session: 'Cap output at the source: head -c, grep -m, sed -n, git --stat; summarize instead of printing.',
     bot: 'Cap output at the source: head -c, grep -m, sed -n, git --stat; ask a command for its last lines or a count, not its full output.' },
-  { id: 'skills', gist: 'verify in a subagent', sheet: 'run verification skills in a subagent', opencode: 'Run a verification skill in a subagent',
-    session: 'Run a verification skill in a subagent and return only the assertions and the artefact path.',
+  { id: 'skills', gist: 'a subagent for a long verification', sheet: 'hand a long verification to a subagent when its output would fill your context', opencode: 'Hand a long verification to a subagent',
+    session: 'Hand a long verification to a subagent when its output would fill your context; it returns only the assertions and the artefact path.',
     bot: 'Skills are long: view a skill once, only when the task needs it, and never list all skills to look around.' },
   { id: 'tools', gist: 'skip unused tools', sheet: 'only the tools the task needs', opencode: 'Do not use tools the task does not need',
     session: 'Do not use tools this task does not need.', bot: null },

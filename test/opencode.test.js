@@ -69,7 +69,7 @@ test('every OpenCode session carries the token-discipline rules (owner 2026-12-0
   const s = readFileSync(OPENCODE_INSTRUCTIONS, 'utf8');
   assert.match(s, /\*\*Token discipline\*\* \(owner 2026-12-08, stb-orchtnet-ui-link audit\)/);
   for (const m of ['Batch several reads or greps', 'Start lean: grep or rg first', 'Cap output at the source',
-    'Run a verification skill in a subagent', 'Do not use tools the task does not need',
+    'Hand a long verification to a subagent', 'Do not use tools the task does not need',
     'Compact or hand over before a long', 'first done message', 'Do not blind-retry']) {
     assert.ok(s.includes(m), `missing token rule: ${m}`);
   }

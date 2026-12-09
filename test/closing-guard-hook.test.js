@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingGap, closingBlockGaps, applies, lastAssistantText, lastPromptOfHook, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON, REVIEW_REASON } from '../scripts/closing-guard-hook.js';
+import { closingGap, closingBlockGaps, applies, lastAssistantText, lastPromptOfHook, storedEntryOf, SUMMARY_KINDS, STATUS_REASON, SUMMARY_REASON, REVIEW_REASON, gateSwitches, managerConfigOf, ALL_ON, WAIT_INTEGRATION_REASON as WAIT_REASON } from '../scripts/closing-guard-hook.js';
 import { SUMMARY_KINDS as DONE_CHECK_KINDS, summaryGapOf } from '../done-check.js';
 import { withStopGuard, withGuards, stopCommand, STOP_MARK } from '../scripts/install-guard-hooks.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -254,4 +254,35 @@ test('a done line that reports a failure is restated as failed, not reviewed', (
   const entry = { goal: 'fix the board stream', parts: ['stream works'] };
   const failed = 'The stream still drops frames.\n\nSummary:\n- One line.\n\nSTATUS: done — the goal was not achieved, the board stream still drops frames';
   assert.deepEqual(closingBlockGaps(failed, entry, 'board-1'), [], 'the (F) check asks for another status, not a closing review');
+});
+
+// Harness unhobbling review (2026-12-09): the owner's switches on the rules page turn the gate's checks off too, not only the late push.
+test('gateSwitches: the rules-page switches and rule lines turn each gate check off; no config keeps all on', () => {
+  assert.deepEqual(gateSwitches({}), ALL_ON);
+  assert.deepEqual(gateSwitches({ doneCheck: 'live', goalCheck: 'live', summaryCheck: 'live' }), ALL_ON);
+  assert.deepEqual(gateSwitches({ rulesOff: ['donecheck.closingReview'] }), { ...ALL_ON, review: false });
+  assert.deepEqual(gateSwitches({ rulesOff: ['donecheck.openItems', 'not.a.rule'] }), { ...ALL_ON, openItems: false });
+  assert.deepEqual(gateSwitches({ doneCheck: 'dry' }), { ...ALL_ON, review: false, openItems: false });
+  assert.deepEqual(gateSwitches({ goalCheck: 'off', summaryCheck: 'dry' }), { ...ALL_ON, verification: false, summary: false });
+  assert.deepEqual(gateSwitches({ goalCheck: 'bogus' }), ALL_ON, 'a value outside the list is the default');
+  assert.deepEqual(managerConfigOf(() => { throw new Error('ENOENT'); }), {}, 'unreadable config: every check stays on');
+  assert.deepEqual(managerConfigOf(() => '{"rulesOff":["donecheck.closingReview"]}'), { rulesOff: ['donecheck.closingReview'] });
+});
+
+test('a check switched off does not block the stop', () => {
+  const entry = { goal: 'fix the board stream', parts: ['stream works'] };
+  const bare = 'Work.\n\nSTATUS: done — x';
+  const off = (cfg) => closingGap(bare, entry, null, null, gateSwitches(cfg));
+  assert.equal(off({ rulesOff: ['donecheck.closingReview'], goalCheck: 'off', summaryCheck: 'off' }), null, 'every gap switched off');
+  const noReview = off({ rulesOff: ['donecheck.closingReview'] });
+  assert.doesNotMatch(noReview, /carries no closing review/);
+  assert.match(noReview, /add `Summary:`/);
+  assert.match(noReview, /needs a `Verification:` block/);
+  const open = 'Summary:\n- One line.\n\nVerification:\n1. pass — green\n\nSTATUS: done — x · closing review: leftovers none · unverified the live run';
+  assert.match(closingGap(open, entry), /lists unverified: the live run/);
+  assert.equal(closingGap(open, entry, null, null, gateSwitches({ rulesOff: ['donecheck.openItems'] })), null, 'open items off');
+  // the integration wait owes only what is still switched on
+  const wait = 'Summary:\nIt streams.\n\nSTATUS: waiting: integration int-1a2b3c';
+  assert.equal(closingGap(wait), WAIT_REASON);
+  assert.equal(closingGap(wait, null, null, null, gateSwitches({ goalCheck: 'off' })), null);
 });
