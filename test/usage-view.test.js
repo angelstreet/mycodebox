@@ -333,12 +333,25 @@ test('usage and speed table: every provider, its models by full name, tokens and
   assert.match(usageTableHtml({}, 'today', ui()), /tailer/);
 });
 
-test('trending: 7 days against the 7 before, and it refuses to invent a split', () => {
-  const h = trendHtml(usage());
-  assert.match(h, /Trending/);
-  assert.match(h, /claude-opus-5/);
-  assert.match(h, /last 7 days vs the 7 before/);
-  assert.match(trendHtml(usage({ perDayModel: null })), /tailer/);
+test('trending: follows the tab (24 hours per hour / 14 days per day), hides unused models, opens a big chart on click', () => {
+  const hour = (n) => new Date(NOW - n * 3600000).toISOString().slice(0, 13);
+  const u = usage({ perHourModel: { [hour(0)]: { 'MiniMax-M3': 5000000 }, [hour(3)]: { 'MiniMax-M3': 1000000, 'gpt-6-sol': 0 }, [hour(30)]: { 'claude-opus-5': 9000000 } } });
+  const h14 = trendHtml(u, '14d', ui());
+  assert.match(h14, /last 14 days, per day/);
+  assert.match(h14, /data-tmodel="claude-opus-5"/);
+  assert.doesNotMatch(h14, /uv-tbig/, 'no big chart until a model is clicked');
+  const td = trendHtml(u, 'today', ui());
+  assert.match(td, /last 24 hours, per hour/);
+  assert.match(td, /data-tmodel="MiniMax-M3"/);
+  assert.doesNotMatch(td, /claude-opus-5/, 'a model used only before the 24 hours is not listed');
+  assert.doesNotMatch(td, /gpt-6-sol/, 'a model with zero tokens is not listed');
+  const big = trendHtml(u, 'today', ui({ trendModel: 'MiniMax-M3' }));
+  assert.match(big, /uv-tbig[\s\S]*MiniMax-M3[\s\S]*per hour, last 24 hours/);
+  assert.equal((big.match(/class="uv-col/g) || []).length, 24, 'one bar per hour');
+  assert.doesNotMatch(big, /data-cday/, 'the big chart does not pick a day');
+  assert.doesNotMatch(trendHtml(u, 'today', ui({ trendModel: 'claude-opus-5' })), /uv-tbig/, 'a pick outside the range shows no chart');
+  assert.match(trendHtml(usage({ perDayModel: null }), '14d', ui()), /tailer/);
+  assert.match(trendHtml(usage(), 'today', ui()), /tailer/, 'an old tailer without perHourModel says so');
 });
 
 test('quota: a full plan gets a red dot, a plan with headroom keeps the agent colour', () => {

@@ -353,6 +353,8 @@ export const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude
 export const OTHER_C = '#8a8d96';
 export const OTHERS = '\u0000others';
 export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
+// the last n UTC hours, oldest first, as the tailer's perHourModel keys ('YYYY-MM-DDTHH')
+export const lastHours = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => new Date(now - (n - 1 - i) * 3600000).toISOString().slice(0, 13));
 // agent of a model name (perModel is global, but every model belongs to exactly one agent)
 export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 export const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
@@ -421,14 +423,16 @@ export function sparkSvg(vals, color, { w = 120, h = 30, stroke = '1.8' } = {}) 
   const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * w},${h - 2 - (v / max) * (h - 4)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/></svg>`;
 }
-// Trending rows: tokens per model over 14 days, the last 7 against the 7 before, biggest first.
-export function modelTrend(dm, days) {
+// Trending rows: tokens per model over the given buckets (hours or days), biggest first; a model with no tokens in
+// the window is left out. `src` is perHourModel (key -> model -> tokens) or perDayModel (key -> model -> {total}).
+export function modelTrend(src, keys) {
   const models = new Set();
-  for (const d of days) for (const m of Object.keys(dm[d] || {})) models.add(m);
-  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  for (const k of keys) for (const m of Object.keys(src[k] || {})) models.add(m);
+  const val = (x) => num(typeof x === 'number' ? x : x?.total);
   return [...models].map((m) => {
-    const series = days.map((d) => num((dm[d] || {})[m]?.total));
-    const cur = sum(series.slice(7)), prev = sum(series.slice(0, 7));
-    return { m, agent: modelAgent(m), series, total: sum(series), cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
+    const series = keys.map((k) => val((src[k] || {})[m]));
+    // cur/prev/delta: the second half against the first (the classic sheet's "last 7 days vs the 7 before")
+    const h = series.length >> 1, sum = (a) => a.reduce((s, v) => s + v, 0), cur = sum(series.slice(h)), prev = sum(series.slice(0, h));
+    return { m, agent: modelAgent(m), series, total: cur + prev, cur, prev, delta: prev > 0 ? ((cur - prev) / prev) * 100 : null };
   }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
 }
