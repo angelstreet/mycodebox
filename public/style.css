@@ -3202,6 +3202,12 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-leg-models{ flex:1; min-width:0; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .uv-leg-models b{ font-weight:600; color:var(--fg, inherit); }
 
 /* trending */
+.uv-trow{ width:100%; background:transparent; border:0; border-bottom:1px solid var(--line); color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.uv-trow:hover, .uv-trow.on{ background:var(--bg-2, rgba(255,255,255,.04)); }
+.uv-tbig{ margin:4px 0 12px; }
+.uv-tbig h3{ font-size:13px; margin:0 0 6px; }
+.uv-tbig .uv-plot{ height:220px; }
+.uv-tbig .uv-col{ cursor:default; }
 .uv-trow{ display:grid; grid-template-columns:10px minmax(0,1fr) 124px 96px; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line); }
 .uv-tn{ display:flex; flex-direction:column; min-width:0; }
 .uv-tn b{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

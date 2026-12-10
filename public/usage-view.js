@@ -8,7 +8,7 @@
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
 import { planFull } from './quota-level.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend, lastHours } from './usage.js';
 export { lastDays, modelAgent, OTHERS };
 import { esc } from './escape.js';
 export { esc };
@@ -315,12 +315,13 @@ function volumeValue(dm, series, day, key) {
 
 // One grouped bar chart: a bar per series per day, every bar from the same baseline (never stacked), so a
 // series reads against the other series and against itself on another day.
-function groupChart({ days, series, valueOf, fmt, selDay }) {
+function groupChart({ days, series, valueOf, fmt, selDay, label = null, pick = true }) {
   const max = niceMax(Math.max(0, ...days.flatMap((d) => series.map((s) => valueOf(d, s.key)))));
   const bars = days.map((d) => {
     const vals = series.map((s) => ({ s, v: valueOf(d, s.key) })).filter((x) => x.v > 0);
     const tip = `${d}: ${vals.map((x) => `${x.s.label} ${fmt(x.v)}`).join(' \u00b7 ') || 'nothing'}`;
-    return `<button class="uv-col${d === selDay ? ' sel' : ''}" data-cday="${esc(d)}" title="${esc(tip)}"><span class="uv-grow">${vals.map((x) => `<i style="height:${Math.max(1, (x.v / max) * 100)}%;background:${x.s.color}"></i>`).join('')}</span><span class="uv-x">${days.length > 8 ? d.slice(8) : d.slice(5)}</span></button>`;
+    const x = label ? label(d) : days.length > 8 ? d.slice(8) : d.slice(5);
+    return `<button class="uv-col${d === selDay ? ' sel' : ''}"${pick ? ` data-cday="${esc(d)}"` : ''} title="${esc(tip)}"><span class="uv-grow">${vals.map((x) => `<i style="height:${Math.max(1, (x.v / max) * 100)}%;background:${x.s.color}"></i>`).join('')}</span><span class="uv-x">${esc(x)}</span></button>`;
   }).join('');
   const grid = [1, 0.5, 0].map((f) => `<span style="bottom:${f * 100}%">${f ? esc(fmt(max * f)) : '0'}</span>`).join('');
   return `<div class="uv-plot"><div class="uv-grid">${grid}</div><div class="uv-bars uv-gbars">${bars}</div></div>`;
@@ -496,17 +497,27 @@ export function tokensHtml(u, tab, ui, rows) {
   return `<div class="uv-cols">${volumeHtml(u, tab, ui, rows)}${speedTimeHtml(u, tab, ui)}</div>${table}`;
 }
 
-// ---------- trending: 7 days against the 7 before, per model ----------
+// ---------- trending: each model's tokens over the range (Today = the last 24 hours, 14 days = per day) ----------
+// Only the models used in the range are listed; a click on one opens its big chart (click it again to close it).
+// Hours are labelled in the browser's local time (the tailer buckets by UTC hour).
+const hourLabel = (k) => String(new Date(`${k}:00:00Z`).getHours()).padStart(2, '0');
 
-export function trendHtml(u) {
-  const dm = u.perDayModel;
-  if (!dm) return '<section class="uv-sec"><h2>Trending</h2><div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>';
-  const days = lastDays(14);
-  const rows = modelTrend(dm, days);
+export function trendHtml(u, tab = '14d', ui = {}) {
+  const today = tab === 'today';
+  const src = today ? u.perHourModel : u.perDayModel;
+  if (!src) return '<section class="uv-sec"><h2>Trending</h2><div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>';
+  const keys = today ? lastHours(24) : lastDays(14);
+  const rows = modelTrend(src, keys);
+  const grand = rows.reduce((s, r) => s + r.total, 0);
+  const sel = rows.find((r) => r.m === ui.trendModel) || null;
+  const label = today ? hourLabel : (k) => k.slice(8);
+  const color = (r) => (r.agent === 'claude' ? '#d97757' : r.agent === 'minimax' ? '#b48cf0' : r.agent === 'codex' ? '#6aa0ff' : '#6ed1c0');
 
-  const body = rows.map((r) => `<div class="uv-trow"><i class="adot ${esc(r.agent)}"></i><div class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0')}<div class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="${r.delta == null ? 'dim' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</span></div></div>`).join('') || '<div class="uv-note dim">no usage</div>';
+  const big = sel ? `<div class="uv-tbig"><h3>${esc(sel.m)} <span class="dim">${esc(fmtTok(sel.total))} &middot; ${today ? 'per hour, last 24 hours' : 'per day, last 14 days'}</span></h3>
+    ${groupChart({ days: keys, series: [{ key: sel.m, label: sel.m, color: color(sel) }], valueOf: (k) => sel.series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
+  const body = rows.map((r) => `<button class="uv-trow${sel === r ? ' on' : ''}" data-tmodel="${esc(r.m)}"><i class="adot ${esc(r.agent)}"></i><span class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></span>${sparkSvg(r.series, color(r))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || `<div class="uv-note dim">no usage ${today ? 'in the last 24 hours' : 'in the last 14 days'}</div>`;
 
-  return `<section class="uv-sec"><h2>Trending <span class="dim">tokens &middot; last 7 days vs the 7 before</span></h2>${body}</section>`;
+  return `<section class="uv-sec"><h2>Trending <span class="dim">tokens per model &middot; ${today ? 'last 24 hours, per hour' : 'last 14 days, per day'} &middot; click a model for its chart</span></h2>${big}${body}</section>`;
 }
 
 // ---------- projects and sessions: one row per thing, expandable, clickable to the live session ----------
@@ -713,7 +724,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   let bodyHtml;
   if (view === 'waste') bodyHtml = wasteHtml(usage);
   else if (view === 'time') bodyHtml = tokensHtml(usage, tab, ui, rows);
-  else if (view === 'trend') bodyHtml = trendHtml(usage);
+  else if (view === 'trend') bodyHtml = trendHtml(usage, tab, ui);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
