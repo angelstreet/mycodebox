@@ -41,7 +41,7 @@ It stays on our Claude subscriptions: no API key, no per-token billing.
   (owner 2026-12-07; names main since 2026-12-08; every lane repo and every agent, Claude and the Codex / MiniMax /
   OpenCode / OpenRouter seats, since 2026-12-09, after a virtualpytest session ended "Should I commit and open a PR?").
   Both variants start `when you finish a change, ship it yourself, without asking (no PR, no question): work in this git
-  worktree, never the main checkout; run the tests you touched; commit by path; push the branch`, then:
+  worktree, never the main checkout; run the tests you touched; commit by path; to sync with main, merge it, never rebase a pushed branch; push the branch`, then:
   - a repo auto ship covers (mycodebox): `end STATUS: done (that stop merges the branch into main and deploys it)`;
   - any other lane repo: ``merge it into main with `integrate request <branch>`, adding `--deploy frontend|server|host|full`
     when the change must be deployed; wait with `integrate wait <id>` (in the background); end STATUS: done once it is

@@ -32,7 +32,7 @@ test('the light mode: safe mode, Bash only, and a short descriptive system promp
 });
 
 test('a light session in any lane repo carries one ship line on its first message: worktree, merge to main, deploy', () => {
-  const head = 'when you finish a change, ship it yourself, without asking (no PR, no question): work in this git worktree, never the main checkout; run the tests you touched; commit by path; push the branch';
+  const head = 'when you finish a change, ship it yourself, without asking (no PR, no question): work in this git worktree, never the main checkout; run the tests you touched; commit by path; to sync with main, merge it, never rebase a pushed branch; push the branch';
   const line = `${head}; end STATUS: done (that stop merges the branch into main and deploys it)`;
   const lane = `${head}; merge it into main with \`integrate request <branch>\`, adding \`--deploy frontend|server|host|full\` when the change must be deployed; wait with \`integrate wait <id>\` (in the background); end STATUS: done once it is merged (and deployed)`;
   assert.equal(BARE_SHIP_LINE, line);

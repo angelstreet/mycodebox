@@ -14,7 +14,7 @@ export const BARE_FLAGS = ` --safe-mode --tools Bash --system-prompt-file '${BAR
 // Every lane repo, not only the auto ship ones (owner 2026-12-09): a light session on another repo got no line at all and ended
 // "Nothing is committed yet (branch feat/fullcreen). Should I commit and open a PR?". The line names the worktree, the merge to
 // main and the deploy, for every agent that can start without the harness (Claude, and Codex, MiniMax, OpenCode, OpenRouter on their seats).
-const BARE_SHIP_HEAD = 'when you finish a change, ship it yourself, without asking (no PR, no question): work in this git worktree, never the main checkout; run the tests you touched; commit by path; push the branch';
+const BARE_SHIP_HEAD = 'when you finish a change, ship it yourself, without asking (no PR, no question): work in this git worktree, never the main checkout; run the tests you touched; commit by path; to sync with main, merge it, never rebase a pushed branch; push the branch';
 // An auto ship repo (auto-ship.js): the STATUS: done stop files the lane request, which merges into main and deploys.
 export const BARE_SHIP_LINE = `${BARE_SHIP_HEAD}; end STATUS: done (that stop merges the branch into main and deploys it)`;
 // Any other lane repo: the session files the request itself, with the deploy scope when the change must reach a running service.
