@@ -8,7 +8,7 @@
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
 import { planFull } from './quota-level.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend, lastHours } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend, lastHours, tokenDays } from './usage.js';
 export { lastDays, modelAgent, OTHERS };
 import { esc } from './escape.js';
 export { esc };
@@ -89,12 +89,9 @@ function deltaPill(cur, prev, what) {
 export function tilesHtml(u, tab, score, rows = [], ui = {}) {
   const today = tab === 'today';
   const filtered = isFiltered(ui);
-  const days = lastDays(14);
-  const tk = (d) => num(u.perDay?.[d]?.total);
-  const win = today ? [days[13]] : days.slice(7);
-  const prevWin = today ? [days[12]] : days.slice(0, 7);
-  const cur = win.reduce((s, d) => s + tk(d), 0);
-  const prev = prevWin.reduce((s, d) => s + tk(d), 0);
+  // the sidebar footer's numbers: today against yesterday at the same clock time, the 7 days against the 7 before
+  const td = tokenDays(u, Date.now());
+  const cur = today ? td.today : td.week, prev = today ? td.yesterday : td.lastWeek;
 
   const src = today ? u.today : u;
   // A filter narrows the whole page: the four tiles sum the filtered session rows, not the global total.
@@ -178,7 +175,7 @@ export function qualityHtml(score) {
   const cell = (label, v, note) => `<div class="uv-q"><span class="dim">${esc(label)}</span><b>${v}</b>${note ? `<span class="uv-s">${note}</span>` : ''}</div>`;
   const n = score.score == null ? '&mdash;' : `${Math.round(score.score)}`;
   const bars = (Array.isArray(score.days) ? score.days : []).slice(-14).map((d, i, arr) => {
-    const h = d && Number.isFinite(d.score) ? Math.max(3, Math.round((d.score / 100) * 34)) : 3;
+    const h = d && Number.isFinite(d.score) ? Math.max(3, Math.round((d.score / 100) * 22)) : 3;
     return `<span class="uv-qb${i === arr.length - 1 ? ' last' : ''}" style="height:${h}px" title="${esc(`${(d?.day || (d?.to || '').slice(0, 10))}: ${d?.score == null ? '—' : Math.round(d.score)}`)}"></span>`;
   }).join('');
   return `<section class="uv-sec"><h2>Quality <span class="dim">manager score, last 14 days</span></h2>

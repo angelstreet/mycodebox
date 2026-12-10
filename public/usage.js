@@ -347,6 +347,33 @@ export function dockUsageHtml(u) {
   return `<span class="du">${parts.join('')}</span>`;
 }
 
+// Today, yesterday, this week and last week in tokens, every day cut at the same clock time (the sidebar footer
+// and the usage page's Tokens tile, owner 2026-12-10: both must show the same %). -> { today, yesterday, week, lastWeek, sameTime }
+export function tokenDays(summary, nowMs) {
+  const DAY = 86400000;
+  const hours = summary?.perHour && Object.keys(summary.perHour).length ? summary.perHour : null;
+  if (hours) {
+    // The tailer's hourly buckets: every day is cut at the same clock time, so the partial today is measured against
+    // yesterday at the same hour instead of against yesterday's whole day (which reads as a huge drop every morning).
+    const now = new Date(nowMs);
+    const h = now.getUTCHours();
+    const frac = (now.getUTCMinutes() * 60 + now.getUTCSeconds()) / 3600;   // how much of the current hour has passed
+    const upTo = (ms, whole = false) => {
+      const day = new Date(ms).toISOString().slice(0, 10);
+      let t = 0;
+      for (let i = 0; i < h; i++) t += Number(hours[`${day}T${String(i).padStart(2, '0')}`]?.total) || 0;
+      // the current hour: today's holds only what happened so far, so it counts whole (the footer's "today" is the
+      // day-to-date, the same figure the usage page shows); the other days are pro rata, the same share of the hour
+      // as today has, so every day is cut at the same clock time
+      return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * (whole ? 1 : frac);
+    };
+    const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY, i === 0); return Math.round(t); };
+    return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true };
+  }
+  // An older tailer (no hourly buckets): the day's totals, so today is a partial day against yesterday's whole one.
+  const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += Number(summary?.perDay?.[new Date(nowMs - i * DAY).toISOString().slice(0, 10)]?.total) || 0; return t; };
+  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: false };
+}
 // ---------- shared by the two Usage views (the page, usage-view.js, and the classic sheet in app.js) ----------
 // The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
 export const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };

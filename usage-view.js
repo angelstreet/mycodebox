@@ -4,7 +4,7 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { usageByLabel, sessionDays } from './public/usage.js';
+import { usageByLabel, sessionDays, tokenDays } from './public/usage.js';
 
 // The tailer rewrites the summary every minute, even when the numbers did not move: generatedAt is the write time,
 // not the numbers. The version of a summary is the hash of its content (generatedAt apart), so a caller that holds
@@ -95,29 +95,5 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     tokenDays() { return cached ? tokenDays(cached, now()) : null; },   // the exported function below (a method shorthand binds no name of its own)
   };
 }
-export function tokenDays(summary, nowMs) {
-  const DAY = 86400000;
-  const hours = summary?.perHour && Object.keys(summary.perHour).length ? summary.perHour : null;
-  if (hours) {
-    // The tailer's hourly buckets: every day is cut at the same clock time, so the partial today is measured against
-    // yesterday at the same hour instead of against yesterday's whole day (which reads as a huge drop every morning).
-    const now = new Date(nowMs);
-    const h = now.getUTCHours();
-    const frac = (now.getUTCMinutes() * 60 + now.getUTCSeconds()) / 3600;   // how much of the current hour has passed
-    const upTo = (ms, whole = false) => {
-      const day = new Date(ms).toISOString().slice(0, 10);
-      let t = 0;
-      for (let i = 0; i < h; i++) t += Number(hours[`${day}T${String(i).padStart(2, '0')}`]?.total) || 0;
-      // the current hour: today's holds only what happened so far, so it counts whole (the footer's "today" is the
-      // day-to-date, the same figure the usage page shows); the other days are pro rata, the same share of the hour
-      // as today has, so every day is cut at the same clock time
-      return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * (whole ? 1 : frac);
-    };
-    const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY, i === 0); return Math.round(t); };
-    return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true };
-  }
-  // An older tailer (no hourly buckets): the day's totals, so today is a partial day against yesterday's whole one.
-  const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += Number(summary?.perDay?.[new Date(nowMs - i * DAY).toISOString().slice(0, 10)]?.total) || 0; return t; };
-  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: false };
-}
+export { tokenDays };   // moved to public/usage.js (owner 2026-12-10): the usage page's Tokens tile uses the same numbers
 export const usageFile = (env = process.env, stateDir) => env.USAGE_SUMMARY || join(stateDir, 'usage-summary.json');

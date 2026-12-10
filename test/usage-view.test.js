@@ -565,3 +565,13 @@ test('the page keeps the usage payload: it paints what it has and asks the serve
   assert.equal(v.usage, data, 'a 304 keeps the numbers it has');
   clearUsageCache();
 });
+
+test('tokens tile: today against yesterday at the same clock time, the sidebar footer numbers (owner 2026-12-10)', () => {
+  const now = Date.now(), hk = (ms) => new Date(ms).toISOString().slice(0, 13), H = 3600000;
+  if (new Date(now).getUTCHours() < 1 || new Date(now).getUTCHours() > 21) return;   // needs an earlier and a later hour in the same UTC day
+  // yesterday: 200 an hour before this clock time, 1000 two hours after it (not yet reached today, so left out)
+  const perHour = { [hk(now)]: { total: 100 }, [hk(now - 25 * H)]: { total: 200 }, [hk(now - 22 * H)]: { total: 1000 } };
+  const h = tilesHtml(usage({ perHour }), 'today', null, []);
+  assert.match(h, /-50%|50%/, 'today 100 vs 200 at the same time, not vs the whole 1200');
+  assert.doesNotMatch(h, /92%/);
+});
