@@ -231,8 +231,8 @@ export function agentsHtml(u, tab, rows, ui) {
 
 // ---------- providers: roll up per-model usage by the provider that served it (Claude / Codex / MiniMax / OpenCode / OpenRouter) ----------
 
-export function providersHtml(u, tab, rows, ui) {
-  const isOpen = (ui.open?.has('providers') ?? true);
+// providers, biggest first: { name (provider key), total, input, output, cache_read, cache_creation, cost, unpriced, est, models }
+function providerList(u, tab, rows, ui) {
   const src = tab === 'today' ? u.today : u;
   const byProv = new Map();
   const add = (prov, e, models) => {
@@ -250,7 +250,24 @@ export function providersHtml(u, tab, rows, ui) {
   } else {
     for (const m of topEntries(src?.perModel)) add(providerKey(m.name), m, [m.name]);
   }
-  const list = [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
+  return [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
+}
+
+// The providers as cards under the tiles (owner 2026-12-10: the split matters most, so it is up front): each in its badge
+// colour, its tokens, share and a bar of that share.
+export function providerCardsHtml(u, tab, rows, ui) {
+  const list = providerList(u, tab, rows, ui).filter((p) => p.total > 0);
+  if (!list.length) return '';
+  const all = list.reduce((s, p) => s + p.total, 0);
+  return `<div class="uv-pcards">${list.map((p) => {
+    const pct = all ? (p.total / all) * 100 : 0, c = PROVIDER_COLOR[p.name] || OTHER_C;
+    return `<div class="uv-pc" style="--pc:${c}"><span class="uv-l"><i class="adot" style="background:${c}"></i>${esc(providerLabel(p.name))}</span><b>${esc(fmtTok(p.total))}<span class="dim"> ${Math.round(pct)}%</span></b><span class="uv-pbar"><i style="width:${pct.toFixed(1)}%"></i></span></div>`;
+  }).join('')}</div>`;
+}
+
+export function providersHtml(u, tab, rows, ui) {
+  const isOpen = (ui.open?.has('providers') ?? true);
+  const list = providerList(u, tab, rows, ui);
   const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">API-equiv.</span></div>`;
   const body = list.map((p) => {
     const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
@@ -764,6 +781,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else if (view === 'trend') bodyHtml = trendHtml(usage, tab, ui);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
+    + providerCardsHtml(usage, tab, rows, ui)
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)

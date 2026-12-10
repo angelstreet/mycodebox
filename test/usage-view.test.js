@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, usageTableHtml, tokensHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds, cacheUsage, clearUsageCache, NOT_MODIFIED } from '../public/usage-view.js';
+import { pageHtml, providerCardsHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, usageTableHtml, tokensHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds, cacheUsage, clearUsageCache, NOT_MODIFIED } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -564,4 +564,11 @@ test('the page keeps the usage payload: it paints what it has and asks the serve
   await done;
   assert.equal(v.usage, data, 'a 304 keeps the numbers it has');
   clearUsageCache();
+});
+
+test('provider cards: up front on the overview, badge colour, tokens and share, biggest first', () => {
+  const u = usage({ today: { total: {}, perModel: { 'claude-opus-5': { total: 300, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 1 }, 'MiniMax-M3': { total: 100, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: null } } } });
+  const h = providerCardsHtml(u, 'today', [], ui());
+  assert.match(h, /--pc:#d97757[\s\S]*Claude[\s\S]*75%[\s\S]*--pc:#c08cf0[\s\S]*MiniMax[\s\S]*25%/);
+  assert.equal(providerCardsHtml(usage({ today: { perModel: {} } }), 'today', [], ui()), '', 'nothing used: no cards');
 });
