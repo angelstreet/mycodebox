@@ -498,7 +498,7 @@ export function tokensHtml(u, tab, ui, rows) {
 }
 
 // ---------- trending: each model's tokens over the range (Today = the last 24 hours, 14 days = per day) ----------
-// Only the models used in the range are listed; a click on one opens its big chart (click it again to close it).
+// Only the models used in the range are listed. The big chart shows them all; clicking models narrows it to those (a comparison).
 // Hours are labelled in the browser's local time (the tailer buckets by UTC hour).
 const hourLabel = (k) => String(new Date(`${k}:00:00Z`).getHours()).padStart(2, '0');
 
@@ -509,15 +509,18 @@ export function trendHtml(u, tab = '14d', ui = {}) {
   const keys = today ? lastHours(24) : lastDays(14);
   const rows = modelTrend(src, keys);
   const grand = rows.reduce((s, r) => s + r.total, 0);
-  const sel = rows.find((r) => r.m === ui.trendModel) || null;
+  // the chart shows every listed model by default; the models clicked in the list narrow it (several = a comparison)
+  const picked = ui.trendModels instanceof Set ? ui.trendModels : new Set();
+  const shown = picked.size ? rows.filter((r) => picked.has(r.m)) : rows;
   const label = today ? hourLabel : (k) => k.slice(8);
-  const color = (r) => (r.agent === 'claude' ? '#d97757' : r.agent === 'minimax' ? '#b48cf0' : r.agent === 'codex' ? '#6aa0ff' : '#6ed1c0');
+  const PAL = ['#b48cf0', '#d97757', '#6aa0ff', '#6ed1c0', '#e8c547', '#f07c9e', '#8fd16e', '#c9a27a', '#5fc3e4', '#a0a4ad'];
+  const color = new Map(rows.map((r, i) => [r.m, PAL[i % PAL.length]]));
+  const when = today ? 'per hour, last 24 hours' : 'per day, last 14 days';
+  const big = shown.length ? `<div class="uv-tbig"><h3>${picked.size ? `${shown.length} of ${rows.length} models` : 'All models'} <span class="dim">${esc(fmtTok(shown.reduce((s, r) => s + r.total, 0)))} &middot; ${when}${picked.size ? ' &middot; click a selected model again to drop it' : ''}</span></h3>
+    ${groupChart({ days: keys, series: shown.map((r) => ({ key: r.m, label: r.m, color: color.get(r.m), series: r.series })), valueOf: (k, m) => rows.find((r) => r.m === m).series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
+  const body = rows.map((r) => `<button class="uv-trow${picked.has(r.m) ? ' on' : ''}" data-tmodel="${esc(r.m)}" aria-pressed="${picked.has(r.m)}"><i class="adot" style="background:${color.get(r.m)}"></i><span class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></span>${sparkSvg(r.series, color.get(r.m))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || `<div class="uv-note dim">no usage ${today ? 'in the last 24 hours' : 'in the last 14 days'}</div>`;
 
-  const big = sel ? `<div class="uv-tbig"><h3>${esc(sel.m)} <span class="dim">${esc(fmtTok(sel.total))} &middot; ${today ? 'per hour, last 24 hours' : 'per day, last 14 days'}</span></h3>
-    ${groupChart({ days: keys, series: [{ key: sel.m, label: sel.m, color: color(sel) }], valueOf: (k) => sel.series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
-  const body = rows.map((r) => `<button class="uv-trow${sel === r ? ' on' : ''}" data-tmodel="${esc(r.m)}"><i class="adot ${esc(r.agent)}"></i><span class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></span>${sparkSvg(r.series, color(r))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || `<div class="uv-note dim">no usage ${today ? 'in the last 24 hours' : 'in the last 14 days'}</div>`;
-
-  return `<section class="uv-sec"><h2>Trending <span class="dim">tokens per model &middot; ${today ? 'last 24 hours, per hour' : 'last 14 days, per day'} &middot; click a model for its chart</span></h2>${big}${body}</section>`;
+  return `<section class="uv-sec"><h2>Trending <span class="dim">tokens per model &middot; ${today ? 'last 24 hours, per hour' : 'last 14 days, per day'} &middot; click models to compare them</span></h2>${big}${body}</section>`;
 }
 
 // ---------- projects and sessions: one row per thing, expandable, clickable to the live session ----------
