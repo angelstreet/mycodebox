@@ -333,23 +333,31 @@ test('usage and speed table: every provider, its models by full name, tokens and
   assert.match(usageTableHtml({}, 'today', ui()), /tailer/);
 });
 
-test('trending: follows the tab (24 hours per hour / 14 days per day), hides unused models, opens a big chart on click', () => {
+test('trending: follows the tab (24 hours per hour / 14 days per day), hides unused models, charts all models, clicks narrow it to a comparison', () => {
   const hour = (n) => new Date(NOW - n * 3600000).toISOString().slice(0, 13);
   const u = usage({ perHourModel: { [hour(0)]: { 'MiniMax-M3': 5000000 }, [hour(3)]: { 'MiniMax-M3': 1000000, 'gpt-6-sol': 0 }, [hour(30)]: { 'claude-opus-5': 9000000 } } });
   const h14 = trendHtml(u, '14d', ui());
   assert.match(h14, /last 14 days, per day/);
   assert.match(h14, /data-tmodel="claude-opus-5"/);
-  assert.doesNotMatch(h14, /uv-tbig/, 'no big chart until a model is clicked');
   const td = trendHtml(u, 'today', ui());
   assert.match(td, /last 24 hours, per hour/);
   assert.match(td, /data-tmodel="MiniMax-M3"/);
   assert.doesNotMatch(td, /claude-opus-5/, 'a model used only before the 24 hours is not listed');
   assert.doesNotMatch(td, /gpt-6-sol/, 'a model with zero tokens is not listed');
-  const big = trendHtml(u, 'today', ui({ trendModel: 'MiniMax-M3' }));
-  assert.match(big, /uv-tbig[\s\S]*MiniMax-M3[\s\S]*per hour, last 24 hours/);
-  assert.equal((big.match(/class="uv-col/g) || []).length, 24, 'one bar per hour');
-  assert.doesNotMatch(big, /data-cday/, 'the big chart does not pick a day');
-  assert.doesNotMatch(trendHtml(u, 'today', ui({ trendModel: 'claude-opus-5' })), /uv-tbig/, 'a pick outside the range shows no chart');
+  // by default the big chart holds every listed model; a pick narrows it, several picks compare them
+  const u2 = usage({ perHourModel: { [hour(0)]: { 'MiniMax-M3': 5000000, 'claude-opus-5': 2000000 }, [hour(3)]: { 'gpt-6-sol': 1000000 } } });
+  const all = trendHtml(u2, 'today', ui());
+  assert.match(all, /uv-tbig[\s\S]*All models/);
+  assert.equal((all.match(/class="uv-col/g) || []).length, 24, 'one column per hour');
+  assert.equal((all.match(/<i style="height/g) || []).length, 3, 'each used model has its bar');
+  const one = trendHtml(u2, 'today', ui({ trendModels: new Set(['MiniMax-M3']) }));
+  assert.match(one, /1 of 3 models/);
+  assert.equal((one.match(/<i style="height/g) || []).length, 1, 'only the picked model is drawn');
+  assert.match(one, /data-tmodel="MiniMax-M3" aria-pressed="true"/);
+  const two = trendHtml(u2, 'today', ui({ trendModels: new Set(['MiniMax-M3', 'gpt-6-sol']) }));
+  assert.match(two, /2 of 3 models/);
+  assert.equal((two.match(/<i style="height/g) || []).length, 2, 'two picks are compared');
+  assert.doesNotMatch(all, /data-cday/, 'the big chart does not pick a day');
   assert.match(trendHtml(usage({ perDayModel: null }), '14d', ui()), /tailer/);
   assert.match(trendHtml(usage(), 'today', ui()), /tailer/, 'an old tailer without perHourModel says so');
 });

@@ -5240,7 +5240,7 @@ async function openUsagePage() {
       const cd = e.target.closest('[data-cday]');
       if (cd) { ui.selDay = ui.selDay === cd.dataset.cday ? null : cd.dataset.cday; paint(); return; }
       const tm = e.target.closest('[data-tmodel]');
-      if (tm) { ui.trendModel = ui.trendModel === tm.dataset.tmodel ? null : tm.dataset.tmodel; paint(); return; }
+      if (tm) { ui.trendModels ||= new Set(); const m = tm.dataset.tmodel; if (!ui.trendModels.delete(m)) ui.trendModels.add(m); paint(); return; }
       const dmn = e.target.closest('[data-dim]');
       if (dmn) { ui.dim = dmn.dataset.dim; lsSet('ghosty.usageDim', ui.dim); paint(); return; }
       const dsp = e.target.closest('[data-dim-speed]');
