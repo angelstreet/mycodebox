@@ -237,6 +237,7 @@ test('summary: the hourly buckets of each UTC day (the sidebar footer cuts every
   assert.equal(s.perDay['2026-10-03'].total, 15);       // the hours of a day add up to its total
   assert.equal(Object.keys(s.perHour).length, 2);
   assert.deepEqual(s.perHourModel['2026-10-03T05'], { m: 15 }, 'per hour, per model: the tokens only');
+  assert.ok(s.perSession[0].hours && typeof s.perSession[0].hours === 'object', 'each session carries its last-24-hour hours');
 });
 
 test('minimax runtime sqlite: rows become generations, subagent sessions roll up to the root', async () => {

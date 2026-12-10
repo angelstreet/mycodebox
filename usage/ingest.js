@@ -314,8 +314,9 @@ export function buildSummary(records, now, days = 14) {
     add(get(by.hour, hourOf(r.ts), zero), r);
     { const hm = get(by.hourModel, hourOf(r.ts), () => new Map()); hm.set(r.model, (hm.get(r.model) || 0) + r.usage.input + r.usage.output + r.usage.cache_read + r.usage.cache_write_5m + r.usage.cache_write_1h); }
     add(get(get(by.dayModel, dayOf(r.ts), () => new Map()), r.model, zero), r);
-    const s = get(by.session, r.trace, () => ({ ...zero(), id: r.trace, session: r.label, agent: r.agent, project: r.project || 'unknown', first: r.ts, last: r.ts, models: new Set(), days: new Map(), slots: new Set(), today: { ...zero(), slots: new Set() } }));
+    const s = get(by.session, r.trace, () => ({ ...zero(), id: r.trace, session: r.label, agent: r.agent, project: r.project || 'unknown', first: r.ts, last: r.ts, models: new Set(), days: new Map(), hours: new Map(), slots: new Set(), today: { ...zero(), slots: new Set() } }));
     add(s, r);
+    if (r.ts >= now - DAY_MS) { const h = hourOf(r.ts); s.hours.set(h, (s.hours.get(h) || 0) + r.usage.input + r.usage.output + r.usage.cache_read + r.usage.cache_write_5m + r.usage.cache_write_1h); }
     s.first = Math.min(s.first, r.ts); s.last = Math.max(s.last, r.ts); s.models.add(r.model);
     const slot = Math.floor(r.ts / 300000);   // 5-minute slots with activity
     s.slots.add(slot);
@@ -368,11 +369,13 @@ export function buildSummary(records, now, days = 14) {
     today: { day: today, total: round(tdy.total), perAgent: obj(tdy.agent), perProject: obj(tdy.project), perModel: Object.fromEntries(Object.entries(obj(tdy.model)).map(([k, v]) => [k, { ...v, agent: modelAgent.get(k) }])) },
     // per session: 14-day totals + activeHours (5-minute slots with a record), `today` (null when idle today; rate = cost
     // per active hour, null when unpriced) and `days` (day -> {cost, total, unpriced}, for the per-session history)
-    perSession: [...by.session.values()].map(({ today: t, days: dm, slots, models, first, last, ...rest }) => ({
+    // `hours` = the session's tokens per UTC hour over the last 24 hours (the Trending view's per-session split)
+    perSession: [...by.session.values()].map(({ today: t, days: dm, hours: hm, slots, models, first, last, ...rest }) => ({
       ...round(rest), models: [...models], first: new Date(first).toISOString(), last: new Date(last).toISOString(),
       activeHours: Math.round(slots.size * 5 / 60 * 100) / 100,
       today: t.slots.size ? { ...round((({ slots: _s, ...x }) => x)(t)), hours: Math.max(0.1, Math.round(t.slots.size * 5 / 60 * 100) / 100), rate: t.rate != null ? Math.round(t.rate * 100) / 100 : null } : null,
       days: Object.fromEntries([...dm].sort().map(([k, v]) => [k, { cost: Math.round(v.cost * 1e6) / 1e6, total: v.total, unpriced: v.unpriced }])),
+      hours: Object.fromEntries([...hm].sort()),
     })).sort((a, b) => b.cost - a.cost),
     // token speed (owner 2026-12-03): tokens per second of active time, per provider and per model.
     // avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); throughput = the pooled

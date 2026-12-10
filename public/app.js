@@ -5239,8 +5239,10 @@ async function openUsagePage() {
       if (vw) { ui.view = vw.dataset.view; lsSet('ghosty.usageView', ui.view); paint(); return; }
       const cd = e.target.closest('[data-cday]');
       if (cd) { ui.selDay = ui.selDay === cd.dataset.cday ? null : cd.dataset.cday; paint(); return; }
-      const tm = e.target.closest('[data-tmodel]');
-      if (tm) { ui.trendModels ||= new Set(); const m = tm.dataset.tmodel; if (!ui.trendModels.delete(m)) ui.trendModels.add(m); paint(); return; }
+      const td = e.target.closest('[data-tdim]');
+      if (td) { ui.trendDim = td.dataset.tdim; ui.trendPick = new Set(); paint(); return; }
+      const tm = e.target.closest('[data-tpick]');
+      if (tm) { ui.trendPick ||= new Set(); const k = tm.dataset.tpick; if (!ui.trendPick.delete(k)) ui.trendPick.add(k); paint(); return; }
       const dmn = e.target.closest('[data-dim]');
       if (dmn) { ui.dim = dmn.dataset.dim; lsSet('ghosty.usageDim', ui.dim); paint(); return; }
       const dsp = e.target.closest('[data-dim-speed]');
