@@ -362,9 +362,12 @@ test('trending: model / provider / session splits over the tab range, the top ro
   // session: per hour today, per day on 14 days
   const st = trendHtml(u, 'today', ui({ trendDim: 'session' }));
   assert.match(st, /<b>alpha<\/b>/); assert.doesNotMatch(st, /<b>beta<\/b>/, 'a session idle in the 24 hours is not listed');
-  const s14 = trendHtml(u, '14d', ui({ trendDim: 'session' }));
+  const s14 = trendHtml(u, '14d', ui({ trendDim: 'session', range: 14 }));
   assert.match(s14, /<b>beta<\/b>[\s\S]*<b>alpha<\/b>/, 'biggest first over 14 days');
   assert.equal((s14.match(/class="uv-col/g) || []).length, 14);
+  const s7 = trendHtml(u, '14d', ui({ trendDim: 'session', range: 7 }));
+  assert.equal((s7.match(/class="uv-col/g) || []).length, 7, 'the 7d chip charts 7 days');
+  assert.match(s7, /uv-chip on" data-range="7"/);
   assert.doesNotMatch(m, /data-cday/, 'the chart does not pick a day');
   assert.match(trendHtml(usage({ perDayModel: null }), '14d', ui()), /tailer/);
   assert.match(trendHtml(usage(), 'today', ui()), /tailer/, 'an old tailer without perHourModel says so');
