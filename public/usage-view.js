@@ -538,8 +538,9 @@ function trendRows(u, today, keys, dim) {
 export function trendHtml(u, tab = '14d', ui = {}) {
   const today = tab === 'today';
   const dim = ['model', 'provider', 'session'].includes(ui.trendDim) ? ui.trendDim : 'model';
-  const keys = today ? lastHours(24) : lastDays(14);
-  const ctrl = `<div class="uv-ctrl">${chips('tdim', [['model', 'model'], ['provider', 'provider'], ['session', 'session']], dim)}</div>`;
+  const range = ui.range === 7 ? 7 : 14;
+  const keys = today ? lastHours(24) : lastDays(range);
+  const ctrl = `<div class="uv-ctrl">${chips('tdim', [['model', 'model'], ['provider', 'provider'], ['session', 'session']], dim)}${today ? '' : [7, 14].map((n) => `<button class="uv-chip${range === n ? ' on' : ''}" data-range="${n}">${n}d</button>`).join('')}</div>`;
   const rows = trendRows(u, today, keys, dim);
   if (!rows) return `<section class="uv-sec">${ctrl}<div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const grand = rows.reduce((s, r) => s + r.total, 0);
