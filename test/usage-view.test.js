@@ -354,6 +354,11 @@ test('trending: model / provider / session splits over the tab range, the top ro
   const pv = trendHtml(u, 'today', ui({ trendDim: 'provider' }));
   assert.match(pv, /<b>MiniMax<\/b><span class="dim">2 models/);
   assert.match(pv, /<b>6\.0M<\/b>/);
+  // colours: the sidebar badge colours, a second model of one provider a shade of it
+  assert.match(pv, /background:#c08cf0"><\/i><span class="uv-tn"><b>MiniMax</, 'MiniMax in its badge purple');
+  assert.match(pv, /background:#d97757"><\/i><span class="uv-tn"><b>Claude</, 'Claude in its badge orange');
+  assert.match(m, /background:#c08cf0"><\/i><span class="uv-tn"><b>MiniMax-M3</);
+  assert.doesNotMatch(m, /background:#c08cf0"><\/i><span class="uv-tn"><b>MiniMax-M3\.1-Flash/, 'the second MiniMax model is a shade, not the same colour');
   // session: per hour today, per day on 14 days
   const st = trendHtml(u, 'today', ui({ trendDim: 'session' }));
   assert.match(st, /<b>alpha<\/b>/); assert.doesNotMatch(st, /<b>beta<\/b>/, 'a session idle in the 24 hours is not listed');

@@ -22,7 +22,16 @@ const PAL = ['#c678dd', '#00a888', '#d28e05', '#338ced', '#eb6263'];
 // the API that served the call (usage.js `providerOfModel`), not the CLI that ran it: one Claude Code seat serves
 // Anthropic, MiniMax, OpenRouter and OpenAI models at once.
 const PROVIDER_KEYS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter', 'other'];
-const PROVIDER_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencode: PAL[3], openrouter: PAL[4], other: OTHER_C };
+// the sidebar badge colours (style.css --a-claude, --a-codex, --a-minimax, --a-opencode), so a provider reads the same
+// everywhere (owner 2026-12-10); OpenRouter has no badge and keeps a red of its own
+const PROVIDER_COLOR = { claude: '#d97757', codex: '#7aa7ff', minimax: '#c08cf0', opencode: '#5ec4b6', openrouter: '#eb6263', other: OTHER_C };
+// the n-th shade of a colour: 0 = itself, then lighter and darker in turn, so two models of one provider stay apart
+const shade = (hex, n) => {
+  if (!n) return hex;
+  const f = [0.35, -0.3, 0.6, -0.5, 0.8][(n - 1) % 5], c = (i) => parseInt(hex.slice(i, i + 2), 16);
+  const m = (v) => Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f)).toString(16).padStart(2, '0');
+  return `#${m(c(1))}${m(c(3))}${m(c(5))}`;
+};
 
 // A speed is a rate, not a count: it is never shortened ("2k" would read as a token count).
 const fmtSpeed = (n) => (Number.isFinite(n) ? String(Math.round(n)) : '—');
@@ -361,7 +370,7 @@ export function volumeHtml(u, tab, ui, rows) {
 // minimax opencode openrouter and each must show and the models we are using"): the service a call went through, read
 // from the model name. opencode/ and opencode-go/ = OpenCode; openrouter/ and any other vendor/model id = OpenRouter.
 export const SPEED_PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex'], ['minimax', 'MiniMax'], ['opencode', 'OpenCode'], ['openrouter', 'OpenRouter']];
-const SPEED_COLOR = { claude: PAL[0], codex: PAL[1], minimax: PAL[2], opencode: PAL[3], openrouter: PAL[4] };
+const SPEED_COLOR = PROVIDER_COLOR;   // the badge colours, like the token chart
 export const speedProvider = (m) => {
   const p = providerOfModel(m);
   return p === 'other' ? null : p;   // a name with no provider (unknown) is not drawn in the provider view
@@ -509,17 +518,17 @@ function trendRows(u, today, keys, dim) {
     if (!list || (today && !list.some((s) => s.hours))) return null;
     return list.map((s) => {
       const series = keys.map((k) => Number((today ? s.hours?.[k] : s.days?.[k]?.total) || 0));
-      return { k: s.id, name: s.session || s.name || s.id, sub: `${s.project || ''} · ${s.agent || ''}`, series, total: series.reduce((x, v) => x + v, 0) };
+      return { k: s.id, name: s.session || s.name || s.id, prov: providerOfModel(s.models?.[0]) !== 'other' ? providerOfModel(s.models[0]) : s.agent, sub: `${s.project || ''} · ${s.agent || ''}`, series, total: series.reduce((x, v) => x + v, 0) };
     }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
   }
   const src = today ? u.perHourModel : u.perDayModel;
   if (!src) return null;
   const models = modelTrend(src, keys);
-  if (dim === 'model') return models.map((r) => ({ k: r.m, name: r.m, sub: providerLabel(providerOfModel(r.m)), series: r.series, total: r.total }));
+  if (dim === 'model') return models.map((r) => ({ k: r.m, name: r.m, prov: providerOfModel(r.m), sub: providerLabel(providerOfModel(r.m)), series: r.series, total: r.total }));
   const by = new Map();
   for (const r of models) {
-    const p = providerLabel(providerOfModel(r.m));
-    const g = by.get(p) || { k: p, name: p, n: 0, series: keys.map(() => 0), total: 0 };
+    const pk = providerOfModel(r.m), p = providerLabel(pk);
+    const g = by.get(p) || { k: p, name: p, prov: pk, n: 0, series: keys.map(() => 0), total: 0 };
     g.n++; g.total += r.total; r.series.forEach((v, i) => { g.series[i] += v; });
     by.set(p, g);
   }
@@ -538,8 +547,9 @@ export function trendHtml(u, tab = '14d', ui = {}) {
   const picked = ui.trendPick instanceof Set ? ui.trendPick : new Set();
   const shown = picked.size ? rows.filter((r) => picked.has(r.k)) : rows.slice(0, 10);
   const label = today ? hourLabel : (k) => k.slice(8);
-  const PAL = ['#b48cf0', '#d97757', '#6aa0ff', '#6ed1c0', '#e8c547', '#f07c9e', '#8fd16e', '#c9a27a', '#5fc3e4', '#a0a4ad'];
-  const color = new Map(rows.map((r, i) => [r.k, PAL[i % PAL.length]]));
+  // each row in its provider's badge colour; the 2nd, 3rd... row of one provider a lighter or darker shade of it
+  const seen = new Map();
+  const color = new Map(rows.map((r) => { const n = seen.get(r.prov) || 0; seen.set(r.prov, n + 1); return [r.k, shade(PROVIDER_COLOR[r.prov] || OTHER_C, n)]; }));
   const byK = new Map(rows.map((r) => [r.k, r]));
   const big = shown.length ? `<div class="uv-tbig">${groupChart({ days: keys, series: shown.map((r) => ({ key: r.k, label: r.name, color: color.get(r.k) })), valueOf: (k, id) => byK.get(id).series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
   const body = rows.map((r) => `<button class="uv-trow${picked.has(r.k) ? ' on' : ''}" data-tpick="${esc(r.k)}" aria-pressed="${picked.has(r.k)}"><i class="adot" style="background:${color.get(r.k)}"></i><span class="uv-tn"><b>${esc(r.name)}</b><span class="dim">${esc(r.sub)}</span></span>${sparkSvg(r.series, color.get(r.k))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || '<div class="uv-note dim">no usage</div>';
