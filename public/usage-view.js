@@ -502,25 +502,48 @@ export function tokensHtml(u, tab, ui, rows) {
 // Hours are labelled in the browser's local time (the tailer buckets by UTC hour).
 const hourLabel = (k) => String(new Date(`${k}:00:00Z`).getHours()).padStart(2, '0');
 
+// The rows of one split: { k, name, sub, series, total }, biggest first, the unused left out.
+function trendRows(u, today, keys, dim) {
+  if (dim === 'session') {
+    const list = Array.isArray(u.perSession) ? u.perSession : null;
+    if (!list || (today && !list.some((s) => s.hours))) return null;
+    return list.map((s) => {
+      const series = keys.map((k) => Number((today ? s.hours?.[k] : s.days?.[k]?.total) || 0));
+      return { k: s.id, name: s.session || s.name || s.id, sub: `${s.project || ''} · ${s.agent || ''}`, series, total: series.reduce((x, v) => x + v, 0) };
+    }).filter((r) => r.total > 0).sort((x, y) => y.total - x.total);
+  }
+  const src = today ? u.perHourModel : u.perDayModel;
+  if (!src) return null;
+  const models = modelTrend(src, keys);
+  if (dim === 'model') return models.map((r) => ({ k: r.m, name: r.m, sub: providerLabel(providerOfModel(r.m)), series: r.series, total: r.total }));
+  const by = new Map();
+  for (const r of models) {
+    const p = providerLabel(providerOfModel(r.m));
+    const g = by.get(p) || { k: p, name: p, n: 0, series: keys.map(() => 0), total: 0 };
+    g.n++; g.total += r.total; r.series.forEach((v, i) => { g.series[i] += v; });
+    by.set(p, g);
+  }
+  return [...by.values()].map((g) => ({ ...g, sub: `${g.n} model${g.n > 1 ? 's' : ''}` })).sort((x, y) => y.total - x.total);
+}
+
 export function trendHtml(u, tab = '14d', ui = {}) {
   const today = tab === 'today';
-  const src = today ? u.perHourModel : u.perDayModel;
-  if (!src) return '<section class="uv-sec"><h2>Trending</h2><div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>';
+  const dim = ['model', 'provider', 'session'].includes(ui.trendDim) ? ui.trendDim : 'model';
   const keys = today ? lastHours(24) : lastDays(14);
-  const rows = modelTrend(src, keys);
+  const ctrl = `<div class="uv-ctrl">${chips('tdim', [['model', 'model'], ['provider', 'provider'], ['session', 'session']], dim)}</div>`;
+  const rows = trendRows(u, today, keys, dim);
+  if (!rows) return `<section class="uv-sec">${ctrl}<div class="uv-note">needs the updated ghosty-usage tailer (restart the unit)</div></section>`;
   const grand = rows.reduce((s, r) => s + r.total, 0);
-  // the chart shows every listed model by default; the models clicked in the list narrow it (several = a comparison)
-  const picked = ui.trendModels instanceof Set ? ui.trendModels : new Set();
-  const shown = picked.size ? rows.filter((r) => picked.has(r.m)) : rows;
+  // the chart shows the top rows by default; the rows clicked in the list narrow it (several = a comparison)
+  const picked = ui.trendPick instanceof Set ? ui.trendPick : new Set();
+  const shown = picked.size ? rows.filter((r) => picked.has(r.k)) : rows.slice(0, 10);
   const label = today ? hourLabel : (k) => k.slice(8);
   const PAL = ['#b48cf0', '#d97757', '#6aa0ff', '#6ed1c0', '#e8c547', '#f07c9e', '#8fd16e', '#c9a27a', '#5fc3e4', '#a0a4ad'];
-  const color = new Map(rows.map((r, i) => [r.m, PAL[i % PAL.length]]));
-  const when = today ? 'per hour, last 24 hours' : 'per day, last 14 days';
-  const big = shown.length ? `<div class="uv-tbig"><h3>${picked.size ? `${shown.length} of ${rows.length} models` : 'All models'} <span class="dim">${esc(fmtTok(shown.reduce((s, r) => s + r.total, 0)))} &middot; ${when}${picked.size ? ' &middot; click a selected model again to drop it' : ''}</span></h3>
-    ${groupChart({ days: keys, series: shown.map((r) => ({ key: r.m, label: r.m, color: color.get(r.m), series: r.series })), valueOf: (k, m) => rows.find((r) => r.m === m).series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
-  const body = rows.map((r) => `<button class="uv-trow${picked.has(r.m) ? ' on' : ''}" data-tmodel="${esc(r.m)}" aria-pressed="${picked.has(r.m)}"><i class="adot" style="background:${color.get(r.m)}"></i><span class="uv-tn"><b>${esc(r.m)}</b><span class="dim">${esc(providerLabel(providerOfModel(r.m)))}</span></span>${sparkSvg(r.series, color.get(r.m))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || `<div class="uv-note dim">no usage ${today ? 'in the last 24 hours' : 'in the last 14 days'}</div>`;
-
-  return `<section class="uv-sec"><h2>Trending <span class="dim">tokens per model &middot; ${today ? 'last 24 hours, per hour' : 'last 14 days, per day'} &middot; click models to compare them</span></h2>${big}${body}</section>`;
+  const color = new Map(rows.map((r, i) => [r.k, PAL[i % PAL.length]]));
+  const byK = new Map(rows.map((r) => [r.k, r]));
+  const big = shown.length ? `<div class="uv-tbig">${groupChart({ days: keys, series: shown.map((r) => ({ key: r.k, label: r.name, color: color.get(r.k) })), valueOf: (k, id) => byK.get(id).series[keys.indexOf(k)], fmt: fmtTok, label, pick: false })}</div>` : '';
+  const body = rows.map((r) => `<button class="uv-trow${picked.has(r.k) ? ' on' : ''}" data-tpick="${esc(r.k)}" aria-pressed="${picked.has(r.k)}"><i class="adot" style="background:${color.get(r.k)}"></i><span class="uv-tn"><b>${esc(r.name)}</b><span class="dim">${esc(r.sub)}</span></span>${sparkSvg(r.series, color.get(r.k))}<span class="uv-tv"><b>${esc(fmtTok(r.total))}</b><span class="dim">${grand ? Math.round((r.total / grand) * 100) : 0}%</span></span></button>`).join('') || '<div class="uv-note dim">no usage</div>';
+  return `<section class="uv-sec">${ctrl}${big}${body}</section>`;
 }
 
 // ---------- projects and sessions: one row per thing, expandable, clickable to the live session ----------
