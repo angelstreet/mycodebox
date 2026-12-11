@@ -903,7 +903,70 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return soul(id);
   }
 
-  return { webhookReply, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  // POST /api/bots/:id/sync for a webhook bot: mirror the Grok Bot conversation into the thread (default grokbot-mirror).
+  // Same bearer auth as /reply. Upserts by message id, never removes a message, never posts to the webhook, and orders the
+  // thread's messages by time (insertion order on ties). Idempotent: a repeated sync changes nothing.
+  function webhookSync(id, authHeader, body) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    const sec = W.webhookSecrets(secrets, b);
+    if (!W.bearerOk(authHeader, sec.callbackToken)) throw httpErr(401, 'missing or wrong callback token');
+    const r = W.syncBody(body, now());
+    if (!r.ok) throw httpErr(400, r.error);
+    const tid = r.threadId;
+    let store = threadsOf(id);
+    const th = M.findThread(store, tid);
+    let changed = false;
+    if (!th) {
+      store = { threads: [...(store.threads || []), { id: tid, title: r.title, sessionId: null, createdAt: iso(), lastAt: iso(), mirror: true }] };
+      changed = true;
+    } else {
+      const next = { ...th };
+      if (!String(th.title || '').trim() || th.title === 'New thread') next.title = r.title;
+      if (th.closedAt) delete next.closedAt;   // the mirror is the conversation: it stays listed
+      if (JSON.stringify(next) !== JSON.stringify(th)) { store = { threads: store.threads.map((t) => (t.id === tid ? next : t)) }; changed = true; }
+    }
+    const all = messagesOf(id);
+    const idx = new Map();   // id -> index in `all`, this thread only
+    all.forEach((m, i) => { if (m.thread === tid && !idx.has(m.id)) idx.set(m.id, i); });
+    let added = 0, updated = 0;
+    for (const m of r.messages) {
+      const text = redact(String(m.text));
+      if (idx.has(m.id)) {
+        const cur = all[idx.get(m.id)];
+        if (cur.text !== text || cur.at !== m.at) { all[idx.get(m.id)] = { ...cur, text, at: m.at }; updated++; }
+      } else {
+        all.push({ id: m.id, at: m.at, thread: tid, from: m.from, text, mirror: true });
+        idx.set(m.id, all.length - 1);
+        added++;
+      }
+    }
+    if (added || updated) {
+      // this thread's messages, by time; ties keep their place. Other threads' lines keep their slots.
+      const mine = all.map((m, i) => [m, i]).filter(([m]) => m.thread === tid);
+      const sorted = [...mine].sort((x, y) => String(x[0].at).localeCompare(String(y[0].at)) || x[1] - y[1]).map(([m]) => m);
+      let k = 0;
+      const out = all.map((m) => (m.thread === tid ? sorted[k++] : m));
+      const file = path.join(dirOf(id), 'messages.jsonl');
+      fs.mkdirSync(dirOf(id), { recursive: true });
+      const tmp = `${file}.${process.pid}.sync.tmp`;
+      fs.writeFileSync(tmp, out.map((m) => JSON.stringify(m)).join('\n') + (out.length ? '\n' : ''));
+      fs.renameSync(tmp, file);
+      changed = true;
+    }
+    const last = messagesOf(id, tid).map((m) => m.at).filter(Boolean).sort().at(-1);
+    const cur = M.findThread(store, tid);
+    if (last && cur && String(cur.lastAt || '') < last) { store = { threads: store.threads.map((t) => (t.id === tid ? { ...t, lastAt: last } : t)) }; changed = true; }
+    setThreads(id, store);
+    if (changed) safe(() => onChange({ bot: id, thread: tid }));
+    return { threadId: tid, added, updated, total: messagesOf(id, tid).length };
+  }
+  const botType = (id) => { try { return config().bots.find((x) => x.id === id)?.type || null; } catch { return null; } };
+  const isWebhookBot = (id) => botType(id) === 'webhook';
+  const knownBot = (id) => botType(id) !== null;
+
+  return { webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

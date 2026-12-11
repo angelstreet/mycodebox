@@ -170,6 +170,11 @@ a send fail at once with "the webhook URL is not set", never a stuck turn.
   missing or wrong token is 401, a bot that is not a webhook bot 404. No `threadId`: the thread of `replyTo`, else the only
   waiting thread, else a new thread (the bot may write first). The reply is pushed to open dashboards (`/ws/status`
   `{type:"bots"}`).
+- **Mirror** (the Grok Bot conversation copied in): `POST /api/bots/<id>/sync`, same `Authorization: Bearer <callbackToken>`,
+  body `{threadId?: "grokbot-mirror", title?: "Grok Bot chat", messages:[{id, role: "user"|"assistant", text, ts?}]}`
+  (`ts` = unix ms or ISO date). Creates the thread, upserts each message by `id`, never removes one (messages sent from
+  mycodebox stay), orders the thread by time, never posts to the webhook, pushes `{type:"bots"}` when something changed.
+  -> `200 {ok, threadId, added, updated, total}`. On a Hermes bot, `POST /api/bots/<id>/sync` stays the profile sync.
 - **No reply** in `GHOSTY_WEBHOOK_REPLY_TIMEOUT_S` (default 1800 s): the turn fails so the thread is free again.
 
 ## Checks

@@ -67,6 +67,13 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     if (!sc.ok) return send(res, 503, { ok: false, error: sc.reason, reason: 'secrets_permissions' });
 
     // The webhook bot's reply callback comes from the bot, not a browser: its own bearer token replaces the Origin check.
+    // POST /api/bots/:id/sync on a webhook bot is the history mirror (bearer, no Origin); on a Hermes bot it stays the
+    // profile sync below (Origin check).
+    const sm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/sync$/.exec(p);
+    if (sm && req.method === 'POST' && (bots.isWebhookBot(sm[1]) || (!bots.knownBot(sm[1]) && req.headers.authorization && !req.headers.origin))) {
+      const b = await readJsonBody(req).catch(() => null);
+      return send(res, 200, { ok: true, ...bots.webhookSync(sm[1], req.headers.authorization || '', b) });
+    }
     const rm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/reply$/.exec(p);
     if (rm) {
       if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'POST' });

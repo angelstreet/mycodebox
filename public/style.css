@@ -4102,6 +4102,7 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 body.side-docked .session-list li.bot-row .pinmark{ display:none; }
 body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; }
 .session-list li.bot-row .bgear{ background:transparent; border:0; color:var(--ink-3); width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
+.session-list li.bot-row .bgear[hidden]{ display:none; }   /* the gear's display:inline-flex beat the hidden attribute (webhook bots) */
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }
 .session-list li.bot-row.pinned .edit.bpin{ opacity:1; color:var(--accent); }
 @media (hover:none){ .session-list li.bot-row .acts{ display:none; } }   /* phones: a bot is pinned from a desktop; the gear stays */
