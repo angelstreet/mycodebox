@@ -1069,14 +1069,18 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // budget it stays a refusal (the diff does not fit and never will). A verdict from before this field existed (no `cut`) counts
   // as cut: it is read again once, and the new read records what it saw.
   const cutVoid = (r) => r.aiReview?.cut !== false && (r.aiReview?.cap || 0) < APPROVER_DIFF_MAX;
+  // A refusal made only by the removed dependency-file rule (owner 2026-12-11: the reviewer decides) is void too: read again once.
+  // The new read records the reviewers' own verdicts, so it never matches again.
+  const DEP_RULE_WHY = /^dependency or lock file changed: /;
+  const depVoid = (r) => { const st = r.aiReview?.pass === false ? r.aiReview.steps || [] : []; return st.some((x) => DEP_RULE_WHY.test(x.why || '')) && st.every((x) => DEP_RULE_WHY.test(x.why || '') || /^no answer/.test(x.why || '')); };
   // A hold left by the removed cloud-branch gate (before 2026-12-05 22:45): it names no path, so the chain never read it and
   // it sat with the owner. Read whatever its age (owner 2026-12-07); only a refusal stays with the owner.
   const cloudHold = (r) => /^needs manager approval: cloud branch /.test(r.reason || '');
   const aiEligible = (r) => aiOn() && !aiBusy.has(r.id) && r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt
     && (cloudHold(r) || (Array.isArray(r.infraPaths) && r.infraPaths.length > 0) || (Array.isArray(r.criticalPaths) && r.criticalPaths.length > 0))
     && !(r.destructiveMigrations || []).length && !(r.fingerprintPaths || []).length
-    && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r) || cutVoid(r))
-    && (r.aiReview?.sha !== r.branchSha || cutVoid(r))
+    && (!r.realert?.stop || r.realert.stop === 'expired to owner' || infraDue(r) || cutVoid(r) || depVoid(r))
+    && (r.aiReview?.sha !== r.branchSha || cutVoid(r) || depVoid(r))
     && (cloudHold(r) || now() - (Date.parse(r.askedAt) || 0) <= REALERT_WITHIN_MS)
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   // A diff over the reviewer budget: no reviewer can pass it (a cut diff fails closed), so the chain is not asked at all and the

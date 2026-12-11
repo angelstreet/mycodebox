@@ -248,3 +248,20 @@ test('critical path: a verdict from before the cut field (unknown) is read again
   await lane.realertApprovals(); await lane.aiIdle();
   assert.equal(calls.length, 1, 'a refusal on a whole diff is not read again');
 });
+
+test('a refusal made only by the removed dependency-file rule is read again once (owner 2026-12-11)', async (t) => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
+  const calls = [], owner = [];
+  const { lane } = withChain(w, { opus: { ok: true, text: PASS } }, calls, owner); t.after(() => lane.stop());
+  const h = await go(lane, { branch: 'ff', session: 'worker' });
+  const r0 = lane.get(h.id);
+  const dep = (name) => ({ name, pass: false, ran: true, why: 'dependency or lock file changed: tools/package.json' });
+  r0.aiReview = { sha: h.branchSha, pass: false, by: null, steps: [dep('opus'), dep('sonnet'), { name: 'minimax', pass: false, ran: false, why: 'no answer from the reviewer' }], at: new Date().toISOString(), cut: false, cap: 600000 };
+  r0.realert = { n: 0, stop: 'ai review failed: owner', at: new Date().toISOString() };
+  await lane.realertApprovals();
+  const [out] = await lane.aiIdle();
+  assert.equal(calls.length, 1, 'the commit is read again');
+  const r = await lane.wait(out.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.approvedBy, 'ai-review:opus');
+});
