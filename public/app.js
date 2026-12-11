@@ -3143,6 +3143,7 @@ async function jumpToMine(cell, name) {
   const el = cell.querySelector('.reader');
   if (!el || !cell.classList.contains('rd-on')) return;
   const mineOf = () => [...el.querySelectorAll('.rq.me')];
+  const anyOf = () => [...el.querySelectorAll('.rq')];   // no prompt of the owner: the one the session was started with (an AI or a task brief)
   const repaint = () => { el.dataset.h = ''; el.dataset.pending = ''; paintReader(cell, name, { keepTop: true }); };
   let mine = mineOf();
   const c = state.replies.get(name);
@@ -3152,10 +3153,16 @@ async function jumpToMine(cell, name) {
     mine = mineOf();
   }
   // Only the newest part of a long conversation is loaded: a request older than that is in the part not loaded yet.
-  if (!mine.length && c?.fullPartial) { toast('looking for your request in the older conversation…', 2600); await loadOlderConversation(name); mine = mineOf(); }
-  if (!mine.length) { toast(c?.fullPartial ? 'the older conversation did not load, try again' : 'no request of yours in this conversation'); return; }
+  if (!mine.length && c?.fullPartial) { toast('looking for your request in the older conversation\u2026', 2600); await loadOlderConversation(name); mine = mineOf(); }
+  let opening = false;
+  if (!mine.length) {
+    if (c?.fullPartial) { toast('the older conversation did not load, try again'); return; }
+    mine = anyOf(); opening = true;
+    if (!mine.length) { el.scrollTo({ top: 0, behavior: 'smooth' }); toast('no request in this conversation'); return; }
+    toast('no request of yours here: showing the prompt this session started with', 2600);
+  }
   const topOf = (q) => q.getBoundingClientRect().top - (el.getBoundingClientRect().top - el.scrollTop) - 8;
-  let target = [...mine].reverse().find((q) => topOf(q) < el.scrollTop - 4);
+  let target = opening ? mine[0] : [...mine].reverse().find((q) => topOf(q) < el.scrollTop - 4);
   if (!target && c?.fullPartial) {   // already at the oldest loaded request: step on into the older part
     const n0 = mine.length;
     await loadOlderConversation(name);
