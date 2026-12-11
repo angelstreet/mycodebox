@@ -263,3 +263,43 @@ test('empty webhook thread says "Write a message below", the sidebar gear stays 
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.session-list li\.bot-row \.bgear\[hidden\]\{ display:none; \}/);
 });
+
+// ---- sidebar usage share + Grok Bot look ----
+test('usage share: /api/bots gives each webhook bot its share (thisWeek > 0, else last7Days, else 0% wk), matched by id, project or label', async () => {
+  const bots = [...BOTS,
+    { id: 'grokbot-virtualpytest', label: 'VirtualGrok', type: 'webhook', project: 'virtualpytest', model: 'Grok Bot', secretRef: 'grokbot-webhooks:x' },
+    { id: 'grokbot-voicebox', label: 'VoiceGrok', type: 'webhook', project: 'voicebox', model: 'Grok Bot', secretRef: 'grokbot-webhooks:y' }];
+  const { state, svc } = setup({ bots });
+  const share = (id) => svc.list().bots.find((b) => b.id === id).share;
+  assert.equal(share('grokbot-mycodebox'), null);   // no snapshot pushed yet
+  fs.writeFileSync(path.join(state, 'grokbot-usage.json'), JSON.stringify({ windows: {
+    thisWeek: [{ bot: 'voicebox', sharePct: 40 }, { bot: 'Boss', sharePct: 10 }],
+    last7Days: [{ bot: 'voicebox', sharePct: 50 }, { bot: 'mycodebox', sharePct: 20 }, { bot: 'virtualpytest', sharePct: '<1' }],
+    last30Days: [] } }));
+  assert.deepEqual(share('grokbot-boss'), { pct: 10, window: 'thisWeek', text: '10% wk' });
+  assert.deepEqual(share('grokbot-mycodebox'), { pct: 20, window: 'last7Days', text: '20% wk' });
+  assert.deepEqual(share('grokbot-virtualpytest'), { pct: '<1', window: 'last7Days', text: '<1% wk' });
+  assert.deepEqual(share('grokbot-voicebox'), { pct: 40, window: 'thisWeek', text: '40% wk' });
+  fs.writeFileSync(path.join(state, 'grokbot-usage.json'), JSON.stringify({ windows: { thisWeek: [], last7Days: [], last30Days: [] } }));
+  assert.deepEqual(share('grokbot-boss'), { pct: 0, window: null, text: '0% wk' });
+  assert.equal(svc.list().bots.find((b) => b.id === 'hermes').share, undefined);
+  assert.deepEqual(W.usageShareOf({ windows: { thisWeek: [{ bot: 'CodeGrok', sharePct: 3 }] } }, { id: 'x1', label: 'CodeGrok' }).pct, 3);
+});
+
+test('CSS hooks: webhook rows and the webhook chat view are marked, and the Grok Bot styles stay scoped', async () => {
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(app, /li\.classList\.toggle\('webhook', grok\)/);
+  assert.match(app, /li\.dataset\.botType = b\.type/);
+  assert.match(app, /paintShareChip\(li\.querySelector\('\.tok'\), b\.share\)/);
+  assert.match(app, /Share of Grok Bot included usage \(raw tokens not reported\)/);
+  assert.match(view, /root\.classList\.toggle\('is-webhook', b\?\.type === 'webhook'\)/);
+  const { chatHeadHtml } = await import('../public/bots-view.js');
+  assert.match(chatHeadHtml({ id: 'g', type: 'webhook', status: 'idle' }, [], { asCard: true }), /bt-chip grok/);
+  // the hidden gear keeps its slot (alignment), and every Grok Bot chat rule is scoped to .is-webhook
+  assert.match(css, /\.session-list li\.bot-row \.bgear\[hidden\]\{ display:inline-flex; visibility:hidden;/);
+  const grokRules = css.split('\n').filter((l) => /--gb-|\.bt-m\.me\{[^}]*gb/.test(l) && l.includes('{'));
+  for (const l of grokRules) assert.match(l, /webhook/, l);
+  assert.match(css, /\.bots-view\.is-webhook \.bt-msgs \.bt-m\.me\{[^}]*border-radius:18px 18px 4px 18px/);
+});

@@ -366,9 +366,14 @@ function paintBotRow(li, b) {
   // the same pill as a session row's model badge, in the same column, so the bot lines up with its sessions (owner 2026-12-06)
   const ag = li.querySelector('.ag');
   const m = b.activeModel || b.model;
-  const agH = m ? `<span class="agent ${modelProvider(m) || 'bash'}" title="${escapeHtml(m)}">${escapeHtml(listBadgeLabel(m, m))}</span>` : '';
+  const grok = b.type === 'webhook';
+  const agH = m ? `<span class="agent ${grok ? 'grokbot' : modelProvider(m) || 'bash'}" title="${escapeHtml(m)}">${escapeHtml(listBadgeLabel(m, m))}</span>` : '';
   if (ag.dataset.h !== agH) { ag.dataset.h = agH; ag.innerHTML = agH; }
-  paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
+  li.classList.toggle('webhook', grok);
+  li.dataset.botType = b.type || '';
+  if (grok) li.style.setProperty('--gb-accent', b.color || '#d81b75');
+  if (grok) paintShareChip(li.querySelector('.tok'), b.share);   // Grok Bot reports a share of its included usage, not tokens
+  else paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
   badge.classList.toggle('hidden', !b.unread);
@@ -2847,6 +2852,17 @@ function paintTokenChip(el, u, what = '') {
   // the framed tooltip (tip.js) took the title away while the pointer rests on the chip: keep its copy in step
   if (el.dataset.tip != null) el.dataset.tip = title;
   else if (el.title !== title) el.title = title;
+}
+// A Grok Bot row's right-hand chip: its share of the included usage ("5% wk"), in the token column.
+const SHARE_TIP = 'Share of Grok Bot included usage (raw tokens not reported)';
+function paintShareChip(el, share) {
+  if (!el) return;
+  el.dataset.level = '';
+  const win = share?.window === 'last7Days' ? ' over the last 7 days' : share?.window === 'thisWeek' ? ' this week' : '';
+  const html = share ? `<b>${escapeHtml(share.text.replace(/ wk$/, ''))}</b><span class="tk-u">wk</span>` : '';
+  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
+  const title = share ? `${SHARE_TIP}${win}` : '';
+  if (el.dataset.tip != null) el.dataset.tip = title; else if (el.title !== title) el.title = title;
 }
 function syncTokenChip(el, n) {
   paintTokenChip(el, (state.status[n] || {}).usage);

@@ -74,7 +74,7 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   // no bot name (owner 2026-12-07): the selected bot row in the session list already names it
   // a webhook bot (a Grok Bot agent) has no Hermes setup: its badge instead of the health and settings buttons
   if (asCard && b.type === 'webhook') return `<span class="dot ${esc(b.status)}"></span>
-    <span class="bt-thslot" data-thslot></span><span class="bt-chip" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
+    <span class="bt-thslot" data-thslot></span><span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   if (asCard) return `<span class="dot ${esc(b.status)}"></span>
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
@@ -430,6 +430,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     v.shSig = '';
     const b = bot();
     root.classList.toggle('has-bot', !!b);
+    root.classList.toggle('is-webhook', b?.type === 'webhook');   // the Grok Bot look (style.css, scoped to .is-webhook)
+    if (b?.type === 'webhook') root.style.setProperty('--gb-accent', b.color || '#d81b75'); else root.style.removeProperty('--gb-accent');
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
     setHead(b ? chatHeadHtml(b, v.models, { asCard, health: v.health }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
     const thBox = $('[data-threads]');

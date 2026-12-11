@@ -126,6 +126,15 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return b;
   }
   const isWebhook = (b) => b?.type === 'webhook';
+  // the latest Grok Bot usage snapshot (pushed on demand), re-read only when the file changes
+  const usageFile = path.join(stateDir, 'grokbot-usage.json');
+  let usageSnap = { key: '', data: null };
+  function grokSnapshot() {
+    let st; try { st = fs.statSync(usageFile); } catch { return null; }
+    const key = `${st.mtimeMs}:${st.size}`;
+    if (usageSnap.key !== key) usageSnap = { key, data: readJson(usageFile, null) };
+    return usageSnap.data;
+  }
   const badgeOf = (b) => b.badge || b.model || W.DEFAULT_BADGE;
   let baseHint = '';   // the dashboard's own origin, seen on the last send: the reply URL's base when no public URL is set
   const hostOf = (b) => b.host || host;
@@ -365,7 +374,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     if (isWebhook(b)) {
       const badge = badgeOf(b);
       return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: badge, activeModel: badge, badge, usage: usageIndex(b).bot,
-        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, ...webhookReady(b) };
+        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, share: W.usageShareOf(grokSnapshot(), b), ...webhookReady(b) };
     }
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
