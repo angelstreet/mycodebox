@@ -371,7 +371,7 @@ function paintBotRow(li, b) {
   if (ag.dataset.h !== agH) { ag.dataset.h = agH; ag.innerHTML = agH; }
   li.classList.toggle('webhook', grok);
   li.dataset.botType = b.type || '';
-  if (grok) li.style.setProperty('--gb-accent', b.color || '#d81b75');
+  if (grok) li.style.setProperty('--gb-accent', b.accent || '#d81b75');
   if (grok) paintShareChip(li.querySelector('.tok'), b.share);   // Grok Bot reports a share of its included usage, not tokens
   else paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');

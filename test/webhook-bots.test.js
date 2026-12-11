@@ -295,6 +295,9 @@ test('CSS hooks: webhook rows and the webhook chat view are marked, and the Grok
   assert.match(app, /paintShareChip\(li\.querySelector\('\.tok'\), b\.share\)/);
   assert.match(app, /Share of Grok Bot included usage \(raw tokens not reported\)/);
   assert.match(view, /root\.classList\.toggle\('is-webhook', b\?\.type === 'webhook'\)/);
+  // the accent is the Grok Bot magenta unless bots.json sets a colour (the automatic palette colour is not an override)
+  assert.match(view, /b\.accent \|\| '#d81b75'/);
+  assert.equal(setup().svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').accent, null);
   const { chatHeadHtml } = await import('../public/bots-view.js');
   assert.match(chatHeadHtml({ id: 'g', type: 'webhook', status: 'idle' }, [], { asCard: true }), /bt-chip grok/);
   // the hidden gear keeps its slot (alignment), and every Grok Bot chat rule is scoped to .is-webhook

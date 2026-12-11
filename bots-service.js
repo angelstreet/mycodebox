@@ -374,7 +374,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     if (isWebhook(b)) {
       const badge = badgeOf(b);
       return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: badge, activeModel: badge, badge, usage: usageIndex(b).bot,
-        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, share: W.usageShareOf(grokSnapshot(), b), ...webhookReady(b) };
+        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, accent: b.color || null, share: W.usageShareOf(grokSnapshot(), b), ...webhookReady(b) };
     }
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
