@@ -1,0 +1,200 @@
+// Webhook bots (webhook-bots.js, a Grok Bot agent as a bot of the session list): config validation, the signed POST out,
+// delivery failures, the /reply callback's bearer auth and thread persistence, and where the row sits in the list.
+// Temp state only; fake URLs and fake secrets; no network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tmp } from './helpers-tmp.js';
+import { validateBots } from '../boards-config.js';
+import { createBotsService } from '../bots-service.js';
+import { createBoardsBotsRoutes } from '../boards-bots-routes.js';
+import { createSecretsStore } from '../secrets-store.js';
+import { sidePlan } from '../public/side-plan.js';
+import { chatHeadHtml, hasPanel } from '../public/bots-view.js';
+import * as W from '../webhook-bots.js';
+
+const URL1 = 'https://hooks.example.test/grok/fake-hook-1';
+const SECRET = 'test-signing-secret-0001';
+const TOKEN = 'test-callback-token-0001';
+const BOTS = [
+  { id: 'hermes', label: 'Hermes', type: 'hermes' },
+  { id: 'grokbot-boss', label: 'Boss (Grok Bot)', type: 'webhook', project: null, model: 'Grok Bot', secretRef: 'grokbot-webhooks:grokbot-boss' },
+  { id: 'grokbot-mycodebox', label: 'mycodebox (Grok Bot)', type: 'webhook', project: 'mycodebox', model: 'Grok Bot', secretRef: 'grokbot-webhooks:grokbot-mycodebox' },
+];
+
+function setup({ url = URL1, fetchImpl, now, bots = BOTS } = {}) {
+  const state = tmp('webhook-bots-');
+  fs.writeFileSync(path.join(state, 'bots.json'), JSON.stringify({ version: 1, bots }));
+  const secrets = createSecretsStore(state);
+  secrets.write('grokbot-webhooks', { callbackToken: TOKEN, 'grokbot-boss': { url: '<boss webhook url>', secret: 'test-signing-secret-0002' }, 'grokbot-mycodebox': { url, secret: SECRET } });
+  const posts = [], changes = [], notes = [];
+  const fake = fetchImpl || (async (u, opts) => { posts.push({ url: u, ...opts }); return { status: 200 }; });
+  const svc = createBotsService({ stateDir: state, run: async () => ({ stdout: '', stderr: '', sshCode: 0 }), notify: (n) => notes.push(n), secrets, fetchImpl: fake,
+    publicUrl: 'https://dashboard.example.test', onChange: (e) => changes.push(e), ...(now ? { now } : {}) });
+  return { state, secrets, svc, posts, changes, notes };
+}
+const settle = (svc, id) => svc.inflight.get(id);
+
+test('config: a webhook bot validates with project null or a project, badge/model labels, an optional callbackUrl', () => {
+  assert.deepEqual(validateBots({ version: 1, bots: BOTS }), []);
+  const bad = (over) => validateBots({ version: 1, bots: [{ ...BOTS[2], ...over }] });
+  assert.match(bad({ secretRef: undefined }).join(), /secretRef: required/);
+  assert.match(bad({ project: '' }).join(), /project: null or a project name/);
+  assert.match(bad({ model: 'x'.repeat(41) }).join(), /model: a short label/);
+  assert.match(bad({ callbackUrl: 'ftp://x' }).join(), /callbackUrl: an http\(s\) URL/);
+  assert.deepEqual(bad({ callbackUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/reply', badge: 'Grok Bot' }), []);
+  assert.match(bad({ url: URL1 }).join(), /secrets never live in this file/);   // the URL itself is refused in bots.json
+});
+
+test('signature: t=<unix s>,v1=<hex sha256 of "t.body">, verifiable, and refused when stale or tampered', () => {
+  const body = JSON.stringify({ a: 1 });
+  const h = W.signHeader(SECRET, body, 1_700_000_000_123);
+  assert.match(h, /^t=1700000000,v1=[0-9a-f]{64}$/);
+  assert.equal(W.verifySignature(h, SECRET, body, { nowMs: 1_700_000_010_000 }), true);
+  assert.equal(W.verifySignature(h, SECRET, body + ' ', { nowMs: 1_700_000_010_000 }), false);
+  assert.equal(W.verifySignature(h, 'other-secret-xyz', body, { nowMs: 1_700_000_010_000 }), false);
+  assert.equal(W.verifySignature(h, SECRET, body, { nowMs: 1_700_001_000_000 }), false);
+  assert.equal(W.bearerOk(`Bearer ${TOKEN}`, TOKEN), true);
+  assert.equal(W.bearerOk('Bearer nope', TOKEN), false);
+  assert.equal(W.bearerOk('', TOKEN), false);
+  assert.equal(W.bearerOk(`Bearer ${TOKEN}`, ''), false);
+  assert.deepEqual(W.parseSecretRef('grokbot-webhooks:grokbot-boss'), { file: 'grokbot-webhooks', entry: 'grokbot-boss' });
+  assert.equal(W.callbackUrlOf({ id: 'b1' }, 'https://h.example.test/'), 'https://h.example.test/api/bots/b1/reply');
+});
+
+test('send: the owner message is stored, the bot is working, a signed JSON POST goes to the URL with the payload', async () => {
+  const { svc, posts } = setup();
+  const r = svc.send('grokbot-mycodebox', { text: 'hello bot' });
+  assert.equal(r.msg.from, 'owner');
+  assert.equal(svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').status, 'working');
+  await settle(svc, 'grokbot-mycodebox');
+  assert.equal(posts.length, 1);
+  const p = posts[0];
+  assert.equal(p.url, URL1); assert.equal(p.method, 'POST');
+  assert.equal(p.headers['Content-Type'], 'application/json');
+  assert.equal(W.verifySignature(p.headers[W.SIGNATURE_HEADER], SECRET, p.body), true);
+  assert.deepEqual(JSON.parse(p.body), { botId: 'grokbot-mycodebox', threadId: r.thread, messageId: r.msg.id, text: 'hello bot',
+    callbackUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/reply' });
+  // still waiting for the reply after the POST
+  assert.deepEqual(svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').runningThreads, [r.thread]);
+});
+
+test('delivery errors: HTTP 500, network error and a placeholder URL each fail the turn in the thread (never stuck)', async () => {
+  for (const [opts, re] of [
+    [{ fetchImpl: async () => ({ status: 500 }) }, /HTTP 500/],
+    [{ fetchImpl: async () => { throw Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }); } }, /could not be reached \(ECONNREFUSED\)/],
+    [{ url: '<mycodebox webhook url>' }, /URL is not set/],
+  ]) {
+    const { svc, notes } = setup(opts);
+    const r = svc.send('grokbot-mycodebox', { text: 'hi' });
+    await settle(svc, 'grokbot-mycodebox');
+    const b = svc.list().bots.find((x) => x.id === 'grokbot-mycodebox');
+    assert.equal(b.status, 'failed'); assert.deepEqual(b.runningThreads, []);
+    const last = svc.thread('grokbot-mycodebox', r.thread).at(-1);
+    assert.equal(last.from, 'system'); assert.match(last.text, re);
+    assert.doesNotMatch(JSON.stringify(svc.thread('grokbot-mycodebox', r.thread)), /fake-hook-1|test-signing/);
+    assert.equal(notes.at(-1).title, 'mycodebox (Grok Bot) failed');
+  }
+});
+
+test('reply: appended to the waiting thread, state done + unread, pushed; replyTo / threadId / new thread routing', async () => {
+  const { svc, changes } = setup();
+  const r = svc.send('grokbot-mycodebox', { text: 'hello' });
+  await settle(svc, 'grokbot-mycodebox');
+  const out = svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { replyTo: r.msg.id, text: 'hi Joachim' });
+  assert.equal(out.thread, r.thread);
+  const msgs = svc.thread('grokbot-mycodebox', r.thread);
+  assert.deepEqual(msgs.map((m) => [m.from, m.text]), [['owner', 'hello'], ['bot', 'hi Joachim']]);
+  assert.equal(msgs[1].turnId, r.msg.id); assert.equal(msgs[1].model, 'Grok Bot');
+  const b = svc.list().bots.find((x) => x.id === 'grokbot-mycodebox');
+  assert.equal(b.status, 'done'); assert.equal(b.unread, 1); assert.deepEqual(b.runningThreads, []);
+  assert.deepEqual(changes.at(-1), { bot: 'grokbot-mycodebox', thread: r.thread });
+  // a later note on the same thread by threadId; a message with no thread and nothing waiting opens a new thread
+  svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { threadId: r.thread, text: 'one more thing' });
+  assert.equal(svc.thread('grokbot-mycodebox', r.thread).length, 3);
+  const n = svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { text: 'heads-up: deploy done' });
+  assert.notEqual(n.thread, r.thread);
+  assert.equal(svc.threads('grokbot-mycodebox').length, 2);
+  // an error reply fails the turn
+  const r2 = svc.send('grokbot-mycodebox', { text: 'do x', thread: r.thread });
+  await settle(svc, 'grokbot-mycodebox');
+  svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { replyTo: r2.msg.id, text: '', error: 'routine failed' });
+  assert.match(svc.thread('grokbot-mycodebox', r.thread).at(-1).text, /Failed: routine failed/);
+});
+
+test('reply guards: 401 missing or wrong token, 404 unknown or non-webhook bot, 400 empty body, 404 unknown thread', () => {
+  const { svc } = setup();
+  const st = (fn) => { try { fn(); return 200; } catch (e) { return e.status; } };
+  assert.equal(st(() => svc.webhookReply('grokbot-mycodebox', '', { text: 'x' })), 401);
+  assert.equal(st(() => svc.webhookReply('grokbot-mycodebox', 'Bearer wrong-token-000', { text: 'x' })), 401);
+  assert.equal(st(() => svc.webhookReply('ghost', `Bearer ${TOKEN}`, { text: 'x' })), 404);
+  assert.equal(st(() => svc.webhookReply('hermes', `Bearer ${TOKEN}`, { text: 'x' })), 404);
+  assert.equal(st(() => svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { text: '  ' })), 400);
+  assert.equal(st(() => svc.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { threadId: 'nope', text: 'x' })), 404);
+});
+
+test('stop ends the wait; no reply past the deadline fails the turn; a webhook bot has no Hermes setup routes', async () => {
+  let t = Date.parse('2026-12-11T10:00:00Z');
+  const { svc } = setup({ now: () => t });
+  const r = svc.send('grokbot-mycodebox', { text: 'a' });
+  await settle(svc, 'grokbot-mycodebox');
+  assert.deepEqual(await svc.stop('grokbot-mycodebox', r.thread), { stopped: true });
+  assert.equal(svc.thread('grokbot-mycodebox', r.thread).at(-1).text, 'Stopped.');
+  const r2 = svc.send('grokbot-mycodebox', { text: 'b', thread: r.thread });
+  await settle(svc, 'grokbot-mycodebox');
+  assert.equal((await svc.progress('grokbot-mycodebox', r.thread)).running, true);
+  t += (W.REPLY_TIMEOUT_S + 1) * 1000;
+  const b = svc.list().bots.find((x) => x.id === 'grokbot-mycodebox');
+  assert.equal(b.status, 'failed'); assert.match(b.error, /no reply from the bot/);
+  assert.ok(r2);
+  await assert.rejects(() => svc.memory('grokbot-mycodebox'), (e) => e.status === 400);
+});
+
+// ---- the routes ----
+function routes() {
+  const s = setup();
+  const r = createBoardsBotsRoutes({ stateDir: s.state, publicUrl: 'https://dashboard.example.test', json: (res, status, body) => { res.status = status; res.body = body; },
+    readJsonBody: async (req) => req.body, notify: () => {}, fetchImpl: async () => ({ status: 200 }), onBotsChange: () => {} });
+  const call = async (method, url, { headers = {}, body } = {}) => {
+    const res = { setHeader() {} };
+    await r.handle({ method, url, headers: { host: 'dashboard.example.test', ...headers }, body }, res, url.split('?')[0]);
+    return res;
+  };
+  return { ...s, r, call };
+}
+
+test('route POST /api/bots/:id/reply: bearer auth instead of Origin; 401/404/200 and the reply is in the thread', async () => {
+  const { call, r } = routes();
+  const origin = { origin: 'https://dashboard.example.test' };
+  const sent = await call('POST', '/api/bots/grokbot-mycodebox/send', { headers: origin, body: { text: 'hello' } });
+  assert.equal(sent.status, 200);
+  await r.bots.inflight.get('grokbot-mycodebox');
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/send', { body: { text: 'x' } })).status, 403);   // other writes keep the Origin check
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/reply', { body: { text: 'x' } })).status, 401);
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/reply', { headers: { authorization: 'Bearer bad-token-123' }, body: { text: 'x' } })).status, 401);
+  assert.equal((await call('POST', '/api/bots/hermes/reply', { headers: { authorization: `Bearer ${TOKEN}` }, body: { text: 'x' } })).status, 404);
+  assert.equal((await call('POST', '/api/bots/nobody/reply', { headers: { authorization: `Bearer ${TOKEN}` }, body: { text: 'x' } })).status, 404);
+  assert.equal((await call('GET', '/api/bots/grokbot-mycodebox/reply')).status, 405);
+  const ok = await call('POST', '/api/bots/grokbot-mycodebox/reply', { headers: { authorization: `Bearer ${TOKEN}` }, body: { threadId: sent.body.thread, text: 'hi there' } });
+  assert.equal(ok.status, 200); assert.equal(ok.body.thread, sent.body.thread);
+  const th = await call('GET', `/api/bots/grokbot-mycodebox/thread?thread=${sent.body.thread}`);
+  assert.deepEqual(th.body.messages.map((m) => m.text), ['hello', 'hi there']);
+  // the list never shows a secret, and the webhook bots are enabled rows with their badge
+  const list = await call('GET', '/api/bots');
+  assert.doesNotMatch(JSON.stringify(list.body), /fake-hook-1|test-signing|test-callback/);
+  const wb = list.body.bots.find((b) => b.id === 'grokbot-mycodebox');
+  assert.equal(wb.disabled, undefined); assert.equal(wb.badge, 'Grok Bot'); assert.equal(wb.ready, true);
+  assert.equal(list.body.bots.find((b) => b.id === 'grokbot-boss').ready, false);   // its URL is still a placeholder
+});
+
+test('sidebar: project null sits under Bots (after Hermes), a project bot first in its project group; the card has no settings gear', () => {
+  const bots = [{ id: 'hermes', project: null }, { id: 'grokbot-boss', project: null }, { id: 'grokbot-mycodebox', project: 'mycodebox' }];
+  const layout = { pins: [], botPins: [], collapsed: [], groupBy: 'project' };
+  const plan = sidePlan({ names: ['s1'], layout, secOf: () => 'g:mycodebox', groupNames: ['mycodebox'], bots });
+  const view = plan.map((p) => (p.hdr ? `#${p.hdr.title}` : p.bot ? `bot:${p.bot}` : p.name));
+  assert.deepEqual(view, ['#Bots', 'bot:hermes', 'bot:grokbot-boss', '#mycodebox', 'bot:grokbot-mycodebox', 's1']);
+  const card = chatHeadHtml({ id: 'grokbot-mycodebox', type: 'webhook', status: 'idle', badge: 'Grok Bot' }, [], { asCard: true });
+  assert.match(card, /Grok Bot/); assert.doesNotMatch(card, /data-panel-toggle|data-health/);
+  assert.equal(hasPanel({ type: 'webhook' }), false); assert.equal(hasPanel({ type: 'hermes' }), true);
+});

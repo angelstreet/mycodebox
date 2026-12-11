@@ -138,6 +138,40 @@ thread says "The server restarted during this turn; its reply was lost. Send aga
 The kill and the lost check compare the host's boot id with the one saved at start, so a pid reused after a reboot is
 never taken for the turn, nor killed. Folders older than 7 days are swept at the next start.
 
+## Webhook bots (Grok Bot agents)
+
+A `type: "webhook"` bot is an agent that lives outside mycodebox (a Grok Bot agent) and is reached over HTTP
+(`webhook-bots.js`). It is a row of the session list like a Hermes bot: `project: null` under **Bots**, a project name under
+that project's group. It has threads, queue, stop and replies, but no settings panel (its setup lives where the agent lives).
+
+`<state>/bots.json` entry (no secret in it):
+
+```json
+{ "id": "grokbot-example", "label": "example (Grok Bot)", "type": "webhook", "project": "example-app",
+  "model": "Grok Bot", "secretRef": "grokbot-webhooks:grokbot-example" }
+```
+
+Optional: `badge` (the row's label, default `model` then `Grok Bot`), `callbackUrl` (default
+`<PUBLIC_URL>/api/bots/<id>/reply`), `color`. `<state>/secrets/grokbot-webhooks` (JSON, 0600; folder 0700):
+
+```json
+{ "callbackToken": "<shared callback token>",
+  "grokbot-example": { "url": "<webhook URL>", "secret": "<signing secret>" } }
+```
+
+An entry may carry its own `callbackToken`; the top-level one is the fallback. A URL that is not set (a placeholder) makes
+a send fail at once with "the webhook URL is not set", never a stuck turn.
+
+- **Out** (owner sends): `POST <url>`, body `{botId, threadId, messageId, text, callbackUrl}`, headers
+  `Content-Type: application/json` and `X-Mycodebox-Signature: t=<unix seconds>,v1=<hex>` with
+  `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Timeout 15 s; a non-2xx or network error fails the turn in the thread.
+- **Back** (the bot answers): `POST /api/bots/<id>/reply`, `Authorization: Bearer <callbackToken>`, body
+  `{threadId?, replyTo?, text, error?}` (`replyTo` = the `messageId` it answers). No Origin check on this one route; a
+  missing or wrong token is 401, a bot that is not a webhook bot 404. No `threadId`: the thread of `replyTo`, else the only
+  waiting thread, else a new thread (the bot may write first). The reply is pushed to open dashboards (`/ws/status`
+  `{type:"bots"}`).
+- **No reply** in `GHOSTY_WEBHOOK_REPLY_TIMEOUT_S` (default 1800 s): the turn fails so the thread is free again.
+
 ## Checks
 
 - Unit: `npm test -- test/bots-model.test.js test/bots-service.test.js` (the model test runs the detached start, wait,

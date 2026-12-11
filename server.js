@@ -3580,7 +3580,9 @@ async function readJsonBody(req) {
 // Hermes bot replies: a push (feed only in quiet hours, like the other callers); each turn is one trace in the same Langfuse
 // project as the sessions (agent "hermes"), skipped when the service env holds no Langfuse keys.
 const botsLf = { langfuseUrl: (process.env.LANGFUSE_URL || 'http://127.0.0.1:3100').replace(/\/+$/, ''), publicKey: process.env.LANGFUSE_PUBLIC_KEY || '', secretKey: process.env.LANGFUSE_SECRET_KEY || '' };
-const boardsBotsRoutes = createBoardsBotsRoutes({ quota: () => quota.get(), stateDir: STATE_DIR, publicUrl: PUBLIC_URL, json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
+const boardsBotsRoutes = createBoardsBotsRoutes({ quota: () => quota.get(), stateDir: STATE_DIR, publicUrl: PUBLIC_URL,
+  json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
+  onBotsChange: (ev) => broadcastStatus({ type: 'bots', ...ev }),   // a webhook bot's reply: open dashboards repaint at once
   notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
   trace: botsLf.publicKey && botsLf.secretKey ? (events) => lfPostBatch(botsLf, events, { timeoutMs: 15000 }).then((errs) => { if (errs.length) console.error('[bots] langfuse rejected:', JSON.stringify(errs.slice(0, 2))); }) : null });
 

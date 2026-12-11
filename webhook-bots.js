@@ -1,0 +1,112 @@
+// Webhook bots (type "webhook" in <state>/bots.json): a bot that lives outside mycodebox (a Grok Bot agent, for one) and is
+// reached over HTTP. The owner's message goes out as a signed POST to the bot's webhook URL; the bot answers later with
+// POST /api/bots/<id>/reply carrying `Authorization: Bearer <callbackToken>`. Pure helpers + the delivery; bots-service.js
+// owns the thread store and state.
+//
+// Secrets (never in bots.json, never in the repo): `secretRef: "<file>:<entry>"` names <state>/secrets/<file> (JSON, 0600),
+// whose <entry> holds { "url": "<webhook URL>", "secret": "<HMAC signing secret>", "callbackToken": "<token>" }. A
+// `callbackToken` at the top level of the same file is the shared fallback for every entry that has none.
+//
+// Outgoing body: {botId, threadId, messageId, text, callbackUrl}; header X-Mycodebox-Signature: t=<unix s>,v1=<hex>, where
+// v1 = HMAC-SHA256(secret, `${t}.${rawBody}`) (the Stripe scheme: the receiver recomputes it and checks t is recent).
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export const SIGNATURE_HEADER = 'X-Mycodebox-Signature';
+export const DELIVERY_TIMEOUT_MS = 15000;
+export const REPLY_TIMEOUT_S = Number(process.env.GHOSTY_WEBHOOK_REPLY_TIMEOUT_S) || 1800;   // no reply by then: the turn fails
+export const WEBHOOK_MAX_TURNS = 3;   // threads answering at once per webhook bot
+export const MAX_REPLY = 200_000;
+export const DEFAULT_BADGE = 'Grok Bot';
+
+const httpErr = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
+
+// "<file>:<entry>" -> {file, entry}; null when malformed.
+export function parseSecretRef(ref) {
+  const m = /^([a-z0-9][a-z0-9._-]{0,63}):([A-Za-z0-9._-]{1,64})$/.exec(String(ref || ''));
+  return m ? { file: m[1], entry: m[2] } : null;
+}
+
+// The bot's {url, secret, callbackToken} from the secrets store. Throws a 503 naming what is missing (never a value).
+export function webhookSecrets(secrets, b) {
+  const ref = parseSecretRef(b.secretRef);
+  if (!ref) throw httpErr(503, `bot ${b.id}: secretRef must be "<file>:<entry>"`);
+  const file = secrets.read(ref.file);
+  if (!file || typeof file !== 'object') throw httpErr(503, `bot ${b.id}: secrets file ${ref.file} is missing`, { reason: 'webhook_secret_missing' });
+  const e = file[ref.entry];
+  if (!e || typeof e !== 'object') throw httpErr(503, `bot ${b.id}: entry ${ref.entry} is missing in secrets/${ref.file}`, { reason: 'webhook_secret_missing' });
+  const callbackToken = typeof e.callbackToken === 'string' && e.callbackToken ? e.callbackToken : typeof file.callbackToken === 'string' ? file.callbackToken : '';
+  return { url: typeof e.url === 'string' ? e.url : '', secret: typeof e.secret === 'string' ? e.secret : '', callbackToken };
+}
+
+// A URL that is set and is http(s) (a placeholder such as "<boss webhook url>" is not).
+export function urlUsable(url) {
+  try { const u = new URL(String(url || '')); return u.protocol === 'https:' || u.protocol === 'http:'; } catch { return false; }
+}
+
+// The URL the bot posts its reply to: the bot's own callbackUrl, else <public base>/api/bots/<id>/reply.
+export function callbackUrlOf(b, base) {
+  if (typeof b.callbackUrl === 'string' && b.callbackUrl) return b.callbackUrl;
+  const root = String(base || '').replace(/\/+$/, '');
+  return root ? `${root}/api/bots/${encodeURIComponent(b.id)}/reply` : `/api/bots/${encodeURIComponent(b.id)}/reply`;
+}
+
+export function signatureOf(secret, rawBody, t) {
+  return createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
+}
+// -> the header value `t=<unix s>,v1=<hex>`
+export function signHeader(secret, rawBody, nowMs = Date.now()) {
+  const t = Math.floor(nowMs / 1000);
+  return `t=${t},v1=${signatureOf(secret, rawBody, t)}`;
+}
+// The receiver's side (used by tests and by anyone verifying): t within toleranceS and v1 matching.
+export function verifySignature(header, secret, rawBody, { nowMs = Date.now(), toleranceS = 300 } = {}) {
+  const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(header || ''));
+  if (!m) return false;
+  const t = Number(m[1]);
+  if (Math.abs(Math.floor(nowMs / 1000) - t) > toleranceS) return false;
+  return safeEqual(m[2], signatureOf(secret, rawBody, t));
+}
+
+export function safeEqual(a, b) {
+  const x = Buffer.from(String(a ?? ''), 'utf8'), y = Buffer.from(String(b ?? ''), 'utf8');
+  if (!x.length || x.length !== y.length) return false;
+  return timingSafeEqual(x, y);
+}
+
+// `Authorization: Bearer <token>` checked against the bot's callback token (constant time). Empty token: always refused.
+export function bearerOk(authHeader, token) {
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(String(authHeader || ''));
+  if (!m || !token) return false;
+  return safeEqual(m[1], token);
+}
+
+export function payloadOf({ botId, threadId, messageId, text, callbackUrl }) {
+  return { botId, threadId, messageId, text, callbackUrl };
+}
+
+// One signed POST. -> {ok:true, status} | {ok:false, reason} (the reason never holds the URL or a secret). Never throws.
+export async function deliver({ url, secret, payload, fetchImpl = globalThis.fetch, timeoutMs = DELIVERY_TIMEOUT_MS, nowMs = Date.now() }) {
+  if (!urlUsable(url)) return { ok: false, reason: 'the webhook URL is not set in the secrets file' };
+  if (!secret) return { ok: false, reason: 'the webhook signing secret is not set in the secrets file' };
+  const raw = JSON.stringify(payload);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json', [SIGNATURE_HEADER]: signHeader(secret, raw, nowMs) }, body: raw, signal: ctrl.signal });
+    if (!r || !(r.status >= 200 && r.status < 300)) return { ok: false, status: r?.status, reason: `the webhook answered HTTP ${r?.status ?? '?'}` };
+    return { ok: true, status: r.status };
+  } catch (e) {
+    return { ok: false, reason: ctrl.signal.aborted ? `the webhook did not answer in ${Math.round(timeoutMs / 1000)}s` : `the webhook could not be reached (${e?.cause?.code || e?.code || 'network error'})` };
+  } finally { clearTimeout(timer); }
+}
+
+// The reply callback's body -> {ok, threadId, replyTo, text, error} | {ok:false, error}
+export function replyBody(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { ok: false, error: 'body must be a JSON object' };
+  const text = typeof b.text === 'string' ? b.text : '';
+  const error = typeof b.error === 'string' && b.error.trim() ? b.error.trim().slice(0, 2000) : null;
+  if (!text.trim() && !error) return { ok: false, error: 'text (or error) is required' };
+  if (text.length > MAX_REPLY) return { ok: false, error: `text over ${MAX_REPLY} characters` };
+  const id = (v) => (typeof v === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v) ? v : null);
+  return { ok: true, threadId: id(b.threadId), replyTo: id(b.replyTo), text, error };
+}

@@ -103,6 +103,11 @@ export function validateBots(cfg) {
     if (b.type === 'webhook') {
       if (!REF_RE.test(b.secretRef || '')) errs.push(`${at('secretRef')}: required, "<secrets file>:<entry>" (the URL and key live in <state>/secrets/)`);
       if (b.replyChannel !== undefined && !REPLY_CHANNELS.includes(b.replyChannel)) errs.push(`${at('replyChannel')}: must be one of ${REPLY_CHANNELS.join(', ')}`);
+      // A Grok Bot agent (webhook-bots.js): project null = under Bots, else its project group; model/badge = the row's label.
+      if (b.project !== undefined && b.project !== null && !(typeof b.project === 'string' && b.project.trim() && b.project.length <= 60)) errs.push(`${at('project')}: null or a project name (at most 60 characters)`);
+      for (const k of ['model', 'badge']) if (b[k] !== undefined && !(typeof b[k] === 'string' && b[k].trim() && b[k].length <= 40)) errs.push(`${at(k)}: a short label (at most 40 characters)`);
+      if (b.callbackUrl !== undefined) { let ok = false; try { ok = /^https?:$/.test(new URL(b.callbackUrl).protocol); } catch {} if (!ok) errs.push(`${at('callbackUrl')}: an http(s) URL (leave it out to use <public URL>/api/bots/<id>/reply)`); }
+      if (b.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(b.color))) errs.push(`${at('color')}: a #rrggbb colour`);
     }
     if (b.roles !== undefined && (typeof b.roles !== 'object' || Array.isArray(b.roles) || Object.values(b.roles).some((v) => typeof v !== 'string'))) errs.push(`${at('roles')}: must map a role name to a provider id`);
   });

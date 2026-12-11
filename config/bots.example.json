@@ -7,6 +7,8 @@
     { "id": "claw", "label": "OpenClaw", "type": "remote-cli", "sshHost": "claw-host", "cli": "openclaw", "remoteAgent": "example-bot",
       "modelLabel": "model: managed by OpenClaw" },
     { "id": "webhook-preset", "label": "webhook preset", "type": "webhook", "preset": "grok", "secretRef": "webhooks:webhook-preset",
-      "replyChannel": "http-callback", "modelLabel": "model: managed by the preset" }
+      "replyChannel": "http-callback", "modelLabel": "model: managed by the preset" },
+    { "id": "grokbot-example", "label": "example (Grok Bot)", "type": "webhook", "project": "example-app", "model": "Grok Bot",
+      "secretRef": "grokbot-webhooks:grokbot-example" }
   ]
 }
