@@ -190,6 +190,9 @@ test('the footer numbers (owner 2026-12-04): every day cut at the same clock tim
   assert.equal(t.yesterday, 2400);                // yesterday at the same hour: the hours 00..11, the current hour pro rata (none of it yet)
   assert.equal(t.week, 1300 + 2400 + 5 * (12 * 50));
   assert.equal(t.lastWeek, 7 * (12 * 50));
+  // the whole days beside them, for the tooltip (owner 2026-12-11: an early-morning "vs 2.0M" is not yesterday's total)
+  assert.equal(t.yesterdayWhole, 24 * 200);
+  assert.equal(t.lastWeekWhole, 7 * 24 * 50);
   // half an hour later: today does not move (its current hour counts whole), yesterday catches up to the same clock time
   const half = tokenDays({ perHour: hours }, NOW + 30 * 60000);
   assert.equal(half.today, 1300);

@@ -7672,10 +7672,17 @@ if ('serviceWorker' in navigator) {
     if (d === 0) return ' <span class="same">0%</span>';
     return ` <span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '\u2212'}${Math.abs(d)}%</span>`;
   };
-  const row = (label, a, b) => `<span class="td-lbl">${label}</span><span class="td-val"><b>${fmtTok(a)}</b><span class="dim"> vs ${fmtTok(b)}</span>${pct(a, b)}</span>`;
+  // the compared figure is cut at the same clock time (sameTime), so early in the morning "vs 2.0M" is yesterday up to now,
+  // not yesterday's whole day: the tooltip says so and gives the whole-day total too (owner 2026-12-11)
+  const row = (label, a, b, tip) => `<span class="td-lbl" title="${escapeHtml(tip)}">${label}</span><span class="td-val" title="${escapeHtml(tip)}"><b>${fmtTok(a)}</b><span class="dim"> vs ${fmtTok(b)}</span>${pct(a, b)}</span>`;
   const tick = () => { if (document.hidden) return; fetch('/api/token-days').then(jsonOrNull).then((d) => {
     if (!d || d.today == null) { el.classList.add('hidden'); return; }
-    el.innerHTML = row('day', d.today, d.yesterday) + row('week', d.week, d.lastWeek);
+    const hm = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const dayTip = d.sameTime ? `today so far ${fmtTok(d.today)} vs yesterday up to ${hm}: ${fmtTok(d.yesterday)}` + (d.yesterdayWhole != null ? ` (all of yesterday: ${fmtTok(d.yesterdayWhole)})` : '')
+      : `today so far ${fmtTok(d.today)} vs all of yesterday ${fmtTok(d.yesterday)}`;
+    const weekTip = d.sameTime ? `last 7 days ${fmtTok(d.week)} vs the 7 before, cut at ${hm}: ${fmtTok(d.lastWeek)}` + (d.lastWeekWhole != null ? ` (whole days: ${fmtTok(d.lastWeekWhole)})` : '')
+      : `last 7 days ${fmtTok(d.week)} vs the 7 before ${fmtTok(d.lastWeek)}`;
+    el.innerHTML = row('day', d.today, d.yesterday, dayTip) + row('week', d.week, d.lastWeek, weekTip);
     el.classList.remove('hidden');
   }).catch(() => {}); };
   tick(); setInterval(tick, 60000);
