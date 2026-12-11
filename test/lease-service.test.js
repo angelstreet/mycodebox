@@ -1366,3 +1366,23 @@ test('deploy record and request drop a "*" from host lists (the request is refus
   const q = await d.request({ env: 'env-a', scope: 'host', ref: 'r2', agent: 'a', approved: true, hosts: 'host-2,*' });
   assert.equal(q.code, 'E_INVALID');                 // a request with "*" is refused (bug-755700aa), not trimmed
 });
+
+test('deploy forget retires an env from the deployed ledger: owner only, refused while in use, survives a restart (2026-12-11)', async () => {
+  const h = harness();
+  const d = h.svc.deploy;
+  assert.ok((await d.record({ env: 'env-b', scope: 'server', agent: 'u', status: 'done', ref: 'r1' })).ok);
+  assert.ok((await d.last({})).envs['env-b']);
+  assert.equal((await d.forget({ env: 'env-b' })).code, 'E_AUTH', 'not an owner call');
+  assert.ok((await h.svc.claim({ env: 'env-b', resources: ['server'], agent: 'x' })).ok);
+  assert.equal((await d.forget({ env: 'env-b', owner: true })).code, 'E_INVALID', 'a lease on the env refuses');
+  await h.svc.release({ agent: 'x' });
+  const r = await d.forget({ env: 'env-b', owner: true, by: 'owner' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal((await d.last({})).envs['env-b'], undefined);
+  assert.equal((await d.forget({ env: 'env-b', owner: true })).code, 'E_NOT_FOUND');
+  assert.ok((await h.svc.events({})).events.some((e) => e.kind === 'deploy' && e.event === 'forget' && e.env === 'env-b'));
+  await h.svc.close();
+  const again = h.open();
+  assert.equal((await again.deploy.last({})).envs['env-b'], undefined, 'the journal replays the forget');
+  await again.close();
+});

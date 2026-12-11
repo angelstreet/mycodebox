@@ -294,6 +294,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         break;
       }
       case 'deployed': {
+        if (f.map === null) { delete S.deployed[f.env]; ev('deploy', null, f.at, { env: f.env, event: 'forget', agent: f.by || 'owner' }); break; }   // deploy.forget: a retired env
         S.deployed[f.env] = f.map;
         if (f.deployId) { S.recorded.push(f.deployId); if (S.recorded.length > 5000) S.recorded.splice(0, S.recorded.length - 5000); }
         break;
@@ -1564,6 +1565,21 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         await sleepUntilWake(Math.min(1000, deadline - Date.now()));
       }
     },
+    // Retire an env from the deployed ledger (owner only): a decommissioned platform stops showing in Platforms. Refused while the
+    // env still has a lease or a deploy that is not finished.
+    async forget(a = {}) {
+      const bad = envCheck(a.env); if (bad) return bad;
+      if (!a.owner) return fail('E_AUTH', 'deploy forget is an owner action');
+      const env = a.env.toLowerCase();
+      return mutate((emit) => {
+        if (!S.deployed[env]) return fail('E_NOT_FOUND', `no ledger for env ${env}`);
+        const leases = Object.values(S.leases).filter((l) => l.env === env).length;
+        const active = S.deploys.filter((d) => d.env === env && ['awaiting-approval', 'queued', 'running'].includes(d.state)).length;
+        if (leases || active) return fail('E_INVALID', `env ${env} is in use (${leases} lease(s), ${active} open deploy(s))`);
+        emit({ t: 'deployed', env, map: null, deployId: null, by: a.by || 'owner', at: now() });
+        return { ok: true, env, forgotten: true };
+      });
+    },
     async last(a = {}) {
       if (a.env) { const bad = envCheck(a.env); if (bad) return bad; }
       return read(() => ({ ok: true, now: secs(now()), envs: Object.fromEntries(Object.entries(S.deployed).filter(([k]) => !a.env || k === a.env.toLowerCase())) }));
@@ -1714,7 +1730,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     narrow: guard(narrow), setMode: guard(setMode), ownerRelease: guard(ownerRelease), importLegacy: guard(importLegacy),
     get: guard(get), list: guard(list), check: guard(check), events: guard(events), inventory: guard(inventory),
   } : {};
-  const deployApi = na ? { ...deploy, request: guard(), approve: guard(), cancel: guard(), start: guard(), finish: guard(), record: guard(), list: guard(), wait: guard(), last: guard(), releaseHosts: guard(), progress: guard() } : deploy;
+  const deployApi = na ? { ...deploy, request: guard(), approve: guard(), cancel: guard(), start: guard(), finish: guard(), record: guard(), list: guard(), wait: guard(), last: guard(), forget: guard(), releaseHosts: guard(), progress: guard() } : deploy;
 
   return {
     claim, ticket, cancelTicket, get, release, renew, inventory, heartbeat, narrow, setMode, list, check, events, ownerRelease, sessionGone, sessionStatus, activity, tick,

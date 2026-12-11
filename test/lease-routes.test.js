@@ -222,7 +222,7 @@ test('review 1: /owner/*, /import and deploy approve need an owner client; an or
   const c = await boot();
   try {
     const l = (await claim(c, 'a', ['host-1/device1'])).body.lease;
-    for (const [p, body] of [['/owner/release', { id: l.id, by: 'x', owner: true }], ['/owner/mode', { id: l.id, mode: 'pin', owner: true }], ['/import', { leases: [], owner: true }], ['/deploy/approve', { id: 'nope', owner: true }]]) {
+    for (const [p, body] of [['/owner/release', { id: l.id, by: 'x', owner: true }], ['/owner/mode', { id: l.id, mode: 'pin', owner: true }], ['/import', { leases: [], owner: true }], ['/deploy/approve', { id: 'nope', owner: true }], ['/owner/deploy-forget', { env: 'env-a', owner: true }]]) {
       const r = await c.call('POST', p, { body, token: TOKEN2 });
       assert.equal(r.status, 403, p); assert.equal(r.body.code, 'E_AUTH');
     }

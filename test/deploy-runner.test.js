@@ -181,7 +181,7 @@ test('uncovered scope is not merged: server deploy leaves a frontend request for
 });
 
 test('one running per env: a second request waits while the first runs, other env goes in parallel', async () => {
-  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'frontend', ref: 'a' }), dep('2', { scope: 'frontend', ref: 'b' }), dep('3', { env: 'node3-qualiai', ref: 'c' })] });
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'frontend', ref: 'a' }), dep('2', { scope: 'frontend', ref: 'b' }), dep('3', { env: 'm175q-qualiai', ref: 'c' })] });
   let release; const gate = new Promise((r) => { release = r; });
   const started = [];
   const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('x'); await gate; return { code: 0 }; } });
@@ -207,7 +207,7 @@ test('frontend and host deploys of one env run in parallel (separate lanes); a s
 });
 
 test('failure path: non-zero exit -> failed with tail and alert; timeout -> failed', async () => {
-  const reg = fakeRegistry({ deploys: [dep('1'), dep('2', { env: 'node3-qualiai' })] });
+  const reg = fakeRegistry({ deploys: [dep('1'), dep('2', { env: 'm175q-qualiai' })] });
   const { runner, alerts } = make(reg, { run: async (env, o) => { o.onLine('boom'); return o.ref === 'main' && o.remoteCmd.includes('update_core') && o.scope === 'frontend' && !o.timeoutHit ? { code: 1 } : { code: 0 }; } });
   await runner.tick(); await until(() => reg.deploys.every((d) => d.state !== 'queued' && d.state !== 'running'));
   assert.equal(reg.deploys[0].state, 'failed');

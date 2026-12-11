@@ -5043,6 +5043,16 @@ async function handleHttp(req, res) {
     if (r.ok) { logEvent({ type: 'lease_owner_action', action: p.endsWith('/release') ? 'release' : 'mode', id, identity, ...(b?.mode ? { mode: String(b.mode).slice(0, 12) } : {}), by: 'owner' }); leaseTick(); }
     return json(res, r.ok ? 200 : r.status, r.ok ? { ok: true } : { ok: false, error: r.error });
   }
+  if (req.method === 'POST' && p === '/api/leases/owner/forget-env') {   // retire a decommissioned env from the deployed ledger (Platforms)
+    let b;
+    try { b = await readJsonBody(req); } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+    const env = typeof b?.env === 'string' ? b.env.trim() : '';
+    if (!env || env.length > 80) return json(res, 400, { ok: false, error: 'env required' });
+    const identity = requestIdentity(req.headers);
+    const r = await leaseSource.ownerForgetEnv(env, identity);
+    if (r.ok) { logEvent({ type: 'lease_owner_action', action: 'forget-env', env, identity, by: 'owner' }); leaseTick(); }
+    return json(res, r.ok ? 200 : r.status, r.ok ? { ok: true, env } : { ok: false, error: r.error });
+  }
   if (req.method === 'GET' && p.startsWith('/api/snapshot/')) {
     const session = decodeURIComponent(p.slice('/api/snapshot/'.length));
     let snap = lastSnapshots.get(session);

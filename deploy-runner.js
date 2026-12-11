@@ -4,7 +4,10 @@
 //
 // Env map: $GHOSTY_STATE_DIR/deploy-envs.json (not in the repo), created with defaults on first run:
 //   { "<env>": { "ssh": "<host>", "cmd": "bash update_core.sh", "health": "<optional remote command, exit 0 = healthy>" } }
-// Test-only entry shape: { "argv": ["bash", "-c", "..."] } runs locally instead of ssh (env vars VPT_DEPLOY_REF/SCOPE set).
+// Local entry shape: { "argv": ["bash", "/path/script.sh"] } runs on this machine instead of over ssh; the ref, scope, kind and id
+// come as env vars VPT_DEPLOY_REF / VPT_DEPLOY_SCOPE / VPT_DEPLOY_KIND / VPT_DEPLOY_ID (no positional args, no extra flags). Used by
+// tests and by m175q-qualiai: QualiAI's Docker stack on the box vpt-m175q-1 is deployed from codebox (setup/docker/public/update_box.sh
+// in virtualpytest); node3 (node3-qualiai, proxmox3) was decommissioned on 2026-12-09.
 // Registry: ssh proxmox '~/bin/vpt-lease ...' by default; DEPLOY_REGISTRY='["python3","/path/vpt-lease"]' runs it locally.
 import { spawn, execFile } from 'node:child_process';
 import { planCatchUps, gitContains, deployRepoDir, newerDeployedRef, ledgerDeploys } from './catchup-supersede.js';
@@ -19,7 +22,7 @@ export { registryRefused, LIVE_STATE_DIR } from './leases.js';
 
 export const DEFAULT_ENVS = {
   'node1-vpt': { ssh: 'proxmox', cmd: 'bash update_core.sh' },
-  'node3-qualiai': { ssh: 'proxmox3', cmd: 'bash update_core.sh' },
+  'm175q-qualiai': { argv: ['bash', '/home/jndoye/virtualpytest/setup/docker/public/update_box.sh'] },
 };
 export const RUNNER_AGENT = 'manager:deploy';
 export const DEFAULT_ORPHAN_IDLE_MS = 10 * 60 * 1000;
