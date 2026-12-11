@@ -4241,11 +4241,11 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 
 /* the owner's bubbles: right-aligned magenta pills */
 .bots-view.is-webhook .bt-msgs .bt-m.me{ align-self:flex-end; max-width:72%; background:var(--gb-accent); border-color:transparent; color:#ffffff;
-  border-radius:18px 18px 4px 18px; padding:9px 15px; font-family:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+  border-radius:18px 18px 4px 18px; padding:9px 15px; }   /* font: the bot chat's own (JetBrains Mono, S / M / L via --tf), like Hermes and sessions */
 .bots-view.is-webhook .bt-msgs .bt-m.me .bt-meta{ color:rgba(255,255,255,0.75); }
 /* the bot's replies: left-aligned dark elevated cards */
 .bots-view.is-webhook .bt-msgs .bt-m:not(.me):not(.err):not(.note){ align-self:flex-start; max-width:82%; background:var(--gb-card); border:1px solid rgba(255,255,255,0.08); color:#e8e8ea;
-  border-radius:16px 16px 16px 4px; padding:11px 15px; font-family:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+  border-radius:16px 16px 16px 4px; padding:11px 15px; }
 .bots-view.is-webhook .bt-msgs .bt-m code{ background:#2a2a30; border-radius:4px; padding:1px 5px; }
 .bots-view.is-webhook .bt-msgs .bt-m pre{ background:#16161a; border:1px solid rgba(255,255,255,0.08); border-radius:8px; }
 .bots-view.is-webhook .bt-msgs .bt-m a{ color:var(--gb-accent-hi); }

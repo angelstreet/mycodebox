@@ -129,6 +129,29 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   // the latest Grok Bot usage snapshot (pushed on demand), re-read only when the file changes
   const usageFile = path.join(stateDir, 'grokbot-usage.json');
   let usageSnap = { key: '', data: null };
+  // Grok Bot reports no token counts: estimate them from the bot's stored messages (mirrored conversation + dashboard sends),
+  // ~4 characters per token, over the same 14-day window as the Hermes chips. Marked estimated so the UI never shows it as exact.
+  const estCache = new Map();
+  function estimatedUsage(b) {
+    const file = path.join(dirOf(b.id), 'messages.jsonl');
+    let st = null; try { st = fs.statSync(file); } catch {}
+    const key = st ? `${st.mtimeMs}:${st.size}:${new Date(now()).toISOString().slice(0, 10)}` : 'none';
+    const hit = estCache.get(b.id);
+    if (hit && hit.key === key) return hit.usage;
+    const start = now() - 14 * 86400000, today = new Date(now()).toISOString().slice(0, 10);
+    let chars = 0, todayChars = 0;
+    for (const m of st ? messagesOf(b.id) : []) {
+      if (m.from !== 'owner' && m.from !== 'bot') continue;
+      const at = Date.parse(m.at);
+      if (!Number.isFinite(at) || at < start) continue;
+      const n = String(m.text || '').length;
+      chars += n;
+      if (new Date(at).toISOString().slice(0, 10) === today) todayChars += n;
+    }
+    const usage = chars ? { totalTokens: Math.round(chars / 4), todayTokens: Math.round(todayChars / 4), todayFresh: true, windowDays: 14, estimated: true } : null;
+    estCache.set(b.id, { key, usage });
+    return usage;
+  }
   function grokSnapshot() {
     let st; try { st = fs.statSync(usageFile); } catch { return null; }
     const key = `${st.mtimeMs}:${st.size}`;
@@ -374,7 +397,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     if (isWebhook(b)) {
       const badge = badgeOf(b);
       return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: badge, activeModel: badge, badge, usage: usageIndex(b).bot,
-        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, accent: b.color || null, share: W.usageShareOf(grokSnapshot(), b), ...webhookReady(b) };
+        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, accent: b.color || null, share: W.usageShareOf(grokSnapshot(), b), usage: estimatedUsage(b), ...webhookReady(b) };
     }
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
