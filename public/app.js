@@ -7682,11 +7682,11 @@ if ('serviceWorker' in navigator) {
     if (d === 0) return ' <span class="same">0%</span>';
     return ` <span class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '\u2212'}${Math.abs(d)}%</span>`;
   };
-  // whole days against whole days (owner 2026-12-11): today so far vs all of yesterday, last 7 days vs the 7 before
+  // whole days against whole days (owner 2026-12-11): today so far vs all of yesterday, this week (from Monday) vs last week (Monday to Sunday)
   const row = (label, a, b, tip) => `<span class="td-lbl" title="${tip}">${label}</span><span class="td-val" title="${tip}"><b>${fmtTok(a)}</b><span class="dim"> vs ${fmtTok(b)}</span>${pct(a, b)}</span>`;
   const tick = () => { if (document.hidden) return; fetch('/api/token-days').then(jsonOrNull).then((d) => {
     if (!d || d.today == null) { el.classList.add('hidden'); return; }
-    el.innerHTML = row('day', d.today, d.yesterday, 'today so far vs all of yesterday') + row('week', d.week, d.lastWeek, 'last 7 days vs the 7 days before');
+    el.innerHTML = row('day', d.today, d.yesterday, 'today so far vs all of yesterday') + row('week', d.week, d.lastWeek, 'this week (from Monday) vs all of last week (Monday to Sunday)');
     el.classList.remove('hidden');
   }).catch(() => {}); };
   tick(); setInterval(tick, 60000);
