@@ -310,7 +310,18 @@ const usageMetric = (w, now, tok = null, measure = null) => {
 
 const usageMoney = (name, left, spent = null, provider = '') => ({ provider, html: `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : usd(left)}</td><td class="qst-money">${spent == null ? '—' : usd(spent)}</td></tr>` });
 
-export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), provider = null, collapsed = new Set() } = {}) => {
+// Grok Bot's row in the Subscriptions table: its plan, and in the week column the share of the included weekly usage with the reset
+// date and what the number is (a share, not tokens). It has no 5h or month window: those cells are dashes.
+const grokbotRow = (snap, windows, now) => {
+  const p = Math.max(0, Math.min(100, Number(snap.weeklyLimitUsedPct)));
+  const reset = Date.parse(snap.resetsAt);
+  const old = Number.isFinite(reset) && reset <= now;
+  const week = `<td class="qst-quota ${old ? 'na' : qLevel(p)}"><div class="qst-metric"><strong>${Math.round(p)}%</strong><span class="qst-meta"><span class="qst-reset" title="${esc(Number.isFinite(reset) ? `resets ${when(reset)} (${rel(reset, now)})` : '')}">${old ? 'reset' : `resets ${esc(Number.isFinite(reset) ? compactReset(reset, now) : 'unknown')}`}</span><span class="qst-tok qst-why" title="Share of the Grok Bot included weekly usage, not tokens">${snap.sharedWithOtherApps ? 'shared with other apps' : 'included usage'}</span></span></div></td>`;
+  const cells = windows.map((name) => (name === 'week' ? week : '<td class="qst-quota na">—</td>')).join('');
+  return { provider: 'grokbot', html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot({})}<span data-ui-data>Grok Bot</span><span class="qst-plan" data-ui-data>${esc(snap.plan || 'included usage')}</span></span></th>${cells}</tr>` };
+};
+
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, grokbot = null, now = Date.now(), provider = null, collapsed = new Set() } = {}) => {
   const plans = quota?.plans || [];
   const names = new Set(['5h', 'week', 'month']);
   for (const p of plans) for (const w of p.windows || []) names.add(w.name);
@@ -341,6 +352,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
       rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot(a)}<span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
     }
   }
+  if (grokbot && Number.isFinite(grokbot.weeklyLimitUsedPct)) { addProvider('grokbot', 'Grok Bot'); rows.push(grokbotRow(grokbot, windows, now)); }
   if (runpod?.ok && runpod.balance != null) { addProvider('runpod', 'RunPod'); moneyRows.push(usageMoney('RunPod', runpod.balance, null, 'runpod')); }
   if (credits?.ok && credits.balance != null) {
     const keys = (credits.endpoints || []).map((e) => e.key).filter(Boolean);

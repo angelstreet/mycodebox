@@ -1,5 +1,5 @@
 // Top-bar quota chips (owner 2026-12-01): RunPod credit, and "full" for a plan with a used-up window. Pure strings; tested in node.
-import { RUNPOD_LOW_USD } from './quota-level.js';
+import { RUNPOD_LOW_USD, qLevel } from './quota-level.js';
 import { escNumeric as esc } from './escape.js';
 import { signedUsd as usd } from './format.js';
 export { RUNPOD_LOW_USD };
@@ -22,4 +22,16 @@ export function fullPlanChip(windows, plan, now = Date.now()) {
   const back = resets.length ? new Date(Math.max(...resets)).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '';
   const tip = `${plan}: ${full.map((w) => w.name).join(' and ')} used up${back ? `, back ${back}` : ''}`;
   return `<span class="qi crit" title="${esc(tip)}">full${back ? `<small class="qback">until ${esc(back)}</small>` : ''}</span>`;
+}
+
+// Grok Bot (owner 2026-12-11): its share of the platform's included weekly usage -- a percentage, never tokens -- from the one
+// snapshot its coordinator pushed (GET /api/grokbot-usage). '' without a snapshot; dimmed once the week it describes has reset.
+export function grokbotChip(snap, now = Date.now()) {
+  const p = snap?.weeklyLimitUsedPct;
+  if (!Number.isFinite(p)) return '';
+  const reset = Date.parse(snap.resetsAt);
+  const old = Number.isFinite(reset) && reset <= now;
+  const tip = ['Grok Bot: share of the included weekly usage, not tokens', snap.sharedWithOtherApps ? 'shared with other apps' : '',
+    old ? 'snapshot is from before the last reset' : ''].filter(Boolean).join(' · ');
+  return `<span class="qg" title="${esc(tip)}"><b>grokbot</b><span class="qi ${qLevel(p)}${old ? ' old' : ''}">${Math.round(p)}%<small>wk</small></span></span>`;
 }
