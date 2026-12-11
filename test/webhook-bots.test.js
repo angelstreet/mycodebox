@@ -323,3 +323,49 @@ test('token estimate: a webhook bot reports estimated tokens from its stored mes
   svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, { messages: [{ id: 'gb-3', role: 'assistant', text: 'c'.repeat(40) }] });
   assert.equal(svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').usage.totalTokens, 110);
 });
+
+// ---- sync on open: POST /api/bots/:id/sync-request ----
+test('sync-request: signed {action:"sync"} POST with syncUrl and since; cooldown vs force; no thread message; non-webhook refused', async () => {
+  let t = Date.parse('2026-12-11T10:00:00Z');
+  const { svc, posts, state } = setup({ now: () => t });
+  const st = async (fn) => { try { await fn(); return 200; } catch (e) { return e.status; } };
+  assert.equal(await st(() => svc.webhookSyncRequest('hermes', {})), 400);
+  assert.equal(await st(() => svc.webhookSyncRequest('ghost', {})), 404);
+  svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, { messages: [{ id: 'gb-1', role: 'user', text: 'hi', ts: t - 60000 }] });
+  const before = svc.thread('grokbot-mycodebox', 'grokbot-mirror').length;
+  assert.deepEqual(await svc.webhookSyncRequest('grokbot-mycodebox', { base: 'https://dash.example.test' }), { status: 'requested', threadId: 'grokbot-mirror' });
+  assert.equal(posts.length, 1);
+  const p = posts[0];
+  assert.equal(p.url, URL1);
+  assert.equal(W.verifySignature(p.headers[W.SIGNATURE_HEADER], SECRET, p.body, { nowMs: t }), true);
+  assert.deepEqual(JSON.parse(p.body), { action: 'sync', botId: 'grokbot-mycodebox', threadId: 'grokbot-mirror',
+    syncUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/sync', since: new Date(t - 60000).toISOString(), limit: 40 });
+  assert.equal(svc.thread('grokbot-mycodebox', 'grokbot-mirror').length, before);   // no fake message
+  // cooldown: 30 s for a plain request, force bypasses it but not a 3 s double-click guard
+  t += 5000;
+  assert.equal((await svc.webhookSyncRequest('grokbot-mycodebox', {})).status, 'throttled');
+  assert.equal((await svc.webhookSyncRequest('grokbot-mycodebox', { force: true })).status, 'requested');
+  assert.equal((await svc.webhookSyncRequest('grokbot-mycodebox', { force: true })).status, 'throttled');
+  t += 31000;
+  assert.equal((await svc.webhookSyncRequest('grokbot-mycodebox', {})).status, 'requested');
+  assert.equal(posts.length, 3);
+  // a bot with no thread yet: since null
+  assert.equal((await svc.webhookSyncRequest('grokbot-boss', {})).status, 'failed');   // placeholder URL
+  assert.equal(W.syncUrlOf({ id: 'b', callbackUrl: 'https://h.example.test/api/bots/b/reply' }), 'https://h.example.test/api/bots/b/sync');
+  assert.ok(state);
+});
+
+test('route POST /api/bots/:id/sync-request: Origin check, webhook only', async () => {
+  const { call } = routes();
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/sync-request', { body: {} })).status, 403);
+  const ok = await call('POST', '/api/bots/grokbot-mycodebox/sync-request', { headers: { origin: 'https://dashboard.example.test' }, body: {} });
+  assert.equal(ok.status, 200); assert.equal(ok.body.status, 'requested');
+  assert.equal((await call('POST', '/api/bots/hermes/sync-request', { headers: { origin: 'https://dashboard.example.test' }, body: {} })).status, 400);
+});
+
+test('UI hooks: sync on open for webhook bots, refresh button with force', () => {
+  const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
+  assert.match(view, /data-gb-sync/);
+  assert.match(view, /sync-request`, \{ method: 'POST', body: force \? \{ force: true \} : \{\} \}/);
+  assert.equal((view.match(/if \(bot\(\)\?\.type === 'webhook'\) requestSync\(false\)/g) || []).length, 2);
+});

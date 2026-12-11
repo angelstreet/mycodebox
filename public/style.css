@@ -4251,3 +4251,9 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bots-view.is-webhook .bt-msgs .bt-m a{ color:var(--gb-accent-hi); }
 .bots-view.is-webhook .bt-msgs .bt-stats{ border-top-color:rgba(255,255,255,0.08); }
 .bots-view.is-webhook .bt-msgs .bt-empty{ color:#9a9aa0; }
+
+/* Grok Bot header: the refresh button, in the pink pill style */
+.bots-view.is-webhook .bt-gsync{ color:#f472b6; border-color:rgba(244,114,182,0.35); border-radius:999px; width:26px; height:26px; font-size:15px; }
+.bots-view.is-webhook .bt-gsync:hover{ background:rgba(216,27,117,0.18); color:#f9a8d4; }
+.bots-view.is-webhook .bt-gsync.spin{ animation:gb-spin .9s linear infinite; pointer-events:none; opacity:.8; }
+@keyframes gb-spin{ to{ transform:rotate(360deg); } }

@@ -998,7 +998,28 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   const isWebhookBot = (id) => botType(id) === 'webhook';
   const knownBot = (id) => botType(id) !== null;
 
-  return { webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  // POST /api/bots/:id/sync-request (dashboard, Origin check): ask the bot's webhook to push its conversation to /sync.
+  // Debounced per bot; never writes a message into the thread. -> {status:'requested'|'throttled'|'failed', ...}
+  const syncAsked = new Map();   // bot id -> ms of the last request sent
+  async function webhookSyncRequest(id, { force = false, threadId = null, base = '' } = {}) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b) throw httpErr(404, 'no such bot');
+    if (!isWebhook(b)) throw httpErr(400, 'sync-request is for webhook bots only');
+    const tid = typeof threadId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(threadId) ? threadId : W.MIRROR_THREAD;
+    const t = now(), last = syncAsked.get(id) || 0;
+    if (t - last < (force ? W.SYNC_FORCE_GUARD_MS : W.SYNC_COOLDOWN_MS)) return { status: 'throttled', threadId: tid, retryInMs: (force ? W.SYNC_FORCE_GUARD_MS : W.SYNC_COOLDOWN_MS) - (t - last) };
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    const sec = W.webhookSecrets(secrets, b);
+    if (!W.urlUsable(sec.url) || !sec.secret) return { status: 'failed', threadId: tid, error: !W.urlUsable(sec.url) ? 'the webhook URL is not set yet in the secrets file' : 'the webhook signing secret is not set in the secrets file' };
+    syncAsked.set(id, t);
+    const since = messagesOf(id, tid).map((m) => m.at).filter(Boolean).sort().at(-1) || null;
+    const payload = W.syncRequestPayload({ botId: id, threadId: tid, syncUrl: W.syncUrlOf(b, publicUrl || base), since });
+    const res = await W.deliver({ url: sec.url, secret: sec.secret, payload, fetchImpl, nowMs: t });
+    if (!res.ok) { syncAsked.delete(id); return { status: 'failed', threadId: tid, error: redact(`could not ask the bot to sync: ${res.reason}`) }; }
+    return { status: 'requested', threadId: tid };
+  }
+
+  return { webhookSyncRequest, webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

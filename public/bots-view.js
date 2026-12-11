@@ -74,7 +74,7 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   // no bot name (owner 2026-12-07): the selected bot row in the session list already names it
   // a webhook bot (a Grok Bot agent) has no Hermes setup: its badge instead of the health and settings buttons
   if (asCard && b.type === 'webhook') return `<span class="dot ${esc(b.status)}"></span>
-    <span class="bt-thslot" data-thslot></span><span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
+    <span class="bt-thslot" data-thslot></span><span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico bt-gsync" data-gb-sync aria-label="Refresh the Grok Bot conversation" title="Refresh the Grok Bot conversation">↻</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   if (asCard) return `<span class="dot ${esc(b.status)}"></span>
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
@@ -576,7 +576,23 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
+    if (bot()?.type === 'webhook') requestSync(false);   // opening a Grok Bot asks it to mirror its conversation (debounced on the server)
   }
+  // Ask the webhook bot to push its history (POST /api/bots/:id/sync-request). Silent when throttled or failing on open.
+  async function requestSync(force) {
+    const b = bot();
+    if (!b || b.type !== 'webhook') return;
+    const btn = $('[data-gb-sync]');
+    if (force) btn?.classList.add('spin');
+    clearTimeout(v.syncSpin);
+    try {
+      const j = await api(`/api/bots/${b.id}/sync-request`, { method: 'POST', body: force ? { force: true } : {} });
+      if (force && j.status === 'failed') toast(j.error || 'sync request failed', 4000);
+      if (force && j.status === 'throttled') btn?.classList.remove('spin');
+      else if (force) v.syncSpin = setTimeout(() => btn?.classList.remove('spin'), j.status === 'requested' ? 15000 : 0);   // cleared sooner by the /ws/status bots update
+    } catch (e) { if (force) { toast(e.message, 4000); btn?.classList.remove('spin'); } }
+  }
+  const syncArrived = () => { clearTimeout(v.syncSpin); $('[data-gb-sync]')?.classList.remove('spin'); };
 
   // Rename in place: the pencil turns the chip into an input; Enter saves, Escape or an empty name keeps the old title.
   function startThreadRename(id) {
@@ -651,6 +667,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     e.target.closest('[data-ask]')?.querySelector('[data-ask-send]:not(:disabled)')?.click();
   });
   root.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-gb-sync]')) { requestSync(true); return; }
     const t = e.target.closest('button'); if (!t) return;
     const b = bot();
     // the shared fallback chain: add a row, remove one, keep the numbers and the 5-row cap right (values are read on Save)
@@ -853,10 +870,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     async send(text) { return sendText(text); },
     stop: () => stopTurn(),
     // a pushed change (a webhook bot's reply over /ws/status): repaint now instead of at the next poll
-    refresh: () => (v.dead ? null : refresh()),
+    refresh: () => { syncArrived(); return v.dead ? null : refresh(); },
   };
   (async () => {
     paint(); await tick(); loadPanel();
+    if (bot()?.type === 'webhook') requestSync(false);   // a Grok Bot opened directly (/?bots=1&bot=...)
   })();
   return handle;
 }
