@@ -545,7 +545,12 @@ function agentBadgeHtml(name, { model = true } = {}) {
   // the account is always in the tooltip too: a grid card of several hides the label to save room (owner 2026-11-22)
   const acct = model ? acctBadgeHtml(name) : '', acctTip = acctLabelOf(name);
   const tip = [m, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
-  return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${AGENT_LABEL[a] || a}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(m)}</span>` : ''}${reporterMarkHtml(name)}`;
+  // The badge names the provider the model belongs to, not the CLI that runs it (owner 2026-12-11: "opencode deepseek-v4.1-flash",
+  // green, not "claude"). The text after it is the bare model id. A Claude model keeps the CLI name and the full id.
+  const p = modelProvider(m), prov = p && p !== 'claude' ? p : '';
+  const cls = prov || a, word = prov ? (AGENT_LABEL[prov] || prov) : (AGENT_LABEL[a] || a);
+  const mtxt = prov && m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
+  return `<span class="agent ${cls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${word}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(mtxt)}</span>` : ''}${reporterMarkHtml(name)}`;
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
 // runs Claude Code, so the word "claude" says nothing). The colour follows the model, not the CLI: a MiniMax model on the Claude
@@ -6028,7 +6033,10 @@ function syncDockModel(n, bot = null) {
   const rc = n && !dock.multi && readerOn(n) ? state.replies.get(n) : null;
   const sw = rc ? `<button class="rd-mode" data-act="${rc.full != null ? 'less' : 'more'}" data-n="${escapeHtml(n)}">${rc.full != null ? 'last reply only' : '\u2191 earlier conversation'}</button>` : '';
   if (n) loadDockUsage(n);
-  const html = PROVIDER_LABEL[a] ? `${sw}${dockUsageHtml(dockUsage.get(n)?.usage)}<span class="dr"><span class="dp ${a}">${PROVIDER_LABEL[a]}</span>${m ? `<span class="dm">${escapeHtml(m)}</span>` : ''}</span>` : '';
+  // the provider of the model, not the CLI that runs it (owner 2026-12-11): "opencode deepseek-v4.1-flash", green
+  const mp = modelProvider(st.model), pv = mp && mp !== 'claude' && PROVIDER_LABEL[mp] ? mp : a;
+  const mm = pv !== a && String(st.model).includes('/') ? m.replace(st.model, String(st.model).slice(String(st.model).lastIndexOf('/') + 1)) : m;
+  const html = PROVIDER_LABEL[a] ? `${sw}${dockUsageHtml(dockUsage.get(n)?.usage)}<span class="dr"><span class="dp ${pv}">${PROVIDER_LABEL[pv]}</span>${mm ? `<span class="dm">${escapeHtml(mm)}</span>` : ''}</span>` : '';
   if (dk.dmodel.dataset.h === html) return;
   dk.dmodel.dataset.h = html;
   dk.dmodel.innerHTML = html;
