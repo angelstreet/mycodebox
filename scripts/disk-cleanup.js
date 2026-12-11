@@ -11,6 +11,8 @@
 //   e) UI reviewer exports (<state>/integration/ui-review/reviewer/<id>) a killed review left behind, idle > 24 h
 //   f) our own /tmp entries unchanged > tmp.minAgeH that no process or recent / parked conversation uses and that hold no unsaved git work
 //   g) trash entries older than trash.maxAgeDays; h) agent task log folders idle > maxAgeDays (taskLogs)
+//   i) old Claude Code binaries (claudeVersions: the newest few and every running one stay)
+//   j) finished agent session transcripts (sessionLogs: day folders idle > maxAgeDays)
 // Never touched: the policy's `never` paths (live checkouts, vpt-private, vpt-backups ...), anything named in the parked-worktree
 // files, a worktree holding non-cache ignored files (.env, keystores) or unpushed commits, state files other than the listed logs.
 import { execFileSync } from 'node:child_process';
@@ -20,7 +22,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRequests } from '../integration-log.js';
 import { SAFE_IGNORED_FILE } from '../worktree-cleanup.js';
-import { usedNames, planTmp, stillUnused, planTrash, planTaskLogs } from './tmp-cleanup.js';
+import { usedNames, planTmp, stillUnused, planTrash, planTaskLogs, planSessionLogs } from './tmp-cleanup.js';
+import { planClaudeVersions, versionsInUse } from './claude-versions.js';
 import { plan, apply, writePlan, listWorktrees, inUse, usedCwds, liveRefs, lastChangeMs, fetchOrigin } from './worktree-prune.js';
 import { maybeStartDiskAgent, quotaPctOf } from './disk-agent.js';
 
@@ -84,6 +87,17 @@ export async function planSqlite(policy, { now = Date.now() } = {}) {
 
 export function loadPolicy(file = path.join(HERE, 'disk-cleanup-policy.json')) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 
+// The items the protector (never list, parked sessions) keeps move to the skipped list: they are named, with the reason.
+function keepUnprotected(r, prot) {
+  const items = [];
+  for (const i of r.items) {
+    const why = prot(i.path);
+    if (why) r.skipped.push({ ...i, why });
+    else items.push(i);
+  }
+  return { items, skipped: r.skipped };
+}
+
 // The MiniMax Code runtime's own SQLite state (TASK-287, owner + manager 2026-12-03). Two steps, both in the policy:
 //   - checkpoint: PRAGMA wal_checkpoint(TRUNCATE) moves the write-ahead log into the database and empties it. It deletes
 //     nothing, and SQLite answers BUSY instead of waiting forever when a reader holds the log.
@@ -118,6 +132,24 @@ export async function sqliteCheckpoint(file, { timeoutMs = 5000 } = {}) {
   const after = fileBytes(walPath(file));
   const busy = Array.isArray(r.row) && Number(r.row[0]) === 1;   // 1 = busy: a reader held the log, nothing was moved
   return { ok: !busy, before, after, reclaimed: Math.max(0, before - after), busy, row: r.row };
+}
+
+// VACUUM rewrites the database and gives the freed pages back to the filesystem: after a DELETE the file keeps its size
+// (the pages sit in the free list). It needs the database to itself, so a live runtime can refuse it; then the delete stands
+// and the space comes back at the next run.
+// -> { ok, before, after, reclaimed } | { skipped } | { error }
+export async function sqliteVacuum(file, { timeoutMs = 5000 } = {}) {
+  const before = fileBytes(file);
+  const r = await withDb(file, (db) => {
+    db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
+    db.exec('VACUUM');
+    return { ok: true };
+  });
+  const after = fileBytes(file);
+  if (r.skipped) return { ...r, before, after, reclaimed: 0 };
+  if (r.error) return { ...r, before, after, reclaimed: 0 };
+  const cp = await sqliteCheckpoint(file, { timeoutMs });   // the vacuum wrote into the write-ahead log
+  return { ok: true, before, after, reclaimed: Math.max(0, before - after), checkpoint: cp.ok !== false };
 }
 
 // How much the named tables would give back if their rows older than minAgeDays were deleted. Nothing is deleted here.
@@ -283,6 +315,17 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   if (policy.tmp) add(planTmp({ ...policy.tmp, dir: expand(policy.tmp.dir), state, home, now }));
   if (policy.trash) { const dir = expand(policy.trash.dir); add(planTrash({ ...policy.trash, dir, now, used: usedNames(path.join(dir, 'files')) })); }
   for (const t of policy.taskLogs || []) { const dir = expand(t.dir); add(planTaskLogs({ ...t, dir, now, used: usedNames(dir) })); }
+  // i) old Claude Code binaries (owner 2026-12-11): the folder grows with every update and nothing ever pruned it.
+  if (policy.claudeVersions) {
+    const dir = expand(policy.claudeVersions.dir);
+    const r = planClaudeVersions({ ...policy.claudeVersions, dir, now });
+    add(keepUnprotected(r, prot));
+  }
+  // j) finished agent session transcripts (owner 2026-12-11): the MiniMax runtime keeps every session's messages.
+  for (const s of policy.sessionLogs || []) {
+    const dir = expand(s.dir);
+    add(keepUnprotected(planSessionLogs({ ...s, dir, now }), prot));
+  }
   if (policy.sqlite) add(await planSqlite(policy, { now }));
   return { items, skipped, repos, fetchFailed, planned, sessionsOk: p.sessionsOk, cwds, refs };
 }
@@ -330,6 +373,13 @@ export async function runCleanup({ live = false, ...opts } = {}) {
           fs.rmSync(i.path, { recursive: true, force: true });
         } else if (i.step === 'trash') { fs.rmSync(i.path, { recursive: true, force: true }); fs.rmSync(i.info, { force: true }); }
         else if (i.step === 'tasklogs') { for (const x of i.paths) fs.rmSync(x, { recursive: true, force: true }); }
+        else if (i.step === 'claude-versions') {
+          // checked again right before the delete: a session may have started on that version since the plan
+          const dir = path.dirname(i.path);
+          if (versionsInUse(dir).has(i.name)) throw new Error('a running process executes this version');
+          fs.rmSync(i.path, { recursive: true, force: true });
+        }
+        else if (i.step === 'sessionlogs') fs.rmSync(i.path, { recursive: true, force: true });
         else if (i.step === 'log') i.bytes = truncateLog(i.path, i.keepBytes);
         else if (i.step === 'sqlite') {
           const r = await sqliteCheckpoint(i.path);
@@ -346,6 +396,12 @@ export async function runCleanup({ live = false, ...opts } = {}) {
           if (r.skipped) throw new Error(r.skipped);
           if (r.error) throw new Error(r.error);
           i.rows = r.deleted;
+          // a DELETE only empties the free list: the file keeps its size until VACUUM gives the pages back to the disk
+          if (ret.vacuum !== false) {
+            const v = await sqliteVacuum(i.path);
+            if (v.ok) { i.bytes = v.reclaimed; i.vacuumed = v.reclaimed; }
+            else i.vacuum = v.error || v.skipped;   // the rows are gone; the space comes back at the next run
+          }
         }
         else if (i.step === 'lane') {
           const c = git(i.path, 'rev-parse', '--git-common-dir');
@@ -364,11 +420,12 @@ export function report(P, res) {
   const short = (p) => p.replace(os.homedir(), '~');
   const L = [`# disk cleanup ${res.live ? 'LIVE' : 'DRY RUN (nothing is deleted)'}`];
   let total = 0;
-  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'sqlite', 'sqlite-retention']) {
+  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'claude-versions', 'sessionlogs', 'sqlite', 'sqlite-retention']) {
     const it = P.items.filter((i) => i.step === step).sort((a, b) => b.bytes - a.bytes);
     const sum = it.reduce((n, i) => n + (i.dryRun ? 0 : i.bytes), 0); total += sum;
-    L.push(`${step}: ${it.length} item(s), ${GB(sum)}${step === 'sqlite-retention' ? ' (dry run: nothing deleted)' : ''}`);
-    for (const i of it) L.push(`  ${short(i.path).padEnd(70)} ${MB(i.bytes).padStart(6)}  ${i.why}`);
+    const dry = it.some((i) => i.dryRun) ? ' (dry run: nothing deleted)' : '';
+    L.push(`${step}: ${it.length} item(s), ${GB(sum)}${dry}`);
+    for (const i of it) L.push(`  ${short(i.path).padEnd(70)} ${MB(i.bytes).padStart(6)}  ${i.why}${i.vacuum ? ` (vacuum: ${i.vacuum})` : ''}`);
   }
   L.push(`skipped (protected or busy): ${P.skipped.length}`);
   for (const s of P.skipped.slice(0, 15)) L.push(`  [${s.step}] ${short(s.path)}: ${s.why}`);

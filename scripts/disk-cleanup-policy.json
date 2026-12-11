@@ -17,6 +17,8 @@
   "tmp": { "dir": "/tmp", "minAgeH": 48, "refHours": 72, "keep": ["claude-", "tmux-", "systemd-", "codex-", "cc-", "snap-", "ssh-"] },
   "trash": { "dir": "~/.local/share/Trash", "maxAgeDays": 14 },
   "taskLogs": [{ "dir": "~/.minimax/background-tasks", "prefix": "bg_", "maxAgeDays": 30 }],
+  "claudeVersions": { "dir": "~/.local/share/claude/versions", "keep": 2, "minAgeDays": 7 },
+  "sessionLogs": [{ "dir": "~/.minimax/v2/sessions", "maxAgeDays": 14 }],
   "sqlite": [
     {
       "file": "~/.minimax/v2/sqlite/runtime-state.sqlite",
@@ -28,7 +30,8 @@
           { "table": "local_runtime_turn_diff_journal", "timeColumn": "created_at_ms", "bytes": ["before_json", "after_json", "paths_json"] }
         ],
         "minAgeDays": 30,
-        "apply": false
+        "vacuum": true,
+        "apply": true
       }
     }
   ],

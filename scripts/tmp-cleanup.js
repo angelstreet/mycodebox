@@ -156,6 +156,48 @@ export function planTrash({ dir, maxAgeDays = 14, now = Date.now(), used = new S
   return { items, skipped: [] };
 }
 
+// The newest file time in a tree (mtime only: a metadata change does not make the content new).
+function newestMtime(top, { maxEntries = 500_000 } = {}) {
+  let newest = 0, n = 0;
+  const stack = [top];
+  while (stack.length) {
+    const p = stack.pop();
+    let st; try { st = fs.lstatSync(p); } catch { continue; }
+    if (++n > maxEntries) break;
+    newest = Math.max(newest, st.mtimeMs);
+    if (st.isDirectory()) for (const x of ls(p)) stack.push(path.join(p, x));
+  }
+  return newest;
+}
+
+// Finished agent session transcripts (owner 2026-12-11: "let the daily timer prune the MiniMax history"). The MiniMax
+// runtime keeps every session's messages in <dir>/YYYY/MM/DD/<session-id>/: a day folder older than maxAgeDays goes whole.
+// A day that changed recently stays (the runtime writes into it), and the caller keeps the parked sessions (their folder is
+// named in the parked files).
+export function planSessionLogs({ dir, maxAgeDays = 14, now = Date.now(), uid = process.getuid() } = {}) {
+  const items = [], skipped = [];
+  const root = path.resolve(dir);
+  for (const year of ls(root)) {
+    if (!/^\d{4}$/.test(year)) continue;
+    const yp = path.join(root, year);
+    for (const month of ls(yp)) {
+      if (!/^\d{2}$/.test(month)) continue;
+      const mp = path.join(yp, month);
+      for (const day of ls(mp)) {
+        if (!/^\d{2}$/.test(day)) continue;
+        const dp = path.join(mp, day);
+        let st; try { st = fs.lstatSync(dp); } catch { continue; }
+        if (!st.isDirectory()) continue;
+        const t = scanTree(dp, { uid });
+        if (t.why) { skipped.push({ step: 'sessionlogs', path: dp, why: t.why }); continue; }
+        if (now - newestMtime(dp) < maxAgeDays * 864e5) continue;   // the runtime still writes into it
+        items.push({ step: 'sessionlogs', path: dp, bytes: t.bytes, why: `session transcripts idle > ${maxAgeDays} d` });
+      }
+    }
+  }
+  return { items, skipped };
+}
+
 // Per-task log folders an agent CLI never removes (MiniMax: about 100,000 a month). One item for all of them.
 export function planTaskLogs({ dir, prefix = 'bg_', maxAgeDays = 30, now = Date.now(), used = new Set() }) {
   const paths = [];

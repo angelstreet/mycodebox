@@ -4,7 +4,7 @@ import { writeFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { sqliteCheckpoint, sqliteRetention, sqliteDeleteOlder, planSqlite } from '../scripts/disk-cleanup.js';
+import { sqliteCheckpoint, sqliteRetention, sqliteDeleteOlder, sqliteVacuum, planSqlite } from '../scripts/disk-cleanup.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = 1_800_000_000_000;
@@ -90,13 +90,32 @@ test('the plan holds the checkpoint and the retention as a dry run', async () =>
   live.close();
 });
 
-test('the policy file names the runtime database and keeps the deletion off', async () => {
+test('the vacuum gives the freed pages back to the disk: the file shrinks after the delete', async () => {
+  const dir = tmp('mmsql-');
+  const file = makeDb(dir);
+  const big = new DatabaseSync(file);
+  for (let i = 0; i < 400; i++) big.prepare('INSERT INTO local_runtime_message_rows (session_id, created_at_ms, data_json) VALUES (?, ?, ?)').run('s1', NOW - 40 * DAY, 'x'.repeat(9000));
+  big.close();
+  const before = statSync(file).size;
+  const r = await sqliteDeleteOlder(file, { tables: [{ table: 'local_runtime_message_rows', timeColumn: 'created_at_ms' }], minAgeDays: 30, now: NOW });
+  assert.ok(r.deleted > 0, 'the old rows went');
+  assert.equal(statSync(file).size, before, 'a delete alone keeps the size of the file');
+  const v = await sqliteVacuum(file);
+  assert.equal(v.ok, true, `vacuum failed: ${JSON.stringify(v)}`);
+  assert.ok(statSync(file).size < before, `the file did not shrink (${before} -> ${statSync(file).size})`);
+  assert.ok(v.reclaimed > 0);
+  const n = new DatabaseSync(file).prepare('SELECT COUNT(*) AS n FROM local_runtime_message_rows').get();
+  assert.equal(Number(n.n), 1, 'the recent row is still there');
+});
+
+test('the policy file names the runtime database and the owner has approved the deletion', async () => {
   const { loadPolicy } = await import('../scripts/disk-cleanup.js');
   const policy = loadPolicy();
   const s = (policy.sqlite || []).find((x) => /runtime-state\.sqlite$/.test(x.file));
   assert.ok(s, 'the runtime database is in the policy');
   assert.equal(s.checkpoint, true);
-  assert.equal(s.retention.apply, false, 'the deletion waits for the owner');
+  assert.equal(s.retention.apply, true, 'the owner said on 2026-12-11 that the MiniMax history is not critical');
+  assert.equal(s.retention.vacuum, true, 'without a vacuum the file keeps its size after the delete');
   assert.ok(s.retention.tables.length >= 1);
   assert.ok(s.retention.minAgeDays >= 1);
 });
