@@ -90,37 +90,21 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     },
     invalidate() { at = 0; },
     // The four token numbers of the sidebar footer (owner 2026-12-04), from the cached summary: no I/O, no new scan.
-    // The days are UTC days, as the tailer buckets them; the week is a rolling 7 days (lastWeek = the 7 before), so the
-    // 14-day window fits exactly. -> { today, yesterday, week, lastWeek, sameTime } (tokens), or null without a summary.
+    // The days are UTC days, as the tailer buckets them; the week is a rolling 7 days (lastWeek = the 7 whole days
+    // before), so the 14-day window fits exactly. -> { today, yesterday, week, lastWeek } (tokens), or null without a summary.
     tokenDays() { return cached ? tokenDays(cached, now()) : null; },   // the exported function below (a method shorthand binds no name of its own)
   };
 }
 export function tokenDays(summary, nowMs) {
+  // Whole days against whole days (owner 2026-12-11: "it matters at the end of the day did I spend more or less"): today
+  // so far against all of yesterday, the last 7 days against the 7 whole days before. No same-clock-time cut: early in
+  // the morning that compared against a sliver of yesterday ("vs 2.0M") and was too hard to read.
+  // The UTC day totals come from perDay, or from the tailer's hourly buckets when perDay is missing.
   const DAY = 86400000;
-  const hours = summary?.perHour && Object.keys(summary.perHour).length ? summary.perHour : null;
-  if (hours) {
-    // The tailer's hourly buckets: every day is cut at the same clock time, so the partial today is measured against
-    // yesterday at the same hour instead of against yesterday's whole day (which reads as a huge drop every morning).
-    const now = new Date(nowMs);
-    const h = now.getUTCHours();
-    const frac = (now.getUTCMinutes() * 60 + now.getUTCSeconds()) / 3600;   // how much of the current hour has passed
-    const upTo = (ms, whole = false) => {
-      const day = new Date(ms).toISOString().slice(0, 10);
-      let t = 0;
-      for (let i = 0; i < h; i++) t += Number(hours[`${day}T${String(i).padStart(2, '0')}`]?.total) || 0;
-      // the current hour: today's holds only what happened so far, so it counts whole (the footer's "today" is the
-      // day-to-date, the same figure the usage page shows); the other days are pro rata, the same share of the hour
-      // as today has, so every day is cut at the same clock time
-      return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * (whole ? 1 : frac);
-    };
-    const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY, i === 0); return Math.round(t); };
-    // the whole-day totals beside the same-time ones (owner 2026-12-11: "vs 2.0M" early in the morning read as a lost
-    // day, it was yesterday up to this clock time): the footer's tooltip shows both
-    const whole = (from, to) => { let t = 0; for (let i = from; i < to; i++) { const day = new Date(nowMs - i * DAY).toISOString().slice(0, 10); for (let j = 0; j < 24; j++) t += Number(hours[`${day}T${String(j).padStart(2, '0')}`]?.total) || 0; } return t; };
-    return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true, yesterdayWhole: whole(1, 2), lastWeekWhole: whole(7, 14) };
-  }
-  // An older tailer (no hourly buckets): the day's totals, so today is a partial day against yesterday's whole one.
-  const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += Number(summary?.perDay?.[new Date(nowMs - i * DAY).toISOString().slice(0, 10)]?.total) || 0; return t; };
-  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: false };
+  const byDay = {};
+  if (summary?.perDay && Object.keys(summary.perDay).length) for (const [d, v] of Object.entries(summary.perDay)) byDay[d] = Number(v?.total) || 0;
+  else for (const [k, v] of Object.entries(summary?.perHour || {})) byDay[k.slice(0, 10)] = (byDay[k.slice(0, 10)] || 0) + (Number(v?.total) || 0);
+  const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += byDay[new Date(nowMs - i * DAY).toISOString().slice(0, 10)] || 0; return t; };
+  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14) };
 }
 export const usageFile = (env = process.env, stateDir) => env.USAGE_SUMMARY || join(stateDir, 'usage-summary.json');
