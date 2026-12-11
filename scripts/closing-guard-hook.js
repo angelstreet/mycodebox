@@ -9,7 +9,8 @@
 //   - a done line of a task session (one with a stored goal) without its closing review, with something open in it, or without a
 //     `Verification:` row per Done-when line (owner 2026-12-06: the late done-check push landed between the agent's closing prose and
 //     its summary card; the gate answers every gap in ONE bounce, in the same turn, where the reader never shows it);
-//   - `STATUS: waiting: integration <id>` without `Summary:` and `Verification:` (owner 2026-12-06: the closing turn comes before the lane).
+//   - `STATUS: waiting: integration <id>` without `Summary:` and `Verification:` (owner 2026-12-06: the closing turn comes before the lane);
+//   - a `waiting:` line on a turn that asks the owner to decide (owner 2026-12-11: only needs-owner reaches the owner as a question).
 // Same parsers as the reader and done-check.js (public/status-line.js, public/reader-summary.js, done-check.js, status-honesty.js), so the
 // two never disagree.
 // Fails open: outside tmux, in a manager session, in a subagent, on any error.
@@ -46,6 +47,16 @@ export const WAIT_INTEGRATION_REASON = 'Closing check: `STATUS: waiting: integra
   + 'Give the full closing block now: `Summary:` (1 to 10 short lines, bullet points are fine), then `Verification:` with one row per Done-when line '
   + '(pass/fail and its evidence), then the same STATUS line. Resend only that closing block; do not redo any work.';
 export const isIntegrationWait = (st) => st?.kind === 'waiting' && /\bintegration\s+int-[\w-]+/i.test(st.text || '');
+
+// Owner 2026-12-11: a turn that asks the owner to decide ends needs-owner, the only word the reader shows as a question. Session
+// node3-to-dell-infra wrote "Your call: approve or decline the dashboard change" over `STATUS: waiting: approval of <branch>`, and the
+// owner never saw it as an ask. A `waiting:` line on a turn whose text asks the owner for a decision is sent back once.
+export const OWNER_ASK_RE = /\b(?:your call|approve or decline|(?:can|will|do|could|would) you approve|needs? your (?:approval|decision|tap|ok)|waiting on (?:you|your)|you (?:must|need to|have to) (?:approve|decide|tap))\b/i;
+export const WAIT_OWNER_REASON = 'Closing check: this turn asks the owner to decide, but ends `STATUS: waiting:`; the reader shows waiting as no question, '
+  + 'so the owner never sees the ask. End it `STATUS: needs-owner: <one-line question> [1 ... / 2 ...]` (an approval held for the owner: '
+  + '`STATUS: needs-owner: approve <branch> on the dashboard (Integration)? [1 approve / 2 decline]`). If nothing is asked of the owner, drop '
+  + 'the ask from the text and keep waiting. Resend only the closing block; do not redo any work.';
+export const isOwnerAskWait = (st, text) => st?.kind === 'waiting' && OWNER_ASK_RE.test(String(text || ''));
 
 // The closing review is owed on the STATUS line itself (AGENTS.md: the line carries `closing review: leftovers none · unverified none`).
 // Repo-neutral on purpose: this hook is installed on every Claude config dir of this host (VirtualPyTest keeps a `docs` part too).
@@ -89,6 +100,7 @@ export function closingGap(text, entry = null, prompt = null, session = null, on
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
+  if (isOwnerAskWait(st, text)) return WAIT_OWNER_REASON;   // before the bare-turn skip: a short reply to a lane notice asked too
   // an answer-only turn (judged by this turn's own prompt) or a short reply to a lane / judge notice ends bare (owner 2026-12-06)
   if (bareTurnOf(text, entry, prompt, prevStatus)) return null;
   if (isIntegrationWait(st)) {
