@@ -5213,7 +5213,7 @@ async function openUsagePage() {
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
     // the page keeps the last usage payload: it paints those numbers at once and refreshes them behind (owner 2026-12-03)
     const cached = uv.cachedUsage();
-    const v = { usage: cached?.data || null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false, loaded: !!cached?.data };
+    const v = { usage: cached?.data || null, score: null, jev: null, quota: state.quota, grokbot: null, rows: [], poll: null, armed: false, loaded: !!cached?.data };
 
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
@@ -5237,7 +5237,7 @@ async function openUsagePage() {
       if (!v.usage) { body.innerHTML = `<div class="uv-empty">${v.loaded ? 'no usage summary yet — the ghosty-usage tailer has not written one; use refresh in a minute' : 'loading…'}</div>`; return; }
       const r = sortRows(rows().filter((x) => (!ui.f.agent || x.agent === ui.f.agent) && (!ui.f.project || x.project === ui.f.project) && (!ui.f.q || x.session === ui.f.q)));
       body.innerHTML = uv.pageHtml({
-        usage: v.usage, tab, score: v.score, jev: v.jev, quota: v.quota,
+        usage: v.usage, tab, score: v.score, jev: v.jev, quota: v.quota, grokbot: v.grokbot,
         ui, rows: r, live, links: state.links || {},
       });
       fillOptions();
@@ -5257,6 +5257,8 @@ async function openUsagePage() {
       if (s) { const k = s.dataset.section; if (!ui.open.delete(k)) ui.open.add(k); saveOpen(); paint(); return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; lsSet('ghosty.usageTab', tab); ui.selDay = null; paint(); return; }
+      const gb = e.target.closest('[data-gbwin]');
+      if (gb) { ui.gbWindow = gb.dataset.gbwin; paint(); return; }
       const vw = e.target.closest('[data-view]');
       if (vw) { ui.view = vw.dataset.view; lsSet('ghosty.usageView', ui.view); paint(); return; }
       const cd = e.target.closest('[data-cday]');
