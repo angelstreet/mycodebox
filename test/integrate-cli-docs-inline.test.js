@@ -82,3 +82,33 @@ test('integrate request, docs only but INTEGRATE_DOCS_INLINE=0: queues and retur
     assert.equal(r.code, 0, r.out); assert.doesNotMatch(r.out, /Docs-only/, r.out);
   } finally { l.close(); }
 });
+
+// The release note is asked for at request time, not by the done check after the merge (2026-12-11: one line of text cost a second request).
+function repoWithNote(files) {
+  const work = repoWith('feat/base', { 'docs/release_note/README.md': '# notes\n' });
+  git(work, 'checkout', '-q', 'main'); git(work, 'merge', '-q', '--ff-only', 'feat/base'); git(work, 'push', '-q', 'origin', 'main');
+  git(work, 'checkout', '-q', '-b', 'feat/n');
+  commit(work, files, 'change');
+  git(work, 'push', '-q', '-u', 'origin', 'feat/n');
+  return work;
+}
+const NOTE = /Release note: this branch changes code and adds no entry to docs\/release_note\/README\.md/;
+for (const [name, files, said] of [
+  ['code without a release note entry', { 'src.js': 'export const a = 1;\n', 'VERSION.txt': '2\n' }, true],
+  ['code with its release note entry', { 'src.js': 'export const a = 1;\n', 'docs/release_note/README.md': '# notes\n- a\n' }, false],
+  ['docs only', { 'docs/a.md': '# a3\n' }, false],
+]) {
+  test(`integrate request, ${name}: the release note line is ${said ? 'printed and the request is still queued' : 'not printed'}`, async () => {
+    const work = repoWithNote(files), l = await lane();
+    try {
+      const r = await run(['request', 'feat/n'], l.env, work);
+      assert.equal(r.code, 0, r.out);
+      assert.match(r.out, /Integration int-d queued/, r.out);
+      if (said) assert.match(r.out, NOTE, r.out); else assert.doesNotMatch(r.out, NOTE, r.out);
+    } finally { l.close(); }
+  });
+}
+test('integrate request in a repo with no release note file: no release note line', async () => {
+  const work = repoWith('feat/x', { 'src.js': 'export const a = 1;\n' }), l = await lane();
+  try { const r = await run(['request', 'feat/x'], l.env, work); assert.equal(r.code, 0, r.out); assert.doesNotMatch(r.out, NOTE, r.out); } finally { l.close(); }
+});

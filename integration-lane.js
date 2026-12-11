@@ -1593,6 +1593,38 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     return { ok: true };
   }
 
+  // A merge with no conflict in a generated file can still leave it stale: the branch and the target each edited a different
+  // doc, each carried an index that was right for its own side, and git merged the two indexes line by line into one that
+  // matches neither tree. The repo's check then failed and the request went back to the session, which merged the target,
+  // ran the generator and asked again: eleven model calls for one command (2026-12-11, stb-settings-duplicate-menu).
+  // So after the merge commit exists, each generator whose files share a top folder with what the branch brought runs once,
+  // and what it rewrites of its own files is amended into the merge. Only files of the group are staged; anything else the
+  // command touched is put back. A generator that fails changes nothing here: the repo's own check still judges the tree.
+  // -> { files } (what was amended in)
+  async function refreshGenerated(c, wt, { targetSha }) {
+    const groups = c.regenerate || [];
+    if (!groups.length) return { files: [] };
+    const d = await git(['diff', '--name-only', '-z', targetSha, 'HEAD'], { cwd: wt });
+    if (d.code !== 0) return { files: [] };
+    const top = (f) => f.split('/')[0];
+    const brought = new Set(d.out.split('\0').filter(Boolean).map(top));
+    const byCmd = new Map();
+    for (const g of groups) if (g.files.some((f) => brought.has(top(f)))) byCmd.set(g.cmd, [...(byCmd.get(g.cmd) || []), ...g.files]);
+    const files = [];
+    for (const [cmd, patterns] of byCmd) {
+      const res = await run(cmd, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000 });
+      const dirty = (await git(['diff', '--name-only', '-z'], { cwd: wt })).out.split('\0').filter(Boolean);
+      const own = res.code === 0 && !res.timedOut ? dirty.filter((f) => matchesAny(patterns, f)) : [];
+      const rest = dirty.filter((f) => !own.includes(f));
+      if (rest.length) await git(['checkout', '--', ...rest], { cwd: wt });
+      if (own.length && (await git(['add', '--', ...own], { cwd: wt })).code === 0) files.push(...own);
+    }
+    if (!files.length) return { files };
+    const a = await git([...ident, 'commit', '--amend', '--no-edit'], { cwd: wt });
+    if (a.code !== 0) { await git(['reset', '-q', '--hard', 'HEAD'], { cwd: wt }); return { files: [] }; }
+    return { files };
+  }
+
   // A clean merge carries a convention file the branch changed straight into the target, so main ends up with the branch's
   // label (twice on 2026-10-20, virtualpytest); the pre-push hook does not see the lane's push. After the merge commit
   // exists, restore every convention file the branch changed to the target's version, restamp it (a fresh build
@@ -2028,7 +2060,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
       const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });
       if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
-      return { ok: true, info: { conflicts: [], fixed: e.files, resolved: e.files.length ? c.conventionResolver : null } };
+      const g = await refreshGenerated(c, wt, { targetSha });
+      return { ok: true, info: { conflicts: [], fixed: e.files, resolved: e.files.length ? c.conventionResolver : null, regenerated: g.files } };
     }
     const u = await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
     const files = u.out.split('\0').filter(Boolean);
@@ -2055,7 +2088,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
         const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a second convention file may have merged cleanly
         if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
-        return { ok: true, info: { conflicts: files, resolved: labels.join(', '), fixed: e.files } };
+        const g = await refreshGenerated(c, wt, { targetSha });
+        return { ok: true, info: { conflicts: files, resolved: labels.join(', '), fixed: e.files, regenerated: g.files } };
       }
       if (!un.ok && un.tail) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: un.tail, info: { releaseNote: un.tail, conflicts: groups.union } }; }
       if (!reg.ok) return { ok: false, tail: reg.tail, info: { error: true, regenerate: groups.regenerate.flatMap((g) => g.files) } };
