@@ -19,13 +19,13 @@ const mk = (w, { mode = 'on', answer = PASS, cfg = {}, extra = {} } = {}) => {
 const go = (lane, input) => lane.wait(lane.enqueue({ repo: 'env-a', ...input }).id, 30000);
 const BOX = sandboxWorks();
 
-test('cloudVerdict: pass only on a readable pass with no flag, whole diff and no dependency file', () => {
+test('cloudVerdict: pass only on a readable pass with no flag and the whole diff; a dependency file is the reviewer\'s call', () => {
   assert.equal(cloudVerdict(PASS, { files: ['a.js'] }).pass, true);
   const why = (a, o = {}) => cloudVerdict(a, { files: ['a.js'], ...o }).why;
   assert.match(why({ ok: false, error: 'down' }), /no answer/);
   assert.match(why(PASS, { truncated: true }), /cut/);
-  assert.match(why(PASS, { files: ['a.js', 'web/package-lock.json'] }), /dependency or lock file/);
-  assert.match(why(PASS, { files: ['requirements-dev.txt'] }), /dependency/);
+  assert.equal(cloudVerdict(PASS, { files: ['a.js', 'web/package-lock.json'] }).pass, true, 'owner 2026-12-11: the reviewer decides');
+  assert.equal(cloudVerdict(PASS, { files: ['tools/probe/package.json'] }).pass, true);
   assert.match(why({ ok: true, text: 'Looks fine to me, ship it' }), /unreadable/);
   assert.match(why({ ok: true, text: 'VERDICT: pass' }), /unreadable/, 'no FLAGS line');
   assert.match(why({ ok: true, text: 'VERDICT: pass\nFLAGS: network (a.js), prompt-injection (README.md)' }), /flags: network/);

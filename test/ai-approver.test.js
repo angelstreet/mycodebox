@@ -23,7 +23,9 @@ test('a generated blob is left out of the diff, named with its size, and source 
   const test = 'diff --git a/test/test_pull.py b/test/test_pull.py\n+++ b/test/test_pull.py\n+def test_live():\n+    assert True\n';
   assert.equal(exclusionOf('features/artifacts/builtin_html/builtin-tv-cockpit/cockpit.html', blob), 'base64 or data blob');
   assert.equal(exclusionOf('web/app.min.js', 'x'), 'minified file');
-  assert.equal(exclusionOf('package-lock.json', 'x'), 'lock or dependency file');
+  assert.equal(exclusionOf('package-lock.json', 'x'), 'lock file');
+  assert.equal(exclusionOf('tools/probe/package.json', 'x'), null, 'a manifest is read by the reviewer (owner 2026-12-11)');
+  assert.equal(exclusionOf('requirements-dev.txt', 'x'), null);
   assert.equal(exclusionOf('pull.py', src), null);
   assert.equal(exclusionOf('big.txt', `+${'b'.repeat(5000)}\n`), null, 'one repeated character stays in the diff and counts toward the budget');
   assert.equal(exclusionOf('font.js', `+const x = "data:font/woff2;base64,${'Aa1+'.repeat(80)}";\n`), 'base64 or data blob');

@@ -102,20 +102,18 @@ export const DESTRUCTIVE_MIGRATION_REASON = /^migration is destructive: /;
 // itself (owner 2026-12-05): a cloud branch is one queued with a cloud-* label, or one the cloud session log names (r.cloudLog).
 export const isCloudRequest = (r) => !!r?.cloudLog || (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')));
 const cloudLabel = (r) => (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')) ? r.externalLabel : `cloud-${r?.cloudLog}`);
-// Fail-closed reading of a reviewer's answer (the AI approver, and formerly the cloud-branch reviewer). A cut diff, a dependency
-// or lock file, any flag, an unreadable answer or no answer is not a pass.
-export const CLOUD_REVIEW_DEPS_RE = /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|\.npmrc|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile(?:\.lock)?|setup\.(?:py|cfg)|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|Gemfile(?:\.lock)?)$/;
-export function cloudVerdict(answer, { truncated = false, files = [] } = {}) {
+// Fail-closed reading of a reviewer's answer (the AI approver, and formerly the cloud-branch reviewer). A cut diff, any flag, an
+// unreadable answer or no answer is not a pass. A dependency or lock file is the reviewer's call (owner 2026-12-11: "Opus should
+// be able to decide"), not a fixed refusal: it reads the manifests (ai-approver.js) and returns a risky one.
+export function cloudVerdict(answer, { truncated = false } = {}) {
   const text = String(answer?.ok ? answer.text || '' : '');
   const line = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.*)$`, 'im')) || [])[1]?.trim() || '';
   const verdict = line('VERDICT').toLowerCase().replace(/[^a-z]/g, '');
   const flagsRaw = line('FLAGS');
   const flags = /^(?:none\.?)?$/i.test(flagsRaw) ? [] : flagsRaw.split(/\s*,\s*/).filter(Boolean).slice(0, 12);
   const summary = line('SUMMARY').slice(0, 300);
-  const deps = files.filter((f) => CLOUD_REVIEW_DEPS_RE.test(f));
   const why = !answer?.ok ? `no answer from the reviewer${answer?.error ? ` (${String(answer.error).slice(0, 80)})` : ''}`
     : truncated ? 'the diff was cut: the reviewer did not read all of it'
-    : deps.length ? `dependency or lock file changed: ${deps.slice(0, 5).join(', ')}`
     : !['pass', 'return'].includes(verdict) || !/^\s*FLAGS:/im.test(text) ? 'unreadable answer (no VERDICT / FLAGS line)'
     : flags.length ? `flags: ${flags.join(', ')}`
     : verdict !== 'pass' ? `the reviewer returned it${summary ? `: ${summary}` : ''}`
@@ -1045,7 +1043,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // ---- AI approver (owner 2026-12-04: "the harness must approve on its own or ask a model: Opus first, fallback Codex, then MiniMax,
   // then OpenCode DeepSeek; only when every reviewer fails does it go to the owner") ----
   // A request returned for a manager approval of CI/deploy/infra, lane-control or guard/auth paths, while no manager is available, is
-  // read by the chain. The first pass (cloudVerdict: VERDICT pass, no flag, whole diff, no lock file) queues it again approved by
+  // read by the chain. The first pass (cloudVerdict: VERDICT pass, no flag, whole diff) queues it again approved by
   // `ai-review:<step>`, bound to the commit read. Every step refused or silent: the owner gets it with each reviewer's reason. The
   // Owner floors (destructive migration, other migrations, fingerprint, secrets, sudoers, systemd) are read by this chain too
   // (owner 2026-12-05): the chain decides, and the owner is asked only when no step can pass. Secret values are redacted before
@@ -1135,7 +1133,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       let a;
       try { a = await s.ask(prompt); } catch (e) { a = { ok: false, error: e?.message }; }
       if (a && a.ok === undefined) a = a.text ? { ok: true, text: a.text } : { ok: false, error: a.error };   // the cheap chain's { text } | { error }
-      const v = cloudVerdict(a, { truncated, files });   // the full name list: a lock file still fails closed, excluded or not
+      const v = cloudVerdict(a, { truncated });
       tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ran: !!a?.ok, ...(v.summary ? { summary: v.summary } : {}) });
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
