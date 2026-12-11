@@ -22,7 +22,8 @@ export { registryRefused, LIVE_STATE_DIR } from './leases.js';
 
 export const DEFAULT_ENVS = {
   'node1-vpt': { ssh: 'proxmox', cmd: 'bash update_core.sh' },
-  'm175q-qualiai': { argv: ['bash', '/home/jndoye/virtualpytest/setup/docker/public/update_box.sh'] },
+  // the script comes from the deploy mirror's main (the shared ~/virtualpytest checkout lags main), refreshed each run
+  'm175q-qualiai': { argv: ['bash', '-c', "M=$HOME/.cache/vpt-box-deploy.git; git -C \"$M\" fetch -q --prune origin && REPO_URL=$(git -C \"$M\" remote get-url origin) MIRROR=\"$M\" exec bash <(git -C \"$M\" show refs/heads/main:setup/docker/public/update_box.sh) \"$@\"", 'update_box'] },
 };
 export const RUNNER_AGENT = 'manager:deploy';
 export const DEFAULT_ORPHAN_IDLE_MS = 10 * 60 * 1000;
