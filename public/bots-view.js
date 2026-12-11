@@ -431,7 +431,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     root.classList.toggle('has-bot', !!b);
     root.classList.toggle('is-webhook', b?.type === 'webhook');   // the Grok Bot look (style.css, scoped to .is-webhook)
-    if (b?.type === 'webhook') root.style.setProperty('--gb-accent', b.color || '#d81b75'); else root.style.removeProperty('--gb-accent');
+    if (b?.type === 'webhook') root.style.setProperty('--gb-accent', b.accent || '#d81b75'); else root.style.removeProperty('--gb-accent');
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
     setHead(b ? chatHeadHtml(b, v.models, { asCard, health: v.health }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
     const thBox = $('[data-threads]');
