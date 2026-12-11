@@ -288,6 +288,36 @@ writeFileSync('docs/agent/INDEX.md', '# Index\\n\\n' + files.map((f) => '- ' + f
   assert.match(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), /; resolved docs\/agent\/INDEX\.json \(regenerate\)$/);
 });
 
+test('a merge with no conflict that leaves a generated file stale: the lane runs the generator and amends its files in', async () => {
+  // each side adds one doc and its own correct index; the two index edits touch different lines, so git merges them cleanly into
+  // an index that lists a doc twice over neither tree's truth. The generator rewrites it from the merged docs.
+  const gen = `import { readdirSync, writeFileSync } from 'node:fs';
+const files = readdirSync('docs').filter((f) => f.endsWith('.md')).sort();
+writeFileSync('docs/agent/INDEX.md', files.map((f) => '- ' + f + ' ' + files.length).join('\\n') + '\\n');
+writeFileSync('notes.txt', 'touched\\n');
+`;
+  const index = (names) => names.map((f) => `- ${f} ${names.length}`).join('\n') + '\n';
+  const docs = Object.fromEntries(['b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'].map((n) => [`docs/${n}.md`, `# ${n}\n`]));
+  const names = Object.keys(docs).map((f) => f.slice(5));
+  const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'gen.mjs': gen, 'notes.txt': 'kept\n', ...docs, 'docs/agent/INDEX.md': index(names) } });
+  w.branch('feat', { 'docs/a.md': '# a\n', 'docs/agent/INDEX.md': ['- a.md 10', ...index(names).split('\n')].join('\n') });
+  w.moveMain({ 'docs/z.md': '# z\n', 'docs/agent/INDEX.md': index(names) + '- z.md 10\n' });
+  const { lane } = mk(w, { cfg: { regenerate: [{ files: ['docs/agent/INDEX.md'], cmd: 'node gen.mjs' }] } });
+  const r = await go(lane, { branch: 'feat' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(w.show('main', 'docs/agent/INDEX.md'), index(['a.md', ...names, 'z.md']));
+  assert.equal(w.show('main', 'notes.txt'), 'kept\n');   // a file outside the group that the command touched is put back
+});
+
+test('a generator that fails after a clean merge changes nothing: the merge stands as git made it', async () => {
+  const w = makeWorld({ base: { 'src.js': 'export const a = 0;\n', 'VERSION.txt': '1\n', 'docs/a.md': '# a\n', 'docs/agent/INDEX.md': '- a.md\n' } });
+  w.branch('feat', { 'docs/b.md': '# b\n' });
+  const { lane } = mk(w, { cfg: { regenerate: [{ files: ['docs/agent/INDEX.md'], cmd: 'echo broken > docs/agent/INDEX.md; exit 3' }] } });
+  const r = await go(lane, { branch: 'feat' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(w.show('main', 'docs/agent/INDEX.md'), '- a.md\n');
+});
+
 test('regenerate conflict in a generated folder readme: the pattern takes it and the generator runs', async () => {
   // a generator writes a readme in each topic folder: the lane entry names the set as a pattern, not as one file per folder
   const gen = `import { writeFileSync, mkdirSync } from 'node:fs';
@@ -963,7 +993,7 @@ test('AI approver: a generated blob is left out of the prompt and the source is 
   assert.equal(calls.length, 1);
   assert.match(calls[0].prompt, /the source change/);
   assert.match(calls[0].prompt, /Excluded from the diff/);
-  assert.match(calls[0].prompt, /cockpit\.html \(\d+ bytes, generated or build file\)/);
+  assert.match(calls[0].prompt, /cockpit\.html \(\d+ bytes, base64 or data blob\)/);
   assert.doesNotMatch(calls[0].prompt, /base64,A/);
   assert.doesNotMatch(calls[0].prompt, /the diff was cut/);
 });

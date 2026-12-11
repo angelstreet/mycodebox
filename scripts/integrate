@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=31  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=32  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -143,6 +143,21 @@ $_files
 EOF_FILES
   [ "$_n" -gt 0 ]
 }
+# release_note_missing REV BASE: 0 when the repo keeps a release note (docs/release_note/README.md on BASE), REV changes code
+# against BASE and does not touch that file. Said once at request time, never a refusal: on 2026-12-11 a session learned it from the
+# done check, after the merge and the deploy, and paid a second request and three more turns for one line of text.
+RELEASE_NOTE=docs/release_note/README.md
+release_note_missing() {
+  git cat-file -e "$2:$RELEASE_NOTE" 2>/dev/null || return 1
+  _files=$(git diff --name-only "$2...$1" -- 2>/dev/null) || return 1
+  _code=0
+  while IFS= read -r _f; do
+    case "$_f" in "$RELEASE_NOTE") return 1 ;; ""|VERSION.txt|docs/*|*.md|package-lock.json|*/package-lock.json) ;; *) _code=1 ;; esac
+  done <<EOF_FILES
+$_files
+EOF_FILES
+  [ "$_code" = 1 ]
+}
 is_doc() {
   # markdown the product reads at run time is behaviour (merge-policy.js RUNTIME_MD), except a README
   if printf '%s\n' "$1" | grep -q -E '^(backend_server/src/agent/skills/(definitions|templates)/|features/[^/]+/skills/|features/[^/]+/lib/knowledge\.md$).*\.md$'; then
@@ -226,12 +241,13 @@ case "$cmd" in
     # Docs-only (owner 2026-12-05: "never require integration for a docs-only merge, it should be done directly"): the lane merges
     # such a branch at once on its docs side lane (no CI, no deploy), so the request waits for that merge here, in the same call,
     # and the session never ends a turn on STATUS: waiting for a doc. The lane stays the only writer of main (leak gate, VERSION.txt).
-    DOCS=0
+    DOCS=0; RELNOTE=0
     if [ -z "$APPROVER" ] && [ "${INTEGRATE_DOCS_INLINE:-1}" = 1 ]; then
       _tgt=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null); _tgt=${_tgt:-origin/main}
       _head=${_rem:-$_loc}
       if [ -n "$_head" ] && git fetch -q origin "${_tgt#origin/}" 2>/dev/null && git cat-file -e "$_head^{commit}" 2>/dev/null && docs_only "$_head" "$_tgt"; then
         DOCS=1; WAIT=1
+      elif [ -n "$_head" ] && release_note_missing "$_head" "$_tgt"; then RELNOTE=1
       fi
     fi
     SESSION=${MYCODEBOX_SESSION:-}
@@ -296,7 +312,9 @@ case "$cmd" in
       printf 'Integration %s queued, but it returns for an approval (line above): do not end on STATUS: waiting: integration %s; keep working on anything else, then end STATUS: waiting: approval of the branch. This is a decision, not a fix: do not go looking for another fix for this branch.\n' "$ID" "$ID"
     else
       printf 'Integration %s queued. Keep working on anything that does not depend on it; end the turn with STATUS: waiting: integration %s only when nothing else is left. That turn is your closing turn: give the full closing block in it (Summary:, Verification: with every Done-when row and its evidence, the closing review), because a clean merge or deploy does not wake you again. The lane wakes you only for a return or a failed deploy. Never poll integrate status (one integrate wait %s in the background if you must block).\n' "$ID" "$ID" "$ID"
-    fi ;;
+    fi
+    [ "$RELNOTE" = 1 ] && printf 'Release note: this branch changes code and adds no entry to %s. Add the entry now, commit, push and run integrate request again (it joins this request), or write `release note none needed: <reason>` in your done line. The done check asks for it after the merge otherwise.\n' "$RELEASE_NOTE"
+    : ;;
   status)
     if [ -n "$1" ]; then
       api GET "/api/integration/requests/$(urlenc "$1")?format=kv"; [ "$CODE" = 200 ] || fail_http

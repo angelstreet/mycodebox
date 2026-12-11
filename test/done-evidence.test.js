@@ -109,3 +109,9 @@ test('a low-risk mycodebox fix (public/, docs, tests only: auto-ship.js) owes no
   const css = { id: 'int-css', repo: 'mycodebox', branch: 'fix/pill', files: ['public/style.css', 'test/pill.test.js'], subjects: ['fix(css): move the pill'] };
   assert.equal(evidenceGapOf('STATUS: done — pill moved · closing review: docs none needed · leftovers none · unverified none · bugs: none', [css]), null);
 });
+
+test('evidenceGapMessage asks for the Summary and Verification blocks in the same rewrite, so no later check sends the session back', async () => {
+  const { evidenceGapMessage } = await import('../done-check.js');
+  const m = evidenceGapMessage({ releaseNote: ['int-1'], bug: null });
+  assert.match(m, /One rewrite answers every later check: put the `Summary:` block .* the `Verification:` block/);
+});

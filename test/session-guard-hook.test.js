@@ -197,6 +197,32 @@ test('(h) a filtered `integrate request` is refused; a plain call, 2>&1, tee and
   assert.equal(guardCommand(seen, { leases: [], override: 'integrate-pipe' }), null, 'the owner override');
 });
 
+test('(h) a plain filter after `integrate request` is cut off and the call runs; a harder case is still refused', async () => {
+  const { integratePipe, hookAnswer } = await import('../scripts/session-guard-hook.js');
+  // the 2026-12-11 call (stb-settings-duplicate-menu): a file edit, a commit, a push and a filtered request in one call
+  const seen = 'python3 edit.py\ngit add a.md && git commit -q -m "fix: x" && git push -q -u origin feat/x 2>&1 | tail -2; integrate request feat/x --deploy server 2>&1 | tail -5';
+  const r = integratePipe(seen);
+  assert.equal(r.rewrite, 'python3 edit.py\ngit add a.md && git commit -q -m "fix: x" && git push -q -u origin feat/x 2>&1 | tail -2; integrate request feat/x --deploy server 2>&1');
+  assert.match(r.note, /`\| tail -5`.*was removed and the call ran/);
+  const out = hookAnswer(r, { command: seen, description: 'ship', run_in_background: true }, seen).hookSpecificOutput;
+  assert.deepEqual(out.updatedInput, { command: r.rewrite, description: 'ship', run_in_background: true });
+  assert.equal(out.permissionDecision, undefined);
+  assert.equal(out.additionalContext, r.note);
+  assert.equal(integratePipe('integrate request feat/x | head -5; git log -1').rewrite, 'integrate request feat/x; git log -1');
+  assert.equal(integratePipe('integrate request feat/x |& tail -2').rewrite, 'integrate request feat/x 2>&1');
+  assert.equal(integratePipe('git push && integrate request feat/x | grep -o "int-[0-9a-f]*" | head -1').rewrite, 'git push && integrate request feat/x');
+  // still refused: a file redirect, a filter with `||` behind it, a heredoc in the call (positions would not match)
+  for (const c of ['integrate request feat/x > /tmp/out.txt', 'integrate request feat/x | tail -1 > /tmp/o', 'integrate request feat/x | tail -1 || echo no',
+    "cat > n.md <<'EOF'\nnote\nEOF\nintegrate request feat/x | tail -1"]) {
+    const d = integratePipe(c);
+    assert.ok(d && !d.rewrite, c);
+    assert.equal(hookAnswer(d, { command: c }, c).hookSpecificOutput.permissionDecision, 'deny');
+  }
+  // words inside quotes are not the call: a commit message or a search pattern that mentions it passes
+  for (const c of ['git commit -m "docs: never run integrate request x | tail"', "grep -rn 'integrate request.*piped\\|whole' docs | head -5"])
+    assert.equal(integratePipe(c), null, c);
+});
+
 test('wholeCallNote: a refused call with several steps says none of them ran (vpt-player4-1080p30, 2026-12-09)', async () => {
   const { wholeCallNote } = await import('../scripts/session-guard-hook.js');
   const real = "cd /w\npython3 - <<'E'\nopen('README.md','a').write('x')\nE\ngit add README.md && git commit -qm docs; integrate request feat/x 2>&1 | tail -5";
@@ -206,11 +232,14 @@ test('wholeCallNote: a refused call with several steps says none of them ran (vp
   assert.equal(wholeCallNote("cat <<'E' > f\na; b && c\nE"), '', 'separators inside a heredoc body do not count');
 });
 
-test('the hook process appends the note to a refused multi-step call', async () => {
+test('the hook process: a refused multi-step call carries the note, a plain filtered request runs corrected', async () => {
   const { spawnSync } = await import('node:child_process');
-  const cmd = "git commit -qm docs && integrate request feat/x 2>&1 | tail -5";
-  const out = spawnSync(process.execPath, [new URL('../scripts/session-guard-hook.js', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: '/tmp' }), encoding: 'utf8', env: { ...process.env, GHOSTY_GUARD_OVERRIDE: '', TMUX: '' } });
-  const r = JSON.parse(out.stdout.trim()).hookSpecificOutput.permissionDecisionReason;
+  const hook = (cmd) => JSON.parse(spawnSync(process.execPath, [new URL('../scripts/session-guard-hook.js', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: cmd, description: 'ship' }, cwd: '/tmp' }), encoding: 'utf8', env: { ...process.env, GHOSTY_GUARD_OVERRIDE: '', TMUX: '' } }).stdout.trim()).hookSpecificOutput;
+  const r = hook('git commit -qm docs && integrate request feat/x > /tmp/i.txt').permissionDecisionReason;
   assert.match(r, /integrate-pipe/);
   assert.match(r, /NONE of its commands ran/);
+  const fixed = hook('git commit -qm docs && integrate request feat/x 2>&1 | tail -5');
+  assert.deepEqual(fixed.updatedInput, { command: 'git commit -qm docs && integrate request feat/x 2>&1', description: 'ship' });
+  assert.match(fixed.additionalContext, /was removed and the call ran/);
+  assert.equal(fixed.permissionDecision, undefined);
 });

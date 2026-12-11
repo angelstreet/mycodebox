@@ -24,6 +24,8 @@
 //                 docs-only branch is merged in that same call ("end STATUS: done") and a refusal says why. gro-bot-review piped it
 //                 through `grep -o "int-..." | head -1`, saw only the id, ended `STATUS: waiting` on a docs merge that had landed 22 s
 //                 earlier and paid a second woken turn for it (2026-12-06). Override name integrate-pipe
+//                 A plain filter is cut off and the call runs (updatedInput, 2026-12-11); a file redirect is still refused.
+// A call that passes may get one line of advice (scripts/session-advice.js): unbatched small reads, a read of the lane's state files.
 // Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|live-checkout-write|send-keys|kill-search|ledger-write|integrate-pipe|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py, the backup). Pure logic in guardCommand().
@@ -36,6 +38,7 @@ import { liveCheckoutSwitch, liveCheckoutPath, liveCheckoutWrite as writeInLive 
 import { agentPaneTyping } from './send-keys-guard.js';
 import { killFromSearch } from './kill-search-guard.js';
 import { isEntry } from './is-entry.js';
+import { adviceFor } from './session-advice.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 // 2026-12-09 (vpt-player4-1080p30): a README edit, a commit and a piped `integrate request` sent as one call were refused together. The agent
@@ -44,6 +47,13 @@ const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 export function wholeCallNote(cmd) {
   const c = withoutHeredocs(String(cmd || '')).trim();
   return /\n|;|&&|\|\|/.test(c) ? ' This whole call was refused: NONE of its commands ran (file edits, commits and pushes included). Run the other steps again, then the corrected command.' : '';
+}
+
+// What the hook prints for a guard result. A result with `rewrite` lets the call run with the corrected command (`updatedInput`
+// replaces the whole tool input, so every other field is passed back) and tells the model what was changed; anything else is a refusal.
+export function hookAnswer(r, input, cmd) {
+  if (r.rewrite && input && typeof input === 'object') return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, command: r.rewrite }, additionalContext: r.note } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why + wholeCallNote(cmd) } };
 }
 
 // ---- (a) raw SQL writes ----
@@ -67,17 +77,31 @@ export function sqlWrite(cmd, { readFile = (p) => readFileSync(p, 'utf8') } = {}
 // ---- (h) a filtered `integrate request` ----
 // a pipe out of `integrate request` (not `||`, not into `tee`), or its stdout sent to a file
 const INTEGRATE_REQ = /(?:^|[\s;&|('"`])(?:\S*\/)?integrate\s+request\b((?:>&|&>|\|&|[^;&\n])*)/;
+// A quoted string is words, not a command: a commit message or a grep pattern that mentions `integrate request ... | x` was refused
+// as if it were the call (2026-12-11). Same length, so a position in the masked text is a position in the command.
+const maskQuoted = (cmd) => String(cmd).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (q) => 'Q'.repeat(q.length));
+const INTEGRATE_NOTE = 'A docs-only branch is merged in this same call and the output says so (end STATUS: done, never waiting); a refusal or an approval hold says what to do.';
 export function integratePipe(cmd) {
-  const m = INTEGRATE_REQ.exec(withoutHeredocs(cmd));
+  const plain = withoutHeredocs(cmd), masked = maskQuoted(plain);
+  const m = INTEGRATE_REQ.exec(masked);
   if (!m) return null;
   const rest = m[1].replace(/\|\|.*$/, '');
   const pipe = /\|&?\s*(\S+)/.exec(rest);
   const piped = pipe && pipe[1] !== 'tee';
   const redirect = /(?<![0-9&])>{1,2}\s*(?!&)(?!\/dev\/(?:stdout|stderr)\b)\S/.test(rest);
   if (!piped && !redirect) return null;
-  return deny('integrate-pipe', `\`integrate request\` ${piped ? `piped into \`${pipe[1]}\`` : 'sent to a file'} hides the lines after the id. A docs-only branch is merged `
-    + 'in this same call and the output says so (end STATUS: done, never waiting); a refusal or an approval hold says what to do. Its output is a few lines: '
-    + 'run it without a filter (`2>&1` is fine) and read all of it.');
+  const r = deny('integrate-pipe', `\`integrate request\` ${piped ? `piped into \`${pipe[1]}\`` : 'sent to a file'} hides the lines after the id. ${INTEGRATE_NOTE} `
+    + 'Its output is a few lines: run it without a filter (`2>&1` is fine) and read all of it.');
+  // A plain filter is cut off and the call runs (2026-12-09 and 2026-12-11: refusing a call of several steps dropped a file edit
+  // that the session then believed it had committed, and the missing release note cost a second merge request). Only the simple
+  // case is rewritten: no heredoc (positions would not match), no `||`, no file redirect anywhere in the filtered part.
+  if (piped && !redirect && plain === String(cmd) && rest === m[1]) {
+    const start = m.index + m[0].length - m[1].length, cut = start + pipe.index;
+    const filter = String(cmd).slice(cut, start + m[1].length).trim();
+    r.rewrite = `${String(cmd).slice(0, cut).trimEnd()}${/^\|&/.test(filter) ? ' 2>&1' : ''}${String(cmd).slice(start + m[1].length)}`;
+    r.note = `session-guard (integrate-pipe): the filter \`${filter}\` after \`integrate request\` was removed and the call ran, every other step unchanged, so all of its output is above. ${INTEGRATE_NOTE} Next time run it without a filter.`;
+  }
+  return r;
 }
 
 // ---- (g) kill of searched pids ----
@@ -283,9 +307,11 @@ const liveLeases = () => { try { return JSON.parse(execFileSync('vpt-lease', ['l
 if (isEntry(import.meta.url, process.argv[1])) {
   let raw = '';
   process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
-    let cmd = '', background = false, cwd = '', paths = [], tool = '';
+    let cmd = '', background = false, cwd = '', paths = [], tool = '', input = null, sessionId = '';
     try {
       const j = JSON.parse(raw), ti = j?.tool_input;
+      input = ti;
+      sessionId = j?.session_id || '';
       cwd = j?.cwd || ''; cmd = ti?.command || ''; background = ti?.run_in_background === true; tool = j?.tool_name || '';
       // the file tools (Edit, Write, NotebookEdit): their target is a path
       for (const k of ['file_path', 'path', 'notebook_path']) if (ti?.[k]) paths.push(ti[k]);
@@ -296,6 +322,7 @@ if (isEntry(import.meta.url, process.argv[1])) {
     let r = null;
     try { r = guardToolPath(paths, { cwd, live, tool, override: process.env.GHOSTY_GUARD_OVERRIDE || '' }); } catch { r = null; }   // a guard bug never blocks a session
     if (!r) { try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live, env: process.env }); } catch { r = null; } }
-    if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why + wholeCallNote(cmd) } }));
+    if (r) console.log(JSON.stringify(hookAnswer(r, input, cmd)));
+    else if (tool === 'Bash' && cmd && !/^(?:off|0)$/.test(process.env.GHOSTY_SESSION_ADVICE || '')) { const note = adviceFor(cmd, sessionId); if (note) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } })); }
   });
 }
