@@ -780,9 +780,23 @@ function getTerm(session) {
   // Hold repaints while the mouse is down on the terminal or text is selected; flush after.
   // (chat-raised 2026-10-18: 'copy from the terminal gets disabled after 1s')
   // Reaching the top of the scrollback pulls 1000 more lines (up to 10000); no button.
-  term.onScroll((y) => { if (y === 0 && term.buffer.active.baseY > 0) loadOlder(session); });
+  term.onScroll((y) => {
+    if (Date.now() - (entry.scrollAt || 0) < 400) entry.userOff = y < term.buffer.active.baseY;   // the reader's own scroll: away from the live end or back
+    if (y === 0 && term.buffer.active.baseY > 0) loadOlder(session);
+  });
   term.onSelectionChange(() => { if (!term.hasSelection() && !entry.selecting) flushTerm(session); });
   return entry;
+}
+// A card height change that keeps the row count (a bar above or below the grid appearing or going, the dock line changing) shrinks
+// xterm's scroll range before xterm re-measures it: the browser clamps scrollTop, xterm reads the live end as "scrolled up one row" and
+// the paint keeps that offset as if the reader had scrolled. The text bounced a row up and down (bug kmssink-live-frame-stall).
+// On every host resize: re-measure the scroll area at once and, unless the reader scrolled away themselves, go back to the live end.
+function keepLiveEnd(session) {
+  const e = state.terms.get(session);
+  if (!e?.term?.element) return;
+  try { e.term._core?.viewport?.syncScrollArea(true); } catch { /* private API moved: the bottom pin below still runs */ }
+  const b = e.term.buffer.active;
+  if (!e.userOff && !e.keepFromBottom && b.viewportY < b.baseY) e.term.scrollToBottom();
 }
 function flushTerm(session) {
   const e = state.terms.get(session);
@@ -1219,7 +1233,8 @@ function mountTerm(session, host) {
     bindAltScroll(session, host);
     if (entry.ro) entry.ro.disconnect();
     if (typeof ResizeObserver !== 'undefined') {
-      entry.ro = new ResizeObserver(settled(() => relayoutTerm(session)));
+      const relayout = settled(() => relayoutTerm(session));
+      entry.ro = new ResizeObserver(() => { keepLiveEnd(session); relayout(); });
       entry.ro.observe(host);
     }
   }
@@ -3129,6 +3144,7 @@ function jumpTo(cell, name, where) {
   if (e?.alt) { altScroll(name, where); return; }
   const term = e?.term;
   if (!term) return;
+  e.scrollAt = Date.now();
   if (where === 'top') term.scrollToTop(); else term.scrollToBottom();
 }
 // Reader only (owner 2026-11-22): one click puts the owner's latest request at the top of the reader to read on from there; each
