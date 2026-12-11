@@ -4480,7 +4480,8 @@ const winShort = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
 function onQuota(q) {
   state.quota = q;
   const el = els.quota;
-  const chip = creditChip(state.credits) + runpodChip(state.runpod) + grokbotChip(state.grokbot) + apiCreditChips(state.apiCredit);
+  // Grok Bot reads with the plans, right after MiniMax (owner 2026-12-11); the money chips stay after it.
+  const chip = grokbotChip(state.grokbot) + creditChip(state.credits) + runpodChip(state.runpod) + apiCreditChips(state.apiCredit);
   const plans = q?.plans || [];
   if (!plans.length && !chip) { el.classList.add('hidden'); return; }
   const parts = plans.map((p) => {
