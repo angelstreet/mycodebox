@@ -22,7 +22,8 @@ export { registryRefused, LIVE_STATE_DIR } from './leases.js';
 
 export const DEFAULT_ENVS = {
   'node1-vpt': { ssh: 'proxmox', cmd: 'bash update_core.sh' },
-  'm175q-qualiai': { argv: ['bash', '/home/jndoye/virtualpytest/setup/docker/public/update_box.sh'] },
+  // a fixed copy installed by hand from the repo (like update_core.sh on proxmox): the shared ~/virtualpytest checkout lags main
+  'm175q-qualiai': { argv: ['env', 'REPO_URL=git@github.com:AngelStreetCorp/virtualpytest-internal.git', 'bash', '/home/jndoye/bin/update_box.sh'] },
 };
 export const RUNNER_AGENT = 'manager:deploy';
 export const DEFAULT_ORPHAN_IDLE_MS = 10 * 60 * 1000;
