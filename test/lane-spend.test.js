@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { aggregate } from '../minimax-meter.js';
 import { laneAggregate, laneOf, laneSpend, mergeSessions } from '../usage/lane-spend.js';
 import { main, planResetsAt, readOverrides, renderTable, sessionsFor } from '../scripts/lane-spend-report.js';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
 const NOW = 1_800_000_000_000, MIN = 60000, H = 3600000;
 const row = (o) => ({ agent: 'minimax', label: 'a', session: 'mvs_1', model: 'MiniMax-M3', ts: NOW - MIN, usage: { input: 1000, output: 500, cache_read: 200000 }, ...o });
@@ -115,9 +115,8 @@ test('the report prints the owner\'s columns and the window start', () => {
   assert.match(out, /400\.0k/);
 });
 
-test('the CLI prints a per-lane table from a ledger file', (t) => {
-  const dir = makeTmp('lane-spend-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+test('the CLI prints a per-lane table from a ledger file', () => {
+  const dir = tmp('lane-spend-');
   const file = path.join(dir, 'usage-ledger.jsonl');
   const rows = [row({ label: 'rtsp-nightly-20261201-0545' }), row({ label: 'rtsp-nightly-20261202-0545' }), row({ label: 'coc-daily-20261202' })];
   writeFileSync(file, rows.map((r) => JSON.stringify({ ...r, ts: Date.now() - MIN })).join('\n') + '\n');
@@ -132,18 +131,16 @@ test('the CLI prints a per-lane table from a ledger file', (t) => {
   assert.match(out, /\| coc-daily \| coc-daily-20261202 \| 1 \|/);
 });
 
-test('the plan reset is read from the quota mirror, and a missing one is no reset', (t) => {
-  const dir = makeTmp('lane-spend-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+test('the plan reset is read from the quota mirror, and a missing one is no reset', () => {
+  const dir = tmp('lane-spend-');
   const file = path.join(dir, 'minimax-rate-limits.json');
   writeFileSync(file, JSON.stringify({ at: Date.now(), rate_limits: { five_hour: { used_percentage: 23, resets_at: 1796310000 } } }));
   assert.equal(planResetsAt(file), 1796310000);
   assert.equal(planResetsAt(path.join(dir, 'nope.json')), null);
 });
 
-test('the CLI merges the dated runs of a job in the tail view', (t) => {
-  const dir = makeTmp('lane-spend-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+test('the CLI merges the dated runs of a job in the tail view', () => {
+  const dir = tmp('lane-spend-');
   const file = path.join(dir, 'usage-ledger.jsonl');
   const now = Date.now();
   const rows = [
