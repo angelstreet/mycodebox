@@ -90,14 +90,14 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     },
     invalidate() { at = 0; },
     // The four token numbers of the sidebar footer (owner 2026-12-04), from the cached summary: no I/O, no new scan.
-    // The days are UTC days, as the tailer buckets them; the week is a rolling 7 days (lastWeek = the 7 whole days
-    // before), so the 14-day window fits exactly. -> { today, yesterday, week, lastWeek } (tokens), or null without a summary.
+    // The days are UTC days, as the tailer buckets them; the week is the calendar week from Monday (lastWeek = the
+    // previous Monday..Sunday), so the 14-day window always holds both. -> { today, yesterday, week, lastWeek } (tokens), or null without a summary.
     tokenDays() { return cached ? tokenDays(cached, now()) : null; },   // the exported function below (a method shorthand binds no name of its own)
   };
 }
 export function tokenDays(summary, nowMs) {
   // Whole days against whole days (owner 2026-12-11: "it matters at the end of the day did I spend more or less"): today
-  // so far against all of yesterday, the last 7 days against the 7 whole days before. No same-clock-time cut: early in
+  // so far against all of yesterday, this week (Monday on) against all of last week (Monday..Sunday). No same-clock-time cut: early in
   // the morning that compared against a sliver of yesterday ("vs 2.0M") and was too hard to read.
   // The UTC day totals come from perDay, or from the tailer's hourly buckets when perDay is missing.
   const DAY = 86400000;
@@ -105,6 +105,9 @@ export function tokenDays(summary, nowMs) {
   if (summary?.perDay && Object.keys(summary.perDay).length) for (const [d, v] of Object.entries(summary.perDay)) byDay[d] = Number(v?.total) || 0;
   else for (const [k, v] of Object.entries(summary?.perHour || {})) byDay[k.slice(0, 10)] = (byDay[k.slice(0, 10)] || 0) + (Number(v?.total) || 0);
   const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += byDay[new Date(nowMs - i * DAY).toISOString().slice(0, 10)] || 0; return t; };
-  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14) };
+  // calendar weeks (owner 2026-12-11): this week is Monday up to now, lastWeek is always the previous Monday..Sunday
+  // (at most 13 days back, inside the 14-day window)
+  const sinceMonday = (new Date(nowMs).getUTCDay() + 6) % 7;   // Monday 0 .. Sunday 6
+  return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, sinceMonday + 1), lastWeek: sum(sinceMonday + 1, sinceMonday + 8) };
 }
 export const usageFile = (env = process.env, stateDir) => env.USAGE_SUMMARY || join(stateDir, 'usage-summary.json');

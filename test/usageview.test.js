@@ -187,7 +187,8 @@ test('the footer numbers (owner 2026-12-11): whole days against whole days, from
   const t = tokenDays({ perHour: hours }, NOW);   // 12:00:00Z
   assert.equal(t.today, 1300);                    // today so far
   assert.equal(t.yesterday, 24 * 200);            // ALL of yesterday, not yesterday up to 12:00
-  assert.equal(t.week, 1300 + 24 * 200 + 5 * 24 * 50);
+  // NOW is Saturday 2026-10-03: this week is Monday 09-28 .. today, last week Monday 09-21 .. Sunday 09-27
+  assert.equal(t.week, 1300 + 24 * 200 + 4 * 24 * 50);
   assert.equal(t.lastWeek, 7 * 24 * 50);
   // perDay, when present, is the source (the same day-to-date figure the usage page shows)
   assert.equal(tokenDays({ perHour: hours, perDay: { [dayOf(0)]: { total: 1400 } } }, NOW).today, 1400);
@@ -199,6 +200,22 @@ test('the footer numbers from the plain day totals', () => {
   assert.equal(t.yesterday, 2000);
   assert.equal(t.week, 3000);
   assert.equal(t.lastWeek, 0);
+});
+
+test('the footer week is the calendar week: this Monday on vs the previous Monday..Sunday', () => {
+  const perDay = {};
+  for (let d = 1; d <= 31; d++) perDay[`2026-12-${String(d).padStart(2, '0')}`] = { total: d };   // the token count is the date
+  const at = (iso) => tokenDays({ perDay }, Date.parse(iso));
+  // Monday 12-07: this week is only today, last week Monday 11-30 .. Sunday 12-06 (11-30 is not in perDay)
+  assert.deepEqual(at('2026-12-07T09:00:00Z'), { today: 7, yesterday: 6, week: 7, lastWeek: 1 + 2 + 3 + 4 + 5 + 6 });
+  // Friday 12-11: Monday 12-07 .. today vs Monday 11-30 .. Sunday 12-06
+  assert.deepEqual(at('2026-12-11T09:00:00Z'), { today: 11, yesterday: 10, week: 7 + 8 + 9 + 10 + 11, lastWeek: 21 });
+  // Sunday 12-13: the whole week so far vs the previous Monday..Sunday (13 days back at most)
+  assert.equal(at('2026-12-13T23:00:00Z').week, 7 + 8 + 9 + 10 + 11 + 12 + 13);
+  assert.equal(at('2026-12-13T23:00:00Z').lastWeek, 21);
+  // Monday 12-14: a new week starts, last week is 12-07 .. 12-13
+  assert.equal(at('2026-12-14T00:30:00Z').week, 14);
+  assert.equal(at('2026-12-14T00:30:00Z').lastWeek, 7 + 8 + 9 + 10 + 11 + 12 + 13);
 });
 
 test('createUsage: the footer numbers come from the cached summary', async () => {
