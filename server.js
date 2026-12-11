@@ -100,7 +100,7 @@
 //   GET  /api/usage also carries `minimax` (per-session calls this 5h window / 24 h, minimax-meter.js)
 //   GET  /api/quota             → plan windows (codex / claude / minimax); also pushed on /ws/status
 //   GET  /api/grokbot-usage     → {ok, snapshot}: the latest Grok Bot usage snapshot (grokbot-usage.js); 404 {ok:false, error:'no snapshot yet'} until one is pushed
-//   POST /api/grokbot-usage     → store ONE snapshot (% shares of the Grok Bot included usage, not tokens); {ok, receivedAt}; 400 on a bad snapshot; nothing polls
+//   POST /api/grokbot-usage     → store ONE snapshot (% shares of the Grok Bot included usage, not tokens); {ok, receivedAt}; 400 on a bad snapshot; nothing polls; the snapshot is also pushed to every dashboard as grokbot on /ws/status
 //   GET  /api/api-credit        → {at, month, orgs:[{org,label,budgetUsd,spentUsd,leftUsd,usedPercent,source,stale?,error?}]} Anthropic API spend this month per org (Admin API cost report, 15 min cache; ?force=1 pulls now, at most once a minute); pushed as apiCredit on /ws/status
 //   GET  /api/usage             → usage-summary.json (API-equivalent cost / tokens) + `sessions` {name:{todayCost, totalTokens, days[14]}} for live sessions; 404 when absent
 //                                 (each session also gets `usage` on /ws/status: today's split + the window's token total, for the session list's token chip)
@@ -5504,7 +5504,11 @@ async function handleHttp(req, res) {
     return snapshot ? json(res, 200, { ok: true, snapshot }) : json(res, 404, { ok: false, error: 'no snapshot yet' });
   }
   if (req.method === 'POST' && p === '/api/grokbot-usage') {
-    try { const { receivedAt } = await grokbotUsage.put(await readJsonBody(req)); return json(res, 200, { ok: true, receivedAt }); }
+    try {
+      const { receivedAt, snapshot } = await grokbotUsage.put(await readJsonBody(req));
+      broadcastStatus({ type: 'grokbot', grokbot: snapshot });   // the top bar and an open quota sheet update at once
+      return json(res, 200, { ok: true, receivedAt });
+    }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   // Accepted final: GET lists; POST /:session {by, note?} records (no message typed, so it also covers a mac: session); DELETE /:session?by= reopens.
@@ -6078,6 +6082,7 @@ server.on('upgrade', (req, socket, head) => {
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
       if (runpodCredit.peek()) ws.send(JSON.stringify({ type: 'runpod', runpod: runpodCredit.peek() }));
+      grokbotUsage.get().then((g) => { if (g && ws.readyState === 1) ws.send(JSON.stringify({ type: 'grokbot', grokbot: g })); }).catch(() => {});
       if (anthropicSpend.peek()) ws.send(JSON.stringify({ type: 'anthropic', anthropic: anthropicSpend.peek() }));
       if (apiCredit.peek()) ws.send(JSON.stringify({ type: 'apiCredit', apiCredit: apiCredit.peek() }));
       if (quota.get().at) ws.send(JSON.stringify({ type: 'quota', quota: quota.get() }));

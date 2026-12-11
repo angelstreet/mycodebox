@@ -27,7 +27,7 @@ import { mapIsStale } from '/map-view.js';
 import { mountMapGraph } from '/map-graph.js';
 import { projectName } from '/project-names.js';
 import { apiCreditChips } from '/anthropic-chips.js';
-import { runpodChip, fullPlanChip } from '/quota-chips.js';
+import { runpodChip, fullPlanChip, grokbotChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
 import { qLevel, OPENROUTER_LOW_USD } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
@@ -1383,6 +1383,8 @@ function connectStatus() {
         state.credits = msg.credits; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'runpod') {
         state.runpod = msg.runpod; onQuota(state.quota); quotaRerender?.();
+      } else if (msg.type === 'grokbot') {
+        state.grokbot = msg.grokbot; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'apiCredit') {
         state.apiCredit = msg.apiCredit; onQuota(state.quota); quotaRerender?.();
       }
@@ -4478,7 +4480,7 @@ const winShort = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
 function onQuota(q) {
   state.quota = q;
   const el = els.quota;
-  const chip = creditChip(state.credits) + runpodChip(state.runpod) + apiCreditChips(state.apiCredit);
+  const chip = creditChip(state.credits) + runpodChip(state.runpod) + grokbotChip(state.grokbot) + apiCreditChips(state.apiCredit);
   const plans = q?.plans || [];
   if (!plans.length && !chip) { el.classList.add('hidden'); return; }
   const parts = plans.map((p) => {
@@ -4518,7 +4520,7 @@ let quotaRerender = null;
 function openQuota() {
   const q = state.quota;
   // Nothing to show only when there is no reading at all: the API spend counts as a reading of its own.
-  if (!q && !state.credits && !state.runpod) return;
+  if (!q && !state.credits && !state.runpod && !state.grokbot) return;
   openSheet('Quota by provider', ({ body, foot, close, title }) => {
     body.closest('.sheet-back').classList.add('center');
     body.closest('.sheet').classList.add('quota-sheet');
@@ -4537,7 +4539,7 @@ function openQuota() {
     const render = () => {
       if (!body.isConnected) { quotaRerender = null; return; }
       // The sheet answers "what did I spend" in one place: the Anthropic API cost, the OpenRouter credit, the RunPod balance.
-      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, credits: state.credits, runpod: state.runpod, collapsed: quotaFolded, provider: quotaProvider });
+      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, credits: state.credits, runpod: state.runpod, grokbot: state.grokbot, collapsed: quotaFolded, provider: quotaProvider });
     };
     // the badge row filters to one provider; "All" (an empty data-f) clears the filter
     body.addEventListener('click', (e) => {

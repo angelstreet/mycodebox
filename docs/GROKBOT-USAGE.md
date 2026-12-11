@@ -50,3 +50,13 @@ the card; it is hidden entirely while no snapshot exists.
 
 `sharePct` is `0` to `100`, or the string `"<1"` for a tiny share (shown as `<1%`). `pageUrl` must be `https`. The real snapshot
 lives only in the state dir (`<GHOSTY_STATE_DIR>/grokbot-usage.json`), never in this repository.
+
+## Where it shows
+
+One snapshot feeds three places (a share of the included weekly usage, never tokens):
+
+- the top status bar chip (`GROKBOT 5% wk`), pushed live over `/ws/status` when a snapshot is POSTed and sent to a dashboard when it connects;
+- the "Quota by provider" sheet: a `Grok Bot` filter chip and a row in the Subscriptions table (plan, week share, reset date);
+- the Usage & cost page: a provider card, a Per Quota entry and the Grok Bot panel with the per-bot shares.
+
+All three are hidden until a snapshot exists.
