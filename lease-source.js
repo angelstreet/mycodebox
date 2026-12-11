@@ -240,6 +240,13 @@ export function createLeaseSource({ authority = 'legacy', legacy = {}, getServic
       try { const r = await svc.setMode({ id, mode, by: ownerBy(identity), owner: true, identity }); return r?.ok === false ? { ok: false, status: r.code === 'E_NOT_FOUND' ? 404 : r.code === 'E_INVALID' ? 400 : 502, error: r.error || r.code } : { ok: true, ...(r || {}) }; }
       catch (e) { return { ok: false, status: 503, error: String(e?.message || e).slice(0, 200) }; }
     },
+    // retire a dead env from the deployed ledger (deploy.forget; refused while the env has a lease or an open deploy)
+    async ownerForgetEnv(env, identity = 'loopback') {
+      if (auth() !== 'central') return { ok: false, status: 409, error: LEGACY_REFUSAL };
+      const svc = getService(); if (!svc?.deploy?.forget) return { ok: false, status: 503, error: notReady.error };
+      try { const r = await svc.deploy.forget({ env, by: ownerBy(identity), owner: true, identity }); return r?.ok === false ? { ok: false, status: r.code === 'E_NOT_FOUND' ? 404 : r.code === 'E_INVALID' ? 400 : 502, error: r.error || r.code } : { ok: true, ...(r || {}) }; }
+      catch (e) { return { ok: false, status: 503, error: String(e?.message || e).slice(0, 200) }; }
+    },
     // session liveness and STATUS into the service (central only; legacy: nothing)
     // opts.immediate: the name came back as a different tmux session, so the old one's leases go at once instead of after the grace
     async sessionGone(name, opts) { if (auth() !== 'central') return false; try { await getService()?.sessionGone?.(`codebox:${name}`, opts); return true; } catch { return false; } },

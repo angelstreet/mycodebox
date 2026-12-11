@@ -142,6 +142,7 @@ export function createLeaseRoutes({ service, dir, cidrs = process.env.LEASE_ALLO
   // owner actions: the log gets the real caller (Tailscale login when the proxy sent it, always with the token's client name), never a fixed "owner"
   post('/owner/release', 'ownerRelease', (b, who) => ({ ...b, by: who }));
   post('/owner/mode', 'setMode', (b, who) => ({ ...b, by: who }));
+  post('/owner/deploy-forget', 'deploy.forget', (b, who) => ({ ...b, by: who }));   // retire a dead env from the deployed ledger
   post('/import', 'importLegacy');
   route('GET', '/list', ({ query }) => ({ op: 'list', args: { env: query.env || undefined } }));
   route('GET', '/check', ({ query }) => ({ op: 'check', args: { env: query.env, resources: query.resources, ignore_agent: query.ignore_agent, skip_leased: bool(query.skip_leased), hosts: query.hosts } }));
