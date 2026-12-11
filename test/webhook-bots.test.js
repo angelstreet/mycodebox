@@ -369,3 +369,11 @@ test('UI hooks: sync on open for webhook bots, refresh button with force', () =>
   assert.match(view, /sync-request`, \{ method: 'POST', body: force \? \{ force: true \} : \{\} \}/);
   assert.equal((view.match(/if \(bot\(\)\?\.type === 'webhook'\) requestSync\(false\)/g) || []).length, 2);
 });
+
+test('a bot card whose list has not loaded says Loading, not "This bot is gone"; the open-sync waits for the list', () => {
+  const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
+  assert.match(view, /asCard && v\.sel && !v\.loaded \? '<span class="bt-dim">Loading…<\/span>/);
+  assert.match(view, /v\.loaded = true;/);
+  assert.match(view, /if \(v\.syncPending && bot\(\)\) \{ v\.syncPending = false; if \(bot\(\)\.type === 'webhook'\) requestSync\(false\); \}/);
+  assert.equal((view.match(/else if \((v\.sel && )?!\w*\.?loaded\) v\.syncPending = true;/g) || []).length, 2);
+});

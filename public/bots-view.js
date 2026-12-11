@@ -397,7 +397,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
     health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false,
-    progress: null, progressAt: 0 };
+    progress: null, progressAt: 0, loaded: false, syncPending: false };
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -433,7 +433,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     root.classList.toggle('is-webhook', b?.type === 'webhook');   // the Grok Bot look (style.css, scoped to .is-webhook)
     if (b?.type === 'webhook') root.style.setProperty('--gb-accent', b.accent || '#d81b75'); else root.style.removeProperty('--gb-accent');
     if (b?.color) root.style.setProperty('--bot', b.color); else root.style.removeProperty('--bot');
-    setHead(b ? chatHeadHtml(b, v.models, { asCard, health: v.health }) : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
+    // before the first /api/bots answer the selected bot is not "gone", only not loaded yet (a slow or failed first load
+    // used to leave "This bot is gone" on a Grok Bot card, and its sync-on-open never ran)
+    setHead(b ? chatHeadHtml(b, v.models, { asCard, health: v.health }) : asCard && v.sel && !v.loaded ? '<span class="bt-dim">Loading…</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>' : asCard ? '<span class="bt-dim">This bot is gone. Pick a bot in the session list.</span><span class="grow"></span><button class="bt-ico" data-close aria-label="Close the bot card">×</button>' : '<span class="bt-dim">Pick a bot, or create a Hermes bot.</span>');
     const thBox = $('[data-threads]');
     const slot = asCard && b ? $('[data-thslot]') : null;
     if (slot && thBox.parentNode !== slot) slot.appendChild(thBox);       // same node: a rename input survives the head repaint
@@ -482,7 +484,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const j = await api('/api/bots');
     const prev = v.bots;
     v.bots = j.bots; v.models = j.models; v.colors = j.colors || null; v.toolsets = j.toolsets;
+    v.loaded = true;
     onBots(v.bots);
+    if (v.syncPending && bot()) { v.syncPending = false; if (bot().type === 'webhook') requestSync(false); }   // the open-sync that could not run before the list arrived
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
     if (v.sel && !bot() && !isShared()) v.sel = null;
@@ -576,7 +580,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
-    if (bot()?.type === 'webhook') requestSync(false);   // opening a Grok Bot asks it to mirror its conversation (debounced on the server)
+    if (bot()?.type === 'webhook') requestSync(false);
+    else if (!v.loaded) v.syncPending = true;   // opening a Grok Bot asks it to mirror its conversation (debounced on the server)
   }
   // Ask the webhook bot to push its history (POST /api/bots/:id/sync-request). Silent when throttled or failing on open.
   async function requestSync(force) {
@@ -875,6 +880,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   (async () => {
     paint(); await tick(); loadPanel();
     if (bot()?.type === 'webhook') requestSync(false);   // a Grok Bot opened directly (/?bots=1&bot=...)
+    else if (v.sel && !v.loaded) v.syncPending = true;   // the list is not in yet: sync once it arrives
   })();
   return handle;
 }
