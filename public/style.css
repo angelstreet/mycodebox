@@ -4219,3 +4219,35 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
   .ut .ut-bar{ display:none; }
   .ut .ut-pct{ display:none; }
 }
+
+/* ---- Grok Bot look (owner 2026-12-11): webhook bots only. Every rule is scoped to a webhook row or to .bots-view.is-webhook,
+   so Hermes bots and sessions keep their styling. Accent: --gb-accent (the bot's colour, default the Grok Bot magenta). ---- */
+.session-list li.bot-row.webhook{ --gb-accent:#d81b75; }
+/* the hidden gear keeps its slot, so the badge and the right-hand chip stay in the columns of the rows above */
+.session-list li.bot-row .bgear[hidden]{ display:inline-flex; visibility:hidden; pointer-events:none; }
+.session-list li.bot-row.webhook .sub .ag .agent.grokbot{ background:rgba(216,27,117,0.18); color:#f472b6; border:1px solid rgba(244,114,182,0.35); text-transform:uppercase; }
+.session-list li.bot-row.webhook .sub .tok b{ color:#f472b6; }
+.session-list li.bot-row.webhook .dot{ box-shadow:0 0 0 2px color-mix(in srgb, var(--gb-accent) 35%, transparent); }
+.session-list li.bot-row.webhook.on{ box-shadow:inset 0 0 0 1px var(--gb-accent); }
+
+.bots-view.is-webhook{ --gb-accent:#d81b75; --gb-accent-hi:#ec4899; --gb-bg:#0f0f10; --gb-card:#1c1c1f; }
+.bots-view.is-webhook .bt-chat{ background:var(--gb-bg); }
+.bots-view.is-webhook .bt-ch{ background:#121214; border-bottom-color:rgba(255,255,255,0.08); }
+.bots-view.is-webhook .bt-msgs{ background:var(--gb-bg); gap:10px; }
+.bots-view.is-webhook .bt-chip.grok{ display:inline-flex; align-items:center; gap:6px; background:rgba(216,27,117,0.18); color:#f472b6; border:1px solid rgba(244,114,182,0.35); border-radius:999px; padding:2px 10px; font-weight:600; }
+.bots-view.is-webhook .bt-chip.grok::before{ content:''; width:7px; height:7px; border-radius:50%; background:var(--gb-accent); box-shadow:0 0 6px var(--gb-accent-hi); }
+.bots-view.is-webhook .bt-th.on, .bots-view.is-webhook .bt-th.on .bt-th-t{ border-color:rgba(236,72,153,0.35); }
+.bots-view.is-webhook .bt-th.on{ background:rgba(216,27,117,0.16); }
+
+/* the owner's bubbles: right-aligned magenta pills */
+.bots-view.is-webhook .bt-msgs .bt-m.me{ align-self:flex-end; max-width:72%; background:var(--gb-accent); border-color:transparent; color:#ffffff;
+  border-radius:18px 18px 4px 18px; padding:9px 15px; font-family:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+.bots-view.is-webhook .bt-msgs .bt-m.me .bt-meta{ color:rgba(255,255,255,0.75); }
+/* the bot's replies: left-aligned dark elevated cards */
+.bots-view.is-webhook .bt-msgs .bt-m:not(.me):not(.err):not(.note){ align-self:flex-start; max-width:82%; background:var(--gb-card); border:1px solid rgba(255,255,255,0.08); color:#e8e8ea;
+  border-radius:16px 16px 16px 4px; padding:11px 15px; font-family:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+.bots-view.is-webhook .bt-msgs .bt-m code{ background:#2a2a30; border-radius:4px; padding:1px 5px; }
+.bots-view.is-webhook .bt-msgs .bt-m pre{ background:#16161a; border:1px solid rgba(255,255,255,0.08); border-radius:8px; }
+.bots-view.is-webhook .bt-msgs .bt-m a{ color:var(--gb-accent-hi); }
+.bots-view.is-webhook .bt-msgs .bt-stats{ border-top-color:rgba(255,255,255,0.08); }
+.bots-view.is-webhook .bt-msgs .bt-empty{ color:#9a9aa0; }

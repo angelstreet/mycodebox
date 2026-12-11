@@ -142,3 +142,21 @@ export function syncBody(b, nowMs = Date.now()) {
   }
   return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : MIRROR_TITLE, messages: out };
 }
+
+// The share of Grok Bot included usage of one webhook bot, from the pushed snapshot <state>/grokbot-usage.json (grokbot-usage.js).
+// Matched by the bot's id without its `grokbot-` prefix, else its project, else its label without "(Grok Bot)": grokbot-boss -> "Boss".
+// thisWeek when that share is above 0, else last7Days, else 0. -> {pct, window, text} (pct may be "<1"), or null with no snapshot.
+export function usageShareOf(snapshot, b) {
+  const w = snapshot?.windows;
+  if (!w || typeof w !== 'object') return null;
+  const norm = (s) => String(s || '').toLowerCase().replace(/\(grok bot\)/g, '').replace(/[^a-z0-9]+/g, '');
+  const keys = [String(b.id || '').replace(/^grokbot-/, ''), b.project, b.label].map(norm).filter(Boolean);
+  const find = (list) => (Array.isArray(list) ? list.find((e) => e && keys.includes(norm(e.bot))) : null);
+  const pos = (v) => v === '<1' || (typeof v === 'number' && v > 0);
+  const fmt = (v) => (v === '<1' ? '<1% wk' : `${Math.round(Number(v) * 10) / 10}% wk`);
+  for (const win of ['thisWeek', 'last7Days']) {
+    const e = find(w[win]);
+    if (e && pos(e.sharePct)) return { pct: e.sharePct, window: win, text: fmt(e.sharePct) };
+  }
+  return { pct: 0, window: null, text: '0% wk' };
+}
