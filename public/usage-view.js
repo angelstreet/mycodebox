@@ -166,6 +166,7 @@ export async function loadFeeds(getJson, v, paint) {
   await Promise.all([
     feed('/api/manager/scorecard?days=14', (j) => { v.score = pageScore(j); }),
     feed('/api/jev-ai', (j) => { v.jev = j; }),
+    feed('/api/grokbot-usage', (j) => { v.grokbot = j?.snapshot || null; }),
   ]);
   v.settled = true;
   if (!first) paint();
@@ -692,6 +693,55 @@ export function quotaHtml(quota, jev, ui = {}) {
 }
 
 
+// ---------- Grok Bot (owner 2026-12-11): shares of its included usage, pushed on demand, never polled ----------
+// The numbers are % of the platform's included weekly usage, not tokens or dollars. sharePct is a number or the string
+// "<1" (Grok Bot reports a tiny share that way). Bars use the same ok/warn/crit levels as the quota rows (70 / 90).
+const gbShare = (v) => (v === '<1' ? '&lt;1%' : Number.isFinite(v) ? `${Math.round(v * 10) / 10}%` : '&mdash;');
+const gbWidth = (v) => (v === '<1' ? 1 : Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0);
+const gbLevel = (v) => (v >= 90 ? 'crit' : v >= 70 ? 'warn' : 'ok');
+const agoText = (at, now = Date.now()) => {
+  const t = Date.parse(at);
+  if (!Number.isFinite(t)) return '';
+  const min = Math.floor(Math.max(0, now - t) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.floor(h / 24)} d ago`;
+};
+const GB_WINDOWS = [['thisWeek', 'This week'], ['last7Days', '7 d'], ['last30Days', '30 d']];
+const localWhen = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '&mdash;'; };
+
+// snap = GET /api/grokbot-usage `snapshot`; nothing to show (and no empty state) until one was pushed.
+export function grokbotHtml(snap, ui = {}) {
+  if (!snap || typeof snap !== 'object') return '';
+  const isOpen = (ui.open?.has('grokbot') ?? true);
+  const pct = snap.weeklyLimitUsedPct, lvl = gbLevel(pct);
+  const win = GB_WINDOWS.some(([k]) => k === ui.gbWindow) ? ui.gbWindow : 'last7Days';
+  const list = snap.windows?.[win];
+  const bots = (Array.isArray(list) ? list : []).slice(0, 5);
+  const rows = bots.map((b) => `<div class="urow"><div class="u1"><b>${esc(b.bot)}</b><span class="grow"></span><b>${gbShare(b.sharePct)}</b></div>
+    <div class="uv-bar sm"><i style="width:${gbWidth(b.sharePct)}%"></i></div>${b.detail ? `<div class="u2">${esc(b.detail)}</div>` : ''}</div>`).join('');
+  const chips = `<div class="uv-tabs" style="margin:6px 0">${GB_WINDOWS.map(([k, l]) => `<button class="uv-tab${win === k ? ' on' : ''}" data-gbwin="${k}">${l}</button>`).join('')}</div>`;
+  const link = /^https:\/\//i.test(String(snap.pageUrl || ''))
+    ? `<a href="${esc(snap.pageUrl)}" target="_blank" rel="noopener">Grok Bot usage page</a>` : '';
+  const updated = agoText(snap.updatedAt);
+  return `${sectionStart('grokbot', 'Grok Bot', 'included-usage share, not tokens', isOpen)}
+    <div class="uv-plan">
+      <div class="uv-qh"><b>${esc(snap.plan)}</b><span class="grow"></span><span class="dim">weekly limit used</span></div>
+      <div class="uv-qrow"><span>This week</span><span class="uv-qbar"><i class="${lvl}" style="width:${gbWidth(pct)}%"></i></span><b>${gbShare(pct)}</b><span class="dim">resets ${localWhen(snap.resetsAt)}</span></div>
+      ${snap.sharedWithOtherApps ? '<div class="uv-note dim">shared with other apps: this share covers the whole Grok Bot platform</div>' : ''}
+      <div class="uv-qrow"><span>additional credits</span><span class="grow"></span><b>${esc(fmtUsd(num(snap.additionalCreditsUsd)))}</b><span class="dim">beyond the included usage</span></div>
+      ${snap.onDemandNote ? `<div class="uv-note dim">${esc(snap.onDemandNote)}</div>` : ''}
+    </div>
+    <div class="uv-qh"><b>Top bots</b><span class="grow"></span><span class="dim">share of the selected window</span></div>
+    ${chips}
+    ${rows || '<div class="uv-note dim">no bot shares in this window</div>'}
+    <div class="uv-note dim">updated ${esc(updated || '&mdash;')}${link ? ` &middot; ${link}` : ''}</div>
+    ${sectionEnd()}`;
+}
+
+
 // ---------- MiniMax usage (owner 2026-10-27): who is eating the 5h window ----------
 const callsFmt = (n) => String(Math.round(num(n)));
 const modelLine = (e) => `M3 ${callsFmt(e.byModel.m3.calls)} &middot; Flash ${callsFmt(e.byModel.flash.calls)}${e.byModel.other.calls ? ` &middot; other ${callsFmt(e.byModel.other.calls)}` : ''}`;
@@ -755,7 +805,7 @@ export function wasteHtml(u) {
 // ---------- the page ----------
 
 // ui = { tab, view, dim, dimSpeed, range, selDay, f: {agent, project, q}, openAgents: Set, langfuse }
-export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota = null, ui = {}, rows = [], live = () => false, links = {} }) {
+export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota = null, grokbot = null, ui = {}, rows = [], live = () => false, links = {} }) {
   const today = tab === 'today' && ui.view !== 'waste';
   if (today && !usage) return '<div class="uv-empty">loading…</div>';
   if (today && usage && !summaryFresh(usage, Date.now())) return '<div class="uv-empty">no usage today yet — the summary is from an earlier day</div>';
@@ -788,7 +838,8 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
     + speedHtml(usage, tab, ui)
     + projectsHtml(usage, tab, rows, ui)
     + sessionHistHtml(rows, ui)
-    + quotaHtml(quota, jev, ui);
+    + quotaHtml(quota, jev, ui)
+    + grokbotHtml(grokbot, ui);
 
   return `<div class="uv-root">${head}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
 }

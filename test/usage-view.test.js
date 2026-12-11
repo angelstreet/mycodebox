@@ -503,13 +503,18 @@ test('loadFeeds: the first load paints on the usage summary and does not wait fo
   assert.deepEqual(seen, [[true, false, false]], 'painted while both optional feeds are still open');
   gates['/api/manager/scorecard'].ok({ today: { score: 53 }, days: [] }); await tick();
   assert.deepEqual(seen.at(-1), [true, true, false]);
-  gates['/api/jev-ai'].no(new Error('down')); await done;
+  gates['/api/jev-ai'].no(new Error('down'));
+  gates['/api/grokbot-usage'].no(new Error('no snapshot'));
+  await done;
   assert.equal(seen.length, 2, 'a failed feed paints nothing and breaks nothing');
   const again = loadFeeds(getJson, v, paint);
   gates['/api/usage'].ok({ today: {} }); await tick();
   gates['/api/manager/scorecard'].ok(null); await tick();
   assert.equal(seen.length, 2, 'a later load waits, so the open view is rebuilt once');
-  gates['/api/jev-ai'].ok({}); await again;
+  gates['/api/jev-ai'].ok({});
+  gates['/api/grokbot-usage'].ok({ ok: true, snapshot: { plan: 'Premium' } });
+  await again;
+  assert.equal(v.grokbot.plan, 'Premium');
   assert.equal(seen.length, 3);
 });
 
