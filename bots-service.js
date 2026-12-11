@@ -21,6 +21,7 @@ import { validateBots } from './boards-config.js';
 import { leaseAgent } from './bot-guard.js';
 import { gateConfig, gateLane, laneRegistered } from './scripts/bot-gate.js';
 import { viewNameError, MAX_BYTES } from './file-view.js';
+import * as W from './webhook-bots.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -74,7 +75,9 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   uploadsDir = path.join(os.homedir(), '.ghosty', 'uploads'), stopOrphan = stopOrphanProcess,
   host = process.env.GHOSTY_HERMES_HOST || 'openclaw', hermes = M.HERMES_DEFAULTS, timeoutS = Number(process.env.GHOSTY_HERMES_TIMEOUT_S) || M.DEFAULT_TIMEOUT_S,
   maxTurnS = Number(process.env.GHOSTY_HERMES_MAX_TURN_S) || M.MAX_TURN_S,
-  scriptsDir = SCRIPTS_DIR, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 5000 } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
+  scriptsDir = SCRIPTS_DIR, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 5000,
+  // webhook bots (webhook-bots.js): the secrets store, the HTTP client, the public base of the reply URL, the push to open dashboards
+  secrets = null, fetchImpl = (...a) => globalThis.fetch(...a), publicUrl = process.env.GHOSTY_PUBLIC_URL || process.env.PUBLIC_URL || '', onChange = () => {} } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
   const botsFile = path.join(stateDir, 'bots.json');
   const sharedFile = path.join(stateDir, 'bots-shared.json');
   const gateFile = path.join(stateDir, 'bots-gate.json');
@@ -112,9 +115,19 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   function hermesBot(id) {
     const b = config().bots.find((x) => x.id === id);
     if (!b) throw httpErr(404, 'no such bot');
-    if (b.type !== 'hermes') throw httpErr(400, `${b.type} bots are not built yet; only Hermes bots can chat here`);
+    if (b.type !== 'hermes') throw httpErr(400, `${b.type} bots have no ${b.type === 'webhook' ? 'Hermes setup' : 'chat here yet'}; only Hermes bots have this`);
     return b;
   }
+  // A bot the chat works with: a Hermes bot or a webhook bot (a Grok Bot agent reached over HTTP, webhook-bots.js).
+  function chatBot(id) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b) throw httpErr(404, 'no such bot');
+    if (b.type !== 'hermes' && b.type !== 'webhook') throw httpErr(400, `${b.type} bots are not built yet; only Hermes and webhook bots can chat here`);
+    return b;
+  }
+  const isWebhook = (b) => b?.type === 'webhook';
+  const badgeOf = (b) => b.badge || b.model || W.DEFAULT_BADGE;
+  let baseHint = '';   // the dashboard's own origin, seen on the last send: the reply URL's base when no public URL is set
   const hostOf = (b) => b.host || host;
 
   // ---- the shared layer ----
@@ -286,6 +299,8 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   function recover() {
     let cfg; try { cfg = config(); } catch { return; }
     for (const b of cfg.bots) {
+      // a webhook turn lives at the bot, not here: its reply still comes to /reply after a restart; only an expired one fails
+      if (isWebhook(b)) { try { expireWebhook(b); drain(b.id); } catch (e) { console.error(`[bots] webhook ${b.id}:`, e.message); } continue; }
       for (const running of M.runsOf(stateOf(b.id))) {
         if (live.has(`${b.id}/${running.thread}`)) continue;
         const { thread: threadId, msgId, at, deadline, launchToolsets = null, fallback = false } = running;
@@ -312,7 +327,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     });
     inflight.set(id, Promise.all([inflight.get(id), one]));
   }
-  const maxTurns = (b) => { try { return M.maxTurnsOf(S.connectorView(sharedCfg(), b).filter((c) => c.on)); } catch { return 1; } };
+  const maxTurns = (b) => { if (isWebhook(b)) return W.WEBHOOK_MAX_TURNS; try { return M.maxTurnsOf(S.connectorView(sharedCfg(), b).filter((c) => c.on)); } catch { return 1; } };
   function ensureSynced(b) {
     if (syncedProfiles.has(b.id)) return Promise.resolve({ ok: true });
     if (!syncing.has(b.id)) syncing.set(b.id, syncBot(b).finally(() => syncing.delete(b.id)));
@@ -344,8 +359,14 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   }
 
   function publicBot(b) {
+    if (isWebhook(b)) expireWebhook(b);
     const s = stateOf(b.id);
     const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, goals: b.goals || [], color: M.colorOf(b), unread: s.unread || 0 };
+    if (isWebhook(b)) {
+      const badge = badgeOf(b);
+      return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: badge, activeModel: badge, badge, usage: usageIndex(b).bot,
+        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, ...webhookReady(b) };
+    }
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
       usage: usageIndex(b).bot,   // the token chip of the bot's row in the session list
@@ -359,24 +380,25 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   }
 
   function threads(id) {
-    const b = hermesBot(id);
+    const b = chatBot(id);
     const idx = usageIndex(b);
     return M.sortedThreads(threadsOf(id)).map(({ sessionId, ...t }) => ({ ...t, resumable: !!sessionId, usage: idx.threads.get(t.id) || null }));
   }
   function thread(id, threadId) {
-    hermesBot(id);
+    chatBot(id);
     if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
     return messagesOf(id, threadId);
   }
   // The dock's usage line for a bot thread: the same shape a session's GET /api/session-usage returns.
   function threadUsage(id, threadId) {
-    const b = hermesBot(id);
+    const b = chatBot(id);
     if (!M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
+    if (isWebhook(b)) return null;   // a Grok Bot reports no tokens: no usage line
     return M.usageDetail(messagesOf(id, threadId), { model: b.model || M.DEFAULT_MODEL });
   }
   // Rename only: the thread keeps its id, Hermes session and place in the list (lastAt is untouched).
   function renameThread(id, threadId, title) {
-    hermesBot(id);
+    chatBot(id);
     const store = threadsOf(id);
     if (!M.findThread(store, threadId)) throw httpErr(404, 'no such thread');
     if (String(title ?? '').trim().length > M.MAX_TITLE) throw httpErr(422, `title: at most ${M.MAX_TITLE} characters`);
@@ -389,7 +411,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
 
   // Close a thread: it leaves the list, its messages stay. Allowed while the bot answers (a late reply is kept, the thread stays closed).
   function closeThread(id, threadId) {
-    hermesBot(id);
+    chatBot(id);
     const store = threadsOf(id);
     const th = M.findThread(store, threadId);
     if (!th || th.closedAt) throw httpErr(404, 'no such thread');
@@ -466,12 +488,13 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   // recover reuses the one on disk). `attempt` counts the automatic resends, so a restart can never loop.
   function launch(b, th, text, msg, attempt = 0) {
     setState(b.id, { type: 'send', thread: th.id, msgId: msg.id, at: msg.at, attempt });
-    track(b.id, th.id, turn(b, th, text, msg));
+    track(b.id, th.id, isWebhook(b) ? webhookTurn(b, th, text, msg) : turn(b, th, text, msg));
   }
 
   // send -> {msg, thread}; the reply lands later in the thread.
-  function send(id, { text, thread: threadId = null } = {}) {
-    const b = hermesBot(id);
+  function send(id, { text, thread: threadId = null, base = '' } = {}) {
+    const b = chatBot(id);
+    if (base) baseHint = base;
     const raw = String(text ?? '').trim();
     if (!raw) throw httpErr(400, 'empty message');
     const runs = M.runsOf(stateOf(id)), max = maxTurns(b);
@@ -481,7 +504,8 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     // A long message goes as a text file the bot reads, like a session's long prompt: the uploads folder is copied to the
     // Hermes host before the turn (withUploads), so `Read <path>` is one line in the thread instead of a 200-line paste.
     let t = raw;
-    if (M.needsTextFile(raw)) {
+    if (isWebhook(b) && raw.length > W.MAX_REPLY) throw httpErr(413, `message over ${W.MAX_REPLY} characters`);
+    if (!isWebhook(b) && M.needsTextFile(raw)) {   // a webhook bot cannot read a codebox file: it gets the text itself
       if (raw.length > 1_000_000) throw httpErr(413, 'message over 1MB');
       try {
         fs.mkdirSync(uploadsDir, { recursive: true });
@@ -490,7 +514,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
         t = `Read @${file}`;
       } catch { /* no uploads folder: the inline message below still checks MAX_TEXT */ }
     }
-    if (t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
+    if (!isWebhook(b) && t.length > M.MAX_TEXT) throw httpErr(413, `message over ${M.MAX_TEXT} characters`);
     let store = threadsOf(id), th;
     if (threadId) { th = M.findThread(store, threadId); if (!th || th.closedAt) throw httpErr(404, 'no such thread'); }
     else { const tid = randomUUID().slice(0, 8); store = M.addThread(store, { id: tid, text: raw, at: iso() }); setThreads(id, store); th = M.findThread(store, tid); }
@@ -510,7 +534,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   // Start the queued messages that can run now: one per free thread, oldest first, up to the bot's turn slots. The
   // message enters the thread (messages.jsonl) only now, after the reply it waited for.
   function drain(id) {
-    let b; try { b = hermesBot(id); } catch { return; }
+    let b; try { b = chatBot(id); } catch { return; }
     const max = maxTurns(b);
     for (;;) {
       const runs = M.runsOf(stateOf(id));
@@ -527,20 +551,25 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   }
   // Remove a message still waiting in the queue -> {removed}
   function unqueue(id, threadId, msgId) {
-    hermesBot(id);
+    chatBot(id);
     const store = threadsOf(id), q = M.queueOf(store, threadId);
     if (!q.some((x) => x.id === msgId)) return { removed: false };
     setThreads(id, M.setQueue(store, threadId, q.filter((x) => x.id !== msgId)));
     return { removed: true };
   }
-  const queued = (id, threadId) => { hermesBot(id); return M.queueOf(threadsOf(id), threadId); };
+  const queued = (id, threadId) => { chatBot(id); return M.queueOf(threadsOf(id), threadId); };
 
   // Stop the thread's running turn (owner 2026-12-08): kill it on the Hermes host; the thread says "Stopped." and its
   // queue (if any) runs next, so stop + a queued message = interrupt with a new instruction. -> {stopped}
   async function stop(id, threadId) {
-    const b = hermesBot(id);
+    const b = chatBot(id);
     const r = M.runsOf(stateOf(id)).find((x) => x.thread === threadId);
     if (!r) return { stopped: false };
+    if (isWebhook(b)) {   // nothing runs here to kill: the thread stops waiting (a late reply still lands in it)
+      stopping.add(r.msgId);
+      finishWebhook(b, threadId, r.msgId || randomUUID(), { stopped: true });
+      return { stopped: true };
+    }
     const kill = () => (r.msgId && M.TURN_ID_RE.test(r.msgId) ? run(hostOf(b), M.turnKillCommand(r.msgId, id, hermes), { timeoutMs: 30000 }).catch(() => {}) : null);
     if (!live.has(`${id}/${threadId}`)) {   // nothing in this process follows it (a stale state): end it here
       await kill();
@@ -712,10 +741,14 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   // last tool call read from the host's tool log. A host that does not answer is reported (`hostOk: false`), not thrown:
   // the turn may still be running there.
   async function progress(id, threadId = null) {
-    const b = hermesBot(id);
+    const b = chatBot(id);
     const runs = M.runsOf(stateOf(id));
     const run1 = threadId ? runs.find((r) => r.thread === threadId) : runs[0];
     if (!run1) return { running: false };
+    if (isWebhook(b)) {   // no host to read: the clock only
+      const st = Date.parse(run1.at), dl = Date.parse(run1.deadline);
+      return { running: true, started: !!run1.started, thread: run1.thread || null, startedAt: run1.at || null, deadline: run1.deadline || null, hostOk: true, ...M.progressOf('', { now: now(), startedAt: st, deadline: dl }) };
+    }
     const slot = `${id}/${run1.thread}`;
     const key = `${run1.msgId || ''}|${run1.at || ''}|${run1.started ? 1 : 0}`;
     const hit = progressCache.get(slot);
@@ -733,7 +766,91 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return data;
   }
 
-  function seen(id) { hermesBot(id); setState(id, { type: 'seen', at: iso() }); return publicBot(hermesBot(id)); }
+  // ---- webhook bots (webhook-bots.js) ----
+  // {ready:true} | {ready:false, warn}: whether the secrets file holds a usable URL and secret (never a value).
+  function webhookReady(b) {
+    try {
+      const sec = W.webhookSecrets(secrets, b);
+      if (!W.urlUsable(sec.url)) return { ready: false, warn: 'the webhook URL is not set yet in the secrets file' };
+      if (!sec.secret || !sec.callbackToken) return { ready: false, warn: 'the signing secret or the callback token is missing in the secrets file' };
+      return { ready: true };
+    } catch (e) { return { ready: false, warn: redact(e.message) }; }
+  }
+  // Deliver the owner's message: a signed POST to the bot's URL. The reply comes later on /reply (webhookReply); a failed
+  // delivery fails the turn at once so the thread never stays "working".
+  async function webhookTurn(b, th, text, msg) {
+    let res;
+    try {
+      if (!secrets) throw new Error('no secrets store');
+      const sec = W.webhookSecrets(secrets, b);
+      if (stopping.has(msg.id)) return;
+      const deadline = new Date(now() + W.REPLY_TIMEOUT_S * 1000).toISOString();
+      setState(b.id, { type: 'started', thread: th.id, deadline, model: badgeOf(b) });
+      const payload = W.payloadOf({ botId: b.id, threadId: th.id, messageId: msg.id, text, callbackUrl: W.callbackUrlOf(b, publicUrl || baseHint) });
+      res = await W.deliver({ url: sec.url, secret: sec.secret, payload, fetchImpl, nowMs: now() });
+    } catch (e) { res = { ok: false, reason: e.message }; }
+    if (!res.ok && M.runsOf(stateOf(b.id)).some((r) => r.thread === th.id && r.msgId === msg.id)) finishWebhook(b, th.id, msg.id, { ok: false, reason: `could not deliver the message: ${res.reason}` });
+  }
+  // The end of a webhook turn (reply, failure, stop, expiry): the thread, the state, the push, then the next queued message.
+  function finishWebhook(b, threadId, turnId, res) {
+    stopping.delete(turnId);
+    const at = iso();
+    const run1 = M.runsOf(stateOf(b.id)).find((r) => r.thread === threadId);
+    const start = run1 ? Date.parse(run1.at) : NaN;
+    let msg = null;
+    if (res.stopped) {
+      msg = appendMsg(b.id, { thread: threadId, turnId, from: 'system', text: 'Stopped.', error: 'stopped' });
+      setState(b.id, { type: 'stopped', thread: threadId, at });
+    } else if (res.ok) {
+      msg = appendMsg(b.id, { thread: threadId, turnId, from: 'bot', text: res.reply, ...(Number.isFinite(start) ? { ms: now() - start } : {}), model: badgeOf(b) });
+      setThreads(b.id, M.touchThread(threadsOf(b.id), threadId, { at }));
+      setState(b.id, { type: 'reply', thread: threadId, at });
+      safe(() => notify({ title: `${b.label} replied`, body: String(res.reply).replace(/\s+/g, ' ').slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
+    } else {
+      const reason = redact(res.reason);
+      msg = appendMsg(b.id, { thread: threadId, turnId, from: 'system', text: `Failed: ${reason}`, error: reason, model: badgeOf(b) });
+      setState(b.id, { type: 'fail', thread: threadId, reason, at });
+      safe(() => notify({ title: `${b.label} failed`, body: reason.slice(0, 120), url: `/?bots=1&bot=${encodeURIComponent(b.id)}`, tag: `bot-${b.id}`, priority: 'normal' }));
+    }
+    try { drain(b.id); } catch (e) { console.error(`[bots] queue ${b.id}:`, e.message); }
+    safe(() => onChange({ bot: b.id, thread: threadId }));
+    return msg;
+  }
+  // A turn whose reply never came: failed past its deadline, so the thread can be used again.
+  function expireWebhook(b) {
+    for (const r of M.runsOf(stateOf(b.id))) {
+      const end = Date.parse(r.deadline) || ((Date.parse(r.at) || now()) + W.REPLY_TIMEOUT_S * 1000);
+      if (now() >= end) finishWebhook(b, r.thread, r.msgId || randomUUID(), { ok: false, reason: `no reply from the bot in ${Math.round(W.REPLY_TIMEOUT_S / 60)} min` });
+    }
+  }
+  // POST /api/bots/:id/reply: the bot's answer. 404 unless a webhook bot, 401 unless `Authorization: Bearer <callbackToken>`.
+  // Thread: threadId, else the thread of the message replyTo answers, else the only waiting thread, else a new thread
+  // (the bot may write first). -> {thread, message}
+  function webhookReply(id, authHeader, body) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    const sec = W.webhookSecrets(secrets, b);
+    if (!W.bearerOk(authHeader, sec.callbackToken)) throw httpErr(401, 'missing or wrong callback token');
+    const r = W.replyBody(body);
+    if (!r.ok) throw httpErr(400, r.error);
+    const runs = M.runsOf(stateOf(id));
+    let threadId = r.threadId;
+    if (!threadId && r.replyTo) threadId = runs.find((x) => x.msgId === r.replyTo)?.thread || messagesOf(id).find((m) => m.id === r.replyTo)?.thread || null;
+    if (!threadId && runs.length === 1) threadId = runs[0].thread;
+    if (!threadId && runs.length > 1) throw httpErr(400, 'several threads wait for a reply: give threadId');
+    if (threadId && !M.findThread(threadsOf(id), threadId)) throw httpErr(404, 'no such thread');
+    if (!threadId) {
+      threadId = randomUUID().slice(0, 8);
+      setThreads(id, M.addThread(threadsOf(id), { id: threadId, text: r.text || r.error, at: iso() }));
+    }
+    const run1 = runs.find((x) => x.thread === threadId);
+    const turnId = r.replyTo || run1?.msgId || randomUUID();
+    const msg = finishWebhook(b, threadId, turnId, r.error ? { ok: false, reason: r.text.trim() ? `${r.error}: ${r.text}` : r.error } : { ok: true, reply: r.text });
+    return { thread: threadId, message: msg?.id || null };
+  }
+
+  function seen(id) { chatBot(id); setState(id, { type: 'seen', at: iso() }); return publicBot(chatBot(id)); }
 
   async function remote(id, cmdOf, opts = {}) {
     const b = hermesBot(id);
@@ -786,7 +903,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return soul(id);
   }
 
-  return { readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { webhookReply, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

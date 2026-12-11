@@ -299,7 +299,7 @@ function onBots(bots) {
 // and the bar targets the session as before.
 const barBot = () => (botsView ? dockBot({ cardBot: botsView.selected(), bots: state.bots, multi: dock.multi }) : null);
 // The bot target's line under the input: the usage of the thread on screen (GET .../thread) and the bot's model.
-const botDockInfo = () => { const b = barBot(); return b ? { model: b.activeModel || b.model || '', usage: botsView?.usage() || null } : null; };
+const botDockInfo = () => { const b = barBot(); return b ? { model: b.type === 'webhook' ? '' : b.activeModel || b.model || '', agent: b.type === 'webhook' ? b.badge || 'Grok Bot' : 'Hermes', usage: botsView?.usage() || null } : null; };
 const botReplyChip = (text) => { const s = botSpeech(text); return audioChipHtml(s ? { text: s, label: 'Read the reply aloud' } : { label: 'Nothing to read aloud', off: 'This reply is too long to read aloud' }); };
 function openBotCard(bot = null, { panel = false } = {}) {
   closeSide();
@@ -376,6 +376,7 @@ function paintBotRow(li, b) {
   li.classList.toggle('pinned', pinned);
   li.querySelector('.bpin').title = pinned ? 'Unpin this bot' : 'Pin this bot on top';
   li.classList.toggle('on', !!botsView && botsView.selected() === b.id);
+  li.querySelector('.bgear').hidden = b.type === 'webhook';   // a webhook bot (Grok Bot) has no settings panel here
 }
 async function newBot() {
   const label = (prompt('Bot name') || '').trim();
@@ -1383,6 +1384,9 @@ function connectStatus() {
         state.credits = msg.credits; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'runpod') {
         state.runpod = msg.runpod; onQuota(state.quota); quotaRerender?.();
+      } else if (msg.type === 'bots') {   // a webhook bot replied: the open card and the bot rows repaint now
+        if (botsView) botsView.refresh?.();
+        else fetch('/api/bots', { credentials: 'same-origin' }).then(jsonOrNull).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {});
       } else if (msg.type === 'grokbot') {
         state.grokbot = msg.grokbot; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'apiCredit') {
@@ -6028,7 +6032,7 @@ function syncDockModel(n, bot = null) {
   // a bot target: its thread's usage line, then the Hermes agent and the bot's model (the line a session shows)
   if (bot) {
     const model = bot.model || '';
-    const html = `${dockUsageHtml(bot.usage)}<span class="dr"><span class="dp hermes">Hermes</span>${model ? `<span class="dm">${escapeHtml(model)}</span>` : ''}</span>`;
+    const html = `${dockUsageHtml(bot.usage)}<span class="dr"><span class="dp hermes">${escapeHtml(bot.agent || 'Hermes')}</span>${model ? `<span class="dm">${escapeHtml(model)}</span>` : ''}</span>`;
     if (dk.dmodel.dataset.h !== html) { dk.dmodel.dataset.h = html; dk.dmodel.innerHTML = html; }
     dk.dmodel.classList.toggle('hidden', !html);
     return;

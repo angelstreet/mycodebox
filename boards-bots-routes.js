@@ -28,6 +28,9 @@
 //   GET    /api/bots/:id/skills           -> {ok, skills:[{name,category,source:'own'|'shared',shadowed?}]}
 //   GET    /api/bots/:id/health           -> {ok, status:'ok'|'warn'|'down', checks, routines} (routines null: host down)
 //   GET    /api/bots/:id/soul             -> {ok, soul, shared, own}  PUT  /api/bots/:id/soul {soul} (the bot's own additions)
+//   Webhook bots (type "webhook", a Grok Bot agent; webhook-bots.js): threads, thread, send, stop, queue, progress, seen as above;
+//   POST   /api/bots/:id/reply            {threadId?, replyTo?, text, error?} -> {ok, thread, message}   the bot's answer. Called by the
+//          bot, not a browser: no Origin check; `Authorization: Bearer <callbackToken>` instead (401 bad/missing, 404 not a webhook bot).
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
 import { createAuth } from './auth.js';
 import { createSecretsStore } from './secrets-store.js';
@@ -39,10 +42,15 @@ export function isGatedPath(p) {
   return /^\/api\/(?:boards|bots)(?:\/|$)/.test(p) || p === '/api/pages/refresh-ops';
 }
 
-export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota }) {
+// The dashboard's own origin from a browser write (already checked same-host by auth.js): the base of a webhook bot's reply URL.
+function originOf(req) {
+  try { const u = new URL(req.headers.origin || ''); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; }
+}
+
+export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota, onBotsChange = () => {}, fetchImpl }) {
   const secrets = createSecretsStore(stateDir);
   const auth = createAuth();
-  const bots = createBotsService({ stateDir, notify, trace, ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
+  const bots = createBotsService({ stateDir, notify, trace, secrets, publicUrl: publicUrl || process.env.GHOSTY_PUBLIC_URL || '', onChange: onBotsChange, ...(fetchImpl ? { fetchImpl } : {}), ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
   try { bots.recover(); } catch (e) { console.error('[bots] recover:', e.message); }
 
   function send(res, status, body) {
@@ -57,6 +65,14 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     // Nothing that needs a secret runs while the secrets folder is too open (A4).
     const sc = secrets.check();
     if (!sc.ok) return send(res, 503, { ok: false, error: sc.reason, reason: 'secrets_permissions' });
+
+    // The webhook bot's reply callback comes from the bot, not a browser: its own bearer token replaces the Origin check.
+    const rm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/reply$/.exec(p);
+    if (rm) {
+      if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'POST' });
+      const b = await readJsonBody(req).catch(() => null);
+      return send(res, 200, { ok: true, ...bots.webhookReply(rm[1], req.headers.authorization || '', b) });
+    }
 
     const g = auth.gate(req);
     if (g) return send(res, g.status, g.body);
@@ -104,7 +120,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       return send(res, 200, { ok: true, messages: bots.thread(id, tid), ...(tid ? { usage: bots.threadUsage(id, tid), queued: bots.queued(id, tid) } : {}) });
     }
     if (sub === 'thread' && m === 'POST') { const b = await body(); if (b.closed === true) return send(res, 200, { ok: true, ...bots.closeThread(id, b.thread) }); return send(res, 200, { ok: true, thread: bots.renameThread(id, b.thread, b.title) }); }
-    if (sub === 'send' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.send(id, { text: b.text, thread: b.thread || null }) }); }
+    if (sub === 'send' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.send(id, { text: b.text, thread: b.thread || null, base: originOf(req) }) }); }
     if (sub === 'stop' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...(await bots.stop(id, String(b.thread || ''))) }); }
     if (sub === 'queue' && m === 'POST') { const b = await body(); return send(res, 200, { ok: true, ...bots.unqueue(id, String(b.thread || ''), String(b.remove || '')) }); }
     if (sub === 'progress' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.progress(id, q.get('thread') || null)) });

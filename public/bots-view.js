@@ -14,6 +14,8 @@ export { esc };
 
 const GROUPS = [['hermes', 'Hermes'], ['native', 'Native'], ['linked', 'Linked']];
 export const groupOf = (b) => (b.type === 'hermes' ? 'hermes' : b.type === 'native' ? 'native' : 'linked');
+// Only a Hermes bot has the settings panel (memory, skills, tools, health): a webhook bot is set up where it lives.
+export const hasPanel = (b) => !!b && !b.disabled && b.type === 'hermes';
 const hhmm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
 export const modelLabel = (models, id) => (models || []).find((m) => m.id === id)?.label || id || '';
 export const totalUnread = (bots) => (bots || []).reduce((n, b) => n + (b.disabled ? 0 : b.unread || 0), 0);
@@ -70,10 +72,13 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   // card head (owner 2026-12-06): no bot icon, no Hermes chip; the thread chips sit in the slot on this same row
   // no model or project chip (owner 2026-12-07): the bot row in the session list already shows both
   // no bot name (owner 2026-12-07): the selected bot row in the session list already names it
+  // a webhook bot (a Grok Bot agent) has no Hermes setup: its badge instead of the health and settings buttons
+  if (asCard && b.type === 'webhook') return `<span class="dot ${esc(b.status)}"></span>
+    <span class="bt-thslot" data-thslot></span><span class="bt-chip" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   if (asCard) return `<span class="dot ${esc(b.status)}"></span>
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
-    ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.activeModel || b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
+    ${b.type === 'hermes' ? '<span class="bt-chip h">Hermes</span>' : b.type === 'webhook' ? `<span class="bt-chip">${esc(b.badge || 'Grok Bot')}</span>` : ''}${b.model ? `<span class="bt-chip">${esc(modelLabel(models, b.activeModel || b.model))}</span>` : ''}${b.project ? `<span class="bt-chip">${esc(b.project)}</span>` : ''}
     <span class="grow"></span><button class="bt-ghost bt-panelbtn" data-panel-toggle aria-label="Bot settings">Settings</button>`;
 }
 
@@ -453,9 +458,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const b = bot();
     root.classList.toggle('panel-open', v.panelOpen);
     const panel = $('[data-panel]');
-    panel.classList.toggle('hidden', !b || !!b.disabled);
+    panel.classList.toggle('hidden', !hasPanel(b));
     if (isShared()) { panel.classList.add('hidden'); return; }
-    if (!b || b.disabled) return;
+    if (!hasPanel(b)) return;
     panel.classList.toggle('rail-wide', !!v.railWide);
     $('[data-ptabs]').innerHTML = railHtml(v.tab, v.railWide);
     $('[data-phead]').innerHTML = `<b>${esc((PANEL_TABS.find(([k]) => k === v.tab) || PANEL_TABS[0])[1])}</b><button class="bt-pclose" data-panel-toggle aria-label="Close settings">×</button>`;
@@ -519,7 +524,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   // Health + routines of the open bot: one ssh call on the server, so at most once a minute unless asked for.
   async function loadHealth(force = false) {
     const b = bot();
-    if (!b || b.disabled || (!force && Date.now() - v.healthAt < 60000)) return;
+    if (!hasPanel(b) || (!force && Date.now() - v.healthAt < 60000)) return;
     v.healthAt = Date.now();
     let h;
     try { h = await api(`/api/bots/${b.id}/health`); }
@@ -532,7 +537,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function loadPanel(force = false) {
     if (isShared()) return loadShared(force);
     const b = bot();
-    if (!b || b.disabled) return;
+    if (!hasPanel(b)) return;
     if (v.tab === 'routines') return loadHealth(force);
     try {
       if (['settings', 'tools', 'connectors'].includes(v.tab) && (force || !v.eff)) await loadEff(b);
@@ -843,6 +848,8 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     // the message bar's Send: the text goes to the thread on screen (none = a new thread); throws the server's reason
     async send(text) { return sendText(text); },
     stop: () => stopTurn(),
+    // a pushed change (a webhook bot's reply over /ws/status): repaint now instead of at the next poll
+    refresh: () => (v.dead ? null : refresh()),
   };
   (async () => {
     paint(); await tick(); loadPanel();
