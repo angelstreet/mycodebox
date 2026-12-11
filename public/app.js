@@ -3142,17 +3142,27 @@ function updateReaderPin(cell) {
 async function jumpToMine(cell, name) {
   const el = cell.querySelector('.reader');
   if (!el || !cell.classList.contains('rd-on')) return;
-  let mine = [...el.querySelectorAll('.rq.me')];
+  const mineOf = () => [...el.querySelectorAll('.rq.me')];
+  const repaint = () => { el.dataset.h = ''; el.dataset.pending = ''; paintReader(cell, name, { keepTop: true }); };
+  let mine = mineOf();
   const c = state.replies.get(name);
   if (!mine.length && c && c.full == null) {
     await loadTranscript(name, c);
-    el.dataset.h = ''; el.dataset.pending = ''; paintReader(cell, name);
-    mine = [...el.querySelectorAll('.rq.me')];
+    repaint();
+    mine = mineOf();
   }
-  if (!mine.length) { toast('no request of yours in this conversation'); return; }
-  const base = el.getBoundingClientRect().top - el.scrollTop;
-  const topOf = (q) => q.getBoundingClientRect().top - base - 8;
-  const target = mine.reverse().find((q) => topOf(q) < el.scrollTop - 4) || mine[0];
+  // Only the newest part of a long conversation is loaded: a request older than that is in the part not loaded yet.
+  if (!mine.length && c?.fullPartial) { toast('looking for your request in the older conversation…', 2600); await loadOlderConversation(name); mine = mineOf(); }
+  if (!mine.length) { toast(c?.fullPartial ? 'the older conversation did not load, try again' : 'no request of yours in this conversation'); return; }
+  const topOf = (q) => q.getBoundingClientRect().top - (el.getBoundingClientRect().top - el.scrollTop) - 8;
+  let target = [...mine].reverse().find((q) => topOf(q) < el.scrollTop - 4);
+  if (!target && c?.fullPartial) {   // already at the oldest loaded request: step on into the older part
+    const n0 = mine.length;
+    await loadOlderConversation(name);
+    mine = mineOf();
+    if (mine.length > n0) target = [...mine].reverse().find((q) => topOf(q) < el.scrollTop - 4);
+  }
+  target = target || mine[0];
   el._busyUntil = Date.now() + 1500;   // no repaint under the jump
   el.scrollTo({ top: Math.max(0, topOf(target)), behavior: 'smooth' });
   target.classList.remove('rq-flash'); void target.offsetWidth; target.classList.add('rq-flash');
