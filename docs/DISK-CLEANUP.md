@@ -20,7 +20,7 @@ results or secrets: never touched by a script, the owner decides.
 | `~/task103-data` | 1.7 | owner | data |
 | `~/vpt-apk-stage`, `-build`, `-verify` | 2.8 | owner | build outputs, results |
 | `~/vpt-backups` | n/a | owner | backups, listed in the policy `never` |
-| `~/.minimax/v2/sqlite` | 6.1 | owner | live runtime db 3.0 + `backups/` 3.0 (a pre-migration copy; the owner may drop it) |
+| `~/.minimax/v2/sqlite` | 6.1 | age (retention) + owner (backups) | live runtime db 3.0 (the owner said on 2026-12-11 that the history is not critical, so the timer prunes the rows older than 30 d and vacuums) + `backups/` 3.0 (a pre-migration copy; the owner may drop it) |
 | `~/.minimax/v2/sessions`, `background-tasks` | 2.9 | **age** (h, j) | agent history; the owner said on 2026-12-11 that it is not critical, so the timer prunes the finished sessions and the old task folders |
 | `/var/lib/docker` | 9.5 | owner | needs sudo to inspect; images/volumes not classified |
 | `~/.claude/projects` (transcripts) + `~/.codex` | 4.4 | owner | session history, resume needs it |
