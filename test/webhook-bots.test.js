@@ -292,8 +292,13 @@ test('CSS hooks: webhook rows and the webhook chat view are marked, and the Grok
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.match(app, /li\.classList\.toggle\('webhook', grok\)/);
   assert.match(app, /li\.dataset\.botType = b\.type/);
-  assert.match(app, /paintShareChip\(li\.querySelector\('\.tok'\), b\.share\)/);
-  assert.match(app, /Share of Grok Bot included usage \(raw tokens not reported\)/);
+  assert.match(app, /paintEstimateChip\(li\.querySelector\('\.tok'\), b\.usage, b\.share\)/);
+  assert.match(app, /Estimated tokens from mirrored messages \(~4 chars\/token; Grok Bot does not report raw token counts\)/);
+  assert.doesNotMatch(app, /paintShareChip/);
+  // Grok Bot bubbles keep the bot chat's font (JetBrains Mono, S / M / L through --tf): no sans-serif override
+  const grokCss = css.slice(css.indexOf('Grok Bot look (owner'));
+  assert.doesNotMatch(grokCss, /font-family/);
+  assert.match(css, /\.bt-m\{[^\n]*\n?[^}]*font-size:max\(11px, calc\(var\(--tf, 12\) \* 1px\)\)/);
   assert.match(view, /root\.classList\.toggle\('is-webhook', b\?\.type === 'webhook'\)/);
   // the accent is the Grok Bot magenta unless bots.json sets a colour (the automatic palette colour is not an override)
   assert.match(view, /b\.accent \|\| '#d81b75'/);
@@ -305,4 +310,16 @@ test('CSS hooks: webhook rows and the webhook chat view are marked, and the Grok
   const grokRules = css.split('\n').filter((l) => /--gb-|\.bt-m\.me\{[^}]*gb/.test(l) && l.includes('{'));
   for (const l of grokRules) assert.match(l, /webhook/, l);
   assert.match(css, /\.bots-view\.is-webhook \.bt-msgs \.bt-m\.me\{[^}]*border-radius:18px 18px 4px 18px/);
+});
+
+test('token estimate: a webhook bot reports estimated tokens from its stored messages (~4 chars/token), Hermes unchanged', async () => {
+  const { svc } = setup();
+  const u0 = svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').usage;
+  assert.equal(u0, null);
+  svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, { messages: [
+    { id: 'gb-1', role: 'user', text: 'a'.repeat(100) }, { id: 'gb-2', role: 'assistant', text: 'b'.repeat(300) }] });
+  const u = svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').usage;
+  assert.equal(u.estimated, true); assert.equal(u.totalTokens, 100); assert.equal(u.windowDays, 14);
+  svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, { messages: [{ id: 'gb-3', role: 'assistant', text: 'c'.repeat(40) }] });
+  assert.equal(svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').usage.totalTokens, 110);
 });

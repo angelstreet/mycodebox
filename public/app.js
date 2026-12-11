@@ -372,7 +372,7 @@ function paintBotRow(li, b) {
   li.classList.toggle('webhook', grok);
   li.dataset.botType = b.type || '';
   if (grok) li.style.setProperty('--gb-accent', b.accent || '#d81b75');
-  if (grok) paintShareChip(li.querySelector('.tok'), b.share);   // Grok Bot reports a share of its included usage, not tokens
+  if (grok) paintEstimateChip(li.querySelector('.tok'), b.usage, b.share);   // Grok Bot reports no tokens: an estimate from its stored messages
   else paintTokenChip(li.querySelector('.tok'), b.usage, `${b.model || 'primary model'} · primary model`);   // like a session row's chip
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
@@ -2853,15 +2853,14 @@ function paintTokenChip(el, u, what = '') {
   if (el.dataset.tip != null) el.dataset.tip = title;
   else if (el.title !== title) el.title = title;
 }
-// A Grok Bot row's right-hand chip: its share of the included usage ("5% wk"), in the token column.
-const SHARE_TIP = 'Share of Grok Bot included usage (raw tokens not reported)';
-function paintShareChip(el, share) {
+// A Grok Bot row's right-hand chip: estimated tokens from its stored messages, in the same "12k tok" style as the Hermes rows.
+// The tooltip says it is an estimate and adds the share of the included usage.
+const EST_TIP = 'Estimated tokens from mirrored messages (~4 chars/token; Grok Bot does not report raw token counts)';
+function paintEstimateChip(el, u, share) {
   if (!el) return;
-  el.dataset.level = '';
+  paintTokenChip(el, u, '');
   const win = share?.window === 'last7Days' ? ' over the last 7 days' : share?.window === 'thisWeek' ? ' this week' : '';
-  const html = share ? `<b>${escapeHtml(share.text.replace(/ wk$/, ''))}</b><span class="tk-u">wk</span>` : '';
-  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }
-  const title = share ? `${SHARE_TIP}${win}` : '';
+  const title = `${EST_TIP}${share ? `\nShare of included usage: ${share.text.replace(/ wk$/, '')}${win}` : ''}`;
   if (el.dataset.tip != null) el.dataset.tip = title; else if (el.title !== title) el.title = title;
 }
 function syncTokenChip(el, n) {
