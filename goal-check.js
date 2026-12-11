@@ -178,10 +178,13 @@ function splitInline(text) {
   return items.length ? [...items, [rest]] : null;
 }
 // the list's items, each as its first line plus the indented lines that wrap it
+const DONE_WHEN_LINE = /^\s*(?:[*_#>\s-]*)done[ -]when\b[^:]*:/i;
+// Pure. Does this text carry a `Done when:` block? A brief does; a message the owner typed with a numbered list in it does not.
+export const hasDoneWhen = (prompt) => stripHarnessChecklist(prompt).split('\n').some((l) => DONE_WHEN_LINE.test(l));
 function listOf(prompt) {
   const lines = stripHarnessChecklist(prompt).split('\n');
   // a `Done when:` block wins (harness-done-honest 2026-11-11): its numbered or bulleted items are the parts, each judged on its own evidence
-  const dw = lines.findIndex((l) => /^\s*(?:[*_#>\s-]*)done[ -]when\b[^:]*:/i.test(l));
+  const dw = lines.findIndex((l) => DONE_WHEN_LINE.test(l));
   if (dw >= 0) {
     const items = [];
     const inline = lines[dw].replace(/^[^:]*:\s*/, '').trim();
@@ -477,7 +480,11 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       // the same goal text replacing a machine message keeps its task; another goal is another task
       const named = taskIds() ? reopensOf(prompt) : null, kept = named && isReopened(named) ? named : null;
       const task = kept || (newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined));
-      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(own), lines: goalOnly ? [] : taskLinesOf(own), timeBoxMs: goalOnly ? null : timeBoxOf(own), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
+      // A bare numbered list is the Done-when list only in a written brief (a `Goal:` line or a `Done when:` block). In a message the
+      // owner typed it is material: five ideas pasted with "review this" became five rows that each had to `pass`, and the closing
+      // check sent a finished turn back for work nobody asked for (session vpt-rock3-latency-hevc, 2026-12-11).
+      const listed = !goalOnly && (explicit || hasDoneWhen(own));
+      all[name] = { goal, parts: listed ? taskPartsOf(own) : [], lines: listed ? taskLinesOf(own) : [], timeBoxMs: goalOnly ? null : timeBoxOf(own), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const warning = bundleWarning(all[name].lines);
       if (warning) all[name].warning = warning;
       const keys = Object.keys(all);
