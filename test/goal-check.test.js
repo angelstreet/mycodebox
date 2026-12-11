@@ -182,7 +182,9 @@ Your worktree is ready: /w
 test('task parts: the first numbered list of the task, not the cbsession preamble steps; labels before a colon', () => {
   assert.deepEqual(taskPartsOf(TASK), ['Goal-check gate in the done-check', 'Capture the goal at session start so the question quotes it.', 'Works for codebox sessions and the Mac hook; count of bounced dones shown in manager-status-scan.']);
   assert.deepEqual(taskPartsOf('Fix the menu edge. 1. only one item'), []);
-  assert.equal(createGoalStore({ stateDir: tmp('goals-p-') }).capture('s', TASK).parts.length, 3);
+  // the store keeps a bare list only for a written brief: one with a `Goal:` line or a `Done when:` block (2026-12-11)
+  assert.equal(createGoalStore({ stateDir: tmp('goals-p-') }).capture('s', `Goal: agents stop saying done too early\n${TASK}`).parts.length, 3);
+  assert.equal(createGoalStore({ stateDir: tmp('goals-p-') }).capture('s', TASK).parts.length, 0);
 });
 
 test('per-part evidence: one reference for the whole reply is not enough when the task has numbered parts; the question lists the parts', async () => {

@@ -4769,7 +4769,8 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   "too", "many" or "why" never count, and the goal words are used only when the goal has nothing else), or a `Goal:` line when none was
   recorded, cites evidence (file path, run / integration id, commit, URL, screenshot, KPI number with unit, n/N
   tests) and does not say a part is not reached. When the first prompt has a numbered list (`taskPartsOf`: the first list 1..n, 2 to 8 items,
-  not the cbsession preamble's steps; stored as `parts` with the goal), the question lists the parts and each one needs its own reply line with
+  not the cbsession preamble's steps; stored as `parts` with the goal; a bare list counts only in a written brief, one with a `Goal:` line or a
+  `Done when:` block: a list in a message the owner typed is material, not the Done-when list, 2026-12-11), the question lists the parts and each one needs its own reply line with
   evidence (named by its number or two of its words, `partsWithoutEvidence`). Otherwise it is bounced with what is missing. The closing
   check's send-backs also carry the one shared `closing-checklist.js` list so one rewrite answers all of them; the status, bugs and goal
   checks name only their own missing field (owner-approved suggestion 1 of session harness, 2026-12-06).
