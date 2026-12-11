@@ -24,7 +24,7 @@ test('top bar chip: rounded weekly share, level colour, nothing without a snapsh
 test('quota sheet: Grok Bot filter chip and a Subscriptions row with plan, week share, reset and note; dashes elsewhere', () => {
   const html = quotaSheetHtml({ grokbot: snap(), now: NOW });
   assert.match(html, /data-f="grokbot"[^>]*>Grok Bot</);
-  assert.match(html, /Grok Bot<\/span><span class="qst-plan"[^>]*>Premium</);
+  assert.match(html, /qsdot[^>]*><\/i><span data-ui-data>Grok Bot<\/span><span class="qst-plan"[^>]*>Premium</);
   assert.match(html, /<strong>5%<\/strong>/);
   assert.match(html, /resets Fri,? 18 Dec/);
   assert.match(html, /shared with other apps/);
