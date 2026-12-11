@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planPaint, holdRunningLine } from '../public/term-paint.js';
+import { readFileSync } from 'node:fs';
 
 // Minimal terminal: rows x cols screen + scrollback, handles \x1b[H \x1b[2J \x1b[3J \x1b[K \x1b[J, \r, \n (convertEol), SGR ignored, no wrap.
 function term(rows) {
@@ -127,4 +128,25 @@ test('a bottom row that blanks and refills never forces a full repaint (card fla
   assert.equal(r.mode, 'inplace');
   assert.equal(r.text.split('\n').length, a.split('\n').length);
   assert.notEqual(planPaint(r.text, a, 5).mode, 'full');
+});
+
+// bug screenshot-blink-flash (2026-12-11): a fullscreen pane one row taller than the card (45 vs 44, within the resize slack) redraws its top
+// row on every tick; that row sits above the card's screen and read as a changed history line, so the card did a full repaint and flashed.
+test('planPaint: a fullscreen pane taller than the card is overwritten in place, the screen equals a full repaint', () => {
+  const rows = 44;
+  for (const extra of [1, 3]) {
+    const a = lines(rows + extra), b = lines(rows + extra, (i) => (i === 0 || i === rows + extra - 2 ? `redrawn ${i}` : `line ${i}`));
+    assert.equal(planPaint(text(a), text(b), rows).mode, 'full', 'a normal pane: a changed history line is still a full repaint');
+    const plan = planPaint(text(a), text(b), rows, true);
+    assert.equal(plan.mode, 'inplace', `fullscreen +${extra}`);
+    const t = term(rows); t.write(FULL + text(a)); t.write(plan.data);
+    const ref = term(rows); ref.write(FULL + text(b));
+    assert.deepEqual(t.screen, ref.screen, `fullscreen +${extra}: screen`);
+  }
+});
+
+test('the card passes the fullscreen flag and skips the drift repaint for a fullscreen pane', () => {
+  const src = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(src, /planPaint\(painted && painted\.text, text, term\.rows, !!entry\.alt\)/);
+  assert.match(src, /\(entry\.painted\.n < 60 \|\| !atBottom \|\| entry\.alt\)/);
 });

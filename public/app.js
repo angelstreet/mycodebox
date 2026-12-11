@@ -1262,8 +1262,9 @@ function paintTerm(session, force) {
   // A resize, a changed history line or a changed line count is a full repaint; so is every 60th paint, as a cheap guard against drift.
   // The drift guard (a full repaint every 60th paint) waits while the reader is scrolled up: it is exactly the jump they would see.
   const grid = `${term.cols}x${term.rows}`;
-  const painted = entry.painted && entry.painted.grid === grid && (entry.painted.n < 60 || !atBottom) ? entry.painted : null;
-  const plan = force ? { mode: 'full' } : planPaint(painted && painted.text, text, term.rows);
+  // A fullscreen pane rewrites every visible row in place: nothing can drift, so no guard repaint (it flashed once a minute).
+  const painted = entry.painted && entry.painted.grid === grid && (entry.painted.n < 60 || !atBottom || entry.alt) ? entry.painted : null;
+  const plan = force ? { mode: 'full' } : planPaint(painted && painted.text, text, term.rows, !!entry.alt);
   if (plan.mode === 'skip') { if (plan.text != null && painted) painted.text = plan.text; return; }
   if (plan.mode === 'inplace' || plan.mode === 'append') { term.write(plan.data); entry.painted = { grid, text: plan.text != null ? plan.text : text, n: painted.n + 1 }; return; }
   // A full repaint (a history line changed) while the reader is scrolling: wait until the wheel / finger has been still for a moment.
