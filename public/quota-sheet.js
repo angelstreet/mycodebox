@@ -318,7 +318,7 @@ const grokbotRow = (snap, windows, now) => {
   const old = Number.isFinite(reset) && reset <= now;
   const week = `<td class="qst-quota ${old ? 'na' : qLevel(p)}"><div class="qst-metric"><strong>${Math.round(p)}%</strong><span class="qst-meta"><span class="qst-reset" title="${esc(Number.isFinite(reset) ? `resets ${when(reset)} (${rel(reset, now)})` : '')}">${old ? 'reset' : `resets ${esc(Number.isFinite(reset) ? compactReset(reset, now) : 'unknown')}`}</span><span class="qst-tok qst-why" title="Share of the Grok Bot included weekly usage, not tokens">${snap.sharedWithOtherApps ? 'shared with other apps' : 'included usage'}</span></span></div></td>`;
   const cells = windows.map((name) => (name === 'week' ? week : '<td class="qst-quota na">—</td>')).join('');
-  return { provider: 'grokbot', html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><span data-ui-data>Grok Bot</span><span class="qst-plan" data-ui-data>${esc(snap.plan || 'included usage')}</span></span></th>${cells}</tr>` };
+  return { provider: 'grokbot', html: `<tr><th scope="row" class="qst-account"><span class="qst-identity">${statusDot({})}<span data-ui-data>Grok Bot</span><span class="qst-plan" data-ui-data>${esc(snap.plan || 'included usage')}</span></span></th>${cells}</tr>` };
 };
 
 export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, grokbot = null, now = Date.now(), provider = null, collapsed = new Set() } = {}) => {
