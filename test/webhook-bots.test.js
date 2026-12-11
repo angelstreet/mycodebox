@@ -198,3 +198,68 @@ test('sidebar: project null sits under Bots (after Hermes), a project bot first 
   assert.match(card, /Grok Bot/); assert.doesNotMatch(card, /data-panel-toggle|data-health/);
   assert.equal(hasPanel({ type: 'webhook' }), false); assert.equal(hasPanel({ type: 'hermes' }), true);
 });
+
+// ---- the history mirror: POST /api/bots/:id/sync ----
+test('sync: creates grokbot-mirror, imports messages in time order, re-sync is idempotent, keeps local messages, never posts out', async () => {
+  const { svc, posts, changes } = setup();
+  const st = (fn) => { try { fn(); return 200; } catch (e) { return e.status; } };
+  assert.equal(st(() => svc.webhookSync('grokbot-mycodebox', '', { messages: [] })), 401);
+  assert.equal(st(() => svc.webhookSync('grokbot-mycodebox', 'Bearer wrong-token-000', { messages: [] })), 401);
+  assert.equal(st(() => svc.webhookSync('hermes', `Bearer ${TOKEN}`, { messages: [] })), 404);
+  assert.equal(st(() => svc.webhookSync('ghost', `Bearer ${TOKEN}`, { messages: [] })), 404);
+  assert.equal(st(() => svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, { messages: [{ id: 'a', role: 'robot', text: 'x' }] })), 400);
+  assert.equal(st(() => svc.webhookSync('grokbot-mycodebox', `Bearer ${TOKEN}`, {})), 400);
+  const auth = `Bearer ${TOKEN}`;
+  const T = Date.parse('2026-12-11T09:00:00Z');
+  const hist = [
+    { id: 'gb-pos-2', role: 'assistant', text: 'Hello Joachim', ts: T + 2000 },
+    { id: 'gb-pos-1', role: 'user', text: 'hi', ts: T + 1000 },
+    { id: 'gb-pos-3', role: 'user', text: 'status?', ts: T + 3000 },
+  ];
+  assert.deepEqual(svc.webhookSync('grokbot-mycodebox', auth, { messages: hist }), { threadId: 'grokbot-mirror', added: 3, updated: 0, total: 3 });
+  assert.deepEqual(svc.threads('grokbot-mycodebox').map((t) => [t.id, t.title]), [['grokbot-mirror', 'Grok Bot chat']]);
+  assert.deepEqual(svc.thread('grokbot-mycodebox', 'grokbot-mirror').map((m) => [m.id, m.from, m.text]),
+    [['gb-pos-1', 'owner', 'hi'], ['gb-pos-2', 'bot', 'Hello Joachim'], ['gb-pos-3', 'owner', 'status?']]);
+  assert.equal(posts.length, 0);
+  assert.deepEqual(changes.at(-1), { bot: 'grokbot-mycodebox', thread: 'grokbot-mirror' });
+  const n = changes.length;
+  // the same sync again: nothing added, nothing changed, no push
+  assert.deepEqual(svc.webhookSync('grokbot-mycodebox', auth, { messages: hist }), { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 3 });
+  assert.equal(changes.length, n);
+  // a changed text is updated in place
+  assert.deepEqual(svc.webhookSync('grokbot-mycodebox', auth, { messages: [{ ...hist[0], text: 'Hello Joachim!' }] }), { threadId: 'grokbot-mirror', added: 0, updated: 1, total: 3 });
+  // a message sent from mycodebox in the mirror thread stays, and a later mirrored message lands after it
+  const sent = svc.send('grokbot-mycodebox', { text: 'from the dashboard', thread: 'grokbot-mirror' });
+  await settle(svc, 'grokbot-mycodebox');
+  assert.equal(posts.length, 1);   // only the owner's send goes out
+  svc.webhookReply('grokbot-mycodebox', auth, { replyTo: sent.msg.id, text: 'dashboard reply' });
+  svc.webhookSync('grokbot-mycodebox', auth, { messages: [...hist, { id: 'gb-pos-9', role: 'assistant', text: 'later', ts: Date.now() + 60000 }] });
+  const ids = svc.thread('grokbot-mycodebox', 'grokbot-mirror').map((m) => m.text);
+  assert.deepEqual(ids, ['hi', 'Hello Joachim', 'status?', 'from the dashboard', 'dashboard reply', 'later']);
+  // a mirrored message older than the rest is placed by its time
+  svc.webhookSync('grokbot-mycodebox', auth, { messages: [{ id: 'gb-pos-0', role: 'user', text: 'first ever', ts: T }] });
+  assert.equal(svc.thread('grokbot-mycodebox', 'grokbot-mirror')[0].text, 'first ever');
+});
+
+test('route POST /api/bots/:id/sync: webhook bot uses the bearer; Hermes bot keeps the Origin-checked profile sync', async () => {
+  const { call } = routes();
+  const body = { messages: [{ id: 'gb-1', role: 'user', text: 'yo', ts: 1765450000000 }] };
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/sync', { body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/sync', { headers: { authorization: 'Bearer nope-12345' }, body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/nobody/sync', { headers: { authorization: `Bearer ${TOKEN}` }, body })).status, 404);
+  const ok = await call('POST', '/api/bots/grokbot-mycodebox/sync', { headers: { authorization: `Bearer ${TOKEN}` }, body });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { ok: true, threadId: 'grokbot-mirror', added: 1, updated: 0, total: 1 });
+  const list = await call('GET', '/api/bots/grokbot-mycodebox/threads');
+  assert.equal(list.body.threads[0].id, 'grokbot-mirror');
+  // Hermes: no bearer, no Origin -> refused by the Origin check as before (never the bearer path)
+  assert.equal((await call('POST', '/api/bots/hermes/sync', { body: {} })).status, 403);
+});
+
+test('empty webhook thread says "Write a message below", the sidebar gear stays hidden by CSS', async () => {
+  const { messagesHtml } = await import('../public/bots-view.js');
+  assert.match(messagesHtml([], { empty: 'Write a message below to chat with mycodebox (Grok Bot).' }), /Write a message below to chat with mycodebox \(Grok Bot\)\./);
+  assert.match(messagesHtml([]), /new Hermes session/);
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.session-list li\.bot-row \.bgear\[hidden\]\{ display:none; \}/);
+});

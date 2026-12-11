@@ -183,7 +183,7 @@ const statusHtml = (st) => (st ? `<div class="bt-status s-${esc(st.kind.split(' 
 // bot: the bot's id. Its reply links the way a session's reader does (owner 2026-12-07): a URL opens in a new tab, a file path
 // opens the file panel (session `bot:<id>`: GET /api/file reads it on the Hermes host, bots-service.js readFile).
 // queued: the thread's messages still waiting (GET thread .queued), shown under the working bubble with a Cancel each.
-export function messagesHtml(msgs, { working = false, chip = null, progress = null, bot = '', queued = [] } = {}) {
+export function messagesHtml(msgs, { working = false, chip = null, progress = null, bot = '', queued = [], empty = '' } = {}) {
   const links = (html) => (bot ? linkFilePaths(linkUrls(html), `bot:${bot}`) : linkUrls(html));
   const list = msgs || [];
   let lastOwner = null;
@@ -204,7 +204,7 @@ export function messagesHtml(msgs, { working = false, chip = null, progress = nu
   });
   if (working) out.push(`<div class="bt-m working">Working…${Number.isFinite(progress?.elapsedS) ? ` <span class="bt-elapsed">${fmtClock(progress.elapsedS)}</span>` : ''}${progressHtml(progress)}<div class="bt-meta"><button class="bt-stop" data-stop title="Stop this reply (Esc)">Stop</button></div></div>`);
   for (const q of queued || []) out.push(`<div class="bt-m me queued">${linkUrls(esc(q.text))}<div class="bt-meta">Queued · ${hhmm(q.at)}<button class="bt-link" data-unqueue="${esc(q.id)}">Cancel</button></div></div>`);
-  if (!out.length) out.push('<div class="bt-empty">A new thread starts a new Hermes session. Write the first message in the bar below.</div>');
+  if (!out.length) out.push(`<div class="bt-empty">${esc(empty || 'A new thread starts a new Hermes session. Write the first message in the bar below.')}</div>`);
   return out.join('');
 }
 
@@ -444,7 +444,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const box = $('[data-msgs]');
     const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     const wasOpen = box.querySelector('.bt-steps-wrap')?.open;   // the owner's choice, kept across the poll
-    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, chip, progress, bot: b.id, queued: v.queued });
+    const html = !b ? '' : b.disabled ? `<div class="bt-empty">${esc(b.reason)}</div>` : messagesHtml(v.msgs, { working, chip, progress, bot: b.id, queued: v.queued, empty: b.type === 'webhook' ? `Write a message below to chat with ${b.label}.` : '' });
     if (html === v.msgsHtml) return;                     // a poll repaints only on a change: a playing reply keeps its audio
     v.msgsHtml = html;
     box.innerHTML = html;
@@ -570,7 +570,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
     v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.pbHtml = null; v.panelOpen = !!openPanel; v.renaming = false;
-    v.progress = null; v.progressAt = 0;
+    v.progress = null; v.progressAt = 0; v.wantNew = false;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -610,8 +610,10 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   async function sendText(text) {
     const b = bot();
     if (!b || b.disabled) throw new Error('no bot to send to');
-    const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(v.thread ? { thread: v.thread } : {}) } });
-    v.thread = j.thread; v.autoPick = false;
+    let thread = v.thread;
+    if (!thread && b.type === 'webhook' && !v.wantNew && v.threads.length) thread = v.threads[0].id;   // not when "+ New thread" was picked
+    const j = await api(`/api/bots/${b.id}/send`, { method: 'POST', body: { text, ...(thread ? { thread } : {}) } });
+    v.thread = j.thread; v.autoPick = false; v.wantNew = false;
     clearTimeout(v.timer); tick();                    // poll fast from now on: the bot is working
     return j;
   }
@@ -703,7 +705,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       return;
     }
     if (t.dataset.thEdit !== undefined) return startThreadRename(t.dataset.thEdit);
-    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; v.progress = null; v.progressAt = 0; await refresh(); return focusInput(); }
+    if (t.dataset.thread !== undefined) { v.thread = t.dataset.thread || null; v.autoPick = false; v.wantNew = !v.thread; v.progress = null; v.progressAt = 0; await refresh(); return focusInput(); }
     if (t.dataset.copyMsg !== undefined) {
       const m = v.msgs.find((x) => x.id === t.dataset.copyMsg);
       if (m) toast((await copyText(m.text)) ? 'reply copied' : 'could not copy the reply', 1600);

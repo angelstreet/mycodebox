@@ -110,3 +110,35 @@ export function replyBody(b) {
   const id = (v) => (typeof v === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v) ? v : null);
   return { ok: true, threadId: id(b.threadId), replyTo: id(b.replyTo), text, error };
 }
+
+// The history mirror (POST /api/bots/:id/sync): the Grok Bot conversation copied into the thread `grokbot-mirror`.
+export const MIRROR_THREAD = 'grokbot-mirror';
+export const MIRROR_TITLE = 'Grok Bot chat';
+export const MAX_SYNC_MESSAGES = 5000;
+// -> {ok, threadId, title, messages:[{id, from:'owner'|'bot', text, at}]} | {ok:false, error}
+export function syncBody(b, nowMs = Date.now()) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { ok: false, error: 'body must be a JSON object' };
+  const idOk = (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(v);
+  if (b.threadId !== undefined && !idOk(b.threadId)) return { ok: false, error: 'threadId: 1 to 80 characters of A-Z a-z 0-9 . _ -' };
+  if (b.title !== undefined && !(typeof b.title === 'string' && b.title.trim().length <= 80)) return { ok: false, error: 'title: a string of at most 80 characters' };
+  if (!Array.isArray(b.messages)) return { ok: false, error: 'messages: must be an array' };
+  if (b.messages.length > MAX_SYNC_MESSAGES) return { ok: false, error: `messages: at most ${MAX_SYNC_MESSAGES} per sync` };
+  const seen = new Set(), out = [];
+  for (const [i, m] of b.messages.entries()) {
+    const at = `messages.${i}`;
+    if (!m || typeof m !== 'object') return { ok: false, error: `${at}: must be an object` };
+    if (!idOk(m.id)) return { ok: false, error: `${at}.id: 1 to 80 characters of A-Z a-z 0-9 . _ -` };
+    if (m.role !== 'user' && m.role !== 'assistant') return { ok: false, error: `${at}.role: "user" or "assistant"` };
+    if (typeof m.text !== 'string' || !m.text.trim()) return { ok: false, error: `${at}.text: required, a non-empty string` };
+    if (m.text.length > MAX_REPLY) return { ok: false, error: `${at}.text: over ${MAX_REPLY} characters` };
+    let ts = nowMs;
+    if (m.ts !== undefined) {
+      ts = typeof m.ts === 'number' ? m.ts : typeof m.ts === 'string' && !Number.isNaN(Date.parse(m.ts)) ? Date.parse(m.ts) : NaN;
+      if (!Number.isFinite(ts) || ts < 0 || ts > 8.64e15) return { ok: false, error: `${at}.ts: unix milliseconds (or an ISO date)` };
+    }
+    if (seen.has(m.id)) continue;   // the same id twice in one body: the first one wins
+    seen.add(m.id);
+    out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString() });
+  }
+  return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : MIRROR_TITLE, messages: out };
+}
