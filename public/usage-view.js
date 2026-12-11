@@ -24,6 +24,7 @@ const PAL = ['#c678dd', '#00a888', '#d28e05', '#338ced', '#eb6263'];
 const PROVIDER_KEYS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter', 'other'];
 // the sidebar badge colours (style.css --a-claude, --a-codex, --a-minimax, --a-opencode), so a provider reads the same
 // everywhere (owner 2026-12-10); OpenRouter has no badge and keeps a red of its own
+const GROKBOT_COLOR = '#c9d1d9';
 const PROVIDER_COLOR = { claude: '#d97757', codex: '#7aa7ff', minimax: '#c08cf0', opencode: '#5ec4b6', openrouter: '#eb6263', other: OTHER_C };
 // the n-th shade of a colour: 0 = itself, then lighter and darker in turn, so two models of one provider stay apart
 const shade = (hex, n) => {
@@ -256,14 +257,22 @@ function providerList(u, tab, rows, ui) {
 
 // The providers as cards under the tiles (owner 2026-12-10: the split matters most, so it is up front): each in its badge
 // colour, its tokens, share and a bar of that share.
-export function providerCardsHtml(u, tab, rows, ui) {
+// Grok Bot's card sits with them (owner 2026-12-11): its figure is the share of the platform's included weekly usage, not tokens,
+// so it is not part of the token shares above; the bar is that weekly share. Hidden without a snapshot or under a filter.
+const grokbotCard = (snap, ui) => {
+  if (!snap || isFiltered(ui) || !Number.isFinite(snap.weeklyLimitUsedPct)) return '';
+  const p = Math.max(0, Math.min(100, snap.weeklyLimitUsedPct)), c = GROKBOT_COLOR;
+  return `<div class="uv-pc" style="--pc:${c}" title="Grok Bot: share of the included weekly usage, not tokens"><span class="uv-l"><i class="adot" style="background:${c}"></i>Grok Bot</span><b>${Math.round(p)}%<span class="dim"> wk</span></b><span class="uv-pbar"><i style="width:${p.toFixed(1)}%"></i></span></div>`;
+};
+export function providerCardsHtml(u, tab, rows, ui, grokbot = null) {
   const list = providerList(u, tab, rows, ui).filter((p) => p.total > 0);
-  if (!list.length) return '';
+  const gb = grokbotCard(grokbot, ui);
+  if (!list.length) return gb ? `<div class="uv-pcards">${gb}</div>` : '';
   const all = list.reduce((s, p) => s + p.total, 0);
   return `<div class="uv-pcards">${list.map((p) => {
     const pct = all ? (p.total / all) * 100 : 0, c = PROVIDER_COLOR[p.name] || OTHER_C;
     return `<div class="uv-pc" style="--pc:${c}"><span class="uv-l"><i class="adot" style="background:${c}"></i>${esc(providerLabel(p.name))}</span><b>${esc(fmtTok(p.total))}<span class="dim"> ${Math.round(pct)}%</span></b><span class="uv-pbar"><i style="width:${pct.toFixed(1)}%"></i></span></div>`;
-  }).join('')}</div>`;
+  }).join('')}${gb}</div>`;
 }
 
 export function providersHtml(u, tab, rows, ui) {
@@ -668,11 +677,11 @@ export function sessionHistHtml(rows = [], ui = {}) {
 
 // ---------- quota: kept, but full width instead of a collapsed strip ----------
 
-export function quotaHtml(quota, jev, ui = {}) {
+export function quotaHtml(quota, jev, ui = {}, grokbot = null) {
   const isOpen = (ui.open?.has('quota') ?? true);
   // a chosen agent narrows the quota section to that agent's plan (owner 2026-12-03: the filter applies to the whole page)
   const plans = (quota?.plans || []).filter((p) => !ui?.f?.agent || p.plan === ui.f.agent);
-  const body = plans.map((p) => {
+  const plansHtml = plans.map((p) => {
     const head = `<div class="uv-qh"><i class="adot ${esc(p.plan)}${planFull(p) ? ' full' : ''}"${planFull(p) ? ' role="img" aria-label="full" title="full"' : ''}></i><b>${esc(p.label || p.plan)}</b><span class="grow"></span><span class="dim">${esc((SUBSCRIPTION[p.plan] || '').replace(/\s*\d+\s*EUR\/month/i, ''))}</span></div>`;
     if (!p.windows?.length) return `<div class="uv-plan">${head}<div class="uv-note dim">${esc(/login|expired/i.test(p.error || '') ? 'login expired, open mcode once to refresh' : (p.error || 'no reading yet'))}</div></div>`;
     const rows = p.windows.map((w) => {
@@ -683,7 +692,12 @@ export function quotaHtml(quota, jev, ui = {}) {
       return `<div class="uv-qrow"><span>${esc(w.name)}</span><span class="uv-qbar"><i class="${lvl}" style="width:${Math.min(100, w.usedPercent)}%"></i></span><b>${Math.round(w.usedPercent)}%</b><span class="dim">resets ${esc(reset)}${left != null ? ` &middot; ${Math.round(left)}m left` : ''}</span></div>`;
     }).join('');
     return `<div class="uv-plan">${head}${rows}</div>`;
-  }).join('') || '<div class="uv-note dim">no quota reading yet</div>';
+  }).join('');
+  // Grok Bot is a plan of its own here: one weekly row, a share of the included usage (not tokens); a filter on an agent hides it
+  const gbOk = grokbot && Number.isFinite(grokbot.weeklyLimitUsedPct) && !ui?.f?.agent;
+  const gbRow = !gbOk ? '' : `<div class="uv-plan"><div class="uv-qh"><i class="adot" style="background:${GROKBOT_COLOR}"></i><b>Grok Bot</b><span class="grow"></span><span class="dim">${esc(grokbot.plan || '')}</span></div>
+    <div class="uv-qrow"><span>week</span><span class="uv-qbar"><i class="${gbLevel(grokbot.weeklyLimitUsedPct)}" style="width:${gbWidth(grokbot.weeklyLimitUsedPct)}%"></i></span><b>${Math.round(grokbot.weeklyLimitUsedPct)}%</b><span class="dim">resets ${localWhen(grokbot.resetsAt)} &middot; share of included usage${grokbot.sharedWithOtherApps ? ', shared with other apps' : ''}</span></div></div>`;
+  const body = (plansHtml + gbRow) || '<div class="uv-note dim">no quota reading yet</div>';
 
   // /api/jev-ai `credits` is credits.js's reading, not a number (it showed as "[object Object]"); no reading = no row.
   // Jev is the manager's OpenRouter budget, not an agent's, so it is hidden when a filter narrows the page.
@@ -710,7 +724,7 @@ const agoText = (at, now = Date.now()) => {
   return `${Math.floor(h / 24)} d ago`;
 };
 const GB_WINDOWS = [['thisWeek', 'This week'], ['last7Days', '7 d'], ['last30Days', '30 d']];
-const localWhen = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '&mdash;'; };
+const localWhen = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '&mdash;'; };
 
 // snap = GET /api/grokbot-usage `snapshot`; nothing to show (and no empty state) until one was pushed.
 export function grokbotHtml(snap, ui = {}) {
@@ -831,14 +845,14 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else if (view === 'trend') bodyHtml = trendHtml(usage, tab, ui);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
-    + providerCardsHtml(usage, tab, rows, ui)
+    + providerCardsHtml(usage, tab, rows, ui, grokbot)
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)
     + speedHtml(usage, tab, ui)
     + projectsHtml(usage, tab, rows, ui)
     + sessionHistHtml(rows, ui)
-    + quotaHtml(quota, jev, ui)
+    + quotaHtml(quota, jev, ui, grokbot)
     + grokbotHtml(grokbot, ui);
 
   return `<div class="uv-root">${head}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
