@@ -1217,7 +1217,8 @@ test('AI review gate: every reviewer refuses -> owner item with their reasons, n
   for (const why of [/opus.*flags: weakens-gate/, /codex.*no answer/, /opencode-deepseek/]) assert.match(owner[0].body, why);
   assert.equal(journal.filter((x) => x.kind === 'ai_approval' && x.chosen === 'owner').length, 1);
   assert.match(approvalNextText(r), /No AI reviewer passed this commit/);
-  assert.match(approvalNextText(r), /STATUS: waiting: approval of mp/);
+  assert.match(approvalNextText(r), /STATUS: needs-owner: approve mp on the dashboard/);   // the owner has it (owner 2026-12-11)
+  assert.doesNotMatch(approvalNextText(r), /STATUS: waiting/);
   // the hold chain does not read the same commit again, and no second owner item comes
   await lane.realertApprovals(); await lane.aiIdle();
   assert.equal(calls.length, 4); assert.equal(owner.length, 1);

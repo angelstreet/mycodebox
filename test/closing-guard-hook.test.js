@@ -318,3 +318,15 @@ test('prevStatusLineOf: the STATUS line of the closing before the newest prompt;
   assert.equal(prevStatusLineOf(j), 'STATUS: failed — x · tried y');
   assert.equal(prevStatusLineOf(JSON.stringify(u('hi'))), '');
 });
+
+// owner 2026-12-11: session node3-to-dell-infra asked "Your call: approve or decline" over a waiting line; the owner never saw the ask
+test('closingGap: a waiting line on a turn that asks the owner to decide is sent back to needs-owner', async () => {
+  const { WAIT_OWNER_REASON } = await import('../scripts/closing-guard-hook.js');
+  const ask = 'All merged.\n\nSummary:\n- Your call: approve or decline the dashboard change.\n\nSTATUS: waiting: approval of fix/m175q-box-launcher';
+  assert.equal(closingGap(ask), WAIT_OWNER_REASON);
+  assert.equal(closingGap('Merged.\nThe dashboard change needs your approval.\nSTATUS: waiting: approval of fix/x'), WAIT_OWNER_REASON);
+  // waiting on the lane's own AI review, nothing asked of the owner: fine
+  assert.equal(closingGap('An AI reviewer reads it now.\nSTATUS: waiting: approval of fix/x'), null);
+  // the same ask on needs-owner passes
+  assert.equal(closingGap('Your call: approve or decline it.\nSTATUS: needs-owner: approve fix/x on the dashboard (Integration)? [1 approve / 2 decline]'), null);
+});
