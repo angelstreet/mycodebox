@@ -114,7 +114,10 @@ export function tokenDays(summary, nowMs) {
       return t + (Number(hours[`${day}T${String(h).padStart(2, '0')}`]?.total) || 0) * (whole ? 1 : frac);
     };
     const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += upTo(nowMs - i * DAY, i === 0); return Math.round(t); };
-    return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true };
+    // the whole-day totals beside the same-time ones (owner 2026-12-11: "vs 2.0M" early in the morning read as a lost
+    // day, it was yesterday up to this clock time): the footer's tooltip shows both
+    const whole = (from, to) => { let t = 0; for (let i = from; i < to; i++) { const day = new Date(nowMs - i * DAY).toISOString().slice(0, 10); for (let j = 0; j < 24; j++) t += Number(hours[`${day}T${String(j).padStart(2, '0')}`]?.total) || 0; } return t; };
+    return { today: sum(0, 1), yesterday: sum(1, 2), week: sum(0, 7), lastWeek: sum(7, 14), sameTime: true, yesterdayWhole: whole(1, 2), lastWeekWhole: whole(7, 14) };
   }
   // An older tailer (no hourly buckets): the day's totals, so today is a partial day against yesterday's whole one.
   const sum = (from, to) => { let t = 0; for (let i = from; i < to; i++) t += Number(summary?.perDay?.[new Date(nowMs - i * DAY).toISOString().slice(0, 10)]?.total) || 0; return t; };
