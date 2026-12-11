@@ -49,6 +49,16 @@ export function callbackUrlOf(b, base) {
   const root = String(base || '').replace(/\/+$/, '');
   return root ? `${root}/api/bots/${encodeURIComponent(b.id)}/reply` : `/api/bots/${encodeURIComponent(b.id)}/reply`;
 }
+// The history mirror's URL, derived like the reply URL (a callbackUrl override ending in /reply becomes /sync).
+export function syncUrlOf(b, base) {
+  return callbackUrlOf(b, base).replace(/\/reply$/, '/sync');
+}
+export const SYNC_COOLDOWN_MS = 30000;   // open/select: at most one sync request per bot per 30 s
+export const SYNC_FORCE_GUARD_MS = 3000;   // the refresh button: a double click sends once
+export const SYNC_LIMIT = 40;
+export function syncRequestPayload({ botId, threadId, syncUrl, since, limit = SYNC_LIMIT }) {
+  return { action: 'sync', botId, threadId, syncUrl, since: since || null, limit };
+}
 
 export function signatureOf(secret, rawBody, t) {
   return createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
