@@ -23,7 +23,7 @@ test('the chip is empty but stays in the layout (space reserved) when the sessio
 test('the chip is styled as a dim number, and its slot keeps its width so the columns line up', () => {
   assert.ok(css.includes('.session-list .sub .tok, .row-item .l1 .tok{'));
   assert.ok(css.includes('.session-list .sub .tok b, .row-item .l1 .tok b{'));
-  assert.ok(css.includes('width:56px; justify-content:flex-start;'), 'the slot reserves its space, empty or not');
+  assert.ok(css.includes('width:48px; justify-content:flex-start;'), 'the slot reserves its space, empty or not');
   assert.ok(css.includes('body.side-docked .session-list .sub .tok{ justify-content:flex-end;'), 'the docked token column lines up');
   assert.ok(css.includes('.row-item .l1 .tok{ justify-content:flex-end; }'), 'the board token column lines up too');
 });
