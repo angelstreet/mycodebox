@@ -2874,7 +2874,7 @@ function paintTokenChip(el, u, what = '') {
   if (!el) return;
   const chip = sessionTokenChip(u);
   el.dataset.level = chip?.level || '';
-  const html = chip ? `<b>${chip.text}</b><span class="tk-u">tok</span>` : '';
+  const html = chip ? `<b>${chip.text}</b>` : '';
   if (el.dataset.h !== html) {
     el.dataset.h = html;
     el.innerHTML = html;
@@ -2886,7 +2886,7 @@ function paintTokenChip(el, u, what = '') {
   if (el.dataset.tip != null) el.dataset.tip = title;
   else if (el.title !== title) el.title = title;
 }
-// A Grok Bot row's right-hand chip: estimated tokens from its stored messages, in the same "12k tok" style as the Hermes rows.
+// A Grok Bot row's right-hand chip: estimated tokens from its stored messages, in the same "12k" style as the Hermes rows.
 // The tooltip says it is an estimate and adds the share of the included usage.
 const EST_TIP = 'Estimated tokens from mirrored messages (~4 chars/token; Grok Bot does not report raw token counts)';
 function paintEstimateChip(el, u, share) {
