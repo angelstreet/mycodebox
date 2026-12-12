@@ -2237,7 +2237,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 /* wide screens with a mouse: docked, collapsible session list (hamburger / chevron); "full list" = the board view */
 .dock-only{ display:none; }
 @media (min-width: 1000px) and (hover: hover){
-  :root{ --sidew: 380px; }   /* wide enough for a one-line row: name, priority, agent, age (owner 2026-11-06) */
+  :root{ --sidew: 440px; }   /* wide enough for a one-line row and a session name that reads in full (owner 2026-11-06, 2026-12-12) */
   body.side-dockable .dock-only{ display:inline-flex; }
   body.side-docked #side{ transform:none; top:calc(var(--top-h) + env(safe-area-inset-top)); width:var(--sidew); max-width:none; padding-top:0; z-index:8; box-shadow:none; }
   body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
