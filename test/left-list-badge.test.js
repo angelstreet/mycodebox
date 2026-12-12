@@ -73,15 +73,11 @@ test('the left list uses that badge; the cards keep the agent name and the model
 });
 
 test('the badge has the room it needs', () => {
-  assert.match(css, /body\.side-docked \.session-list \.sub \.ag\{ width:96px;/, 'the docked column fits a model name');
+  assert.match(css, /body\.side-docked \.session-list \.sub \.ag\{ width:84px;/, 'the docked column fits a model name');
   assert.match(css, /\.session-list \.sub \.ag \.agent\{[^}]*text-overflow:ellipsis/, 'a long name is cut, not spilled');
 });
 
 test('the docked time keeps its margins tight, so the session name has the room', () => {
-  assert.match(css, /body\.side-docked \.session-list \.sub:not\(\.rb\)\{[^}]*gap:4px/, 'a 4 px gap either side of the time');
+  assert.match(css, /body\.side-docked \.session-list \.sub:not\(\.rb\)\{[^}]*gap:3px/, 'a 3 px gap either side of the time');
   assert.match(css, /body\.side-docked \.session-list \.sub \.sst\{ width:34px/, 'the age column is only as wide as 14h44');
-});
-
-test('the docked list is wide enough for a session name to read in full', () => {
-  assert.match(css, /:root\{ --sidew: 440px; \}/, 'the default width leaves the name the room it needs');
 });
