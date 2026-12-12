@@ -610,7 +610,7 @@ body{ display:flex; flex-direction:column; }
    width, so the row's time and token columns line up from one row to the next (owner 2026-12-03). */
 .session-list .sub .tok, .row-item .l1 .tok{
   display:inline-flex; align-items:baseline; gap:3px; flex-shrink:0;
-  width:48px; justify-content:flex-start;
+  width:44px; justify-content:flex-start;
   font-variant-numeric:tabular-nums; font-size:10px; line-height:1; color:var(--ink-3);
 }
 .row-item .l1 .tok{ justify-content:flex-end; }   /* the board's token column lines up like the sidebar's */
@@ -2237,7 +2237,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 /* wide screens with a mouse: docked, collapsible session list (hamburger / chevron); "full list" = the board view */
 .dock-only{ display:none; }
 @media (min-width: 1000px) and (hover: hover){
-  :root{ --sidew: 440px; }   /* wide enough for a one-line row and a session name that reads in full (owner 2026-11-06, 2026-12-12) */
+  :root{ --sidew: 380px; }   /* wide enough for a one-line row: name, priority, agent, age (owner 2026-11-06) */
   body.side-dockable .dock-only{ display:inline-flex; }
   body.side-docked #side{ transform:none; top:calc(var(--top-h) + env(safe-area-inset-top)); width:var(--sidew); max-width:none; padding-top:0; z-index:8; box-shadow:none; }
   body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
@@ -2305,19 +2305,19 @@ body.side-docked #tabs{ display:none; }
 }
 body.side-docked .side-head{ gap:2px; padding:8px 8px 8px 14px; }
 /* docked list: one line per session, like the Claude Code app; the name gives way (ellipsis) before the chips do */
-body.side-docked .session-list .meta{ flex-direction:row; flex-wrap:wrap; align-items:center; gap:3px 8px; }
+body.side-docked .session-list .meta{ flex-direction:row; flex-wrap:wrap; align-items:center; gap:3px 6px; }
 body.side-docked .session-list .name{ flex:1 1 0; min-width:0; }   /* basis 0: a long name shrinks to an ellipsis instead of pushing the chips to a second line */
 body.side-docked .session-list .sub{ flex:0 1 auto; max-width:62%; }
 body.side-docked .session-list .sub.rb{ flex:1 0 100%; max-width:none; }   /* repo · branch, when shown, keeps a second line */
-/* docked list: priority, agent and time sit in fixed columns so every row lines up (owner 2026-11-07); the pin slot is always reserved */
-body.side-docked .session-list .sub:not(.rb){ max-width:none; flex:0 0 auto; gap:4px; }   /* the time's margin on both sides: tighter, so the name keeps the room */
+/* docked list: priority, agent and time sit in fixed columns so every row lines up (owner 2026-11-07) */
+body.side-docked .session-list .sub:not(.rb){ max-width:none; flex:0 0 auto; gap:3px; }   /* the time's margin on both sides: tighter, so the name keeps the room */
 body.side-docked .session-list .sub .pr:empty{ display:none; }   /* an empty slot still cost the gap */
-body.side-docked .session-list .sub .ag{ width:96px; display:inline-flex; align-items:center; gap:4px; overflow:visible; }
+body.side-docked .session-list .sub .ag{ width:84px; display:inline-flex; align-items:center; gap:4px; overflow:visible; }
 body.side-docked .session-list .sub .ag .agent{ max-width:84px; }   /* the model fits its column (owner 2026-12-03) */
 body.side-docked .session-list .sub .sst{ width:34px; text-align:right; overflow:visible; }   /* 34px holds 14h44; the old 38px left slack on both sides */
 body.side-docked .session-list .sub .tok{ justify-content:flex-end; }   /* the token column lines up like the time column */
-body.side-docked .session-list .pinmark{ display:inline-flex; visibility:hidden; width:13px; flex-shrink:0; }
-body.side-docked .session-list li.pinned .pinmark{ visibility:visible; }
+/* only a pinned row pays for the pin marker: the name takes the 23px back on every other row (owner 2026-12-12) */
+body.side-docked .session-list li.pinned .pinmark{ display:inline-flex; flex-shrink:0; }
 body.side-docked .side-head .icon-btn{ width:28px; height:30px; }
 body.side-docked .side-head .ttl{ letter-spacing:.12em; }
 

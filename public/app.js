@@ -4398,7 +4398,7 @@ function applyDock() {
   els.side.inert = !els.side.classList.contains('on');
   setTimeout(() => { for (const n of state.terms.keys()) relayoutTerm(n); }, 220);
 }
-// drag the right edge of the docked list: 380px at the least, 440px by default, up to 580px, remembered per browser
+// drag the right edge of the docked list: 380px (the default) up to 580px, remembered per browser
 const SIDE_MIN = 380, SIDE_MAX = 580;
 const setSideW = (w) => document.documentElement.style.setProperty('--sidew', Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.round(w))) + 'px');
 {
