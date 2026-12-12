@@ -33,6 +33,16 @@ test('the bot filter drops a section without a bot', () => {
   assert.equal(sidePlan(base()).some((p) => p.shared), false);
 });
 
+test('the hidden-bots filter drops the bots and their threads, keeps every other session', () => {
+  assert.deepEqual(view(sidePlan(base({ botsHidden: true }))), ['#mycodebox 2', 'b', 'm', '#virtualpytest 1', 'd']);
+  // a pinned session started by a bot stays (its pin wins, as in the bots-only view)
+  assert.deepEqual(view(sidePlan(base({ botsHidden: true, layout: { pins: ['a'] } }))), ['#Pinned 1', 'a', '#mycodebox 2', 'b', 'm', '#virtualpytest 1', 'd']);
+  // never the Shared row, and never a Bots section when the bots are hidden
+  assert.equal(sidePlan(base({ botsHidden: true })).some((p) => p.shared), false);
+  const flat = sidePlan({ names: ['a', 'b'], layout: { pins: [], botPins: [], collapsed: [], groupBy: '' }, secOf: () => 'other', bots, botOf: (n) => startedBy[n] || null, botsHidden: true });
+  assert.deepEqual(view(flat), ['b']);
+});
+
 test('pinned bots and pinned sessions are two groups on top; a pinned bot keeps its threads', () => {
   const plan = sidePlan(base({ layout: { pins: ['d'], botPins: ['codebox'] } }));
   assert.deepEqual(view(plan), ['#Pinned bots 2', 'bot:codebox', '  a', '#Pinned sessions 1', 'd', '#mycodebox 2', 'b', 'm', '#virtualpytest 2', 'bot:vpt', '  c']);
