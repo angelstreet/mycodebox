@@ -12,7 +12,7 @@ test('the focused session opens the folded section it sits in and leaves the bot
   assert.ok(start > 0 && end > start);
   const fn = app.slice(start, end);
   assert.match(fn, /state\.layout\.collapsed = state\.layout\.collapsed\.filter/);
-  assert.match(fn, /setBotsFilter\(false, \{ layout: false \}\)/);
+  assert.match(fn, /setBotsFilter\('all', \{ layout: false \}\)/);
   assert.match(fn, /const key = secOfName\(name\)/);
   const focus = app.slice(app.indexOf('function focusSession('), app.indexOf('function focusSession(') + 1200);
   assert.match(focus, /revealInSide\(name, \{ filter: true \}\)/);

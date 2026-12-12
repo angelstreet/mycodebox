@@ -9,16 +9,17 @@ export const botOfStarter = (sb) => (typeof sb === 'string' && BOT_STARTER.test(
 
 // names: the sessions in list order; visible: the names the filters let through; secOf(name): 'pin' | 'g:<group>' | 'other';
 // groupNames: the group sections in order; manual: the owner's named groups; bots: [{ id, project }] (enabled bots only);
-// botOf(name): the bot that started the session, or null; projectOf(name); botsOnly: the bot filter.
+// botOf(name): the bot that started the session, or null; projectOf(name); botsOnly: the bot filter keeps only the bots
+// and their threads; botsHidden: the other half of that filter, every row but the bots and their threads.
 export function sidePlan({ names = [], visible = new Set(names), layout = {}, secOf, groupNames = [], manual = new Set(), filtered = false,
-  bots = [], botOf = () => null, botsOnly = false } = {}) {
+  bots = [], botOf = () => null, botsOnly = false, botsHidden = false } = {}) {
   const L = { pins: [], botPins: [], collapsed: [], groupBy: '', ...layout };
   const botIds = new Set(bots.map((b) => b.id));
   const groups = new Set(groupNames);
   // a thread is a session whose bot is listed; a pinned session stays in Pinned sessions (its pin wins)
   const threadOf = (n) => { const b = botOf(n); return b && botIds.has(b) && !L.pins.includes(n) ? b : null; };
   const botSec = (b) => (L.botPins.includes(b.id) ? 'botpin' : groups.has(b.project || '') ? `g:${b.project}` : 'bots');
-  const hasBotIn = (key) => bots.some((b) => botSec(b) === key);
+  const hasBotIn = (key) => !botsHidden && bots.some((b) => botSec(b) === key);
   const sections = [];
   if (hasBotIn('botpin')) sections.push({ key: 'botpin', title: 'Pinned bots', icon: 'bot' });
   if (L.pins.length) sections.push({ key: 'pin', title: hasBotIn('botpin') ? 'Pinned sessions' : 'Pinned' });
@@ -30,7 +31,7 @@ export function sidePlan({ names = [], visible = new Set(names), layout = {}, se
   // the bot filter is the bot list: it opens with the Shared row (the setup every bot uses, Phase S)
   if (botsOnly && bots.length) plan.push({ shared: true });
   for (const sec of (withHeaders ? sections : [{ key: 'other' }])) {
-    const secBots = bots.filter((b) => botSec(b) === sec.key);
+    const secBots = botsHidden ? [] : bots.filter((b) => botSec(b) === sec.key);   // the hidden filter drops the bots and, with them, their threads
     const own = names.filter((n) => secOf(n) === sec.key && !threadOf(n));
     const kept = botsOnly ? [] : own;                                   // the bot filter keeps only the bots and their threads
     const members = kept.filter((n) => visible.has(n));

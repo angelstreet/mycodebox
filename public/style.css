@@ -4091,6 +4091,10 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 /* Bots in the session list (TASK-280, mockup bots-in-sidebar.html): a bot row first in its project group, its sessions
    indented under it like threads, the bot icon of the header is a filter, the bot opens as a card over the board */
 .side-bots.on{ border:1px solid var(--hermes, #c08cf0); background:rgba(192,140,240,.12); border-radius:8px; }
+/* the second state of the same filter (owner 2026-12-12): the bots are hidden, a diagonal line over the icon says so */
+.side-bots.off{ border:1px solid var(--line-2); border-radius:8px; color:var(--ink-3); }
+.side-bots.off i{ opacity:.5; }
+.side-bots.off::after{ content:""; position:absolute; left:6px; right:6px; top:50%; height:1.5px; border-radius:1px; background:currentColor; transform:rotate(-45deg); pointer-events:none; }
 /* a bot row wears a session row's columns (model pill, age slot, tokens) so the two line up (owner 2026-12-06) */
 /* the unread count sits in the age slot (a bot has no age): outside the columns it pushed the pill and tokens left (owner 2026-12-06) */
 .session-list li.bot-row .bi{ color:var(--bot, var(--hermes, #c08cf0)); display:inline-flex; flex-shrink:0; }

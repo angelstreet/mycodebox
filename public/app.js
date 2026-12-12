@@ -283,7 +283,11 @@ function placeToast() {
 // The old deep link /?bots=1&bot=<id> opens that bot's card.
 let botsView = null;
 state.bots = [];
-state.fBots = false;
+// The bot icon of the list header cycles three states (owner 2026-12-12): only the bots and their threads, then the bots
+// hidden, then every session. Kept in this browser.
+const BOT_FILTERS = ['only', 'hide', 'all'];
+const BOT_FILTER_NEXT = { all: 'only', only: 'hide', hide: 'all' };
+state.fBots = 'all';
 const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
 function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function onBots(bots) {
@@ -396,12 +400,23 @@ async function newBot() {
     openBotCard(j.bot.id);
   } catch (e) { toast(`bot not created: ${e.message}`, 5000); }
 }
-function setBotsFilter(on, { layout = true } = {}) {
-  state.fBots = on;
-  lsSet(LS_FBOTS, on ? '1' : '0');
-  $('#sideBotsBtn')?.classList.toggle('on', on);
-  $('#sideBotsBtn')?.setAttribute('aria-pressed', String(on));
+function setBotsFilter(mode, { layout = true } = {}) {
+  state.fBots = BOT_FILTERS.includes(mode) ? mode : 'all';
+  lsSet(LS_FBOTS, state.fBots);
+  paintBotsBtn();
   if (layout) layoutSide();
+}
+function paintBotsBtn() {
+  const btn = $('#sideBotsBtn');
+  if (!btn) return;
+  const mode = state.fBots;
+  btn.classList.toggle('on', mode === 'only');
+  btn.classList.toggle('off', mode === 'hide');
+  btn.setAttribute('aria-pressed', String(mode !== 'all'));
+  btn.setAttribute('aria-label', mode === 'only' ? 'Showing only bots' : mode === 'hide' ? 'Bots hidden' : 'Show only bots');
+  btn.title = mode === 'only' ? 'Showing only the bots and the sessions they started — click to hide the bots instead'
+    : mode === 'hide' ? 'Bots hidden — click to show every session again'
+    : 'Bots filter: click to show only the bots and the sessions they started, then to hide the bots';
 }
 function toast(msg, ms=1800) {
   els.toast.textContent = msg;
@@ -1666,7 +1681,7 @@ function byUrgency(list) {
 // cut down to the TASK sessions could not be undone (owner 2026-11-29: "I only see 1 session").
 const LS_FILTERS = 'ghosty.filters';
 const LS_FTASK = 'ghosty.fTask';   // '1' / '0'; absent = use the viewport default
-const LS_FBOTS = 'ghosty.fBots';   // the bot icon of the list header (TASK-280): '1' = the list shows only bots and their threads
+const LS_FBOTS = 'ghosty.fBots';   // the bot icon of the list header (TASK-280): 'only' | 'hide' | 'all' ('1' is the old on/off key)
 // Owner 2026-11-12: the GitHub name virtualpytest-internal reads as virtualpytest, and a session in no repo (notes folders,
 // removed daily-game worktrees) belongs to virtualpytest too: there is no "no repo" or agent-named group.
 
@@ -2301,7 +2316,8 @@ function loadFilters() {
   // keep the phone-view default set at initialization.
   const stored = lsGet(LS_FTASK, null);
   if (stored !== null) state.fTask = stored === '1';
-  state.fBots = lsGet(LS_FBOTS, '0') === '1';
+  const fb = lsGet(LS_FBOTS, 'all');
+  state.fBots = fb === 'hide' ? 'hide' : fb === 'only' || fb === '1' ? 'only' : 'all';   // '1' = the old on/off key
 }
 
 // Filter bar: one horizontal row of chip groups. Rebuilt only when its
@@ -2580,10 +2596,10 @@ const secOfName = (n) => (state.layout.pins.includes(n) ? 'pin' : (state.layout.
 function revealInSide(name, { filter = false } = {}) {
   if (!name || !state.sessions.some((s) => s.name === name)) return false;
   let changed = false;
-  if (filter && state.fBots && listBots().length) {
+  if (filter && state.fBots === 'only' && listBots().length) {
     const bot = state.status[name]?.bot;
     const thread = !!(bot && listBots().some((b) => b.id === bot));
-    if (!thread) { setBotsFilter(false, { layout: false }); changed = true; }
+    if (!thread) { setBotsFilter('all', { layout: false }); changed = true; }
   }
   const key = secOfName(name);
   if (state.layout.collapsed.includes(key)) {
@@ -2625,9 +2641,10 @@ function layoutSide() {
   const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
   const groupNames = groupSections();
   // bots are rows of the list (TASK-280): first in their project group, their sessions under them like threads
-  const plan = sidePlan({ names, visible, layout: L, secOf: secOfName, groupNames, manual, filtered, bots: listBots(), botOf: (n) => state.status[n]?.bot || null, botsOnly: state.fBots });
-  if (state.fBots && !listBots().length) $('#sideFilterEmpty').classList.add('hidden');
-  $('#sideBotsEmpty')?.classList.toggle('hidden', !state.fBots || listBots().length > 0);
+  const botsOnly = state.fBots === 'only', botsHidden = state.fBots === 'hide';
+  const plan = sidePlan({ names, visible, layout: L, secOf: secOfName, groupNames, manual, filtered, bots: listBots(), botOf: (n) => state.status[n]?.bot || null, botsOnly, botsHidden });
+  if (botsOnly && !listBots().length) $('#sideFilterEmpty').classList.add('hidden');
+  $('#sideBotsEmpty')?.classList.toggle('hidden', !botsOnly || listBots().length > 0);
   const want = new Set(plan.filter((p) => p.hdr).map((p) => p.hdr.key));
   for (const [k, el] of Object.entries(hdrs)) if (!want.has(k)) { el.remove(); delete hdrs[k]; }
   // QF-13 — cursor no longer starts past a sidefilt row (that row is gone).
@@ -2685,7 +2702,7 @@ function layoutSide() {
   for (const [n, row] of rows) if (!planned.has(n)) row.hidden = true;     // filtered out
   // the bot filter ends with "+ New bot" (the Bots tab that held it is gone)
   let nb = list.querySelector('li.bot-new');
-  if (state.fBots) {
+  if (botsOnly) {
     if (!nb) { nb = document.createElement('li'); nb.className = 'bot-new'; nb.innerHTML = '<button type="button">+ New bot</button>'; nb.querySelector('button').onclick = newBot; }
     list.appendChild(nb);
   } else nb?.remove();
@@ -7702,10 +7719,10 @@ if ('serviceWorker' in navigator) {
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
-  // the bot icon of the list header is a filter (TASK-280): on, the list shows only the bots and their threads; kept in this browser
-  $('#sideBotsBtn')?.addEventListener('click', () => setBotsFilter(!state.fBots));
-  $('#sideBotsBtn')?.classList.toggle('on', state.fBots);
-  $('#sideBotsBtn')?.setAttribute('aria-pressed', String(state.fBots));
+  // the bot icon of the list header cycles a filter (TASK-280, owner 2026-12-12): only the bots and their threads, then the
+  // bots hidden, then all; kept in this browser
+  $('#sideBotsBtn')?.addEventListener('click', () => setBotsFilter(BOT_FILTER_NEXT[state.fBots] || 'only'));
+  paintBotsBtn();
   // the bot rows of the list: status, unread, project; read every 20 s while the page shows (an open bot card polls faster itself)
   const botsTick = () => { if (botsView || document.hidden) return; fetch('/api/bots', { credentials: 'same-origin' }).then(jsonOrNull).then((j) => { if (j && j.bots) onBots(j.bots); }).catch(() => {}); };
   botsTick(); setInterval(botsTick, 20000);
