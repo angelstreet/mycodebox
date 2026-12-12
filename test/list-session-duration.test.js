@@ -15,7 +15,7 @@ test('the list reads the age in the same words as the card header, up to an hour
   assert.equal(fmtAgeShort(27 * 60), '27m');
 });
 
-test('the list keeps the age short enough for its 38 px column', () => {
+test('the list keeps the age short enough for its narrow column', () => {
   assert.equal(fmtAgeShort(3 * 3600 + 5 * 60), '3h05');
   assert.equal(fmtAgeShort(2 * 86400 + 4 * 3600), '2d04h');
   for (const sec of [40, 27 * 60, 3 * 3600 + 5 * 60, 2 * 86400 + 4 * 3600]) {
