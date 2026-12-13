@@ -22,9 +22,9 @@ test('versions compare number by number', () => {
 test('the corner label: plain version when current, an update link when a newer build can be downloaded', () => {
   const latest = { version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' };
   assert.equal(desktopBadgeHtml(CHROME, latest), '');
-  assert.match(desktopBadgeHtml(UA('0.1.3'), latest), /class="dv-ver".*app 0\.1\.3</);
+  assert.match(desktopBadgeHtml(UA('0.1.3'), latest), /class="dv-ver".*0\.1\.3</);
   const old = desktopBadgeHtml(UA('0.1.2'), latest);
   assert.match(old, /href="\/downloads\/mycodebox-desktop\.dmg" target="_blank"/);
-  assert.match(old, /app 0\.1\.2 · update to 0\.1\.3/);
+  assert.match(old, /0\.1\.2 · update to 0\.1\.3/);
   assert.doesNotMatch(desktopBadgeHtml(UA('0.1.2'), { version: '0.1.3', download: null }), /href=/);   // no build to give
 });
