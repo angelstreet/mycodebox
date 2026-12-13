@@ -228,6 +228,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
+import { startDesktopArtifactSync } from './desktop-artifact.js';
 import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
@@ -6386,6 +6387,8 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => decidedDigestTick().catch((e) => console.error('[decided-digest]', e.message)), 60000).unref?.();   // "Decided for you today", once a day
   healthTick();
   setInterval(healthTick, HEALTH_MS);
+  // The Mac app's update link serves <state>/desktop/<version>.dmg: keep it on the newest CI build (desktop-artifact.js).
+  startDesktopArtifactSync({ stateDir: STATE_DIR, log: (m) => console.log(`[desktop-sync] ${m}`) });
   // token audit saving #2: high-avg-context waste findings -> one advisory manager event per finding id (24 h cooldown)
   const contextAdvisory = createContextAdvisory({ stateDir: STATE_DIR, getSummary: () => usage.get(), record: (e) => managerEvents.record(e),
     startedBy: (n) => (loadManagerSessions().includes(n) ? 'self' : managerOwned(n) ? 'manager' : (sessionMeta.startedBy(n) || history.instances().some((i) => i.name === n)) ? 'owner' : 'unknown'),

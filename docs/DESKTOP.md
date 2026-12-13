@@ -10,8 +10,14 @@ The server address is not in the repository. You enter it on first run and it is
 
 The app is built on a macOS runner, not on the Linux host.
 
-- **From GitHub Actions:** run the workflow *Desktop app (mac)* (`.github/workflows/desktop-mac.yml`, manual
-  `workflow_dispatch`), then download the `mycodebox-desktop-dmg` artifact from the finished run.
+- **Automatically (the normal path):** a push to `main` that changes `desktop/` (or the workflow itself) builds it,
+  and keeps the .dmg as the run's `mycodebox-desktop-dmg` artifact. A running dashboard asks `gh` for the newest
+  successful run on `main` every ten minutes (and just after it starts) and downloads that .dmg into its state
+  folder (`desktop-artifact.js`). The desktop app then shows an update link to the build this checkout makes. This
+  is on for the live service; set `GHOSTY_DESKTOP_SYNC=off` to switch it off, or `=on` when the service sets a
+  custom `GHOSTY_STATE_DIR`. `node desktop-artifact.js --once` makes a manual catch-up.
+- **From GitHub Actions by hand:** run the workflow *Desktop app (mac)* (`.github/workflows/desktop-mac.yml`,
+  manual `workflow_dispatch`), then download the `mycodebox-desktop-dmg` artifact from the finished run.
 - **On a Mac yourself** (Node 20+):
 
   ```sh
