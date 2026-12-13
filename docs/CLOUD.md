@@ -209,7 +209,7 @@ for anyone signed in to another of the logins).
   only among that session's shares; an ambiguous bare name needs its full path. Share an HTML page's CSS, scripts and images too, keeping
   their relative paths: relative links redirect to the page's full cloud path so assets resolve beside it. HTML and SVG have the same
   sandbox as local mockups. Up to 200 supported media/page/text files and 50 MB per session are copied; hidden paths and secret-looking
-  names are refused. Unshared files and failed transfers show an error, never a file from codebox's local filesystem. Reopen the file
+  names are refused. Every cloud-start task ends with this sharing rule (owner 2026-12-13), and opening an unshared file sends the session one request to share it (once per file); the reader says so. Unshared files and failed transfers show an error, never a file from codebox's local filesystem. Reopen the file
   to retry a failed copy; a newer failed share does not serve the old bytes. Copies survive dashboard restarts; cloud cards still follow
   the seven-day listing window above. No public upload, repository commit, new credential or network access into codebox is needed.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.

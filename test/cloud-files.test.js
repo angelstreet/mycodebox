@@ -150,3 +150,27 @@ test('cloud remote imports shared files from later event pages, retries copies, 
   assert.equal(downloads, 1);
   assert.match((await cloud.transcript(name)).text, /report.md/);
 });
+
+test('opening an unshared cloud file asks the session once to share it', async () => {
+  const stateDir = tmp('cloud-files-ask-'), path = '/home/user/demo/report.md', sentTexts = [];
+  const records = shared(path);
+  const cloud = createCloudRemote({ stateDir, accounts: () => [{ id: 'one', configDir: '/fake/one' }], token: () => 'fake-one', log: () => {},
+    send: async ({ text }) => { sentTexts.push(text); },
+    fetchImpl: async (url) => {
+      if (url.includes('/api/oauth/files/')) return new Response('# Shared\n');
+      if (url.includes('teleport-events')) return { ok: true, json: async () => ({ data: records.map((payload) => ({ payload })) }) };
+      return { ok: true, json: async () => ({ data: [{ id: SESSION, title: 'Demo', environment_kind: 'anthropic_cloud', status: 'active', worker_status: 'idle', last_event_at: new Date().toISOString() }] }) };
+    } });
+  await cloud.refresh();
+  const [name] = cloud.names();
+  const miss = await cloud.file(name, 'docs/tasks/HANDOVER.md', { text: true, base: '/home/user/demo' });
+  assert.equal(miss.status, 404);
+  assert.match(miss.error, /asked the cloud session/);
+  await cloud.file(name, '/home/user/demo/docs/tasks/HANDOVER.md');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sentTexts.length, 1, 'one request per file');
+  assert.match(sentTexts[0], /Send \/home\/user\/demo\/docs\/tasks\/HANDOVER\.md with SendUserFile/);
+  assert.equal((await cloud.file(name, '/home/user/demo/.env.md')).status, 404);
+  assert.equal((await cloud.file(name, path, { text: true })).text, '# Shared\n', 'a shared file sends nothing');
+  assert.equal(sentTexts.length, 1);
+});

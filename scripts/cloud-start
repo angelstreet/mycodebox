@@ -25,7 +25,8 @@ done
 PUSH=claude/$LABEL
 TASK="$TASK
 
-Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name."
+Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name.
+Codebox shows only files you share: send every file you link in a reply (docs, handovers, pages with their assets, screenshots) with SendUserFile, and again after each change."
 # The dashboard service's PATH has no ~/.local/bin (2026-12-01: every start from New session said "claude: command not found").
 CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
