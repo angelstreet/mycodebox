@@ -72,7 +72,7 @@ import { findPrompt } from '/side-panel-model.js';
 import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
 import { armTap } from '/two-tap.js';
-import { installLinkGuard, trackPlainPort } from '/external-links.js';
+import { installLinkGuard, trackPlainPort, isAppWindow } from '/external-links.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
@@ -7591,7 +7591,7 @@ function isStandalone() {
 // own address goes to the server's plain port, so the browser opens it and not an app window.
 // The Mac desktop app counts too (owner 2026-12-13): an older build opens a page of its own server in an app window, so the
 // link goes to the plain port, another address, which every build hands to the browser.
-const appWindow = isStandalone() || !!window.desktop || /\bElectron\//.test(navigator.userAgent);
+const appWindow = isAppWindow();
 const plainPort = appWindow ? trackPlainPort({ fetchPort: () => getJson('/api/health', 5000).then((h) => h?.port), storage: localStorage }) : () => '';
 installLinkGuard({ standalone: appWindow, plainPort });
 
