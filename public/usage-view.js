@@ -776,7 +776,7 @@ export function minimaxHtml(mm) {
 }
 
 // ---------- Waste (owner 2026-11-28): where the tokens go and what is waste; data = usage-summary `waste`, `perAccount`, `burn`, `loops` ----------
-const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'heavy-session': 'heavy session', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
+const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'heavy-session': 'heavy session', 'runaway-session': 'runaway session', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
 const hrs = (h) => (h == null ? 'n/a' : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
 // The share of the counted context that was a cached read (session-minimax review 2026-12-03, point 3): the bar counts every
 // token the model read, cached or not; a cached read is far cheaper, so the split is what turns the volume into a price.

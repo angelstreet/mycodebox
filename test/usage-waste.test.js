@@ -173,3 +173,17 @@ test('heavy lines: GHOSTY_HEAVY_VOL / GHOSTY_HEAVY_CTX override the defaults; ba
     assert.ok(find({ heavyCtx: 500e3 }), 'explicit opts beat the env');
   } finally { delete process.env.GHOSTY_HEAVY_CTX; }
 });
+
+test('runaway session: cost or call count over the line fires; a normal session does not', () => {
+  const rows = [
+    ...many(60, { session: 'r', label: 'costly', trace: 'tr', model: 'claude-opus-5-5', cost: { total: 0.5 } }),   // $30
+    ...many(410, { session: 'n', label: 'loop', trace: 'tn', cost: { total: 0.01 } }),                             // 410 calls, $4
+    ...many(60, { session: 'q', label: 'calm', trace: 'tq' }),                                                       // $6, 60 calls
+  ];
+  const w = buildWaste(rows, NOW);
+  const runaway = (s) => w.findings.some((f) => f.session === s && f.kind === 'runaway-session');
+  assert.ok(runaway('costly'));
+  assert.ok(runaway('loop'));
+  assert.ok(!runaway('calm'));
+  assert.equal(w.thresholds.runawayCost, 25);
+});

@@ -330,7 +330,10 @@ export function unchangedAfterRoutine(line, prompt, prevStatus) {
 }
 // Pure. The turn may end bare (no Summary, no Verification, no closing-review fields): an answer-only turn or a short reply to a notice.
 // The one test the Stop hook and the done check share.
-export const bareTurnOf = (text, entry = null, prompt = null, prevStatus = '') => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt, prevStatus);
+// A reply to the harness's own "Goal check:" / "Status check:" push is judged by that check, which owns its shape (goal restated,
+// evidence, STATUS): asking it for a fresh Summary / Verification block too was a second bounce on a ~100k context (token audit 2026-12-13).
+export const checkReplyOf = (prompt) => /^\s*(?:Goal|Status) check:/i.test(String(prompt || ''));
+export const bareTurnOf = (text, entry = null, prompt = null, prevStatus = '') => answerOnlyTurnOf(text, entry, prompt) || noticeShortReplyOf(text, prompt, prevStatus) || checkReplyOf(prompt);
 // Pure. A message the harness typed into the pane, not the owner's: a lane result ("Integration int-…: merged …") or a ghosty judge /
 // rules notice ("[ghosty over-cap judge (guidance)] …").
 export const harnessNoticeOf = (prompt) => /^\s*(?:\[ghosty\b|Integration\s+int-[\w-]+\s*:)/i.test(String(prompt || ''));

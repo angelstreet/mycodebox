@@ -343,3 +343,13 @@ test('answerOnlyPrompt: the owner message of one turn; a question even with "mak
   assert.equal(harnessNoticeOf('Integration int-1a24b122c29c69c0a: merged x'), true);
   assert.equal(harnessNoticeOf('integration is slow, why?'), false);
 });
+
+import { bareTurnOf as _bare, checkReplyOf } from '../goal-check.js';
+test('a reply to a Goal check / Status check push owes no new Summary or Verification block', () => {
+  const reply = 'Goal: build X\n- part 1: commit abc123\nSTATUS: done';
+  assert.ok(checkReplyOf('Goal check: Goal as given: "build X" Did you reach it?'));
+  assert.ok(checkReplyOf('  Status check: your STATUS says done, but ...'));
+  assert.ok(!checkReplyOf('please check the goal'));
+  assert.ok(_bare(reply, null, 'Goal check: Goal as given: "build X"', 'STATUS: done'));
+  assert.ok(!_bare(reply, null, 'implement 1 2 4', ''));
+});
