@@ -331,3 +331,21 @@ test('a session that names no worker and has none working gets no session depend
   const r = await h.park('map-lead', 'integration int-1a26f0d5461922a2b', 'waiting');
   assert.deepEqual(r.deps.map((d) => d.kind), ['integration']);
 });
+
+// 2026-12-13: a `done` line the facts overruled ("waiting: worker X": its worker still worked) kept status done, so nothing parked it; the worker
+// ended 20 s later and the session sat 40 min until the owner typed.
+test('a done stop overruled by the facts is parked under the computed status and woken when its worker stops', async () => {
+  const { parkStatusOf } = await import('../manager.js');
+  const sstate = { said: 'done', computed: 'running', mismatch: true, reasons: [{ kind: 'worker session', id: 'map-worker' }] };
+  assert.equal(parkStatusOf({ status: 'done', source: 'state' }, sstate), 'running');
+  assert.equal(parkStatusOf({ status: 'done', source: 'rule' }, sstate), 'done');   // dry mode: the line stands
+  assert.equal(parkStatusOf({ status: 'waiting' }, null), 'waiting');
+  const state = { 'map-worker': 'working' };
+  const h = harness({ workersOf: () => ['map-worker'], sessionState: (n) => state[n] ?? null });
+  const r = await h.park('map-lead', 'waiting: worker map-worker', parkStatusOf({ status: 'done', source: 'state' }, sstate));
+  assert.deepEqual(r.deps.map((d) => `${d.kind}:${d.id}`), ['session:map-worker']);
+  state['map-worker'] = 'done';
+  const woke = await h.run(5 * MIN);
+  assert.equal(woke.length, 1);
+  assert.match(h.sent[0].text, /your worker map-worker ended its turn/);
+});

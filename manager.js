@@ -1660,9 +1660,12 @@ export function observe(s) {
     // Parked-session wake (harness review 2026-11-11 Q5 item 5): any other STATUS blocked / waiting is parked and woken once when what it names changes
     // or at its maximum age (own-jobs.js park(); manager.json parkedWake off|dry|live). The floor / ask / forbidden gates are decided here, at park time.
     // A needs-manager / failed stop that names a lease ticket is parked for the grant only (grant notice, owner 2026-11-11): own-jobs.js grantOf.
-    else if (ownJobs?.park && !isManagerSession(s.name) && !isRemoteSession(s.name) && (/^(?:waiting|running|blocked)$/i.test(final.status || '') || (/^(?:needs-manager|failed)$/i.test(final.status || '') && /\bt-[0-9a-f]{6,}\b/i.test(String(final.question || ''))))) {
-      const gate = parkGate(String(final.question || ''), { openAsk: !!hasOpenAskHook(s.name), floor: ownerFloorMatch, forbidden: forbiddenMatch, status: final.status });
-      if (gate.ok) ownJobs.park(s.name, { text: String(final.question || ''), stopAt: id, status: final.status }).catch((e) => console.error('[manager] park', e.message));
+    // A stop the facts overruled (stop-state.js: a `done` / `blocked` line while a worker or job of the session still goes) is parked under the computed
+    // word: it kept the written status, so a `done` stop shown as "waiting: worker X" was parked by nothing and sat until the owner typed (2026-12-13, 40 min).
+    else if (ownJobs?.park && !isManagerSession(s.name) && !isRemoteSession(s.name) && (/^(?:waiting|running|blocked)$/i.test(parkStatusOf(final, sstate) || '') || (/^(?:needs-manager|failed)$/i.test(final.status || '') && /\bt-[0-9a-f]{6,}\b/i.test(String(final.question || ''))))) {
+      const pst = parkStatusOf(final, sstate);
+      const gate = parkGate(String(final.question || ''), { openAsk: !!hasOpenAskHook(s.name), floor: ownerFloorMatch, forbidden: forbiddenMatch, status: pst });
+      if (gate.ok) ownJobs.park(s.name, { text: String(final.question || ''), stopAt: id, status: pst }).catch((e) => console.error('[manager] park', e.message));
       else logLater({ type: 'parked_skip', id, session: s.name, why: gate.why });
     }
     if (final.handoff) { try { await onHandoff(s.name, final.handoff, s.now); } catch (e) { console.error('[manager] onHandoff', e.message); } }
@@ -1733,6 +1736,8 @@ export function forget(name) { cancelAuto(name, 'session removed'); const p = wa
 // For the own-jobs watcher: is `session` still stopped at the stop `stopId` (so a wake is still wanted), and may text be typed into it now?
 // A 'working' flicker with no real move (a repaint: the feedback survey, a background-shell row) is still the same stop: observe() ignores it,
 // so must this (2026-12-13: handover-task322-review's park was dropped by one and the session sat 6 h on a finished job).
+// Pure. The status a stop is parked under: the computed one (running / waiting) when the facts overruled the line, else the written one.
+export const parkStatusOf = (final, sstate) => (final?.source === 'state' && sstate?.mismatch && /^(?:running|waiting)$/.test(sstate.computed || '') ? sstate.computed : final?.status);
 export const stillStopped = (session, stopId) => { const w = watch.get(session); const st = w?.last?.state; return !!(w && w.pending?.id === stopId && (st === 'done' || st === 'waiting' || (st === 'working' && !w.moved))); };
 // The same gates as a decided reply (decisionBlock: pause, autoSend, hourly cap, draft) plus enabled / sessionOn; a wake counts in the hourly cap (countSent).
 export const canType = (session) => { const w = watch.get(session); return !!w && !finalAccepted(session) && !ownerChoice(session) && w.last?.state === 'done' && config.enabled && sessionOn(session) && !decisionBlock(session, {}); };
