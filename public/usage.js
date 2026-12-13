@@ -328,22 +328,24 @@ export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
 }
 
 // The usage line under the dock input (owner 2026-11-28): context window, the whole conversation's tokens (subagents included), cache.
-// u: GET /api/session-usage (session-usage.js). Pure; '' when there is nothing to show. .dux parts are dropped on narrow screens.
+// u: GET /api/session-usage (session-usage.js). Pure; '' when there is nothing to show.
+// Groups are atomic (owner 2026-12-13): the stylesheet hides a whole group by width, so a value is never clipped away from its label
+// (a clipped "cache 78%" used to read as a bare "ca"). in/out is one group; cache is a share of the input, never a bare label.
 export function dockUsageHtml(u) {
   if (!u || !u.total?.tokens) return '';
   const part = (label, value, extra, cls = '') => `<span class="dug${cls}"><b>${label}</b> ${value}${extra ? `<span class="dux"> · ${extra}</span>` : ''}</span>`;
   const c = u.context, parts = [];
   if (c) {
-    const used = fmtTok(c.used), window = c.window ? fmtTok(c.window) : '';
+    const used = fmtTok(c.used), window = c.window ? fmtTok(c.window).replace(/\.0([kMB])$/, '$1') : '';
     const suffix = window.match(/[kMB]$/)?.[0];
     const ratio = window ? `${suffix && used.endsWith(suffix) ? used.slice(0, -1) : used}/${window}` : used;
-    parts.push(part('context', `${ratio}${c.pct != null ? ` · ${c.pct}%` : ''}`, '', c.pct >= 85 ? ' critical' : c.pct >= 70 ? ' high' : ''));
+    const pct = c.pct != null ? `${c.pct}%` : '';
+    parts.push(`<span class="dug dug-ctx${c.pct >= 85 ? ' critical' : c.pct >= 70 ? ' high' : ''}"><b>ctx</b> <span class="dcs">${ratio}${pct ? ' · ' : ''}</span>${pct}</span>`);
   }
   const sub = u.subagents?.tokens;
   parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : '', ` ${tokenUsageLevel(u.total.tokens)}`));
-  parts.push(part('in', fmtTok(u.total.input), ''));
-  parts.push(part('out', fmtTok(u.total.output), ''));
-  if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, ''));
+  parts.push(`<span class="dug dug-io"><b>in/out</b> ${fmtTok(u.total.input)}/${fmtTok(u.total.output)}</span>`);
+  if (u.cachePct != null) parts.push(`<span class="dug dug-cache">${u.cachePct}% cached</span>`);
   return `<span class="du">${parts.join('')}</span>`;
 }
 

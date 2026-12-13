@@ -537,6 +537,8 @@ body{ display:flex; flex-direction:column; }
 .dock .dmodel .du .dug.high{ color:var(--accent); }
 .dock .dmodel .du .dug.critical{ color:var(--waiting); }
 @container (max-width: 900px){ .dock .dmodel .du .dux{ display:none; } }   /* by the line's own width: the model name and the reader switch keep theirs */
+@container (max-width: 880px){ .dock .dmodel .du .dug-io{ display:none; } }   /* whole groups only: in/out goes first (owner 2026-12-13) */
+@container (max-width: 800px){ .dock .dmodel .du .dcs{ display:none; } }      /* then the window size, so ctx keeps just its % */
 .dock .dmodel .dp{ color:var(--ink); }
 .dock .dmodel .dp.opencode{ color:var(--a-opencode); }
 .dock .dmodel .dp.minimax{ color:var(--a-minimax); }
