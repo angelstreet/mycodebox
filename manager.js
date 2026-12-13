@@ -1661,7 +1661,7 @@ export function observe(s) {
     // or at its maximum age (own-jobs.js park(); manager.json parkedWake off|dry|live). The floor / ask / forbidden gates are decided here, at park time.
     // A needs-manager / failed stop that names a lease ticket is parked for the grant only (grant notice, owner 2026-11-11): own-jobs.js grantOf.
     else if (ownJobs?.park && !isManagerSession(s.name) && !isRemoteSession(s.name) && (/^(?:waiting|running|blocked)$/i.test(final.status || '') || (/^(?:needs-manager|failed)$/i.test(final.status || '') && /\bt-[0-9a-f]{6,}\b/i.test(String(final.question || ''))))) {
-      const gate = parkGate(String(final.question || ''), { openAsk: !!hasOpenAskHook(s.name), floor: ownerFloorMatch, forbidden: forbiddenMatch });
+      const gate = parkGate(String(final.question || ''), { openAsk: !!hasOpenAskHook(s.name), floor: ownerFloorMatch, forbidden: forbiddenMatch, status: final.status });
       if (gate.ok) ownJobs.park(s.name, { text: String(final.question || ''), stopAt: id, status: final.status }).catch((e) => console.error('[manager] park', e.message));
       else logLater({ type: 'parked_skip', id, session: s.name, why: gate.why });
     }
@@ -1731,7 +1731,9 @@ export function observe(s) {
 export function quietAccepted(name) { cancelAuto(name, 'final result accepted', true); const w = watch.get(name); if (w) w.heldStall = null; try { ownJobs?.forget(name, 'final-accepted'); } catch {} }
 export function forget(name) { cancelAuto(name, 'session removed'); const p = watch.get(name)?.pending; if (p) settleRoundtrip(name, p, 'removed', Date.now()); watch.delete(name); try { ownJobs?.forget(name, 'session-removed'); } catch {} }
 // For the own-jobs watcher: is `session` still stopped at the stop `stopId` (so a wake is still wanted), and may text be typed into it now?
-export const stillStopped = (session, stopId) => { const w = watch.get(session); return !!(w && w.pending?.id === stopId && w.last && (w.last.state === 'done' || w.last.state === 'waiting')); };
+// A 'working' flicker with no real move (a repaint: the feedback survey, a background-shell row) is still the same stop: observe() ignores it,
+// so must this (2026-12-13: handover-task322-review's park was dropped by one and the session sat 6 h on a finished job).
+export const stillStopped = (session, stopId) => { const w = watch.get(session); const st = w?.last?.state; return !!(w && w.pending?.id === stopId && (st === 'done' || st === 'waiting' || (st === 'working' && !w.moved))); };
 // The same gates as a decided reply (decisionBlock: pause, autoSend, hourly cap, draft) plus enabled / sessionOn; a wake counts in the hourly cap (countSent).
 export const canType = (session) => { const w = watch.get(session); return !!w && !finalAccepted(session) && !ownerChoice(session) && w.last?.state === 'done' && config.enabled && sessionOn(session) && !decisionBlock(session, {}); };
 export const countSent = (session) => { sentLog.set(session, [...(sentLog.get(session) || []), Date.now()]); };
