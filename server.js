@@ -158,6 +158,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
+import { createFreshStart } from './fresh-start.js';
 import { createGoalGate, createGoalStore, approvedRound, roundListText, checklistFields, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
@@ -2458,6 +2459,9 @@ const doneCheck = createDoneCheck({
   },
   ruleOn: ruleOnLive,
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
+  // recommendation 2 of the token audit (2026-12-13): compact a finished Claude session once its done is accepted; manager.json freshStart: live | dry | off (sendKeys, not harnessSend: a starter or manager prefix would break the slash command)
+  onAccepted: createFreshStart({ stateDir: STATE_DIR, agentOf: agentOfPane, send: (name, text) => sendKeys(name, text, true, { by: 'harness' }),
+    mode: () => { try { const m = readManagerConfig().freshStart; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } } }),
   promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
   prevStatusOf: async (name) => { const f = await claudeTranscriptFile(name); return f ? prevStatusLineText(f) : ''; },
