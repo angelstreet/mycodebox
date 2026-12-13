@@ -4260,3 +4260,7 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bots-view.is-webhook .bt-gsync:hover{ background:rgba(216,27,117,0.18); color:#f9a8d4; }
 .bots-view.is-webhook .bt-gsync.spin{ animation:gb-spin .9s linear infinite; pointer-events:none; opacity:.8; }
 @keyframes gb-spin{ to{ transform:rotate(360deg); } }
+/* the desktop app's version, bottom right (desktop-version.js) */
+.dv-corner{ position:fixed; right:8px; bottom:6px; z-index:40; pointer-events:none; }
+.dv-ver{ pointer-events:auto; font-size:11px; color:var(--ink-3, #888); opacity:.7; text-decoration:none; }
+.dv-up{ opacity:1; color:var(--accent); border:1px solid var(--accent); border-radius:6px; padding:2px 8px; background:var(--bg-2); }

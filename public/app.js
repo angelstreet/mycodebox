@@ -73,6 +73,7 @@ import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
 import { armTap } from '/two-tap.js';
 import { installLinkGuard, trackPlainPort, isAppWindow } from '/external-links.js';
+import { showDesktopVersion } from '/desktop-version.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
@@ -7594,6 +7595,7 @@ function isStandalone() {
 const appWindow = isAppWindow();
 const plainPort = appWindow ? trackPlainPort({ fetchPort: () => getJson('/api/health', 5000).then((h) => h?.port), storage: localStorage }) : () => '';
 installLinkGuard({ standalone: appWindow, plainPort });
+showDesktopVersion({ getJson });   // the desktop app's version bottom right, with an update link (desktop-version.js)
 
 async function promptInstall() {
   // Android browser: offer the real app (APK wrapper); the PWA prompt stays the fallback
