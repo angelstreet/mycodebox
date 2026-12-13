@@ -1,7 +1,19 @@
 name: Desktop app (mac)
 # Builds the unsigned universal .dmg of desktop/ on a macOS runner. No signing identity, no secrets.
+# A push to main that touches desktop/ rebuilds it. The dashboard pulls the newest successful run into
+# <state>/desktop/ (desktop-artifact.js), so the app's update link never offers an old build.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-mac.yml'
+permissions:
+  contents: read
+concurrency:
+  group: desktop-mac-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   dmg:
     runs-on: macos-15
