@@ -54,7 +54,7 @@ No credentials, tokens, API keys, `.env` content, ntfy topics or reporter tokens
 
 **Language**: English unless the owner asks otherwise that turn.
 
-**Cloud sessions (claude.ai/code)**: code only — no secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug` or ghosty API; push only your own branch, never `main` ([CLOUD](docs/CLOUD.md)).
+**Cloud sessions (claude.ai/code)**: code only — no secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug` or ghosty API; push only your own branch, never `main`. Codebox shows only the files you share: send every file you link in a reply (docs, handovers, pages with their assets, screenshots) with `SendUserFile`, and again after each change ([CLOUD](docs/CLOUD.md)).
 
 ## Which rule wins
 
