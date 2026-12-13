@@ -332,6 +332,7 @@ export function createDoneCheck({
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   ruleOn = () => true,   // the owner's per-line switches (manager.json rulesOff, public/rule-switches.js RULE_LINES)
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
+  onAccepted = async () => {},   // (fresh-start.js) an accepted done: compact the finished session once (name, doneAt)
   promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   prevStatusOf = async () => '',   // the STATUS line of the closing before the last prompt, '' when unknown (goal-check.js noticeShortReplyOf)
@@ -902,7 +903,7 @@ export function createDoneCheck({
           if (rowsPass) goalCheck.accepted.push(s.name);
           if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // an old done turn is not reopened by the rollout
           if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // (B)/(C)/(F)/(G) first
-          if (rowsPass) await closeBox(s.name);
+          if (rowsPass) { await closeBox(s.name); try { await onAccepted(s.name, s.doneAt); } catch {} }
           if (followUps.has(s.name)) continue;   // a bare done after its merge: the reflection was answered in the waiting turn
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
@@ -911,7 +912,7 @@ export function createDoneCheck({
           let d = null;
           try { d = await goalGate.evaluate(rowsPass ? { ...s, verified: true } : s); } catch (e) { log.error?.('[done-check] goal gate', s.name, e.message); }
           if (!d) continue;
-          if (d.kind === 'accepted') { goalCheck.accepted.push(s.name); await closeBox(s.name); }
+          if (d.kind === 'accepted') { goalCheck.accepted.push(s.name); await closeBox(s.name); try { await onAccepted(s.name, s.doneAt); } catch {} }
           if (d.kind === 'capped') { goalCheck.capped.push(s.name); continue; }
           if (d.message && !d.dry && d.bounce && !quiet) loadHeld.add(s.name);
           if (!d.message || d.dry || (d.bounce && !room)) continue;

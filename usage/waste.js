@@ -14,6 +14,7 @@ export const WASTE_DEFAULTS = {
   churnWrite: 3e6,              // cache_creation tokens in the window at or above this = churn (context re-written, not re-read)
   subShare: 0.5, subMinCtx: 100e6,   // subagents read at least this share of the session's context, and this much in total
   pollMaxOut: 150, pollMinCtx: 100e3, pollShare: 0.2,   // calls under pollMaxOut output tokens on a big context: idle polling
+  runawayCost: 25, runawayTurns: 400,   // a session that cost this much, or made this many calls, in the window: a runaway loop (token audit 2026-12-13)
   heavyH: 24, heavyVol: 200e6, heavyCtx: 500e3,   // warn-only line (suggestion 2026-12-04): a session reading this much context in heavyH hours, or whose latest call already holds heavyCtx
   cheapMaxOut: 150, cheapMinShare: 0.15, cheapMinCost: 5,   // Opus / Fable calls this small are Sonnet/Haiku work
 };
@@ -146,6 +147,7 @@ export function buildWaste(records, now, opts = {}, accountMap = {}) {
   const add = (kind, s, value, detail, tokens) => findings.push({ kind, id: s.trace, session: s.session, agent: s.agent, account: s.account, value, detail, tokens: Math.round(tokens), cost: Math.round(s.cost * 100) / 100 });
   for (const s of bySession.values()) {
     if (s.turns < o.minTurns) continue;
+    if (s.cost >= o.runawayCost || s.turns >= o.runawayTurns) add('runaway-session', s, s.turns, `${s.turns} calls cost $${Math.round(s.cost)} in ${o.windowH} h (limit $${o.runawayCost} or ${o.runawayTurns} calls): cap the turns or split the ask`, s.ctx);
     const avg = s.ctx / s.turns, hit = s.read / Math.max(1, s.read + s.write + s.input);
     if (avg > o.avgCtx) add('high-avg-context', s, Math.round(avg), `avg context ${Math.round(avg / 1e3)}k per call over ${s.turns} calls (limit ${o.avgCtx / 1e3}k): compact or restart the session`, s.ctx);
     if (hit < o.hitBelow && s.write >= o.cacheMinWrite) add('low-cache-hit', s, r1(hit * 100), `cache hit ${r1(hit * 100)}% (below ${o.hitBelow * 100}%), ${r1(s.write / 1e6)}M tokens written: the context is being re-sent, not re-read`, s.write);
@@ -163,7 +165,7 @@ export function buildWaste(records, now, opts = {}, accountMap = {}) {
     hourly: [...hourly.values()].sort((a, b) => a.hour - b.hour || a.account.localeCompare(b.account)).map(pr),
     findings,
     counts: findings.reduce((m, f) => { m[f.kind] = (m[f.kind] || 0) + 1; return m; }, {}),
-    thresholds: { heavyVol: o.heavyVol, heavyCtx: o.heavyCtx, avgCtx: o.avgCtx, hitBelow: o.hitBelow, churnWrite: o.churnWrite, subShare: o.subShare, pollShare: o.pollShare },
+    thresholds: { runawayCost: o.runawayCost, runawayTurns: o.runawayTurns, heavyVol: o.heavyVol, heavyCtx: o.heavyCtx, avgCtx: o.avgCtx, hitBelow: o.hitBelow, churnWrite: o.churnWrite, subShare: o.subShare, pollShare: o.pollShare },
   };
 }
 
