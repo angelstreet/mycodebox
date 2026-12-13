@@ -6248,6 +6248,9 @@ server.listen(PORT, HOST, async () => {
     parkMode: () => { try { const m = readManagerConfig().parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },
     leaseView: () => leaseSource.view(false),   // read-only, like leaseState above
     bugState: async (id) => (await foundBugs.list({ limit: 5000 })).find((b) => b.id === id)?.state || null,
+    // worker sessions a parked session waits on: the same facts as stopFacts below (started by it; working by the poll or the reporter)
+    workersOf: (name) => Object.keys((latest || lastPolled)?.status || {}).filter((n) => n !== name && sessionMeta.startedBy(n) === name),
+    sessionState: (n) => { const st = (latest || lastPolled)?.status?.[n]; if (!st) return null; return st.state === 'working' || reporter.activityOf(n)?.working ? 'working' : (st.state || 'stopped'); },
     busy: (name) => !!((reporter.activityOf(name)?.backgroundWork ?? 0) || paneBackgroundOf((latest || lastPolled)?.status?.[name]?.plain || [])),   // its own background task wakes it
     sendParked: async (name, text) => { await guardSendKeys(name, text, true, null); logSend(name, 'harness', { keys: text }); countSent(name); },
     record: (e) => managerEvents.record(e),

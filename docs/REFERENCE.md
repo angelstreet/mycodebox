@@ -3853,7 +3853,11 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   status (`ownerFloorMatch`), and a forbidden-topic status only when it names a system id; a `running` stop skips both word gates: it names
   the session's own job, 2026-12-13) with what the line names, read once at park time:
   integration ids, a deploy id, a lease ticket / lease id, a script run, `bug-<hex>` ids (outside the `bugs:` / `closing review:` tail), lab
-  resources (`<host>/device<N>` or any resource string the lease view knows) and an `until|after HH:MM UTC` time. Every minute (`parkPollMs`) it
+  resources (`<host>/device<N>` or any resource string the lease view knows), an `until|after HH:MM UTC` time, and the session's own
+  **worker sessions** (2026-12-13; dependency kind `session`: a session it started that still works, or one its line names. Before, a
+  `running: <worker> — waiting for its report` stop was parked with no dependency, so a worker that ended without messaging its starter
+  left it parked until the age backstop. The worker changed when it is no longer `working` or is closed; one already stopped at park time
+  is told once, and again only after it worked in between). Every minute (`parkPollMs`) it
   re-reads them; a dependency **changed** when the integration / run / queue entry ended, the ticket was granted, dropped or reached position 1,
   the lease was released, the bug was resolved, a resource held by someone else at park time is now free, or the named time passed. A change
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
