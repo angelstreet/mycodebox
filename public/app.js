@@ -7589,8 +7589,11 @@ function isStandalone() {
 }
 // Every http(s) link opens in a new browser tab, from any view (owner 2026-12-07). In the installed app a link to the app's
 // own address goes to the server's plain port, so the browser opens it and not an app window.
-const plainPort = isStandalone() ? trackPlainPort({ fetchPort: () => getJson('/api/health', 5000).then((h) => h?.port), storage: localStorage }) : () => '';
-installLinkGuard({ standalone: isStandalone(), plainPort });
+// The Mac desktop app counts too (owner 2026-12-13): an older build opens a page of its own server in an app window, so the
+// link goes to the plain port, another address, which every build hands to the browser.
+const appWindow = isStandalone() || !!window.desktop || /\bElectron\//.test(navigator.userAgent);
+const plainPort = appWindow ? trackPlainPort({ fetchPort: () => getJson('/api/health', 5000).then((h) => h?.port), storage: localStorage }) : () => '';
+installLinkGuard({ standalone: appWindow, plainPort });
 
 async function promptInstall() {
   // Android browser: offer the real app (APK wrapper); the PWA prompt stays the fallback
