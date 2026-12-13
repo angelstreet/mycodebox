@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { opensInNewTab, browserUrl, installLinkGuard } from '../public/external-links.js';
+import { opensInNewTab, browserUrl, installLinkGuard, trackPlainPort } from '../public/external-links.js';
 
 // Owner 2026-12-07: every http(s) link in mycodebox opens in a new browser tab, from any view; one guard enforces it.
 const APP = 'https://box.example.ts.net/?s=work';
@@ -77,4 +77,19 @@ test('window.open of a server page from the installed app goes to the plain port
     ['http://127.0.0.1:8901/', '_blank', 'noopener'],
     ['/?s=x', 'other', undefined],
   ]);
+});
+
+test('the installed app keeps the plain port: stored port at once, a failed health call is retried', async () => {
+  const store = new Map([['ghosty.plainPort', '7777']]);
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const timers = []; let calls = 0;
+  const get = trackPlainPort({ fetchPort: () => { calls++; return calls < 3 ? Promise.reject(new Error('restarting')) : Promise.resolve(7778); }, storage, later: (f, ms) => timers.push([f, ms]) });
+  assert.equal(get(), '7777');   // the last port seen, before any answer
+  for (let i = 0; i < 2; i++) { await new Promise((r) => setImmediate(r)); timers.shift()[0](); }
+  await new Promise((r) => setImmediate(r));
+  assert.equal(calls, 3);
+  assert.equal(get(), '7778');
+  assert.equal(store.get('ghosty.plainPort'), '7778');
+  const fresh = trackPlainPort({ fetchPort: () => Promise.reject(new Error('down')), storage: null, later: () => {} });
+  assert.equal(fresh(), '');
 });

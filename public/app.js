@@ -72,7 +72,7 @@ import { findPrompt } from '/side-panel-model.js';
 import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
 import { armTap } from '/two-tap.js';
-import { installLinkGuard } from '/external-links.js';
+import { installLinkGuard, trackPlainPort } from '/external-links.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
 const $  = (q) => document.querySelector(q);
@@ -7589,9 +7589,8 @@ function isStandalone() {
 }
 // Every http(s) link opens in a new browser tab, from any view (owner 2026-12-07). In the installed app a link to the app's
 // own address goes to the server's plain port, so the browser opens it and not an app window.
-let plainPort = '';
-if (isStandalone()) getJson('/api/health', 5000).then((h) => { plainPort = String(h?.port || ''); }).catch(() => {});
-installLinkGuard({ standalone: isStandalone(), plainPort: () => plainPort });
+const plainPort = isStandalone() ? trackPlainPort({ fetchPort: () => getJson('/api/health', 5000).then((h) => h?.port), storage: localStorage }) : () => '';
+installLinkGuard({ standalone: isStandalone(), plainPort });
 
 async function promptInstall() {
   // Android browser: offer the real app (APK wrapper); the PWA prompt stays the fallback
