@@ -285,3 +285,49 @@ test('a park dropped because the stop ended is logged parked_dropped, never sile
   const d = h.logs.find((r) => r.type === 'parked_dropped');
   assert.ok(d); assert.equal(d.session, 't322'); assert.equal(d.why, 'moved-on');
 });
+
+// 2026-12-13: a session on `STATUS: running: <worker> — waiting for its report` was parked with no dependency; a worker that ended without
+// messaging its starter left it parked until the age backstop.
+test('a session waiting on its worker is woken when the worker stops working, not at the age backstop', async () => {
+  const state = { 'map-worker': 'working' };
+  const h = harness({ workersOf: (s) => (s === 'map-lead' ? ['map-worker', 'old-worker'] : []), sessionState: (n) => state[n] ?? null });
+  const r = await h.park('map-lead', 'map-worker (4 offline maps, 2 h cap) — waiting for its report', 'running');
+  assert.deepEqual(r.deps.map((d) => `${d.kind}:${d.id}`), ['session:map-worker']);   // old-worker: not working, not named
+  assert.deepEqual(await h.run(20 * MIN), []);
+  state['map-worker'] = 'done';
+  assert.deepEqual(await h.run(2 * MIN), []);   // inside the grace: the worker's own message goes first
+  const woke = await h.run(3 * MIN);
+  assert.deepEqual(woke.map((w) => [w.session, w.why, w.dep]), [['map-lead', 'change', 'session:map-worker']]);
+  assert.match(h.sent[0].text, /^harness: your worker map-worker ended its turn \(it is done, no longer working\) at \d\d:\d\d UTC while you were parked/);
+});
+
+test('a worker that stops for a moment and works again does not wake its starter', async () => {
+  const state = { 'map-worker': 'working' };
+  const h = harness({ workersOf: () => ['map-worker'], sessionState: (n) => state[n] ?? null });
+  await h.park('map-lead', 'map-worker — waiting for its report', 'running');
+  state['map-worker'] = 'done'; await h.run(2 * MIN);
+  state['map-worker'] = 'working';
+  assert.deepEqual(await h.run(30 * MIN), []);
+});
+
+test('a worker already stopped when its starter parks is told once; a closed worker counts as stopped', async () => {
+  const state = { 'map-worker': 'done' };
+  const h = harness({ workersOf: () => ['map-worker'], sessionState: (n) => state[n] ?? null });
+  await h.park('map-lead', 'map-worker — waiting for its report', 'running');
+  const woke = await h.run(4 * MIN);
+  assert.equal(woke.length, 1);
+  assert.match(h.sent[0].text, /your worker map-worker ended its turn .*already before you stopped/);
+  await h.park('map-lead', 'map-worker — waiting for its report', 'running', 'map-lead-2');   // restated: not told again for the same stop of the worker
+  assert.deepEqual(await h.run(20 * MIN), []);
+  state['map-worker'] = 'working'; await h.run(2 * MIN);   // the worker was sent on
+  delete state['map-worker'];   // and then closed
+  const again = await h.run(5 * MIN);
+  assert.equal(again.length, 1);
+  assert.match(h.sent[1].text, /your worker map-worker is closed at/);
+});
+
+test('a session that names no worker and has none working gets no session dependency', async () => {
+  const h = harness({ workersOf: () => ['old-worker'], sessionState: () => 'done' });
+  const r = await h.park('map-lead', 'integration int-1a26f0d5461922a2b', 'waiting');
+  assert.deepEqual(r.deps.map((d) => d.kind), ['integration']);
+});
