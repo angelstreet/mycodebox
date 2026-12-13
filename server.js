@@ -398,6 +398,7 @@ const WORKING_GAP_MS = Number(process.env.WORKING_GAP_MS || 60000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
+const ROOT_DIR_DESKTOP = fileURLToPath(new URL('./desktop', import.meta.url));
 const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
 // HTTPS support. If both TLS_KEY and TLS_CERT exist, we listen on TLS too.
@@ -5805,6 +5806,23 @@ async function handleHttp(req, res) {
   // Disk-space safety policy: the banner's detail (levels, thresholds and the top consumers of the watched volumes).
   if (req.method === 'GET' && p === '/api/disk') {
     return json(res, 200, await diskGuard.detail());
+  }
+  // The Mac desktop app: the version this checkout builds, and its .dmg when one is in <state>/desktop (desktop-version.js).
+  if (req.method === 'GET' && (p === '/api/desktop/latest' || p === '/downloads/mycodebox-desktop.dmg')) {
+    let version = '';
+    try { version = JSON.parse(readFileSync(join(ROOT_DIR_DESKTOP, 'package.json'), 'utf8')).version || ''; } catch {}
+    const dmg = version ? join(STATE_DIR, 'desktop', `mycodebox-${version}-universal.dmg`) : '';
+    const has = !!dmg && existsSync(dmg);
+    if (p === '/api/desktop/latest') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ version, download: has ? '/downloads/mycodebox-desktop.dmg' : null }));
+      return;
+    }
+    if (!has) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no desktop build'); return; }
+    res.writeHead(200, { 'content-type': 'application/x-apple-diskimage', 'content-length': statSync(dmg).size,
+      'content-disposition': `attachment; filename="mycodebox-${version}-universal.dmg"` });
+    createReadStream(dmg).on('error', () => { try { res.end(); } catch {} }).pipe(res);
+    return;
   }
   if (req.method === 'GET' && p === '/api/health') {
     res.writeHead(200, { 'content-type': 'application/json' });

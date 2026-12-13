@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { desktopVersion, newerThan, desktopBadgeHtml } from '../public/desktop-version.js';
+
+// Owner 2026-12-13: the desktop app shows its version bottom right, and an update link when a newer build exists.
+const UA = (v) => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) mycodebox/${v} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`;
+const CHROME = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+
+test('the desktop app version is read from its user agent; a browser has none', () => {
+  assert.equal(desktopVersion(UA('0.1.2')), '0.1.2');
+  assert.equal(desktopVersion(CHROME), null);
+  assert.equal(desktopVersion('Mozilla/5.0 Chrome/130 Electron/33.0.0'), '');
+});
+
+test('versions compare number by number', () => {
+  assert.equal(newerThan('0.1.3', '0.1.2'), true);
+  assert.equal(newerThan('0.1.10', '0.1.9'), true);
+  assert.equal(newerThan('0.1.3', '0.1.3'), false);
+  assert.equal(newerThan('0.1.3', ''), true);
+});
+
+test('the corner label: plain version when current, an update link when a newer build can be downloaded', () => {
+  const latest = { version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' };
+  assert.equal(desktopBadgeHtml(CHROME, latest), '');
+  assert.match(desktopBadgeHtml(UA('0.1.3'), latest), /class="dv-ver".*app 0\.1\.3</);
+  const old = desktopBadgeHtml(UA('0.1.2'), latest);
+  assert.match(old, /href="\/downloads\/mycodebox-desktop\.dmg" target="_blank"/);
+  assert.match(old, /app 0\.1\.2 · update to 0\.1\.3/);
+  assert.doesNotMatch(desktopBadgeHtml(UA('0.1.2'), { version: '0.1.3', download: null }), /href=/);   // no build to give
+});

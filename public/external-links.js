@@ -8,7 +8,7 @@
 // The dashboard's own links (/?s=x with a click handler, href="#") and file-panel links (.rd-path) are left alone.
 
 // Mirrors desktop/lib/links.cjs: server paths that are content, not the dashboard.
-const CONTENT = /^\/(p|files|files-in)(\/|$)|^\/(view|page-preview)\.html$/;
+const CONTENT = /^\/(p|files|files-in|downloads)(\/|$)|^\/(view|page-preview)\.html$/;
 const APP_HANDLED = 'a.rd-path, [data-a], [data-dv-open], [data-lv-open], [data-iv-open], [download]';
 
 const webUrl = (href, base) => {

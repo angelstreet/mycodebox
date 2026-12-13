@@ -5,7 +5,7 @@
 const { sameOrigin } = require('./config.cjs');
 
 // Server paths that are content, not the dashboard: shared pages, agents' files, the full-tab file viewer, the mockups.
-const CONTENT = /^\/(p|files|files-in)(\/|$)|^\/(view|page-preview)\.html$/;
+const CONTENT = /^\/(p|files|files-in|downloads)(\/|$)|^\/(view|page-preview)\.html$/;
 
 const webUrl = (target) => {
   try { const u = new URL(target); return u.protocol === 'http:' || u.protocol === 'https:' ? u : null; } catch { return null; }
