@@ -74,3 +74,11 @@ export function trackPlainPort({ fetchPort, storage = null, later = setTimeout, 
   attempt(retryMs);
   return () => port;
 }
+
+// A window where a same-address link would open inside the app, not the browser: the installed web app, or the Mac
+// desktop app (an older build opens its own server's pages in an app window; owner 2026-12-13).
+export function isAppWindow(win = window) {
+  const standalone = !!win.matchMedia?.('(display-mode: standalone)')?.matches || win.navigator?.standalone === true
+    || String(win.document?.referrer || '').startsWith('android-app://');
+  return standalone || !!win.desktop || /\bElectron\//.test(String(win.navigator?.userAgent || ''));
+}

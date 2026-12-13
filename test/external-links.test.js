@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { opensInNewTab, browserUrl, installLinkGuard, trackPlainPort } from '../public/external-links.js';
+import { opensInNewTab, browserUrl, installLinkGuard, trackPlainPort, isAppWindow } from '../public/external-links.js';
 
 // Owner 2026-12-07: every http(s) link in mycodebox opens in a new browser tab, from any view; one guard enforces it.
 const APP = 'https://box.example.ts.net/?s=work';
@@ -92,4 +92,12 @@ test('the installed app keeps the plain port: stored port at once, a failed heal
   assert.equal(store.get('ghosty.plainPort'), '7778');
   const fresh = trackPlainPort({ fetchPort: () => Promise.reject(new Error('down')), storage: null, later: () => {} });
   assert.equal(fresh(), '');
+});
+
+test('the Mac desktop app and the installed web app both count as an app window; a browser tab does not', () => {
+  const w = (o = {}) => ({ matchMedia: () => ({ matches: !!o.standalone }), navigator: { userAgent: o.ua || 'Mozilla/5.0 Chrome/140' }, document: { referrer: '' }, desktop: o.desktop });
+  assert.equal(isAppWindow(w()), false);
+  assert.equal(isAppWindow(w({ standalone: true })), true);
+  assert.equal(isAppWindow(w({ desktop: {} })), true);
+  assert.equal(isAppWindow(w({ ua: 'Mozilla/5.0 mycodebox-desktop/0.1.2 Chrome/130 Electron/33.0.0' })), true);
 });
