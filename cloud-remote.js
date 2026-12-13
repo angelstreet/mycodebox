@@ -6,7 +6,7 @@
 // queue or manager rule can act on one.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { homedir } from 'node:os';
 import { readToken } from './archive-sync.js';
 import { renderConversation, lastReplyOf } from './conversation.js';
@@ -14,7 +14,7 @@ import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
 import { needsManagerText, managerSilent, silentReason } from './manager-silent.js';
-import { createCloudFiles } from './cloud-files.js';
+import { createCloudFiles, safeCloudPath } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
 export const HIDDEN_FILE = 'cloud-hidden.json';
@@ -214,13 +214,31 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     return c;
   }
 
+  // Enforcement (owner 2026-12-13): opening a file the session linked but never shared asks the session, once per file, to share it.
+  // Fire and forget: the reply comes later, so the reader says so instead of waiting on the cloud.
+  const asked = new Set();
+  function askToShare(i, path, base) {
+    const full = path.startsWith('/') ? path : base.startsWith('/') ? posix.resolve(base, path) : path;
+    if (full.length > 500 || /[`]/.test(full) || !safeCloudPath(full.startsWith('/') ? full : '/' + full)) return null;   // never ask for a hidden or secret-looking file
+    const key = `${i.id}|${full}`;
+    if (!asked.has(key)) {
+      asked.add(key);
+      const text = `Codebox shows only files you share. Send ${full} with SendUserFile now (an HTML page with its CSS, scripts and images), then share every file you link the same way.`;
+      const run = (sends.get(i.id) || Promise.resolve()).catch(() => {}).then(() => send({ id: i.id, text, account: i.account }));
+      sends.set(i.id, run);
+      run.then(() => { sent.set(i.id, now()); listAt = 0; }, (e) => { asked.delete(key); log(`[cloud] share request failed: ${String(e.message).slice(0, 120)}`); });
+    }
+    return { status: 404, error: 'This file was not shared yet. Codebox asked the cloud session to send it: reopen it once the session replies.' };
+  }
+
   return {
     owns, refresh, rows, records,
     async file(name, path, { text = false, base = '' } = {}) {
       const i = await need(name), c = await records(name);
       await c.copies;
       await files.sync(i.id, c.records || [], fileAuth(i));
-      return text ? files.readText(i.id, path, base) : files.resolveFile(i.id, path, base);
+      const r = text ? files.readText(i.id, path, base) : files.resolveFile(i.id, path, base);
+      return r.status === 404 ? askToShare(i, path, base) || r : r;
     },
     names: () => [...items.keys()],
     async transcript(name, maxChars = 0) {
