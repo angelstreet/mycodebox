@@ -58,3 +58,19 @@ export function installLinkGuard({ win = window, doc = document, standalone = fa
   doc.addEventListener('auxclick', onClick, true);
   return () => { doc.removeEventListener('click', onClick, true); doc.removeEventListener('auxclick', onClick, true); win.open = open; };
 }
+
+// The installed app's plain port, known at every click (owner 2026-12-13 regression: one /api/health call at load, failed
+// during a deploy restart, left a long-lived app window with no port, so every page opened in an app window again).
+// The last port seen is kept in storage, so a reload works at once; the fetch retries until it succeeds.
+export const PLAIN_PORT_KEY = 'ghosty.plainPort';
+export function trackPlainPort({ fetchPort, storage = null, later = setTimeout, retryMs = 5000, maxMs = 60000 } = {}) {
+  let port = '';
+  try { port = String(storage?.getItem(PLAIN_PORT_KEY) || ''); } catch {}
+  const attempt = (wait) => Promise.resolve().then(fetchPort).then((p) => {
+    if (!/^\d+$/.test(String(p || ''))) throw new Error('no port');
+    port = String(p);
+    try { storage?.setItem(PLAIN_PORT_KEY, port); } catch {}
+  }).catch(() => { later(() => attempt(Math.min(wait * 2, maxMs)), wait); });
+  attempt(retryMs);
+  return () => port;
+}
