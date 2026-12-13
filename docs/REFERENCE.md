@@ -3837,6 +3837,13 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   in `gave_up` and the manager is told. The wake logs the **lane result it never typed** (`outcome`: the first line of its text, with
   the branch and the sha), and the manager event carries it, so the result can be relayed to the session. Code: `pending-wakes.js`,
   `server.js`. Tests: `test/pending-wakes.test.js`.
+- **A wake for a parked session waits for its resume (2026-12-13).** A parked session (Parked row: agent exited, tmux removed) has
+  no pane, so a kept wake (a lane return, a lease grant) used to end as `session_gone` and was never typed after `claude --resume`.
+  Now a wake whose session is in the parked list is held (`pending_wake_parked`): no timer, no attempt counted, kept across a restart.
+  The park's own `session.end` no longer clears the session's kept wakes. The resume arms them again (`pending_wake_resumed`): the
+  sweep types them once the session is idle at its prompt, the timeout path after 5 min. The X on the Parked row ends them as
+  `session_gone`, so the manager gets the result. Code: `pending-wakes.js` (`parked`, `resumed`, `gone`), `server.js`. Tests:
+  `test/pending-wakes.test.js`.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
   An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
   (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)

@@ -200,3 +200,68 @@ test('a wake that gave up logs the lane result it never typed (suggestion 3)', a
   assert.ok(gave, 'gave up');
   assert.equal(gave.outcome, 'Integration int-9: merged docs/task-71 into main at abc123456789, deployed live ghosty at abc123456789.', 'the outcome names the branch and the sha');
 });
+
+// 2026-12-13: a lane return for a parked session (agent exited, tmux removed) was ended as session_gone and never typed after the resume
+test('a parked session keeps its wake (no timer, no attempt) and gets it after the resume', async () => {
+  const w = world(); w.parked = false;
+  w.pw = w.mk({ parked: () => w.parked });
+  w.pw.add({ session: 's1', key: 'integration:int-9:returned:s1', text: 'Integration int-9 returned: fix it' });
+  w.exists = false; w.parked = true;
+  await w.advance(10_000);
+  await w.pw.sweep();
+  assert.equal(w.sent.length, 0);
+  assert.equal(w.pw.has('s1'), true, 'held, not session_gone');
+  assert.deepEqual(w.pw.pendingOf('s1').map((e) => [e.attempts, e.parked]), [[0, true]]);
+  assert.equal(w.logs.filter((r) => r.type === 'pending_wake_parked').length, 1, 'held logged once');
+  assert.ok(!w.logs.some((r) => r.type === 'pending_wake_session_gone' || r.type === 'pending_wake_gave_up'));
+  // resumed: the tmux session is back; the next stop (or the timer) types it
+  w.exists = true; w.parked = false;
+  assert.equal(w.pw.resumed('s1'), 1);
+  w.stopped = true;
+  assert.equal(await w.pw.onStop('s1'), 1);
+  assert.deepEqual(w.sent.map((x) => x.text), ['Integration int-9 returned: fix it']);
+});
+
+test('a resumed session that never stops gets its held wake by the timer', async () => {
+  const w = world(); w.parked = true; w.exists = false;
+  w.pw = w.mk({ parked: () => w.parked });
+  w.pw.add({ session: 's1', key: 'k-park', text: 't' });
+  await w.advance(5000);
+  assert.equal(w.sent.length, 0);
+  w.exists = true; w.parked = false; w.pw.resumed('s1');
+  await w.advance(1000);
+  assert.equal(w.sent.length, 1);
+});
+
+test('a session that is gone and not parked still ends session_gone; a discarded parked session too', async () => {
+  const w = world(); w.exists = false; w.parked = false;
+  w.pw = w.mk({ parked: () => w.parked });
+  w.pw.add({ session: 's1', key: 'a', text: 't' });
+  await w.advance(1000);
+  assert.equal(w.pw.has('s1'), false);
+  assert.ok(w.logs.some((r) => r.type === 'pending_wake_session_gone' && r.key === 'a'));
+  w.parked = true;
+  w.pw.add({ session: 's2', key: 'b', text: 't' });
+  await w.advance(1000);
+  assert.equal(w.pw.has('s2'), true);
+  w.pw.gone('s2');
+  assert.equal(w.pw.has('s2'), false);
+  assert.ok(w.logs.some((r) => r.type === 'pending_wake_session_gone' && r.key === 'b'));
+});
+
+test('a held parked wake survives a restart unarmed and is armed by the resume', async () => {
+  const file = join(tmp('pw-park-'), 'pending-wakes.json');
+  const w = world({ file }); w.parked = true; w.exists = false;
+  w.pw = w.mk({ parked: () => w.parked });
+  w.pw.add({ session: 's1', key: 'k', text: 't' });
+  await w.advance(1000);
+  const before = w.timers.filter((x) => !x.off).length;
+  const pw2 = w.mk({ parked: () => w.parked });
+  assert.equal(pw2.restore(), 1);
+  assert.equal(w.timers.filter((x) => !x.off).length, before, 'no timer for a parked wake');
+  assert.deepEqual(pw2.pendingOf('s1').map((e) => e.parked), [true]);
+  w.exists = true; w.parked = false;
+  assert.equal(pw2.resumed('s1'), 1);
+  await w.advance(1000);
+  assert.equal(w.sent.length, 1);
+});

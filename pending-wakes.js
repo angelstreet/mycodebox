@@ -8,6 +8,9 @@
 //  - and is cleared as soon as it is delivered or the session is gone (forget(), or exists() false at an attempt).
 // deps: canSend(session) -> bool (stopped on a finished turn, nothing typed), canForce(session) -> bool (the timeout path: nothing typed, no menu),
 //       exists(session) -> bool, send(session, text, by) -> Promise, log(record). All may be async.
+//       parked(session) -> bool: the session is parked (parking.js: agent exited, tmux removed, `claude --resume` later). A wake for it is
+//       held, not ended as session_gone, with no timer and no attempt counted; resumed(session) arms it again (2026-12-13: a lane return
+//       for a parked session was dropped and never typed after the resume).
 //       canSoon(session) -> bool: idle at its prompt right now (not working, nothing typed, no menu). The sweep types a wake kept for soonMs
 //       into such a session (2026-11-30, starter-route: stopped on its waiting turn, read "not stopped" by canSend for the whole 5 min, so its
 //       integration result came only with the timeout). whyNot(session) -> short text, logged once per wake when the sweep holds it back.
@@ -24,7 +27,7 @@ export const DONE_KEEP = 2000;
 const BOOT_DELAY_MS = 5000;             // after a restart nothing fires sooner than this: sessions are listed again by then
 
 export function createPendingWakes({ file = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = DEFAULT_TIMEOUT_MS,
-  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, refresh = async (e) => e.text, log = () => {},
+  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, parked = () => false, send = async () => {}, refresh = async (e) => e.text, log = () => {},
   drop = async () => null } = {}) {
   let pending = [];     // { session, key, text, by, at, due, attempts }
   let done = [];        // keys delivered or dropped, newest last
@@ -44,6 +47,8 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
   const disarm = (key) => { const t = timers.get(key); if (t) { clearTimer(t); timers.delete(key); } };
   const remove = (e) => { disarm(e.key); pending = pending.filter((x) => x !== e); };
   const finish = (e, how) => { remove(e); rememberDone(e.key); save(); log({ type: `pending_wake_${how}`, session: e.session, key: e.key, attempts: e.attempts, outcome: firstLine(e.text) }); };
+  // parked: no timer, no attempt; kept on disk until resumed() or forgotten
+  const hold = (e) => { disarm(e.key); if (e.parked) return; e.parked = true; save(); log({ type: 'pending_wake_parked', session: e.session, key: e.key }); };
   // The first line of the wake's text: what the session never got (the branch and the sha, for a lane result).
   const firstLine = (t) => String(t || '').split('\n')[0].trim().slice(0, 240);
 
@@ -60,7 +65,10 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
     busy.add(e.key);
     e.refused = false;   // a refusal is a send that threw; a session that is not ready is not a refusal
     try {
-      if (!(await exists(e.session))) { finish(e, 'session_gone'); return false; }
+      if (!(await exists(e.session))) {
+        if (await parked(e.session)) { hold(e); return false; }
+        finish(e, 'session_gone'); return false;
+      }
       if (!(await check(e.session))) return false;
       if (!pending.includes(e)) return false;   // delivered or cleared while we looked
       // asked right before typing: a reason drops the wake (owner 2026-12-03: a lane result for a session that ended on STATUS: done since)
@@ -78,7 +86,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
   async function fire(e) {
     if (!pending.includes(e)) return;
     if (await deliver(e, true)) return;
-    if (!pending.includes(e)) return;
+    if (!pending.includes(e) || e.parked) return;
     e.attempts += 1;
     if (e.attempts >= MAX_ATTEMPTS) { finish(e, 'gave_up'); return; }
     e.due = now() + timeoutMs; save(); arm(e);
@@ -107,7 +115,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       for (const s of new Set(pending.map((e) => e.session))) n += await this.onStop(s);
       for (const e of pending.filter((x) => now() - x.at >= soonMs)) {
         if (await deliver(e, false, canSoon)) { n++; continue; }
-        if (!pending.includes(e)) continue;
+        if (!pending.includes(e) || e.parked) continue;
         // A pane that refused the text will refuse it again (no agent pane, a script-driven pane): count it, so the wake ends in
         // gave_up + a manager event instead of retrying every 20 s for ten minutes (2026-12-03, suggestion 4).
         if (e.refused) {
@@ -121,7 +129,17 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
     // the text reached the session another way (send-journal.js finished a send a restart interrupted): never type it again
     delivered(session, text) { for (const e of pending.filter((x) => x.session === session && (x.text === text || x.sent === text))) finish(e, 'delivered'); },
     has: (session) => pending.some((e) => e.session === session),
-    pendingOf: (session) => pending.filter((e) => e.session === session).map((e) => ({ key: e.key, text: e.text, attempts: e.attempts })),
+    pendingOf: (session) => pending.filter((e) => e.session === session).map((e) => ({ key: e.key, text: e.text, attempts: e.attempts, ...(e.parked ? { parked: true } : {}) })),
+    // a parked session was resumed: its held wakes go out like any kept wake (the sweep types them once it is idle at its prompt,
+    // the timer forces them after timeoutMs as usual)
+    resumed(session) {
+      let n = 0;
+      for (const e of pending.filter((x) => x.session === session && x.parked)) { delete e.parked; e.attempts = 0; e.heldLogged = false; e.due = now() + timeoutMs; arm(e); n++; log({ type: 'pending_wake_resumed', session, key: e.key }); }
+      if (n) save();
+      return n;
+    },
+    // a parked session was discarded (the X on its Parked row): its held wakes end as session_gone, so the result reaches the manager
+    gone(session) { for (const e of pending.filter((x) => x.session === session)) finish(e, 'session_gone'); },
     // the session ended: nothing to deliver any more
     forget(session) { for (const e of pending.filter((x) => x.session === session)) { remove(e); log({ type: 'pending_wake_cleared', session, key: e.key }); } save(); },
     seen: (key) => done.includes(key) || pending.some((e) => e.key === key),
@@ -131,8 +149,8 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       if (!file) return 0;
       let j = null; try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
       done = Array.isArray(j?.done) ? j.done.map(String) : [];
-      pending = (Array.isArray(j?.pending) ? j.pending : []).filter((e) => e && e.session && e.key && e.text).map((e) => ({ session: String(e.session), key: String(e.key), text: String(e.text), by: e.by || 'integration', at: Number(e.at) || now(), due: Number(e.due) || now(), attempts: Number(e.attempts) || 0, ...(e.sent ? { sent: String(e.sent) } : {}) }));
-      for (const e of pending) arm(e, BOOT_DELAY_MS);
+      pending = (Array.isArray(j?.pending) ? j.pending : []).filter((e) => e && e.session && e.key && e.text).map((e) => ({ session: String(e.session), key: String(e.key), text: String(e.text), by: e.by || 'integration', at: Number(e.at) || now(), due: Number(e.due) || now(), attempts: Number(e.attempts) || 0, ...(e.sent ? { sent: String(e.sent) } : {}), ...(e.parked ? { parked: true } : {}) }));
+      for (const e of pending) if (!e.parked) arm(e, BOOT_DELAY_MS);
       return pending.length;
     },
     stop() { for (const k of [...timers.keys()]) disarm(k); },

@@ -1595,6 +1595,7 @@ const pendingWakes = createPendingWakes({
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
   refresh: (e) => freshDashboardText(e.text, /^integration:([^:]+):/.exec(e.key)?.[1]),
   exists: (session) => sessionExists(session),
+  parked: async (session) => !!(await parking.get(session)),   // a parked session's wake waits for its resume (resumeSession)
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
     logEvent(r);
@@ -4031,6 +4032,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   });
    latest = null;
   archiveHold.resumed(name);
+  pendingWakes.resumed(name);   // a lane result kept while it was parked goes out once it is idle at its prompt
   return { ok: true, resumed: out, ...(acct && !seatCmd ? { claudeAccount: acct } : {}) };
 }
 function gatewayResume(name, rec, { model, effort } = {}) {
@@ -4551,7 +4553,8 @@ async function handleHttp(req, res) {
       if (!child && turnEnded && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
         setTimeout(() => { latest = null; poll().then(() => pendingWakes.onStop(body.session)).catch((e) => console.error('[pending-wake] stop', e.message)); }, 3000).unref?.();
       }
-      if (!child && body?.event === 'session.end' && typeof body.session === 'string') pendingWakes.forget(body.session);
+      // a park ends the agent with /exit (the parked record is written first): its kept wakes wait for the resume
+      if (!child && body?.event === 'session.end' && typeof body.session === 'string') parking.get(body.session).then((p) => { if (!p) pendingWakes.forget(body.session); }).catch(() => pendingWakes.forget(body.session));
       const { peer: _peer, ...rest } = r || {};
       return json(res, 200, rest);
     }
@@ -5348,6 +5351,7 @@ async function handleHttp(req, res) {
     try {
       const name = decodeURIComponent(p.split('/')[3]);
       const rec = await parking.forget(name);
+      if (rec) pendingWakes.gone(name);   // a wake held for its resume will never be typed now
       return json(res, rec ? 200 : 404, rec ? { ok: true, removed: name } : { ok: false, error: 'not parked' });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
