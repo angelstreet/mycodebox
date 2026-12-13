@@ -23,8 +23,8 @@ export function desktopBadgeHtml(ua, latest) {
   const v = desktopVersion(ua);
   if (v === null) return '';
   const mine = v || 'old build';
-  if (!latest?.version || !newerThan(latest.version, v) || !latest.download) return `<span class="dv-ver" title="mycodebox desktop app">app ${esc(mine)}</span>`;
-  return `<a class="dv-ver dv-up" href="${esc(latest.download)}" target="_blank" rel="noopener" title="Download the new desktop app, open the .dmg and drag mycodebox to Applications">app ${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
+  if (!latest?.version || !newerThan(latest.version, v) || !latest.download) return `<span class="dv-ver" title="mycodebox desktop app">${esc(mine)}</span>`;
+  return `<a class="dv-ver dv-up" href="${esc(latest.download)}" target="_blank" rel="noopener" title="Download the new desktop app, open the .dmg and drag mycodebox to Applications">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
 }
 
 export async function showDesktopVersion({ ua = navigator.userAgent, getJson, doc = document } = {}) {
