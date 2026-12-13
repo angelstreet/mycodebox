@@ -3850,14 +3850,17 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
   Design: `manager.js` parks every such stop (not the manager, not a Mac session, not `needs-owner`, no open owner ask, not a hard-floor
-  status (`ownerFloorMatch`), and a forbidden-topic status only when it names a system id) with what the line names, read once at park time:
+  status (`ownerFloorMatch`), and a forbidden-topic status only when it names a system id; a `running` stop skips both word gates: it names
+  the session's own job, 2026-12-13) with what the line names, read once at park time:
   integration ids, a deploy id, a lease ticket / lease id, a script run, `bug-<hex>` ids (outside the `bugs:` / `closing review:` tail), lab
   resources (`<host>/device<N>` or any resource string the lease view knows) and an `until|after HH:MM UTC` time. Every minute (`parkPollMs`) it
   re-reads them; a dependency **changed** when the integration / run / queue entry ended, the ticket was granted, dropped or reached position 1,
   the lease was released, the bug was resolved, a resource held by someone else at park time is now free, or the named time passed. A change
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
-  change, the stop's **maximum age** (`parkMaxAgeMin`, 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
-  manager reply: still stopped on the same stop id (`stillStopped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
+  change, the stop's **maximum age** (`parkMaxAgeMin`, 60; owner 2026-12-13: a waiting session is re-checked after about 1 h; a grant-only park
+  keeps `grantMaxAgeMin` 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
+  manager reply: still stopped on the same stop id (`stillStopped`; a `working` flicker with no real move, such as the feedback survey or a
+  background-shell row repainting, is still the same stop, and a park dropped as moved-on is logged `parked_dropped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
   background work for at most `busyHoldMin` (10) minutes (2026-11-30: two stuck subagents' shells kept a pane "busy" from 07:20 and its integration
   wake was skipped all morning, the age backstop too), at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
   "harness: <what changed> at HH:MM UTC while you were parked on STATUS <blocked|waiting>. Re-check and continue; if it still blocks you, end with

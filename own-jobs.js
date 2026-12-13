@@ -77,9 +77,12 @@ export function parkedDeps(text, view = null, { now = Date.now() } = {}) {
 // Pure. May a STATUS blocked / waiting stop be parked? Never with an open owner ask, never on a hard-floor status; a forbidden-topic status only
 // when it names a system id (integration, ticket, lease, run, queue entry, bug): then its words describe a queue, not an ask.
 const SYSTEM_DEPS = new Set(['integration', 'ticket', 'lease', 'script', 'deploy', 'bug']);
-export function parkGate(text, { openAsk = false, floor = () => null, forbidden = () => null } = {}) {
+export function parkGate(text, { openAsk = false, floor = () => null, forbidden = () => null, status = 'waiting' } = {}) {
   const t = dependencyText(text);
   if (openAsk) return { ok: false, why: 'open owner ask' };
+  // STATUS running names the session's own job or worker: a floor word in it describes that job, not an owner action (2026-12-13:
+  // "running: navskel-androidtv (remove wrong stand-in pictures)" matched "remove", was never parked and sat 9 h after the worker finished)
+  if (/^running$/i.test(String(status || ''))) return { ok: true };
   const f = floor(t);
   if (f) return { ok: false, why: `hard floor: ${f}` };
   const fb = forbidden(t);
@@ -124,7 +127,7 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
   // parked-session wake: leaseView: async () => lease view, bugState: async (id) => 'open'|'fixed'|...|null, busy: (session) => live background work,
   // sendParked: (session, text) => Promise (by: harness), parkMode: () => 'off'|'dry'|'live'
   leaseView = async () => null, bugState = async () => null, busy = () => false, sendParked = null, parkMode = () => 'off',
-  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5, busyHoldMin = 10, heldAlertMin = 15,
+  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 60, grantMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5, busyHoldMin = 10, heldAlertMin = 15,
   // store: { load: () => { [session]: watch } | null, save: (obj) => void }. A server restart used to forget every watch (2026-11-29: a session told
   // "you are woken when it is live" was never woken: the dashboard restarted 2 min after its watch, before the deferred host restart caught up).
   store = null } = {}) {
@@ -334,7 +337,7 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
     if (mode === 'off') { parked.clear(); return out; }
     const ctx = {};
     for (const [session, p] of [...parked]) {
-      if (!stillWaiting(session, p.stopAt)) { if (p.due) held(session, p, 'moved-on', { dep: p.due }); parked.delete(session); continue; }
+      if (!stillWaiting(session, p.stopAt)) { if (p.due) held(session, p, 'moved-on', { dep: p.due }); else log({ type: 'parked_dropped', session, stopAt: p.stopAt, why: 'moved-on', parkedMin: Math.round((now() - p.since) / 60e3) }); parked.delete(session); continue; }
       const t = now();
       if (t - p.checkedAt < parkPollMs) continue;
       p.checkedAt = t;
@@ -355,7 +358,7 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
       }
       const ageMin = (t - p.since) / 60e3;
       if (!reason && ageMin >= parkMaxAgeMin && !p.grantOnly) reason = { kind: 'age', text: null };
-      if (!reason && p.grantOnly && ageMin >= parkMaxAgeMin) { parked.delete(session); continue; }
+      if (!reason && p.grantOnly && ageMin >= grantMaxAgeMin) { parked.delete(session); continue; }
       if (!reason) continue;
       // the gates of a manager reply, re-checked right before typing
       p.due = reason.dep ? `${reason.dep.kind}:${reason.dep.id}` : reason.kind;

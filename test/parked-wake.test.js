@@ -57,7 +57,7 @@ test('a P3 session that yielded to a P1 claim is woken when the device is free a
   const line = 'P1 CI claims on `lab-host1/device5` yielded my P3 sweep, so no missed-slot run completed; the scheduled ticks stay the real run · closing review: docs unchanged · unverified: replay · bugs: none';
   const r = await h.park('content-tv', line);
   assert.deepEqual(r.deps.map((d) => [d.kind, d.id, d.before]), [['resource', 'lab-host1/device5', 'held']]);
-  assert.deepEqual(await h.run(60 * MIN), []);
+  assert.deepEqual(await h.run(40 * MIN), []);
   h.st.view = { leases: [], tickets: [] };
   await h.run(2 * MIN);
   h.st.view = { leases: [lease('L2', ['lab-host1'], 'deployer')], tickets: [] };   // taken again (a host lease covers its devices): the grace starts over
@@ -86,10 +86,10 @@ test('no change: one wake at the maximum age, with the equivalent-device hint; t
   assert.deepEqual(d.map((x) => x.kind), ['time']);
   const h2 = harness();
   await h2.park('idle', 'waiting for the next window to run the sweep', 'waiting');
-  assert.deepEqual(await h2.run(170 * MIN, 10 * MIN), []);
+  assert.deepEqual(await h2.run(50 * MIN, 10 * MIN), []);
   const woke = await h2.run(10 * MIN);
   assert.equal(woke.length, 1); assert.equal(woke[0].why, 'age');
-  assert.match(h2.sent[0].text, /^harness: you have been parked on STATUS waiting for 3 h and nothing you named changed\./);
+  assert.match(h2.sent[0].text, /^harness: you have been parked on STATUS waiting for 60 min and nothing you named changed\./);
   assert.doesNotMatch(h2.sent[0].text, /vpt-lease/);
   const h3 = harness();
   h3.st.view = { leases: [lease('L1', ['lab-host1/device5'], 'other')], tickets: [] };
@@ -266,4 +266,22 @@ test('a parked wake dropped before it is sent leaves a parked_wake_dropped recor
   h.jobs.forget('dec');   // nothing parked any more: no second record
   h.jobs.forget('never-parked');
   assert.equal(h.logs.filter((r) => r.type === 'parked_wake_dropped').length, 1);
+});
+
+test('parkGate: a STATUS running stop names its own job, so floor / forbidden words in it do not block the park (2026-12-13)', () => {
+  const g = (text, status) => parkGate(text, { floor: ownerFloorMatch, forbidden: forbiddenMatch, status });
+  assert.equal(g('navskel-androidtv (remove wrong stand-in pictures) — web, phone, Apple TV done', 'running').ok, true);
+  assert.equal(g('waiting for you to add credit on the provider account', 'running').ok, true);
+  assert.match(g('waiting for you to add credit on the provider account', 'waiting').why, /hard floor/);
+  assert.equal(parkGate('worker x', { openAsk: true, status: 'running' }).ok, false);   // an open owner ask still wins
+});
+
+test('a park dropped because the stop ended is logged parked_dropped, never silent (2026-12-13)', async () => {
+  const h = harness();
+  await h.park('t322', 'background job bs0zj16tc (rebuild of the offline userinterface)', 'waiting');
+  await h.run(2 * MIN);
+  h.st.waiting.clear();
+  await h.run(2 * MIN);
+  const d = h.logs.find((r) => r.type === 'parked_dropped');
+  assert.ok(d); assert.equal(d.session, 't322'); assert.equal(d.why, 'moved-on');
 });
