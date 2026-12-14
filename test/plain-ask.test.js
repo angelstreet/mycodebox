@@ -211,7 +211,7 @@ STATUS: needs-owner: check the Pi?`;
   assert.match(plainAskText(r.ask), /^• The Pi is off the network/);
   // what is still checked: a word the owner cannot look up, and the length cap
   assert.match(checkPlainAsk(BULLETS.replace('The Pi is off the network', 'The Pi is on bug-1c1220ef')).gaps.join(' '), /ids or commands/);
-  const long = checkPlainAsk(BULLETS.replace('• So it', `• ${'x'.repeat(170)}\n• So it`));
+  const long = checkPlainAsk(BULLETS.replace('• So it', `• ${'x'.repeat(420)}\n• So it`));
   assert.match(long.gaps.join(' '), /the block is too long/);
   assert.match(rewriteMessage(long.gaps), /same question under `Summary:`/);
 });
@@ -219,7 +219,7 @@ STATUS: needs-owner: check the Pi?`;
 test('the send-back asks for the same question in plain words, under the limit', () => {
   const m = rewriteMessage(['x']);
   assert.match(m, /the same question under `Summary:`/);
-  assert.match(m, /each under 160 characters/);
+  assert.match(m, /each under 400 characters/);
   assert.match(m, /no ids, codes or commands/);
 });
 
@@ -230,7 +230,15 @@ test('owner 2026-12-05: a bare `Summary` header with every label on one row pass
   const r = checkPlainAsk(pane);
   assert.deepEqual(r.gaps, []);
   assert.equal(r.ask.lines.length, 6);
-  const long = checkPlainAsk(pane.replace('cannot see it yet.', `cannot see it yet ${'and more '.repeat(20)}.`));
-  assert.match(long.gaps.join(' '), /the block is too long: line 1 \("What happened: [^"]*…"\) is \d+ characters, the most is 160/);
+  const long = checkPlainAsk(pane.replace('cannot see it yet.', `cannot see it yet ${'and more '.repeat(45)}.`));
+  assert.match(long.gaps.join(' '), /the block is too long: line 1 \("What happened: [^"]*…"\) is \d+ characters, the most is 400/);
   assert.match(checkPlainAsk('no block\nSTATUS: needs-owner: x').gaps[0], /no `Summary:` line \(write `Summary:` alone on its own row/);
+});
+
+test('owner 2026-12-14: five clear bullets of up to 365 characters are not sent back; a wall of text still is', () => {
+  const row = (n) => `• ${'Web lookup questions need a live web search and the first model cannot search. '.repeat(5).slice(0, n)}`;
+  const ok = checkPlainAsk(['Summary:', row(365), row(232), row(245), row(150), row(225), 'STATUS: needs-owner: add credit?'].join('\n'));
+  assert.deepEqual(ok.gaps, []);
+  const wall = checkPlainAsk(['Summary:', row(380), row(380), row(380), row(380), row(380), 'STATUS: needs-owner: add credit?'].join('\n'));
+  assert.match(wall.gaps.join(' '), /the block is too long: it has \d+ characters, the most is 1600/);
 });
