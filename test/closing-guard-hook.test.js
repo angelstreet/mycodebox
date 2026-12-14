@@ -308,6 +308,19 @@ test('closingGap: a short reply to a routine lane result that restates the previ
   assert.equal(unchangedAfterRoutine(SAME, '[ghosty over-cap judge] x', PREV), false, 'a judge notice is not a lane result');
 });
 
+// 2026-12-14 (review-task-323-phase2): waiting on request B, the merge notice of earlier request A bounced a full block (ping-pong)
+test('closingGap: restating `waiting: integration <B>` after the routine merge of another request ends bare; the merge of <B> itself does not', async () => {
+  const { unchangedAfterRoutine } = await import('../goal-check.js');
+  const W = 'STATUS: waiting: integration int-1a2720c416c7bba6e (alert email fix; goal 1 done)';
+  const other = 'Integration int-1a2720b810e7339c4: merged feat/x into main at 408ad5567b50.';
+  const own = 'Integration int-1a2720c416c7bba6e: merged feat/x into main at f8bd82a9a452.';
+  const entry = { goal: 'archive nightly', parts: ['nightly run passes'] };
+  assert.equal(closingGap(`That merge was the docs update.\n\n${W}`, entry, other, null, undefined, W), null, 'another request merged');
+  assert.equal(unchangedAfterRoutine(W, own, W), false, 'its own request merged: must move on');
+  assert.equal(unchangedAfterRoutine(W, other.replace('.', ' but CI is red (tests).'), W), false, 'bad news');
+  assert.equal(unchangedAfterRoutine('STATUS: waiting: approval of feat/x', other, 'STATUS: waiting: approval of feat/x'), false, 'other waits keep the block');
+});
+
 test('prevStatusLineOf: the STATUS line of the closing before the newest prompt; hook feedback does not count as a prompt', async () => {
   const { prevStatusLineOf } = await import('../conversation.js');
   const a = (text) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
