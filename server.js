@@ -184,7 +184,7 @@ import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-on
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, recordAcceptAsk, OPUS_APPROVER, handOverOpen, openOfDoneTurn } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
-import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS } from './auto-ship.js';
+import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS, DEFAULT_AUTO_SHIP_DOCS_REPOS } from './auto-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
@@ -2418,6 +2418,7 @@ const autoShip = createAutoShip({
   enqueue: (input) => integrationLane.enqueue(input),
   mode: () => { try { return autoShipModeOf(readManagerConfig().autoShip); } catch { return 'live'; } },
   repos: () => { try { const l = readManagerConfig().autoShipRepos; return Array.isArray(l) ? l.map(String) : DEFAULT_AUTO_SHIP_REPOS; } catch { return DEFAULT_AUTO_SHIP_REPOS; } },
+  docsRepos: () => { try { const l = readManagerConfig().autoShipDocsRepos; return Array.isArray(l) ? l.map(String) : DEFAULT_AUTO_SHIP_DOCS_REPOS; } catch { return DEFAULT_AUTO_SHIP_DOCS_REPOS; } },
   record: (e) => { appendFile(join(STATE_DIR, 'auto-ship.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n', () => {}); },
   log: (e) => console.error('[auto-ship]', JSON.stringify(e)),
 });

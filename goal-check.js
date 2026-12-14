@@ -623,11 +623,18 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
         const r = goalReplyOf(s.text, goal, parts);
         d = { kind: 'reply-rejected', bounce: true, message: replyBounceMessage(goal, r), missing: r.missing };
       }
-    } else d = { kind: 'ask', message: goalQuestion(goal, parts) };
+    } else {
+      // a first done that already answers the question is accepted without asking it (owner 2026-12-14, session task327-offline-map: a
+      // docs-only done paid a second full turn to restate what it had said). Stricter than a reply: the goal must be stated in words
+      // (`Goal: ...`) or every recorded part must carry its own evidence; a done line with a bare id is still asked.
+      const r = goal ? goalReplyOf(s.text, goal, parts) : null;
+      const stated = parts.length > 0 || /\bgoal(?: as given)?\s*[:=]\s*(?!achieved\b)\S+(?:\s+\S+){1,}/i.test(unmark(String(s.text || '')));
+      d = r?.ok && stated ? { kind: 'accepted', evidence: r.evidence, unasked: true } : { kind: 'ask', message: goalQuestion(goal, parts) };
+    }
     d.goal = goal; d.sig = sig;
     if (d.kind === 'accepted') {
       Object.assign(e, { sig, at: now(), accepted: sig, acceptedAt: s.doneAt || now(), acceptedText: txt, acceptedGoal: goal, asked: false });
-      await note({ session: s.name, accepted: true, evidence: d.evidence, goal: goal.slice(0, 160) });
+      await note({ session: s.name, accepted: true, evidence: d.evidence, ...(d.unasked ? { unasked: true } : {}), goal: goal.slice(0, 160) });
       ledger.proved(s.name, s.text, { parts, doneAt: s.doneAt });
       await save();
       return d;
