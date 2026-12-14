@@ -99,3 +99,15 @@ test('a further entry of a TASK is kept beside the ones main has or shipped; the
   assert.match(r.text, /- \*\*my step\*\*/); assert.match(r.text, /- \*\*main step\*\*/);
   assert.doesNotMatch(r.text, /reworded|again/);
 });
+
+test('an entry the branch rewrote replaces main\'s unchanged copy; main\'s own rewrite wins over it', () => {
+  const base = note('- **b0** ([TASK-2](x)) first');
+  const theirs = note('- **b0** ([TASK-2](x)) first, then more');
+  const r = mergeReleaseNote(base, note('- **m1** ([BUG-3](x))\n- **b0** ([TASK-2](x)) first'), theirs);
+  assert.equal(r.added, 1);
+  assert.match(r.text, /- \*\*m1\*\*[^\n]*\n- \*\*b0\*\* \(\[TASK-2\]\(x\)\) first, then more\n/);
+  assert.equal(r.text.match(/\*\*b0\*\*/g).length, 1);
+  const kept = mergeReleaseNote(base, note('- **b0** ([TASK-2](x)) main\'s words'), theirs);
+  assert.match(kept.text, /main's words/);
+  assert.doesNotMatch(kept.text, /then more/);
+});

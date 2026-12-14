@@ -2,7 +2,7 @@
 // Every session adds entries at the top of "## Unreleased > ### <section>", and main's stamping moves Unreleased entries
 // into a "## build N" section, so a plain line union duplicates promoted entries or touches a shipped section (the
 // "release note: ## build N differs from what tag carries" returns of 2026-11-10). Here the target's file is kept as is
-// and only the entries the branch added under "## Unreleased" are re-applied, by section (a repeat: same bug id, or same title for a TASK).
+// and only the entries the branch added or rewrote under "## Unreleased" are re-applied, by section (a repeat: same bug id, or same title for a TASK).
 // -> { ok: true, text, added } | { ok: false, error }   (null when a stage has no "## Unreleased": the caller falls back)
 // { flat: true } (docs/RELEASE-NOTES.md of mycodebox, owner 2026-11-26): one list under Unreleased, entries cite the same TASK ids, so
 // they are matched by their full text only, and anything but whole new entries from the branch is an error.
@@ -88,15 +88,30 @@ export function mergeReleaseNote(base, ours, theirs, { flat = false } = {}) {
   const have = new Set(oursSec.flatMap((s) => s.entries.map((e) => e.text)));
   const haveIds = new Set(oursSec.flatMap((s) => s.entries.map((e) => ids(e).join(','))).filter(Boolean));
   const titles = new Set([...O.un, ...O.rest].filter((l) => /^-\s/.test(l)).map(titleOf));
+  // An entry the branch edited (VPT: "one feature = one entry", a later round rewrites it): same title, the base text gone from the
+  // branch. It replaces that entry when main left it as the base had it (2026-12-14: such an edit was dropped without a word).
+  const theirEntries = sections(T.un).flatMap((s) => s.entries);
+  const theirTexts = new Set(theirEntries.map((e) => e.text));
+  const rewritten = new Map(sections(B.un).flatMap((s) => s.entries)
+    .filter((e) => !theirTexts.has(e.text) && have.has(e.text)).map((e) => [titleOf(e.lines[0]), e]));
+  const un = [...O.un];
+  let edited = 0;
   const plan = [];   // { title, entry }
   for (const s of sections(T.un)) for (const e of s.entries) {
     if (baseTexts.has(e.text) || have.has(e.text)) continue;          // not the branch's own addition, or already there
+    const old = rewritten.get(titleOf(e.lines[0]));
+    if (old) {
+      const at = un.findIndex((_, i) => old.lines.every((l, j) => un[i + j] === l));
+      un.splice(at, old.lines.length, ...e.lines);
+      rewritten.delete(titleOf(e.lines[0]));
+      edited++;
+      continue;
+    }
     const k = ids(e);
     if (manyPerId(k)) { if (titles.has(titleOf(e.lines[0]))) continue; }
     else if (k.length && (haveIds.has(k.join(',')) || k.every((i) => shipped.has(i)))) continue;   // same bug already in Unreleased, or already shipped by main
     plan.push({ title: s.title, entry: e });
   }
-  const un = [...O.un];
   const byTitle = new Map();
   for (const p of plan) byTitle.set(p.title, [...(byTitle.get(p.title) || []), p.entry]);
   // insert at the top of each section (below its heading, blank lines kept above main's first entry); unknown sections go last
@@ -119,5 +134,5 @@ export function mergeReleaseNote(base, ours, theirs, { flat = false } = {}) {
     un.splice(end, 0, ...extra);
   }
   const text = [...O.head, ...un, ...O.rest].join('\n');
-  return { ok: true, text, added: plan.length };
+  return { ok: true, text, added: plan.length + edited };
 }
