@@ -317,7 +317,7 @@ export function noticeShortReplyOf(text, prompt, prevStatus = '') {
 // bounced it (only `done` ended bare), so it rewrote the whole Summary / Verification block it had just given. That happened twice.
 // A reply to a ROUTINE lane result (merged, nothing new, marked landed; not CI red, a failed deploy, a return or a NOT-live deploy) may also
 // end bare when its STATUS line restates the previous closing: the same word and the same headline (the text before the first ` · `).
-// A changed status, or a lane result with bad news, still owes the block.
+// A changed status, or a lane result with bad news, still owes the block. `waiting: integration <id>` repeats only for another request's notice.
 const ROUTINE_LANE = /^\s*Integration\s+int-[\w-]+\s*:\s*(?:merged\b|nothing new\b|marked landed\b)/i;
 const LANE_BAD_NEWS = /\b(?:CI is red|deploy failed|returned|NOT applied|NOT live)\b/i;
 const REPEATABLE = new Set(['failed', 'blocked', 'needs-owner', 'needs-manager']);
@@ -326,7 +326,14 @@ export function unchangedAfterRoutine(line, prompt, prevStatus) {
   const p = String(prompt || '');
   if (!ROUTINE_LANE.test(p) || LANE_BAD_NEWS.test(p.split('\n')[0])) return false;
   const a = statusHead(line), b = statusHead(prevStatus);
-  return !!a && !!b && REPEATABLE.has(a.kind) && a.kind === b.kind && !!a.head && a.head === b.head;
+  if (!a || !b || a.kind !== b.kind || !a.head || a.head !== b.head) return false;
+  if (REPEATABLE.has(a.kind)) return true;
+  // 2026-12-14 (review-task-323-phase2): a session on `waiting: integration <B>` got the routine merge of its earlier request <A> and was
+  // bounced into a second full block (ping-pong). Restating that waiting line is fine while the notice is about another request;
+  // the merge of <B> itself must move it to `done`.
+  const waitId = a.kind === 'waiting' && /^:?\s*integration\s+(int-[\w-]+)/i.exec(a.head)?.[1];
+  const noticeId = /^\s*Integration\s+(int-[\w-]+)/i.exec(p)?.[1];
+  return !!waitId && !!noticeId && waitId.toLowerCase() !== noticeId.toLowerCase();
 }
 // Pure. The turn may end bare (no Summary, no Verification, no closing-review fields): an answer-only turn or a short reply to a notice.
 // The one test the Stop hook and the done check share.
