@@ -69,7 +69,7 @@ export function agentSessionCandidates(agent, sessionNames, machines) {
 
 // Does a deploy of this scope disturb a lease on res? Same table as vpt-lease scope_touches.
 export function scopeTouches(scope, res) {
-  if (res === '*' || scope === 'server' || scope === 'full') return true;
+  if (res === '*' || scope === 'server' || scope === 'server+frontend' || scope === 'full') return true;
   if (scope === 'frontend') return res === 'frontend';
   return res !== 'frontend';
 }

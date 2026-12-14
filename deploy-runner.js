@@ -27,11 +27,12 @@ export const DEFAULT_ENVS = {
 };
 export const RUNNER_AGENT = 'manager:deploy';
 export const DEFAULT_ORPHAN_IDLE_MS = 10 * 60 * 1000;
-const SCOPE_FLAGS = { frontend: ['--frontend'], host: ['--host'], server: ['--server'], full: [] };   // update_core.sh: none = everything
+const SCOPE_FLAGS = { frontend: ['--frontend'], host: ['--host'], server: ['--server'], 'server+frontend': ['--server', '--frontend'], full: [] };   // update_core.sh: none = everything
 const SAFE = /^[A-Za-z0-9_.\/:@=+-]+$/;
 const shq = (s) => (SAFE.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
 // What a finished deploy of scope A already deployed: a full deploy contains every part; the others only themselves.
-export const covers = (a, b) => a === 'full' || a === b;
+export const covers = (a, b) => a === 'full' || a === b || (a === 'server+frontend' && (b === 'server' || b === 'frontend'));
+const restartsServer = (scope) => scope === 'server' || scope === 'server+frontend' || scope === 'full';
 export const flagsFor = (scope) => SCOPE_FLAGS[scope] || null;
 // Queue keys (TASK-276 G1). One key per target instead of two per env: `<env>#server`, `<env>#frontend`, `<env>#host:<name>`.
 // A host deploy naming several hosts takes each of their keys; a host deploy naming none means every host (`<env>#host:*`, which
@@ -47,6 +48,7 @@ export function deployKeys(d, perTarget = true, boxes = []) {
   const bx = (boxes || []).map((b) => String(b).toLowerCase());
   if (d.scope === 'frontend') return [`${d.env}#frontend`];
   if (d.scope === 'server') return [`${d.env}#server`, ...bx.map((b) => `${d.env}#host:${b}`)];
+  if (d.scope === 'server+frontend') return [`${d.env}#server`, `${d.env}#frontend`, ...bx.map((b) => `${d.env}#host:${b}`)];
   if (d.scope === 'host') {
     // a RUNNING rolling deploy frees the hosts it reported done (doneHosts, from release-hosts): `#host:*!a,b` = every host but a, b,
     // and `#server` is dropped once every secondary-server box it reaches is done (same rule as lease-service.js deployTargets)
@@ -66,7 +68,7 @@ const keyHit = (a, b) => {
 export const keysOverlap = (as, bs) => as.some((a) => bs.some((b) => keyHit(a, b)));
 // full and host deploys never wait for a leased host: update_core.sh drops it (--skip-leased) and reports
 // SKIPPED_HOSTS=a,b, which becomes a catch-up request. A request with `hosts` (the catch-up) deploys only those.
-const skipsLeased = (d) => d.scope === 'full' || d.scope === 'host' || d.scope === 'server';   // server: a Pi's own server is skipped when that Pi is leased (TASK-129)
+const skipsLeased = (d) => d.scope === 'host' || restartsServer(d.scope);   // server: a Pi's own server is skipped when that Pi is leased (TASK-129)
 const HOST_NAME = /^[A-Za-z0-9_.-]+$/;
 // update_core.sh's --host is the Linux hosts only: without --host-windows a host deploy left the Windows host on an old build for
 // days (2026-11-29). Only the VirtualPyTest env: other envs' update_core need not know the flag. --hosts and --skip-leased
@@ -296,7 +298,7 @@ export function rollingTracker() {
 // `progressing`: heartbeat fresh and the run's own progress file not stalled (the heartbeat carries `stalled`).
 const resOf = (l) => (Array.isArray(l.resources) && l.resources.length ? l.resources : l.resource ? [l.resource] : []);
 export function runsAtRisk(leases, d, { runnerAgent = 'manager:deploy', nowMs = Date.now() } = {}) {
-  if (d.scope !== 'server' && d.scope !== 'full') return [];     // hosts-only / frontend deploys never restart the server
+  if (!restartsServer(d.scope)) return [];     // hosts-only / frontend deploys never restart the server
   return (leases || []).filter((l) => l.env === d.env && l.agent && l.agent !== runnerAgent && !String(l.agent).startsWith('update_core:')
     && !/^(manager:|deployment:)/.test(l.agent) && !l.system && !l.deploy_id && Number(l.heartbeat_s) > 0 && resOf(l).length && !resOf(l).some((r) => ['*', 'server', 'frontend'].includes(r)))
     .map((l) => {
@@ -396,7 +398,7 @@ export function createDeployRunner({
     for (const l of liveLeases || []) {
       if (l.env !== d.env || l.agent === RUNNER_AGENT || String(l.agent || '').startsWith('update_core:')) continue;
       const res = l.resource || '*';
-      const blocks = skipsLeased(d) ? (res === '*' || (d.scope === 'full' && (l.kind || 'server') === 'server')) : (res === '*' || d.scope === 'server' || (d.scope === 'frontend' ? res === 'frontend' : res !== 'frontend'));
+      const blocks = skipsLeased(d) ? (res === '*' || (d.scope === 'full' && (l.kind || 'server') === 'server') || (d.scope === 'server+frontend' && res === 'frontend')) : (res === '*' || d.scope === 'server' || (d.scope === 'frontend' ? res === 'frontend' : res !== 'frontend'));
       if (!blocks) continue;
       const e = out.get(l.id) || { env: l.env, resources: [], agent: l.agent || '?' };
       e.resources.push(res); out.set(l.id, e);
@@ -515,7 +517,7 @@ export function createDeployRunner({
     else onLine(`# deploy ${d.id} ${d.env} scope=${d.scope} ref=${d.ref}${d.hosts?.length ? ` hosts=${d.hosts.join(',')}` : ''} requested by ${d.agent}${merged.length ? ` (+${merged.length} merged)` : ''}`);
     if (!adopt) alert(`deploy:${d.id}:start`, { title: `deploy ${d.env} ${d.scope} started`, body: `${d.ref} for ${d.agent}`, priority: 'default', ntfyTags: 'rocket', tag: `ghosty-deploy-${d.id}`, url: '/?deploys=1', blockedBy: everBlocked.has(d.id) ? ['lease'] : null }, 0);
     let status = 'failed', rc = null, timedOut = false;
-    if (!adopt && (d.scope === 'server' || d.scope === 'full')) {
+    if (!adopt && restartsServer(d.scope)) {
       // Before the server restarts: name the runs it would cut and give a progressing one up to restartWaitMs to end (never forever, never forced).
       const read = async () => { const r = await reg(['deploy', 'list', '--json']); try { return runsAtRisk(JSON.parse(r.stdout).leases, d, { runnerAgent: RUNNER_AGENT }); } catch { return runsAtRisk(liveLeases, d, { runnerAgent: RUNNER_AGENT }); } };
       const warn = (runs, phase) => { onLine(`# ${riskLine(runs)}${phase}`); alert(`deploy:${d.id}:warning`, { title: `deploy ${d.env} ${d.scope}: ${riskLine(runs)}`, body: `holders: ${runs.map((r) => r.agent).join(', ')}${phase}`, priority: 'high', ntfyTags: 'warning', tag: `ghosty-deploy-${d.id}`, url: '/?deploys=1' }, 0); };

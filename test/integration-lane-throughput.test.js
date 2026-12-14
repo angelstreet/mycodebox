@@ -157,7 +157,10 @@ test('scope containment: only full covers other scopes', () => {
   for (const a of ['frontend', 'server', 'host']) for (const b of ['frontend', 'server', 'host']) if (a !== b) assert.equal(scopeCovers(a, b), false, `${a} must not carry ${b}`);
   for (const b of ['frontend', 'server', 'host']) { assert.ok(scopeCovers('full', b)); assert.equal(scopeCovers(b, 'full'), false); }
   assert.equal(scopeUnion('frontend', 'host'), 'full');
-  assert.equal(scopeUnion('server', 'frontend'), 'full');
+  assert.equal(scopeUnion('server', 'frontend'), 'server+frontend');
+  assert.equal(scopeUnion('server+frontend', 'server'), 'server+frontend');
+  assert.equal(scopeUnion('server+frontend', 'host'), 'full');
+  assert.ok(scopeCovers('server+frontend', 'frontend') && !scopeCovers('server+frontend', 'host'));
   assert.equal(scopeUnion('host', 'full'), 'full');
   assert.equal(scopeUnion('server', 'server'), 'server');
 });

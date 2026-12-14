@@ -187,13 +187,13 @@ function leaseBlockers(leases, { env, scope, hosts = [], session }) {
     const agent = String(l.agent || '');
     if (agent === 'manager:deploy' || agent.startsWith('update_core:') || self.has(agent)) continue;
     const res = l.resource || '*';
-    let blocks = skips ? (res === '*' || (scope === 'full' && (l.kind || 'server') === 'server')) : (res === '*' || scope === 'server' || (scope === 'frontend' ? res === 'frontend' : res !== 'frontend'));
+    let blocks = skips ? (res === '*' || (scope === 'full' && (l.kind || 'server') === 'server')) : (res === '*' || scope === 'server' || scope === 'server+frontend' || (scope === 'frontend' ? res === 'frontend' : res !== 'frontend'));
     if (scope === 'host' && hosts.includes(res)) blocks = true;
     if (blocks) out.push({ agent: agent || '?', resource: res });
   }
   return out;
 }
-const TARGETS = { full: ['frontend', 'server', 'host'], frontend: ['frontend'], server: ['server'], host: ['host'] };
+const TARGETS = { full: ['frontend', 'server', 'host'], frontend: ['frontend'], server: ['server'], 'server+frontend': ['frontend', 'server'], host: ['host'] };
 export const MIGRATION_RE = /(^|\/)(?:migrations?|migrate|alembic|flyway|liquibase)\/|(^|\/)alembic\.ini$|(^|\/)db\/(?:migrate|migrations?|schema\.rb|structure\.sql)|\.sql$/i;
 
 // Additive SQL only (round 9, item 4): CREATE TABLE / INDEX / VIEW (not CREATE TABLE AS, not OR REPLACE), ALTER TABLE ... ADD [COLUMN], INSERT. Anything else (DROP, DELETE,
@@ -361,7 +361,7 @@ export async function evaluateDeploy({ session = null, text, cwd, config = {}, d
   if (unknownTarget) return esc(`"${unknownTarget}" is not a configured environment (${names.join(', ') || 'none'}): which environment?`);
   if (!facts.env) return esc(names.length ? 'which environment?' : 'no deploy environments are configured');
   if (names.length && !names.includes(facts.env)) return esc(`unknown environment ${facts.env}`);
-  if (!['full', 'frontend', 'server', 'host'].includes(facts.scope)) return esc(`unknown scope ${facts.scope}`);
+  if (!Object.hasOwn(TARGETS, facts.scope)) return esc(`unknown scope ${facts.scope}`);
   const bypass = deployBypass(t);
   if (bypass) return esc(`the proposed procedure bypasses the deploy queue or its checks (${bypass}): a deploy goes through the queue`);
   if (!deploys || deploys.ok === false) return esc('deploy queue state unavailable');

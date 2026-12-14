@@ -1386,3 +1386,19 @@ test('deploy forget retires an env from the deployed ledger: owner only, refused
   assert.equal((await again.deploy.last({})).envs['env-b'], undefined, 'the journal replays the forget');
   await again.close();
 });
+
+test('a server+frontend deploy holds both targets, no host, and records both', async () => {
+  const h = harness();
+  await h.claim('watcher', 'frontend');
+  const q = await h.svc.deploy.request({ env: 'env-a', scope: 'server+frontend', ref: 'r', agent: 'a', approved: true });
+  assert.ok(q.ok, q.message);
+  assert.equal((await h.svc.deploy.start({ id: q.id })).code, 'E_HELD', 'a frontend lease blocks it');
+  const h2 = harness();
+  const p = await h2.svc.deploy.request({ env: 'env-a', scope: 'server+frontend', ref: 'r', agent: 'a', approved: true });
+  const st = await h2.svc.deploy.start({ id: p.id });
+  assert.deepEqual(st.granted, ['frontend', 'server']);
+  const done = await h2.svc.deploy.finish({ id: p.id, status: 'done' });
+  assert.ok(done.ok, done.message);
+  const rec = JSON.stringify(done.recorded?.targets ?? done);
+  assert.ok(rec.includes('frontend') && rec.includes('server'), rec);
+});
