@@ -8,7 +8,7 @@
 // (the runner finishes the merged requests with the winner's result), so a coalesced entry is followed to its result as any other.
 const FINAL = { done: 'done', failed: 'failed', cancelled: 'cancelled', canceled: 'cancelled', error: 'failed', coalesced: 'done' };
 const RUNNING = new Set(['running', 'started', 'in_progress', 'in-progress', 'deploying']);
-const SCOPES = new Set(['frontend', 'server', 'host', 'full']);
+const SCOPES = new Set(['frontend', 'server', 'server+frontend', 'host', 'full']);
 const SAFE = /^[A-Za-z0-9][\w./:@+-]{0,120}$/;
 
 export function requestArgv({ env, scope, ref, agent }) {
@@ -36,6 +36,7 @@ function pickVersion(map, { id, scope, agent } = {}) {
   const mine = (e) => wanted && (String(e.deployId || '') === wanted
     || (String(e.lastAttempt?.deployId || '') === wanted && String(e.lastAttempt?.status || '') === 'done'));
   const inScope = ([t]) => scope === 'server' ? t === 'server' : scope === 'frontend' ? t === 'frontend'
+    : scope === 'server+frontend' ? t === 'server' || t === 'frontend'
     : scope === 'host' ? t !== 'server' && t !== 'frontend' : true;
   const newest = (list) => (list.length ? list.reduce((a, b) => (stamp(b[1]) > stamp(a[1]) ? b : a))[1] : null);
   const e = (wanted ? newest(targets.filter(([, x]) => mine(x))) : null)

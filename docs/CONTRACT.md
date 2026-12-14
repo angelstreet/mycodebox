@@ -63,7 +63,7 @@ Ship rule (owner, 2026-11-11), on the integration lane (round 13, owner 2026-10-
    merges and deploys it in the background. You hear back only if the change comes back: a conflict, a gate (a secret, a
    migration, a sudoers or systemd file, a CI/deploy/infra path, a lane-control or guard/auth file, a critical path — the AI
    reviewer chain reads it, the owner decides when no reviewer passes) or a failed deploy. In another repository, run
-   `integrate request <branch> [--deploy frontend|server|host|full]`, smallest scope that covers the change, then keep working on
+   `integrate request <branch> [--deploy frontend|server|server+frontend|host|full]`, smallest scope that covers the change (backend and frontend = `server+frontend`, one request), then keep working on
    anything that does not depend on the result and end with `STATUS: waiting: integration <id>` when nothing is left. A returned
    request is fixed on the branch and requested again. A new commit on the same branch is requested at once: it never waits for a
    running request.

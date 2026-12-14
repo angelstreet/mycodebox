@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 
 BUSY, PENDING, UNAVAILABLE = 3, 4, 5
 YIELD = 7        # renew refused: a claim of higher priority waits on a P2 lease (service codes E_YIELD_REQUIRED, E_HOLD_CAP)
-SCOPES = ("frontend", "host", "server", "full")
+SCOPES = ("frontend", "host", "server", "server+frontend", "full")
 KINDS = ("server", "host", "run", "maintenance")
 KIND_ALIASES = {"run": "server", "maintenance": "host"}
 MODES = ("exclusive", "observe", "pin")

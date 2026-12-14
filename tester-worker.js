@@ -29,6 +29,7 @@ import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, voidedBy, redElsewhere, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
 import { waitsOnOther } from './lane-red-run.js';
+import { scopeCovers } from './integration-lane.js';
 
 export { namingRow };
 
@@ -57,7 +58,7 @@ const undeployed = (x) => (x.state === 'merged' || x.state === 'merged_ci_red') 
 const isOpen = (x) => OPEN_STATES.has(x.state) || undeployed(x);
 // a repeat of a branch whose same commit has a recorded deploy of that scope changed nothing
 const deployedBefore = (x, requests) => !!x.alreadyMerged && !!x.branchSha && requests.some((o) => o.state === 'deployed' && o.repo === x.repo
-  && o.branch === x.branch && o.branchSha === x.branchSha && (o.deployScope === x.deployScope || o.deployScope === 'full'));
+  && o.branch === x.branch && o.branchSha === x.branchSha && (o.deployScope === x.deployScope || o.deployScope === 'full' || scopeCovers(o.deployScope, x.deployScope)));
 // one rule for the open list and for what the message says; only a `merged` repeat is excused, a failed redeploy stays open
 const stillOpen = (x, requests) => isOpen(x) && !(x.state === 'merged' && deployedBefore(x, requests));
 
@@ -413,7 +414,7 @@ export function createTesterWorker({
       const stillOut = pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)
         || rows.slice(rows.indexOf(passRun) + 1).some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
       // the failed merge must be unrelated too. Only a deploy of the same repo that covers its scope carries it; else it cannot be told
-      if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null))))) return both(`this request does not carry the failed deploy since the pass (${[...failed].join(', ')})`);
+      if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null) || scopeCovers(r.deployScope, q.deployScope))))) return both(`this request does not carry the failed deploy since the pass (${[...failed].join(', ')})`);
       const testedShas = requests.filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
       let a = null;
       for (const mergeSha of [...carried.map((q) => q.mergeSha), r.mergeSha]) {

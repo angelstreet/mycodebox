@@ -43,7 +43,7 @@ It stays on our Claude subscriptions: no API key, no per-token billing.
   Both variants start `when you finish a change, ship it yourself, without asking (no PR, no question): work in this git
   worktree, never the main checkout; run the tests you touched; commit by path; to sync with main, merge it, never rebase a pushed branch; push the branch`, then:
   - a repo auto ship covers (mycodebox): `end STATUS: done (that stop merges the branch into main and deploys it)`;
-  - any other lane repo: ``merge it into main with `integrate request <branch>`, adding `--deploy frontend|server|host|full`
+  - any other lane repo: ``merge it into main with `integrate request <branch>`, adding `--deploy frontend|server|server+frontend|host|full`
     when the change must be deployed; wait with `integrate wait <id>` (in the background); end STATUS: done once it is
     merged (and deployed)``.
 

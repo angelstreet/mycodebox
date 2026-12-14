@@ -74,6 +74,10 @@ test('flags per scope and coverage', () => {
   assert.deepEqual(flagsFor('full'), []);
   assert.equal(flagsFor('bogus'), null);
   assert.ok(covers('full', 'host') && covers('server', 'server') && !covers('server', 'frontend'));
+  // one run for both targets, never the hosts
+  assert.deepEqual(flagsFor('server+frontend'), ['--server', '--frontend']);
+  assert.ok(covers('server+frontend', 'server') && covers('server+frontend', 'frontend') && !covers('server+frontend', 'host'));
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'server+frontend' }, true, ['box']), ['e#server', 'e#frontend', 'e#host:box']);
 });
 
 test('runs the oldest approved request: command, flags, runner agent, version, log, alerts', async () => {

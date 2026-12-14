@@ -22,7 +22,7 @@ const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const ENV_RE = NAME_RE;
 const RANK = { env: 0, server: 1, frontend: 2, host: 3, device: 4 };   // broadest first
 const RUNNER = 'manager:deploy';
-const SCOPES = ['frontend', 'host', 'server', 'full'];
+const SCOPES = ['frontend', 'host', 'server', 'server+frontend', 'full'];
 const MODES = ['exclusive', 'pin', 'observe'];
 const MODE_RANK = { exclusive: 2, pin: 1, observe: 0 };
 const KIND_ALIASES = { run: 'server', maintenance: 'host' };
@@ -124,6 +124,7 @@ const deployTargets = (d, boxes = []) => {
   const bx = boxes.map((b) => String(b).toLowerCase());
   if (d.scope === 'full') return ['server', 'frontend', 'host:*'];
   if (d.scope === 'server') return ['server', ...bx.map((b) => `host:${b}`)];
+  if (d.scope === 'server+frontend') return ['server', 'frontend', ...bx.map((b) => `host:${b}`)];
   if (d.scope === 'host') {
     const done = d.state === 'running' && d.doneHosts?.length ? d.doneHosts.map((h) => String(h).toLowerCase()) : [];
     const hs = d.hosts?.length ? d.hosts.map((h) => String(h).toLowerCase()) : null;
@@ -151,11 +152,11 @@ export const deploysIndependent = (a, b, perTarget = true, boxes = []) => {
 // Scopes whose queued requests of one env collapse into the newest (host requests carry host lists and catch-up semantics: never merged here).
 // A host deploy coalesces only when it is an unrestricted, non-catch-up one: a request limited to `hosts` (a catch-up) may cover hosts
 // the newer one does not. A skipped host of the newer deploy still gets its own catch-up at the newer ref (owner 2026-11-02).
-const coalescible = (d) => d.scope === 'frontend' || d.scope === 'server' || d.scope === 'full' || (d.scope === 'host' && !d.hosts?.length && !/^catch-up[ :]/.test(String(d.purpose || '')) && !d.strict);
+const coalescible = (d) => d.scope === 'frontend' || d.scope === 'server' || d.scope === 'server+frontend' || d.scope === 'full' || (d.scope === 'host' && !d.hosts?.length && !/^catch-up[ :]/.test(String(d.purpose || '')) && !d.strict);
 const sameCoal = (a, b) => a.id !== b.id && a.env === b.env && a.scope === b.scope && coalescible(b);
 // Which resources a deploy of this scope disturbs (pending deploys block new claims on these).
 function scopeTouches(scope, hosts, r) {
-  if (r.type === 'env' || scope === 'full') return true;
+  if (r.type === 'env' || scope === 'full' || scope === 'server+frontend') return true;
   if (scope === 'frontend') return r.type === 'frontend';
   if (scope === 'server') return r.type !== 'frontend';
   if (r.type === 'frontend' || r.type === 'server') return false;                  // host
@@ -514,6 +515,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     if (d.state === 'running' && d.doneHosts?.length && r.resources.length && r.resources.every((c) => { const p = P(c); return (p.type === 'host' || p.type === 'device') && d.doneHosts.includes(p.host); })) return false;
     if (d.scope === 'frontend') return leasesConflict(v(['frontend']), r);
     if (d.scope === 'server') return leasesConflict(v(['server']), r);
+    if (d.scope === 'server+frontend') return leasesConflict(v(['server', 'frontend']), r);
     if (d.scope === 'full') return leasesConflict(v(['*']), r);
     if (d.hosts?.length) {
       const ok = d.hosts.map((h) => `host:${h}`).filter((c) => parseResource(c)?.type === 'host');   // a stored invalid host ('*') is skipped, never thrown on
@@ -583,12 +585,13 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     const virtual = (rs, kind = 'server') => ({ mode: 'exclusive', agent: '\0deploy', shared: false, resources: rs, kind });
     let blockers;
     if (d.scope === 'frontend') blockers = ls.filter((l) => leasesConflict(virtual(['frontend']), l));
-    else if (d.scope === 'server') {
+    else if (d.scope === 'server' || d.scope === 'server+frontend') {
       // Own-server hosts (cfg.ownServers: a Pi that runs its own secondary server): with skipLeased, a lease that only
       // touches those hosts does not block the node's server deploy. update_core drops that Pi's server from the run and
       // the catch-up host deploy restarts it once the lease is gone.
       const own = ownServerHosts(d.env);
-      blockers = ls.filter((l) => leasesConflict(virtual(['server']), l) && !(skipLeased && ownServerOnly(l, own)));
+      blockers = ls.filter((l) => (leasesConflict(virtual(['server']), l) && !(skipLeased && ownServerOnly(l, own)))
+        || (d.scope === 'server+frontend' && leasesConflict(virtual(['frontend']), l)));
       if (skipLeased) return { blockers, leasedHosts: leasedHosts.filter((x) => own.has(x.host)) };
     }
     else if (d.scope === 'host' && d.hosts?.length) {
@@ -1210,7 +1213,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
       if (a.skip_leased) {
         const has = (...ts) => rs.parsed.some((r) => ts.includes(r.type));
         const hosts = listOf(a.hosts).map((h) => h.toLowerCase());
-        const scope = !listOf(a.resources).length ? 'host' : has('env') ? 'full' : has('server') ? 'server' : 'frontend';
+        const scope = !listOf(a.resources).length ? 'host' : has('env') ? 'full' : has('server') ? (has('frontend') ? 'server+frontend' : 'server') : 'frontend';
         const { blockers, leasedHosts } = deployBlockers({ env, scope }, { skipLeased: true, agent: ignore });
         const leased = hosts.map((h) => leasedHosts.find((x) => x.host === h)).filter(Boolean);
         return { ok: true, free: blockers.length === 0, holders: blockers.map(leaseView), leased_hosts: leased, pending_deploys: pending, pending, waiting };
@@ -1413,7 +1416,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         // (2026-12-08: a ledger key '*' gave `host:*`, which does not parse; the lane then waited on a deploy nobody ran for 30 min).
         const skip = new Set(leasedHosts.map((x) => x.host));
         const known = Object.keys(S.deployed[d.env] || {}).filter((k) => !GENERIC.includes(k) && !skip.has(k) && parseResource(`host:${k}`));
-        const raw = d.scope === 'frontend' ? ['frontend'] : d.scope === 'server' ? ['server'] : d.scope === 'host' && d.hosts?.length ? d.hosts.filter((h) => !skip.has(String(h).toLowerCase())).map((h) => `host:${h}`)
+        const raw = d.scope === 'frontend' ? ['frontend'] : d.scope === 'server' ? ['server'] : d.scope === 'server+frontend' ? ['frontend', 'server'] : d.scope === 'host' && d.hosts?.length ? d.hosts.filter((h) => !skip.has(String(h).toLowerCase())).map((h) => `host:${h}`)
           : d.scope === 'host' && known.length ? known.map((h) => `host:${h}`) : ['*'];
         const parsed = raw.map((r) => parseResource(r));
         if (parsed.some((r) => !r)) return fail('E_INVALID', `deploy ${d.id} names a host that is not a valid name: ${raw.filter((r, i) => !parsed[i]).join(',').slice(0, 120)}`);
@@ -1595,7 +1598,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   // Ported from `vpt-lease deploy record`: only status=done moves "deployed now"; a failure is kept as lastAttempt.
   function ledgerRecord(emit, r) {
     const t = secs(now());
-    const scopes = r.scope.split(',').filter(Boolean);
+    const scopes = r.scope.split(',').filter(Boolean).flatMap((x) => (x === 'server+frontend' ? ['frontend', 'server'] : [x]));
     let sc = scopes;
     if (['frontend', 'server', 'host'].every((x) => scopes.includes(x))) sc = ['full'];
     const map = JSON.parse(JSON.stringify(S.deployed[r.env] || {}));

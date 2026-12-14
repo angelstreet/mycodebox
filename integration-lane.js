@@ -46,13 +46,14 @@ export const requestSettled = (r, repoCfg) => FINAL.includes(r?.state) && (r?.te
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const SCOPES = new Set(['frontend', 'server', 'host', 'full']);   // the deploy queue's scopes
-// What a deploy scope reaches: sets, not a width order. frontend, server and host are independent targets; only `full` covers all three
+const SCOPES = new Set(['frontend', 'server', 'server+frontend', 'host', 'full']);   // the deploy queue's scopes
+// What a deploy scope reaches: sets, not a width order. frontend, server and host are independent targets; `server+frontend` covers two, only `full` all three
 // (bug-51061123: a host deploy ended a frontend request as "deployed" though the frontend target never moved).
-const SCOPE_REACH = Object.freeze({ frontend: ['frontend'], server: ['server'], host: ['host'], full: ['frontend', 'server', 'host'] });
+const SCOPE_REACH = Object.freeze({ frontend: ['frontend'], server: ['server'], 'server+frontend': ['frontend', 'server'], host: ['host'], full: ['frontend', 'server', 'host'] });
 export const scopeCovers = (a, b) => !!SCOPE_REACH[a] && !!SCOPE_REACH[b] && SCOPE_REACH[b].every((t) => SCOPE_REACH[a].includes(t));
-// The one scope that deploys both: the one that covers the other, else `full`.
-export const scopeUnion = (a, b) => scopeCovers(a, b) ? a : scopeCovers(b, a) ? b : 'full';
+// The one scope that deploys both: the one that covers the other, else the narrowest that reaches both.
+export const scopeUnion = (a, b) => scopeCovers(a, b) ? a : scopeCovers(b, a) ? b
+  : ['server+frontend', 'full'].find((s) => scopeCovers(s, a) && scopeCovers(s, b)) || 'full';
 // Does a push to the target branch start a GitHub workflow? Only two answers are a sure "no": the file has no `push` event, or
 // its push has a tag filter and no branch filter. Branch and path filters are not evaluated, and anything unread is a yes.
 export function pushStartsRun(yaml) {
@@ -2687,7 +2688,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // The second net: the deployed pages, once the frontend is live. A fail hands the request back to its session; the merge stays.
   async function liveReviewDue(r, c) {
     const u = c.uiReview;
-    if (!u || r.revertOf || r.uiReview?.verdict === 'waived' || !u.liveScopes.includes(r.deployScope || '')) return false;
+    if (!u || r.revertOf || r.uiReview?.verdict === 'waived' || !u.liveScopes.some((s) => s === (r.deployScope || '') || (r.deployScope === 'server+frontend' && s === 'frontend'))) return false;
     const files = await changedFiles(r, c, r.targetBase, r.sha);
     return !!files && touchesVisual(u, files);
   }
