@@ -115,3 +115,12 @@ test('evidenceGapMessage asks for the Summary and Verification blocks in the sam
   const m = evidenceGapMessage({ releaseNote: ['int-1'], bug: null });
   assert.match(m, /One rewrite answers every later check: put the `Summary:` block .* the `Verification:` block/);
 });
+
+test('integrations an earlier done line already recorded are not asked about again (handover turn, 2026-12-14)', () => {
+  const ints = [{ id: 'int-a', repo: 'mycodebox', branch: 'fix/task327-web-skeleton', files: ['backend/map.js'], subjects: ['fix(map): web tab'] }];
+  const text = 'Summary\n- handover written\nSTATUS: done — exploration handover written · closing review: leftovers none · unverified none';
+  assert.ok(evidenceGapOf(text, ints, '')?.bug, 'an unrecorded fix is still asked about');
+  assert.equal(evidenceGapOf(text, ints, '', { recorded: ['int-a'] }), null);
+  const more = [...ints, { id: 'int-b', repo: 'mycodebox', branch: 'fix/other', files: ['backend/x.js'], subjects: ['fix: x'] }];
+  assert.deepEqual(evidenceGapOf(text, more, '', { recorded: ['int-a'] }).bug.ids, ['int-b']);
+});

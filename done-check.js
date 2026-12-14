@@ -163,7 +163,9 @@ const doneLineOf = (text) => {
 };
 // -> { releaseNote: [repo...], bug: { fixIds, why } | null } (both empty = nothing to ask)
 // since: the stored goal's round start (proof-risk.js ofThisRound). It limits the bug record only: a fix merged in an earlier round was recorded there.
-export function evidenceGapOf(text, integrations, goal = '', { since = null } = {}) {
+// recorded: integration ids an earlier done line of this session already covered with a bug record (or owed none); never asked
+// again (owner 2026-12-14: a handover turn was bounced for fixes the previous done line had already named).
+export function evidenceGapOf(text, integrations, goal = '', { since = null, recorded = [] } = {}) {
   const line = doneLineOf(text);
   const ints = (integrations || []).filter((i) => i && Array.isArray(i.files));
   if (!line || !ints.length) return null;
@@ -177,7 +179,8 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
     releaseNote.push(repo);
   }
   // a cosmetic change (auto-ship.js: public/, docs, tests only) owes no bug record (owner 2026-12-05: a CSS nudge was woken for one)
-  const round = ofThisRound(ints, since).filter((i) => !cosmeticOf(i.files));
+  const seen = new Set(recorded || []);
+  const round = ofThisRound(ints, since).filter((i) => !cosmeticOf(i.files) && !seen.has(i.id));
   const fixes = round.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
   if (fixes.length || (round.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
@@ -794,6 +797,8 @@ export function createDoneCheck({
       // (O) release note and bug record after a code fix: one push per done line (see evidenceGapOf); runs after (N), before the goal question.
       st.toldEvidence ||= {};
       for (const n of Object.keys(st.toldEvidence)) if (!live.has(n)) delete st.toldEvidence[n];
+      st.bugRecorded ||= {};
+      for (const n of Object.keys(st.bugRecorded)) if (!live.has(n)) delete st.bugRecorded[n];
       const evidenceOpen = new Set();
       for (const s of sessions) {
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || findings.some((f) => f.name === s.name)) continue;
@@ -801,7 +806,13 @@ export function createDoneCheck({
         if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
         if (await answerOnlyOf(s)) continue;   // an answer-only turn shipped nothing: no release note for code an earlier turn merged (2026-12-06)
         let g = null;
-        try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since }); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
+        let ints = [];
+        try {
+          ints = await integrationsOf(s.name);
+          g = evidenceGapOf(s.text, ints, await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since, recorded: st.bugRecorded[s.name] || [] });
+        } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
+        // a done line with no bug gap covers every integration merged so far: a later done line is not asked about them again
+        if (!g?.bug) st.bugRecorded[s.name] = [...new Set([...(st.bugRecorded[s.name] || []), ...(ints || []).map((i) => i?.id).filter(Boolean)])].slice(-200);
         if (g && !ruleOn('donecheck.releaseNote')) g = { ...g, releaseNote: [] };   // the owner's per-line switches
         if (g && !ruleOn('donecheck.bugRecord')) g = { ...g, bug: null };
         if (g && !g.releaseNote.length && !g.bug) g = null;

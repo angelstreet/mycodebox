@@ -67,3 +67,9 @@ test('a goal entry stored with the checklist as its parts is read back with no D
   const store = createGoalStore({ stateDir: dir });
   assert.deepEqual([store.get('a').parts, store.get('a').lines, store.get('a').goal], [[], [], 'is it clear enough ?']);
 });
+
+test('a numbered list inside a pasted agent reply (followed by a STATUS line) is not the Done-when list (2026-12-14)', () => {
+  const prompt = 'how to avoid our harness to be triggered here\n\nNext step\n1. Baseline: one script measures every platform\n2. Checklist and scoring: two shared lists\n\nSTATUS: done — plan merged';
+  assert.deepEqual(taskPartsOf(prompt), []);
+  assert.equal(taskPartsOf('fix the page\n1. add the button\n2. test it').length, 2, 'an owner list still counts');
+});
