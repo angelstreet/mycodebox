@@ -2459,8 +2459,9 @@ const doneCheck = createDoneCheck({
   },
   ruleOn: ruleOnLive,
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
-  // recommendation 2 of the token audit (2026-12-13): compact a finished Claude session once its done is accepted; manager.json freshStart: live | dry | off (sendKeys, not harnessSend: a starter or manager prefix would break the slash command)
+  // recommendation 2 of the token audit (2026-12-13): compact a finished Claude session over 100k tokens once its done is accepted; manager.json freshStart: live | dry | off (sendKeys, not harnessSend: a starter or manager prefix would break the slash command)
   onAccepted: createFreshStart({ stateDir: STATE_DIR, agentOf: agentOfPane, send: (name, text) => sendKeys(name, text, true, { by: 'harness' }),
+    contextOf: async (name) => { const id = (latest || lastPolled)?.status?.[name]?.claudeSessionId; if (!id) return null; const u = await sessionUsage.claude(id).catch(() => null); return Number.isFinite(u?.context?.used) ? u.context.used : null; },
     mode: () => { try { const m = readManagerConfig().freshStart; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } } }),
   promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
