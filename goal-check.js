@@ -210,6 +210,9 @@ function listOf(prompt) {
     if (items.length < 2 || items.some((x) => PREAMBLE_STEP.test(x[0]))) continue;
     if (isChecklistParts(items.map((x) => labelOf(x)))) continue;   // the harness's own checklist is not a Done-when list
     if (verRows.has(i)) continue;   // the rows of a Verification block are results, not requirements (suggestion 6)
+    // a list followed by a STATUS line is a pasted agent reply (owner 2026-12-14: "1. Baseline 2. Checklist" quoted from an
+    // earlier session became the Done-when list of a harness question and bounced its done)
+    if (lines.slice(i + 1).some((l) => /^\W*STATUS:\s*(?:done|running|waiting|needs-|blocked|failed)\b/i.test(l.trim()))) continue;
     if (items.every((x) => VERDICT_ROW.test(String(x[0] || '').trim()))) continue;   // a list of verdicts is a result list
     return items;
   }
