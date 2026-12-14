@@ -3,7 +3,20 @@
 // and the harness-word list are gone. Two rules remain: it is the same question, and it is written in plain words with no ids or commands.
 // A Summary written as bullet points is an accepted form (owner 2026-12-06). The STATUS line stays the harness's. Pure, no DOM:
 // owner-stop-triage.js sends a failing text back, owner-asks.js checks the manager's own questions with the same word list.
-import { summaryOf, summaryWhy, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
+import { summaryOf, summaryWhy, SUMMARY_MAX_LINES } from './reader-summary.js';
+
+// The owner's question is read once, not skimmed in a pane: a clear bullet of two sentences is fine (owner 2026-12-14: a 5-bullet Summary
+// with lines of 150-365 characters was sent back for a rewrite of something already clear). Only a wall of text is sent back.
+export const PLAIN_LINE_MAX = 400, PLAIN_BLOCK_MAX = 1600;
+const lengthWhy = (lines) => {
+  const total = lines.reduce((n, l) => n + l.length, 0);
+  return [
+    ...(lines.length > SUMMARY_MAX_LINES ? [`it has ${lines.length} lines, the most is ${SUMMARY_MAX_LINES}`] : []),
+    ...(total > PLAIN_BLOCK_MAX ? [`it has ${total} characters, the most is ${PLAIN_BLOCK_MAX}`] : []),
+    ...lines.map((l, i) => ({ n: i + 1, len: l.length, head: l.slice(0, 40) })).filter((x) => x.len > PLAIN_LINE_MAX)
+      .map((x) => `line ${x.n} ("${x.head}…") is ${x.len} characters, the most is ${PLAIN_LINE_MAX}`),
+  ].join('; ');
+};
 
 // Internal ids. A name the owner cannot look up is not a word.
 const IDS = [
@@ -79,7 +92,8 @@ export function checkPlainAsk(text, { ruleOn = () => true } = {}) {
   const gaps = [];
   const lines = ask.lines;
   // kept: a block the owner reads on a phone must stay short, and the send-back's own template is not an answer
-  if (ruleOn('plain.length') && (lines.length > SUMMARY_MAX_LINES || lines.some((l) => l.length > SUMMARY_MAX_CHARS))) gaps.push(`the block is too long: ${summaryWhy({ lines })}`);
+  const why = lengthWhy(lines);
+  if (ruleOn('plain.length') && why) gaps.push(`the block is too long: ${why}`);
   if (ruleOn('plain.placeholders') && /<[a-z][^<>]*>/i.test(lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
   const bad = found(lines.join('\n'), [...IDS, ...COMMANDS]);
   if (ruleOn('plain.ids') && bad.length) gaps.push(`ids or commands the owner cannot look up: ${bad.slice(0, 8).join(', ')} (say the same thing in everyday words)`);
@@ -92,5 +106,5 @@ export const plainAskText = (a) => (a.sum?.lines || []).map((l) => `• ${l}`).j
 export const rewriteMessage = (gaps) => {
   return `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
     + 'Send your final message again with the same question under `Summary:`, in everyday words, one short row per line, each under '
-    + `${SUMMARY_MAX_CHARS} characters, with no ids, codes or commands. Then end with the same STATUS word. Change nothing else.`;
+    + `${PLAIN_LINE_MAX} characters, with no ids, codes or commands. Then end with the same STATUS word. Change nothing else.`;
 };

@@ -81,7 +81,7 @@ window.G = [
    ['It blocks the turn once, never twice in a row.', 'So a session never loops on it.']]},
   {id:'plain', c:'#c62828', name:'Plain words', file:'public/plain-ask.js (sent by owner-stop-triage.js)', when:'Triage sends your stop back as too technical.', sw:'manager.json plainWords live or off: off shows your question as written.', msg:['It says the owner cannot answer your question as written.','It names what is wrong.','It asks for the same question again in everyday words.'], rules:[
    ['The question is under a "Summary:" block.', 'Owner 2026-11-30: "it is too technical, I cannot answer".', 'plain.summary'],
-   ['The block is short: at most 10 lines, each under 160 characters.', 'You read it on a phone.', 'plain.length'],
+   ['The block is short: at most 10 lines and 1600 characters, each line under 400.', 'You read it once, on a phone.', 'plain.length'],
    ['No <placeholders> of the template are left in it.', 'The template is not an answer.', 'plain.placeholders'],
    ['No ids, commands, file names, paths or setting names.', 'Names you cannot look up are not words.', 'plain.ids'],
    ['It is the same question: nothing else changes.', 'Approved suggestion 11, 2026-12-06.'],
