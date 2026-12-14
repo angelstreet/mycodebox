@@ -353,3 +353,16 @@ test('a reply to a Goal check / Status check push owes no new Summary or Verific
   assert.ok(_bare(reply, null, 'Goal check: Goal as given: "build X"', 'STATUS: done'));
   assert.ok(!_bare(reply, null, 'implement 1 2 4', ''));
 });
+
+test('a first done that states the goal with evidence is accepted without the question; a bare id is still asked (owner 2026-12-14)', async () => {
+  const { g } = gate();
+  const told = `Goal: fix the lease deploy catch-up so a strict multi-host catch-up no longer blocks claims on every host.
+1. catch-up queued per skipped host: lease-service.js:412, test/lease-service.test.js 14/14 tests pass
+2. claims on other hosts not blocked: integration int-1a1cbfa071dec326e merged, commit 3fa1004
+STATUS: done — catch-up fixed · closing review: leftovers none · unverified none`;
+  const d = await g.evaluate({ name: 'told', text: told, doneAt: day0 });
+  assert.equal(d.kind, 'accepted');
+  assert.equal(d.message, undefined, 'nothing is typed into the session');
+  assert.equal(await g.evaluate({ name: 'told', text: 'STATUS: done — catch-up fixed, merged', doneAt: day0 + 60e3 }), null, 'a later follow-up of the same goal is not questioned');
+  assert.equal((await g.evaluate({ name: 'bare', text: CLEAN, doneAt: day0 })).kind, 'ask');
+});

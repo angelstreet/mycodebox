@@ -10,9 +10,14 @@
 // approver chain before it merges and the owner decides when no reviewer passes. This module never files a request for another repo,
 // and never decides what is gated: the gate list is computed here only to name it in the request note.
 // Switch: manager.json `autoShip` "live" (default) | "dry" | "off"; repos: manager.json `autoShipRepos` (default ["mycodebox"]).
+// Docs only (owner 2026-12-14, session task327-offline-map): a repo on `autoShipDocsRepos` (default ["virtualpytest"]) gets its lane
+// request from the harness only when every changed file is a plain doc (docsOnlyOf). A task document committed there used to end
+// `STATUS: done`, be sent back by the done check ("git disagrees"), and pay a second turn to file a request that deploys nothing.
+// A change with any code in it is still the agent's own `integrate request`, with its deploy scope.
 import { sensitivePath, laneControlPath, isRuntimeDoc, isDocFile } from './merge-policy.js';
 
 export const DEFAULT_AUTO_SHIP_REPOS = ['mycodebox'];
+export const DEFAULT_AUTO_SHIP_DOCS_REPOS = ['virtualpytest'];
 export const autoShipModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 
 const TEST_RE = /^(?:tests?)\//;
@@ -36,6 +41,12 @@ export function cosmeticOf(files) {
   return true;
 }
 
+// Pure. Every changed file is a plain doc: no runtime doc, no agent rule, no secret path, no lane-control file. -> boolean
+export function docsOnlyOf(files, names = DEFAULT_AUTO_SHIP_DOCS_REPOS) {
+  const list = (files || []).map(String).filter(Boolean);
+  return list.length > 0 && list.every((f) => isDocFile(f) && !isRuntimeDoc(f) && !AGENT_RULES_RE.test(f) && !sensitivePath(f) && !laneControlPath(f, names));
+}
+
 // Pure. The gates a change touches (the lane's own floors, merge-policy.js): a secret/credential path, a migration, sudoers, a systemd
 // unit, a CI/deploy/infra path, a lane-control file, a guard/auth file. A change that touches none of them merges without a word.
 // -> [{ kind, file }]
@@ -52,7 +63,7 @@ export function gatesOf(files, names = DEFAULT_AUTO_SHIP_REPOS) {
 
 // git: (cwd, args) => stdout (throws on a non-zero exit); repoForCwd: async cwd => repo key | null; requests: () => lane requests (newest first);
 // enqueue: (input) => { id }; mode: () => 'live'|'dry'|'off'; repos: () => [repo keys]; record: (journal entry) => void.
-export function createAutoShip({ git, repoForCwd, requests = () => [], enqueue, mode = () => 'live', repos = () => DEFAULT_AUTO_SHIP_REPOS, record = () => {}, log = () => {} } = {}) {
+export function createAutoShip({ git, repoForCwd, requests = () => [], enqueue, mode = () => 'live', repos = () => DEFAULT_AUTO_SHIP_REPOS, docsRepos = () => DEFAULT_AUTO_SHIP_DOCS_REPOS, record = () => {}, log = () => {} } = {}) {
   const tried = new Map();   // `${repo}:${branch}:${head}` -> at: one attempt per pushed head per process (the lane record covers restarts)
 
   // -> { filed: id } | { skipped: reason } ; never throws
@@ -62,7 +73,8 @@ export function createAutoShip({ git, repoForCwd, requests = () => [], enqueue, 
     if (!cwd) return { skipped: 'no cwd' };
     try {
       const repo = await repoForCwd(cwd);
-      if (!repo || !repos().includes(repo)) return { skipped: `repo ${repo || '?'} not on auto ship` };
+      const docsOnly = !!repo && !repos().includes(repo) && docsRepos().includes(repo);   // this repo ships docs only
+      if (!repo || (!repos().includes(repo) && !docsOnly)) return { skipped: `repo ${repo || '?'} not on auto ship` };
       const branch = (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
       if (!branch || branch === 'HEAD' || branch === 'main' || branch === 'master') return { skipped: `branch ${branch || '?'}` };
       if ((await git(cwd, ['status', '--porcelain', '--untracked-files=no'])).trim()) return { skipped: 'uncommitted tracked files' };
@@ -77,13 +89,14 @@ export function createAutoShip({ git, repoForCwd, requests = () => [], enqueue, 
       if (lane.some((r) => r.state === 'queued' || r.state === 'running')) return { skipped: 'in the lane' };
       if (lane.some((r) => r.branchSha === head)) return { skipped: 'this head was already sent' };
       const files = (await git(cwd, ['diff', '--name-only', `origin/main...${head}`])).split('\n').map((s) => s.trim()).filter(Boolean);
+      if (docsOnly && !docsOnlyOf(files, [repo])) return { skipped: 'not docs only' };
       // the gate list is the lane's own (merge-policy.js): it holds the change for review, this note only names it
       const gates = gatesOf(files, [repo]);
       const gateNote = gates.length ? `gates: ${gates.map((g) => `${g.kind}:${g.file}`).join(', ')}` : 'no gate';
       tried.set(key, Date.now());
       if (tried.size > 500) tried.delete(tried.keys().next().value);
       if (m === 'dry') { record({ type: 'auto_ship_dry', session: name, repo, branch, head, files: files.slice(0, 20), gates }); return { skipped: 'dry' }; }
-      const out = enqueue({ repo, branch, session: name, worktree: cwd, sha: head, by: 'auto-ship', note: `auto ship: filed by the harness on STATUS done (${gateNote})` });
+      const out = enqueue({ repo, branch, session: name, worktree: cwd, sha: head, by: 'auto-ship', note: `auto ship: filed by the harness on STATUS done (${docsOnly ? 'docs only, ' : ''}${gateNote})` });
       record({ type: 'auto_ship', session: name, repo, branch, head, id: out?.id || null, files: files.slice(0, 20), gates });
       return { filed: out?.id || null };
     } catch (e) {

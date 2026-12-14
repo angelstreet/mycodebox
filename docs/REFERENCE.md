@@ -5531,4 +5531,4 @@ names the gates it hit (`gatesOf` in `auto-ship.js`). A change that touches no g
 `auto-ship.js` is itself a lane-control file: the change that opens auto ship to every change is read by the chain before it merges.
 
 A cosmetic change (only `public/`, `docs/`, `test/`) owes no bug record (done-check.js). Every other repo keeps the agent's own `integrate request`.
-Switch: manager.json `autoShip` `live` (default) | `dry` | `off`; repos: `autoShipRepos` (default `["mycodebox"]`).
+Switch: manager.json `autoShip` `live` (default) | `dry` | `off`; repos: `autoShipRepos` (default `["mycodebox"]`). A repo on `autoShipDocsRepos` (default `["virtualpytest"]`, owner 2026-12-14) is filed by the harness only when every changed file is a plain doc; a change with code there is still the agent's own `integrate request`. The goal check accepts, without asking, a first done that states the goal and gives evidence for each part.

@@ -2,7 +2,7 @@
 // request on STATUS done. Every change goes out; the lane's own gates (merge-policy.js) still hold the gated ones for review.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cosmeticOf, gatesOf, createAutoShip, autoShipModeOf } from '../auto-ship.js';
+import { cosmeticOf, gatesOf, docsOnlyOf, createAutoShip, autoShipModeOf } from '../auto-ship.js';
 
 test('public/, docs and tests only is a cosmetic change (owes no bug record)', () => {
   assert.equal(cosmeticOf(['public/style.css', 'public/ask-popup.js', 'test/reader-actions-pill.test.js', 'docs/X.md']), true);
@@ -85,11 +85,28 @@ test('nothing is filed for an unpushed, dirty, merged or already-queued branch',
 });
 
 test('other repos, dry and off file nothing', async () => {
-  const other = make({}, { repoForCwd: async () => 'virtualpytest' });
+  const other = make({}, { repoForCwd: async () => 'evolai' });
   assert.match((await other.s.check({ name: 's', cwd: '/w' })).skipped, /not on auto ship/);
   const dry = make({}, { mode: () => 'dry' });
   assert.equal((await dry.s.check({ name: 's', cwd: '/w' })).skipped, 'dry');
   assert.equal(dry.journal[0].type, 'auto_ship_dry');
   assert.equal((await make({}, { mode: () => 'off' }).s.check({ name: 's', cwd: '/w' })).skipped, 'off');
   assert.equal(other.filed.length + dry.filed.length, 0);
+});
+
+test('a docs-only repo: a task document is filed by the harness, a change with code is not (owner 2026-12-14)', async () => {
+  assert.equal(docsOnlyOf(['docs/tasks/TASK-327-x.md', 'README.md']), true);
+  assert.equal(docsOnlyOf(['docs/tasks/TASK-327-x.md', 'backend_server/app.py']), false);
+  assert.equal(docsOnlyOf(['AGENTS.md']), false, 'an agent rule is not a plain doc');
+  assert.equal(docsOnlyOf([]), false);
+  const vpt = { repoForCwd: async () => 'virtualpytest' };
+  const docs = make({ files: ['docs/tasks/TASK-327-x.md'] }, vpt);
+  assert.deepEqual(await docs.s.check({ name: 's', cwd: '/w' }), { filed: 'int-1' });
+  assert.equal(docs.filed[0].repo, 'virtualpytest');
+  assert.match(docs.filed[0].note, /docs only/);
+  const code = make({ files: ['docs/tasks/TASK-327-x.md', 'backend_server/app.py'] }, vpt);
+  assert.deepEqual(await code.s.check({ name: 's', cwd: '/w' }), { skipped: 'not docs only' });
+  assert.equal(code.filed.length, 0);
+  const off = make({ files: ['docs/a.md'] }, { ...vpt, docsRepos: () => [] });
+  assert.match((await off.s.check({ name: 's', cwd: '/w' })).skipped, /not on auto ship/);
 });
