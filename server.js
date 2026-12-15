@@ -4016,7 +4016,8 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
-  const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
+  // --allow-account-switch: claude refuses to resume a session started on another account without it, and the pane drops to a shell
+  const base = acct ? `${claudeAccounts.commandFor(AGENT_CMDS[agent], acct)} --allow-account-switch` : AGENT_CMDS[agent];
   const trustAgent = agent;
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
   if (!existsSync(rec.cwd || '')) { const back = await restoreGoneCwd(rec.cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir }); if (back) rec.cwd = back; }
