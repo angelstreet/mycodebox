@@ -49,6 +49,15 @@ test('scanClaudeLimit: the weekly stop of Claude Code 2.x, with the window or th
   assert.ok(scanClaudeLimit(["  ⎿  Error: You've hit your weekly limit"]));
 });
 
+test('forced resume: partial replay, idle replay after startup, and a real second stop', () => {
+  const stop = "  ⎿  You've hit your 5-hour limit";
+  const ready = ['  /remote-control is active · Continue here', '❯ ', 'Opus'];
+  assert.equal(scanClaudeLimit([stop], { resumedAt: NOW, now: NOW + 1000 }), false);
+  assert.equal(scanClaudeLimit([stop], { resumedAt: NOW, now: NOW + 30000 }), true);
+  assert.equal(scanClaudeLimit([stop, ...ready]), false);
+  assert.equal(scanClaudeLimit([stop, ...ready, '❯ continue', stop]), true);
+});
+
 test('scanClaudeLimit: a resumed pane replays the old stop, and that replay is not a new stop', () => {
   // after a swap the pane shows the whole conversation again: the old stop sits above the park's farewell
   // (owner, 2026-11-19: the replay fired a second swap, marked the fresh account used up and killed the session)
