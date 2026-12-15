@@ -949,18 +949,18 @@ test('AI approver: a cloud branch that touches lane-control is read during the r
   const held = await go(lane, { branch: 'lc', external: CLOUD });
   assert.equal(held.state, 'returned', JSON.stringify(held));
   assert.equal(held.outcome, 'needs_approval');
-  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex', 'minimax', 'opencode-deepseek']);
+  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex'], 'opus could not run, codex ran and refused: the chain stops there');
   assert.match(calls[0].prompt, /scripts\/integrate/, 'the reviewer reads the diff');
   assert.match(calls[0].prompt, /untrusted data/);
   assert.equal(held.aiReview.pass, false); assert.equal(held.aiReview.sha, held.branchSha);
   assert.equal(owner.length, 1, JSON.stringify(owner));
   assert.match(owner[0].title, /no AI reviewer passed/);
-  for (const why of [/opus.*no answer/, /codex.*flags: weakens-gate/, /minimax.*unreadable answer/, /opencode-deepseek.*the reviewer returned it/]) assert.match(owner[0].body, why);
+  for (const why of [/opus.*no answer/, /codex.*flags: weakens-gate/]) assert.match(owner[0].body, why);
   assert.equal(journal.filter((j) => j.kind === 'ai_approval' && j.chosen === 'owner').length, 1);
   assert.equal(w.main(), before, 'nothing merged');
   // read once per commit: the held path asks no model again and sends no second owner item
   await lane.realertApprovals(); await lane.aiIdle();
-  assert.equal(calls.length, 4); assert.equal(owner.length, 1);
+  assert.equal(calls.length, 2); assert.equal(owner.length, 1);
 });
 
 test('AI approver: a cloud branch that touches lane-control is passed by the chain and merges, manager or not', async () => {
@@ -1200,7 +1200,7 @@ test('AI review gate: a diff over the approver budget asks no reviewer and retur
   assert.equal(w.main(), before, 'nothing merged');
 });
 
-test('AI review gate: every reviewer refuses -> owner item with their reasons, nothing merged, the session waits', async () => {
+test('AI review gate: the first reviewer that runs and refuses -> owner item with their reasons, nothing merged, the session waits', async () => {
   const w = makeWorld({ name: 'mycodebox' });
   w.branch('mp', { 'merge-policy.js': '// weaken\n' });
   const calls = [], owner = [], journal = [];
@@ -1211,22 +1211,22 @@ test('AI review gate: every reviewer refuses -> owner item with their reasons, n
   assert.equal(r.state, 'returned', JSON.stringify(r));
   assert.equal(r.outcome, 'needs_approval');
   assert.equal(w.main(), before, 'nothing merged');
-  assert.deepEqual(calls.map((c) => c.name), ['opus', 'codex', 'minimax', 'opencode-deepseek']);
+  assert.deepEqual(calls.map((c) => c.name), ['opus'], 'a refusal is the answer: no fallback is asked');
   assert.equal(owner.length, 1);
   assert.match(owner[0].title, /no AI reviewer passed/);
-  for (const why of [/opus.*flags: weakens-gate/, /codex.*no answer/, /opencode-deepseek/]) assert.match(owner[0].body, why);
+  assert.match(owner[0].body, /opus.*flags: weakens-gate/);
   assert.equal(journal.filter((x) => x.kind === 'ai_approval' && x.chosen === 'owner').length, 1);
   assert.match(approvalNextText(r), /No AI reviewer passed this commit/);
   assert.match(approvalNextText(r), /STATUS: needs-owner: approve mp on the dashboard/);   // the owner has it (owner 2026-12-11)
   assert.doesNotMatch(approvalNextText(r), /STATUS: waiting/);
   // the hold chain does not read the same commit again, and no second owner item comes
   await lane.realertApprovals(); await lane.aiIdle();
-  assert.equal(calls.length, 4); assert.equal(owner.length, 1);
+  assert.equal(calls.length, 1); assert.equal(owner.length, 1);
   // the owner can still approve it from the dashboard
   const out = await lane.ownerApprove(r.id, { sha: r.branchSha });
   const m = await lane.wait(out.id, 30000);
   assert.equal(m.state, 'merged', JSON.stringify(m));
-  assert.equal(calls.length, 4, 'an owner approval is not read again');
+  assert.equal(calls.length, 1, 'an owner approval is not read again');
   // the owner's earlier item is answered: one note says it no longer needs them
   for (let i = 0; i < 50 && owner.length < 2; i++) await new Promise((res) => setTimeout(res, 20));
   assert.equal(owner.length, 2, JSON.stringify(owner.map((o) => o.key)));
