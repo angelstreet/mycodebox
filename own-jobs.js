@@ -149,7 +149,15 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
     const refs = jobRefs(text);
     const job = { text: String(text || '').slice(0, 200), refs, kind: null, pids: [], path: null, id: null, label: null };
     const detached = refs.detached || DETACHED_RE.test(String(paneText));
-    if (refs.integration) { job.kind = 'integration'; job.id = refs.integration; job.label = `integration ${refs.integration}`; }
+    if (refs.integration) {
+      job.kind = 'integration'; job.id = refs.integration; job.label = `integration ${refs.integration}`;
+      // Only an explicit STATUS field narrows a wait. Keep it on the persisted job, not the shared lane request.
+      const fields = String(text).split('·').slice(1).map((s) => s.trim()).filter((s) => /^hosts\b/i.test(s));
+      if (fields.length === 1 && /^hosts\s+/i.test(fields[0])) {
+        const hosts = fields[0].replace(/^hosts\s+/i, '').toLowerCase().split(/\s*,\s*/);
+        if (hosts.every((h) => /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(h) && h !== 'all')) job.requiredHosts = [...new Set(hosts)];
+      }
+    }
     else if (waitIds(text).script) { const id = waitIds(text).script; job.kind = 'script'; job.id = id; job.label = `run ${id}`; }
     else if (waitIds(text).ticket || waitIds(text).lease) { const w = waitIds(text); job.kind = 'lease'; job.id = w.ticket || w.lease; job.leaseKind = w.ticket ? 'ticket' : 'lease'; job.label = `lease ${w.ticket ? 'ticket' : 'id'} ${job.id}`; }
     else if (refs.deploy) { job.kind = 'deploy'; job.id = refs.deploy; job.label = `deploy ${refs.deploy}`; }
@@ -214,11 +222,21 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
       let r = null; try { r = await integrationState(j.id); } catch { /* the lane is unreachable: unknown, try again next tick */ }
       if (!r) return { state: 'unknown', summary: `integration ${j.id}: not found` };
       r = normRequest(r);   // lane fields -> session fields (deployScope -> deploy, endedAt -> finishedAt, ISO -> ms, live.tail -> tail while running)
-      // live truth (deploy-live.js): a deployed request whose host restart is deferred is still running for the waiting session; it ends, with the live line, when the catch-up ran
-      const lt = isFinal(r.state) && r.state === 'deployed' ? await liveTruth({ request: r }).catch(() => null) : null;
-      if (lt?.state === 'pending') return { state: 'running', summary: `integration ${j.id} deployed, ${pendingText(lt)}` };
       // returned with other merges and another session is named to fix the red run: it ends when the lane marks it landed
       if (waitsOnOther(r)) return { state: 'running', summary: `integration ${j.id} waits on ${r.redRun.fixer}, named to fix its red test run` };
+      const lt = isFinal(r.state) && r.state === 'deployed' ? await liveTruth({ request: r }).catch(() => null) : null;
+      const scoped = j.requiredHosts && r.state === 'deployed' && r.deployed?.scope !== 'self';
+      if (scoped && (r.deployed?.id || r.deployId) && (!lt || lt.state === 'unknown')) {
+        return { state: 'running', summary: `${j.label}: host restart status unavailable` };
+      }
+      if (lt?.state === 'pending') {
+        if (!scoped || !lt.hosts?.length) return { state: 'running', summary: `${j.label} deployed, ${pendingText(lt)}` };
+        const hosts = lt.hosts.filter((h) => j.requiredHosts.includes(h.host.toLowerCase()));
+        if (hosts.length) return { state: 'running', summary: `${j.label} deployed, ${pendingText({ ...lt, hosts })}` };
+        // The global deploy is still pending. Don't use the all-live suffix or tell this session to wait again.
+        const summary = `No restart pending for ${j.requiredHosts.join(', ')}. Continue verification. ${pendingText(lt)}`;
+        return { state: 'ended', at: t, summary, text: `${integrationText(r)} ${summary}` };
+      }
       if (isFinal(r.state)) return { state: 'ended', at: Number(r.finishedAt || r.updatedAt) || t, summary: `integration ${j.id} ${r.state}`, text: integrationText(lt ? { ...r, liveTruth: lt } : r) };
       return { state: 'running', summary: `integration ${j.id} is ${r.state}${r.step ? ` (${r.step})` : ''}` };
     }

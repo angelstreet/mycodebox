@@ -6058,6 +6058,10 @@ let integrationOwnJobs = null;
 const integrationNotify = createIntegrationNotify({
   dashboardLoad: (r) => dashboardLoad(r),
   liveTruth: (r) => deployLive.forRequest(r),   // a deployed request whose host restart is deferred is told as NOT live
+  hasHostWait: (session, id) => {
+    const job = integrationOwnJobs?.jobOf(session);
+    return job?.id === id && !!job.requiredHosts?.length;
+  },
   status: (session) => (latest || lastPolled)?.status?.[session],
   isRemote: (session) => remote.owns(session),
   canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
