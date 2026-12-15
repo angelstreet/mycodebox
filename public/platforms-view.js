@@ -134,7 +134,7 @@ export function platformsBlocks({ leases = [], deploys = [], deployed = {}, sess
   const residue = Object.keys(deployed || {}).filter((e) => !busy.has(e) && isTestResidueEnv(deployed[e], nowMs));
   const envs = new Set([...busy, ...Object.keys(deployed || {}).filter((e) => !residue.includes(e))]);
   if (vptLocks?.ok && vptLocks.locks?.length && vptLocks.env) envs.add(vptLocks.env);   // a held lock shows even when no lease or deploy names the env
-  const who = (a) => whoName(a, sessionNames, machines, lane);
+
   return [...envs].map((env) => {
     const ds = deploys.filter((d) => d.env === env);
     const status = envStatus(ds);
@@ -147,7 +147,7 @@ export function platformsBlocks({ leases = [], deploys = [], deployed = {}, sess
         blocked: bl.length > 0, eta: mins == null ? '' : etaText(mins), etaMin: mins };
     });
     const inUse = leases.filter((l) => l.env === env).map((l) => ({
-      id: l.id, resource: l.resource, label: resourceLabel(l), who: l.holder || who(l.agent), kind: leaseKind(l.kind), kindLabel: kindLabel(l.kind),
+      id: l.id, resource: l.resource, label: resourceLabel(l), who: whoOrHolder(l), kind: leaseKind(l.kind), kindLabel: kindLabel(l.kind),
       left: leftText(l.ttlLeftMin), min: l.ttlLeftMin ?? 1e9, blocks: blockIds.has(l.id),
       vptLock: vptLocks && vptLocks.env === env ? vptLockLabel(vptLocks, l.resource) : '',
     })).sort((a, b) => (b.blocks - a.blocks) || (a.min - b.min) || a.resource.localeCompare(b.resource));

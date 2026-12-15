@@ -2450,7 +2450,7 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 /* resources hidden: nothing pushes the controls, so do it here (same right edge as when expanded) */
 body.res-hidden .topbar .summary{ margin-left:auto; }
 
-.platforms .pf-vl{ flex-basis:100%; font-size:11px; color:var(--ink-3); } .platforms .pf-vl.unk{ color:var(--ink-3); font-style:italic; }
+.platforms .pf-vl{ font-size:11px; color:var(--ink-3); white-space:nowrap; } .platforms .pf-vl.unk{ color:var(--ink-3); font-style:italic; }
 
 /* session cap + parked sessions */
 .parkbox{ border-top:1px solid var(--line); padding:8px 10px; font-size:12px; color:var(--ink-2); max-height:40%; overflow-y:auto; }
@@ -3452,10 +3452,13 @@ body.fv-page{ margin:0; background:var(--bg); }
 
 /* Platforms sheet (owner 2026-11-24): wider, and one line per host / device on a desktop-width window (the failed reason used to wrap under the version) */
 .sheet.platforms{ max-width:min(1040px, 96vw); }
+.sheet.platforms .sheet-body{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+.sheet.platforms .sheet-body > .mnote, .sheet.platforms .sheet-body > .sheet-empty{ grid-column:1/-1; }
+@media (max-width: 700px){ .sheet.platforms .sheet-body{ grid-template-columns:minmax(0,1fr); } }
 @media (min-width: 700px){
-  .sheet.platforms .pf-row:not([data-res]){ flex-wrap:nowrap; }   /* the LIVE rows; an IN USE row carries more fields and keeps its wrap */
-  .sheet.platforms .pf-row:not([data-res]) .pf-r{ flex:1 1 auto; overflow-wrap:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .sheet.platforms .pf-row:not([data-res]) .pf-w{ flex:0 1 auto; overflow-wrap:normal; white-space:nowrap; }
+  .sheet.platforms .pf-row{ flex-wrap:nowrap; }   /* one line per row on desktop (LIVE, IN USE and VPT lock) */
+  .sheet.platforms .pf-row .pf-r{ flex:1 1 auto; overflow-wrap:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sheet.platforms .pf-row .pf-w{ flex:0 1 auto; overflow-wrap:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
 
 /* owner 2026-11-24: fullscreen button in the card header, no "n / N" counter (phones keep no header button, 2026-12-05) */

@@ -66,6 +66,12 @@ test('liveRows: every target, generic first, failed ones red with reason, stale 
   assert.deepEqual([n.deployed, n.failed, n.reason], [false, true, '']);
   assert.deepEqual(liveRows(null, NOW), []);
 });
+test('platformsBlocks: a string holder (lease-labels) renders as who text, not undefined', () => {
+  const [b] = platformsBlocks({ leases: [lease({ holder: 'TASK-28-tp-worker' })], deploys: [], deployed: {}, sessionNames: NAMES, machines: M, nowMs: NOW });
+  assert.deepEqual([b.inUse[0].who.text, b.inUse[0].who.session], ['TASK-28-tp-worker', 'TASK-28-tp-worker']);
+  const [b2] = platformsBlocks({ leases: [lease({ holder: 'claude-mac' })], deploys: [], deployed: {}, sessionNames: NAMES, machines: M, nowMs: NOW });
+  assert.deepEqual([b2.inUse[0].who.text, b2.inUse[0].who.session], ['claude-mac', null]);
+});
 test('platformsBlocks: blocked env with next deploy, red blocking lease, normal maintenance lease', () => {
   const run = lease({ id: 'a', ttlLeftMin: 55 });
   const maint = lease({ id: 'b', resource: 'labox-dongle', agent: 'claude-mac:labox-dongle-disk', kind: 'host', ttlLeftMin: 20 });
