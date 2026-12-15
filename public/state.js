@@ -19,7 +19,9 @@ export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 
 // merge, a lane request: owner 2026-11-28, one showed a blue done dot). Waiting for me is green/red, never this, so a wait that names no owner
 // word reads as working. The one exception is a lane that already merged/deployed: see LANE_DONE_STATES below.
 const OWNER_WORDS = /\b(?:you|your|owner|approval|approve|decision|decide|go-ahead|answer|permission|input|review|confirm|sign[- ]?off|credentials?|token)\b|\?/i;
-const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true && !OWNER_WORDS.test(stall.question || '');
+// "waiting: approval of <branch>" is the lane's AI reviewer reading the request, not the owner (AGENTS.md: needs-owner once the owner has it): it reads as working (green).
+const LANE_APPROVAL = /\bapproval of \S+/gi;
+const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true && !OWNER_WORDS.test((stall.question || '').replace(LANE_APPROVAL, ''));
 
 // The routine success states a lane request ends in without waking the session (owner 2026-12-06). When the closing
 // wait names that same integration and the lane is already here, the wait is over: the card reads done with no AI turn
