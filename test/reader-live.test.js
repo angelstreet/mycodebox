@@ -28,6 +28,16 @@ test('the reply on screen that the file lacks is added, wrapped lines joined, to
   assert.equal(liveTailOf(pane(turn), file), 'Why it was late: the session file is written after the whole message is done.\n- first point that wraps onto a second line');
 });
 
+test('a blinking compaction spinner never changes the live reply', () => {
+  const file = '> next\n\nThe first update is already saved.';
+  const reply = 'The newest update is still on the screen.';
+  const body = ['❯ next', '⏺ The first update is already saved.', '', `⏺ ${reply}`, ''];
+  for (const spinner of ['', '· Compacting conversation… (1m 31s · ↓ 4.5k tokens)', '', '* Compacting conversation… (1m 32s · ↓ 4.5k tokens)']) {
+    assert.equal(liveTailOf(pane([...body, spinner]), file), reply);
+  }
+  assert.equal(liveTailOf(pane([...body, '· Compacting conversation…', '', '⏺ A real progress update follows.']), file), `${reply}\n\nA real progress update follows.`);
+});
+
 test('nothing is added once the file has the newest reply (markdown and wrapping do not matter)', () => {
   const file = 'The pane shows the text first.\n\n**Why it was late:** the session file is written after the whole message is done.\n- first point that wraps onto a second line';
   assert.equal(liveTailOf(pane(turn), file), '');

@@ -6,7 +6,7 @@ const RULE = /^\s*[─━]{4,}/;
 const BULLET = /^\s*[⏺●]\s+/;
 const TOOL = /^\s*[⏺●]\s+[A-Za-z_][\w.:-]*\(/;
 const PROMPT = /^\s*❯\s/;
-const ENDS_BLOCK = /^\s*(?:⎿|[✻✶✳✢✽]\s|[*·]\s+\S+…)/;   // a tool's output, the spinner
+const ENDS_BLOCK = /^\s*(?:⎿|[✻✶✳✢✽]\s|[*·]\s+(?:Compacting conversation|\S+)…)/;   // tool output or a spinner, including the two-word compaction label
 const STRUCT = /^\s*(?:[-*•]\s|\d+[.)]\s|[│|┃#>]|```)/;   // a list item, table row, heading, quote or fence starts its own line
 const NOTICE = /^Background command "[^\n]*" (?:completed|failed|was stopped)/;   // the harness's task notices: not reply text, never in the file
 const keyOf = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
