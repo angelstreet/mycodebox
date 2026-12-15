@@ -40,6 +40,12 @@ export function seatAgentOf(seatId) {
   return AGENT_OF_SEAT[String(seatId || '')] || null;
 }
 
+// A host observation during resume can record the shell before the agent starts. A shell
+// has no command to receive the handover. Prefer the live seat, then a known agent.
+export function rotateProvider(seatAgent, recorded, live) {
+  return seatAgent || [recorded, live].find((p) => p === 'claude' || Object.hasOwn(AGENT_SEATS, p)) || 'claude';
+}
+
 // The model a Claude session's footer names ("Opus 5.5") mapped to the CLI's own word; null when it names none.
 export function modelFromLabel(text) {
   const m = /(fable|opus|sonnet|haiku)/i.exec(String(text || ''));

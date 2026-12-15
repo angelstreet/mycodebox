@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createClaudeAccounts, rateFile, scanClaudeLimit, accountsHealth } from '../claude-accounts.js';
-import { createClaudeRotation, RETRY_MS, START_MS, CONTINUE_MS, STUCK_MS } from '../claude-rotation.js';
+import { createClaudeRotation, finishClaudeResume, RETRY_MS, START_MS, CONTINUE_MS, STUCK_MS } from '../claude-rotation.js';
 import { createParking } from '../parking.js';
 
 const NOW = Date.parse('2026-11-28T13:30:00Z');
@@ -45,6 +45,38 @@ async function rig({ rates = {}, marks = {}, ids = ['default', 'team1', 'team2']
   return { dir, clock, m, usage, tick, log, notices, records, timers,
     restart: () => { rot = makeRotation(); }, pause: (v) => { paused = v; }, fail: (v) => { fail = v; }, lease: (v) => { leases = v; } };
 }
+
+const prompt = '──────\n❯ \n──────';
+function dialog(selected, account = 'Example') {
+  const options = ['Exit Claude Code', 'Change login', `Copy to ${account} and continue`];
+  return ['This session belongs to another account', '', 'Started as    another account', `Logged in as  ${account}`,
+    ...options.map((text, i) => (i === selected ? '❯ ' : '  ') + text), '', 'enter to confirm · esc to exit'].join('\n');
+}
+function resumeScreens(frames, sent) {
+  return finishClaudeResume({ wait: async () => {}, screen: async () => frames.shift() ?? '', keys: async (...keys) => sent.push(...keys) });
+}
+
+test('interactive resume only confirms after seeing Copy selected for the same login', async () => {
+  const sent = [];
+  await resumeScreens(['', dialog(0), dialog(0), dialog(1), dialog(2), dialog(2), prompt], sent);
+  assert.deepEqual(sent, ['Down', 'Down', 'Enter']);
+});
+
+test('same account and a dialog in scrollback need no keys', async () => {
+  const sent = [];
+  await resumeScreens([prompt], sent);
+  await resumeScreens([prompt.replace('❯ ', '❯ suggested text')], sent);
+  await resumeScreens([`${dialog(0)}\n${prompt}`], sent);
+  assert.deepEqual(sent, []);
+});
+
+test('never confirm a changed login, a stuck selection, an unexpected menu or a shell', async () => {
+  for (const frames of [[dialog(0), dialog(2, 'Other')], [dialog(0), dialog(0)], [dialog(1)], [dialog(2)], ['shell$'], [`${prompt}\nshell$`]]) {
+    const sent = [];
+    await assert.rejects(resumeScreens(frames, sent), /did not reach its prompt/);
+    assert.equal(sent.includes('Enter'), false);
+  }
+});
 
 test('usage stop switches to the account at week 95%, resumes the same conversation and sends continue once', async () => {
   const e = await rig({ rates: { default: [0, 100], team1: [94, 99], team2: [52, 95] } });

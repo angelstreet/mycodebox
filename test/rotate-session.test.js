@@ -2,7 +2,7 @@
 // starts on. Pure; the parking and the start are the server's own routes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { successorName, rotatePrompt, rotateRefusal, rotateModel, modelFromLabel, timeBoxText, seatAgentOf, NAME_MAX } from '../rotate-session.js';
+import { successorName, rotatePrompt, rotateRefusal, rotateModel, modelFromLabel, timeBoxText, seatAgentOf, rotateProvider, NAME_MAX } from '../rotate-session.js';
 import { goalOf } from '../status-honesty.js';
 import { taskPartsOf, taskLinesOf } from '../goal-check.js';
 
@@ -46,6 +46,14 @@ test('provider: a live seat names the provider the fresh session starts on; a Cl
   assert.equal(seatAgentOf('openrouter:main'), 'openrouter');
   assert.equal(seatAgentOf('claude:seat-a'), null);
   assert.equal(seatAgentOf(null), null);
+});
+
+test('a provisional shell history entry never rotates into a bare shell', () => {
+  assert.equal(rotateProvider(null, 'bash', 'bash'), 'claude');
+  assert.equal(rotateProvider(null, 'bash', 'codex'), 'codex');
+  assert.equal(rotateProvider(null, 'unknown', null), 'claude');
+  assert.equal(rotateProvider(null, 'minimax', 'bash'), 'minimax');
+  assert.equal(rotateProvider(seatAgentOf('opencode-go:main'), 'claude', 'claude'), 'opencode');
 });
 
 test('time box: the documented hours and minutes the harness reads back', () => {

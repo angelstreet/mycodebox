@@ -42,7 +42,10 @@ const isLimitLine = (line) => {
   const message = line.trim().replace(/^[●⏺⎿◐]\s*/, '').replace(/^(?:Error|API Error):\s*/i, '');
   return message.search(LIMIT_RE) === 0;   // quoted source, a user prompt, or prose mentioning a stop is not the stop itself
 };
-export function scanClaudeLimit(lines) {
+export function scanClaudeLimit(lines, { resumedAt, now = Date.now() } = {}) {
+  // During --resume the old stop can paint before the startup banner. A real stop
+  // stays visible and is reconsidered on the next tick after startup.
+  if (Number.isFinite(resumedAt) && now - resumedAt < 30_000) return false;
   const tail = (Array.isArray(lines) ? lines : String(lines || '').split('\n')).map((x) => String(x ?? '')).filter((l) => l.trim()).slice(-TAIL);
   let stop = -1;
   for (let i = tail.length - 1; i >= 0; i--) if (isLimitLine(tail[i])) { stop = i; break; }
@@ -50,7 +53,11 @@ export function scanClaudeLimit(lines) {
   // The stop must be the agent's last output. A resumed pane replays the whole conversation, so the old stop sits above
   // the park's "/exit" and "Catch you later!": that replay is not a new stop and must not swap the session a second time
   // (owner, 2026-11-19: the swap marked the fresh account used up and killed the session).
-  for (let i = stop + 1; i < tail.length; i++) if (AGENT_OUT_RE.test(tail[i])) return false;
+  // A forced park has no farewell. Remote Control starts below the replay and can
+  // remain there indefinitely, even across dashboard restarts.
+  for (let i = stop + 1; i < tail.length; i++) {
+    if (AGENT_OUT_RE.test(tail[i]) || /^\s*\/remote-control is active\b/i.test(tail[i])) return false;
+  }
   return true;
 }
 

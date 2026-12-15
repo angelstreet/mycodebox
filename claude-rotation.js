@@ -2,6 +2,7 @@
 // a no-account result must be reconsidered after a reset without extending the original limit mark.
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { liveBox } from './send-journal.js';
 import { DEFAULT_ID, ID_RE, hasLogin, nextReset } from './claude-accounts.js';
 
 export const RETRY_MS = 5 * 60e3;
@@ -9,6 +10,35 @@ export const START_MS = 30e3;   // allow the new pane to replace the old capture
 export const CONTINUE_MS = 15e3;
 export const RESET_GRACE_MS = 2 * 60e3;   // a stop whose reset passed this long ago must not wait on a stale "used up" mark
 export const STUCK_MS = 10 * 60e3;        // a swapped session still showing the limit stop this long after its continue is swapped again
+
+// --allow-account-switch is print-only. On a native interactive resume the default
+// choice is Exit. Only act on the complete, current dialog, never on scrollback.
+export async function finishClaudeResume({ screen, keys, wait = () => new Promise((resolve) => setTimeout(resolve, 250)) }) {
+  let target = null, confirmed = false;
+  for (let i = 0; i < 40; i++) {
+    await wait();
+    const lines = (await screen()).split('\n');
+    const rows = lines.map((s) => s.trim()).filter(Boolean);
+    const [title, from, login, exit, change, copy, footer] = rows.slice(-7);
+    if (title !== 'This session belongs to another account') {
+      const box = liveBox(lines);
+      if (box?.prompt.startsWith('❯') && !lines.slice(box.bottom + 1).some((line) => /^\S/.test(line))) return;
+      continue;
+    }
+    const account = /^Logged in as\s+(.+)$/.exec(login)?.[1];
+    if (!account || !/^Started as\s+/.test(from) || change !== 'Change login' || !/^enter to confirm · esc to exit$/i.test(footer)) continue;
+    const option = `Copy to ${account} and continue`;
+    if (!target && exit === '❯ Exit Claude Code' && copy === option) {
+      target = account;
+      await keys('Down', 'Down');
+    } else if (!confirmed && target === account && exit === 'Exit Claude Code' && copy === `❯ ${option}`) {
+      // A fresh capture must show the same account and the copy option selected.
+      await keys('Enter');
+      confirmed = true;
+    }
+  }
+  throw new Error('Claude did not reach its prompt on resume; check the pane before continuing');
+}
 
 export function createClaudeRotation({ file = null, accounts, swap, sendContinue, isPaused = () => false, notice = () => {}, record = async () => {}, refresh = () => accounts.refresh(), now = Date.now,
   schedule = (fn, ms) => setTimeout(fn, ms).unref(), log = console.error }) {

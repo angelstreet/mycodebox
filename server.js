@@ -223,7 +223,7 @@ import { projectName, sessionProject } from './public/project-names.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
-import { successorName, rotatePrompt, rotateRefusal, rotateModel, seatAgentOf } from './rotate-session.js';
+import { successorName, rotatePrompt, rotateRefusal, rotateModel, seatAgentOf, rotateProvider } from './rotate-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
@@ -320,7 +320,7 @@ import { createExternalResult } from './external-result.js';
 import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone, closedWaitOn, settledFor, settledWhy } from './integration-notify.js';
 import { createCrashResumer, findClaudeSessionId } from './crash-resume.js';
 import { createQuotaResumer } from './quota-resume.js';
-import { createClaudeRotation } from './claude-rotation.js';
+import { createClaudeRotation, finishClaudeResume } from './claude-rotation.js';
 import { createIntegrationDeploys } from './integration-deploys.js';
 import { createDeployLive } from './deploy-live.js';
 import { createMockups } from './mockups.js';
@@ -3165,11 +3165,13 @@ async function pollOnce() {
     const plain = offline ? [] : plainLines(screen);
     const tail = plain.filter((l) => l.trim()).slice(-15);
     const tailText = tail.join('\n');
-    const ag = (!offline && agentFromTree(p.pid, table)) || (!offline && agentFromText(tailText)) || null;
+    const liveAgent = !offline && agentFromTree(p.pid, table);
+    const ag = liveAgent || (!offline && agentFromText(tailText)) || null;
     const agent = ag ? ag.agent : (SHELLS.has(p.cmd) || p.cmd === 'sleep' || !p.cmd ? 'bash' : 'other');
     const agentCmd = ag ? ag.cmd : (p.cmd || 'bash');
     const known = crashResumeKnown.get(s.name) || {};
-    crashResumeStates.set(s.name, { name: s.name, tmuxName: s.name, cwd: p.cwd, lines: plain, agent: agentFromTree(p.pid, table)?.agent || null,
+    crashResumeStates.set(s.name, { name: s.name, tmuxName: s.name, cwd: p.cwd, lines: plain, agent: liveAgent?.agent || null,
+      resumedAt: /(?:^|\s)--resume(?:\s|=)/.test(liveAgent?.args) && s.created ? s.created * 1000 : null,
       shellForeground: SHELLS.has(p.cmd), scriptBusy: false, input: '', closed: /(?:^|\s)(?:\/exit|\^C)\s*$/.test(tail.at(-1) || ''), base: known.base || launch.commands[ag?.agent || 'claude'], claudeSessionId: known.claudeSessionId || null });
 
     const live = liveState({ offline, agent, tail, changeAt: t.changeAt, now, workingHoldMs: WORKING_HOLD_MS,
@@ -3930,8 +3932,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   // move a MiniMax / Codex / OpenCode job onto a Claude account: its live seat marker names the provider word to start again.
   const us = await unifiedCurrentSession(name).catch(() => null);
   const seatAgent = seatAgentOf(us?.seat);   // us.seat is the seat id (a string), or null
-  const recorded = inst?.provider && Object.hasOwn(AGENT_CMDS, inst.provider) ? inst.provider : 'claude';
-  const provider = seatAgent || recorded;
+  const provider = rotateProvider(seatAgent, inst?.provider, st?.agent);
   // A seat start picks its own model (its first one); a plain session keeps the old one when that provider can take it.
   const model = seatAgent ? undefined : (rotateModel(provider, inst?.model, st?.model) || undefined);
   const goal = await goalForSession(name).catch(() => '');
@@ -4018,13 +4019,14 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
-  // --allow-account-switch: claude refuses to resume a session started on another account without it, and the pane drops to a shell
-  const base = acct ? `${claudeAccounts.commandFor(AGENT_CMDS[agent], acct)} --allow-account-switch` : AGENT_CMDS[agent];
+  const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
   const trustAgent = agent;
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
   if (!existsSync(rec.cwd || '')) { const back = await restoreGoneCwd(rec.cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir }); if (back) rec.cwd = back; }
   // A session of a gateway seat resumes on that seat (a plain `claude --resume` fails "issue with the selected model").
   const seatCmd = agent === 'claude' && claudeAccount == null ? gatewayResume(name, rec, { model, effort }) : null;
+  // Do not let the poll record the temporary shell as the new session or lose the original opener.
+  historyStarting.add(name);
   const out = await parking.resume(name, {
     base, model, effort,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
@@ -4032,16 +4034,23 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
       const acctJson = acct ? claudeAccounts.claudeJsonFor(acct) : null;
       if (acctJson) { try { await trustClaude(r.cwd, acctJson); } catch { /* best effort */ } }
-      await exec(TMUX, ['send-keys', '-t', `=${n}:`, '-l', '--', seatCmd || cmd]);
-      await exec(TMUX, ['send-keys', '-t', `=${n}:`, 'Enter']);
+      // Pin the new pane: a window change or reused session name must not receive the menu keys.
+      const native = acct && !seatCmd;
+      const pane = native ? (await exec(TMUX, ['display-message', '-t', tgt(n), '-p', '#{pane_id}'])).stdout.trim() : tgt(n);
+      await exec(TMUX, ['send-keys', '-t', pane, '-l', '--', seatCmd || cmd]);
+      await exec(TMUX, ['send-keys', '-t', pane, 'Enter']);
+      if (native) await finishClaudeResume({
+        screen: async () => (await exec(TMUX, ['capture-pane', '-t', pane, '-p', '-J'])).stdout,
+        keys: (...keys) => exec(TMUX, ['send-keys', '-t', pane, ...keys]),
+      });
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
       if (r.noHarness) sessionMeta.setNoHarness(n);   // parking.js adds the light-mode flags to the command; the checks stay out of it too
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
       await restoreOpener(n);   // a resume keeps the opener (owner 2026-12-03)
     },
-  });
-   latest = null;
+  }).finally(() => historyStarting.delete(name));
+  latest = null;
   archiveHold.resumed(name);
   return { ok: true, resumed: out, ...(acct && !seatCmd ? { claudeAccount: acct } : {}) };
 }
@@ -4122,7 +4131,7 @@ async function claudeLimitTick(status) {
   for (const [name, v] of Object.entries(status)) {
     if (v.agent !== 'claude') continue;
     const st = crashResumeStates.get(name);
-    const limitStop = !!st && st.agent === 'claude' && scanClaudeLimit(st.lines);
+    const limitStop = !!st && st.agent === 'claude' && scanClaudeLimit(st.lines, { resumedAt: st.resumedAt });
     if (managers.has(name)) { await managerRotation.tick(name, v, { limitStop, paused: sessionMeta.isPaused(name) }); continue; }
     await claudeRotation.tick(name, v, { limitStop, lines: st?.lines || [], paused: sessionMeta.isPaused(name) });
   }
