@@ -388,19 +388,6 @@ function paintBotRow(li, b) {
   li.classList.toggle('on', !!botsView && botsView.selected() === b.id);
   li.querySelector('.bgear').hidden = b.type === 'webhook';   // a webhook bot (Grok Bot) has no settings panel here
 }
-async function newBot() {
-  const label = (prompt('Bot name') || '').trim();
-  if (!label) return;
-  const project = (prompt('Project (empty for none)', listBots()[0]?.project || '') || '').trim();
-  try {
-    const r = await sendJson('/api/bots', { label, ...(project ? { project } : {}) }, { credentials: 'same-origin' });
-    const j = await readJson(r);
-    if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
-    toast(j.bot.warn ? `${j.bot.label} created — ${j.bot.warn}` : `${j.bot.label} created`, j.bot.warn ? 6000 : 2000);
-    onBots([...state.bots, j.bot]);
-    openBotCard(j.bot.id);
-  } catch (e) { toast(`bot not created: ${e.message}`, 5000); }
-}
 function setBotsFilter(mode, { layout = true } = {}) {
   state.fBots = BOT_FILTERS.includes(mode) ? mode : 'all';
   lsSet(LS_FBOTS, state.fBots);
@@ -2701,12 +2688,6 @@ function layoutSide() {
   }
   const planned = new Set(plan.filter((p) => p.name).map((p) => p.name));
   for (const [n, row] of rows) if (!planned.has(n)) row.hidden = true;     // filtered out
-  // the bot filter ends with "+ New bot" (the Bots tab that held it is gone)
-  let nb = list.querySelector('li.bot-new');
-  if (botsOnly) {
-    if (!nb) { nb = document.createElement('li'); nb.className = 'bot-new'; nb.innerHTML = '<button type="button">+ New bot</button>'; nb.querySelector('button').onclick = newBot; }
-    list.appendChild(nb);
-  } else nb?.remove();
 }
 // drag a row onto a row (before / after it) or onto a header (end of that section); the section's pin / group follows
 function moveInSidebar(name, target, before) {

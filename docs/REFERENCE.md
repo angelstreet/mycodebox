@@ -2719,7 +2719,7 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   opens the Bots view as a card over the grid. A session whose starter is `bot:<id>` (cbsession with
   `CBSESSION_BY=bot:<id>`; the server sends it as `status[name].bot`) sits under that bot as a thread, unless pinned.
   Pinned bots are `botPins` in `layout.json`, a `Pinned bots` group above `Pinned sessions`. The bot icon of the list
-  header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row, plus a `+ New bot` row.
+  header is a filter (localStorage `ghosty.fBots`): only bots and their threads under a **Shared** row.
 
 **Hermes Webapp (TASK-280, 2026-12-06; replaces the deprecated Web Dashboard).** The More menu's `Hermes` opens `https://<location.hostname>:9119/` in a new tab (the Webapp's pages are `#/` routes with no per-profile
 address). Chain: the gateway (`hermes-gateway-*.service`, user service on the Hermes host, `webapp.enabled`, `webapp.port: 9120`,
