@@ -308,7 +308,7 @@ import { createWakesView, startWakesLogger, isManagerLabel } from './manager-wak
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
 import { createOwnerStep } from './owner-step.js';
-import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
+import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, ownerAnswerOf, fileAsk, appendRecord, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
 import { createAskReply, ownerRepliedEvent, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
@@ -332,6 +332,7 @@ import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createMinimaxConfig, contextWindowConfig } from './minimax-config.js';
 import { createTokenBudget, budgetConfig } from './token-budget.js';
 import { createOverCap, capConfig } from './over-cap.js';
+import { createSessionLimits, limitsConfig, isApproveMore } from './session-limits.js';
 import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
@@ -4186,6 +4187,19 @@ async function harnessSend(name, text, { guard = null } = {}) {
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
+// 80M tokens and 10 subagents per session, more only with the owner's approval (owner 2026-12-15, session-limits.js).
+const sessionLimits = createSessionLimits({
+  stateDir: STATE_DIR, ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl'),
+  cfg: () => limitsConfig(readManagerConfig()?.sessionLimits),
+  file: (ask) => fileAsk(join(STATE_DIR, 'manager-owner-asks.jsonl'), ask),
+  openIds: async () => new Set((await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'))).map((a) => a.id)),
+  statusOf: (n) => (latest || lastPolled)?.status?.[n] || null,
+  interrupt: async (n, agent) => {
+    await sendKey(n, 'Escape');
+    if (agent === 'opencode') { await new Promise((r) => setTimeout(r, 500)); await sendKey(n, 'Escape'); }   // OpenCode asks for a second Escape
+  },
+  log: (m) => console.log(m),
+});
 // ownerScreen: this send came from the dashboard in the owner's browser (fromOwnerUi). Only such a send closes an owner ask; a `by` alone never does.
 function logSend(session, by, payload, { ownerScreen = false, sender = {} } = {}) {
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
@@ -4202,11 +4216,17 @@ function logSend(session, by, payload, { ownerScreen = false, sender = {} } = {}
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
     const ledger = join(STATE_DIR, 'manager-owner-asks.jsonl'), stop = stallOf(session);
+    if (ownerScreen && by === DEFAULT_ACTOR && isApproveMore(payload.keys)) {   // the owner raises a session limit in words (session-limits.js)
+      const m = sessionLimits.approveMore(session);
+      if (m.kinds.length) logEvent({ type: 'session-limit-approved', session, kinds: m.kinds });
+      for (const id of m.asks) appendRecord(ledger, { at: new Date().toISOString(), id, state: 'answered', answer: 'approve more', via: 'owner-typed', session }).then(() => askFold.refresh()).catch((e) => console.error('[session-limits]', e.message));
+    }
     recordOwnerAnswer(ledger, { session, by, ownerScreen, text: payload.keys })
       .then(async (id) => {
-        if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
+        if (id) { sessionLimits.answered(id, ownerAnswerOf(payload.keys)?.option); logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
         const r = await recordOwnerTyped(ledger, { session, by, ownerScreen, text: payload.keys, stop });
         if (r?.id) {
+          sessionLimits.answered(r.id, r.option);
           logEvent({ type: 'owner-ask-answered', session, id: r.id, via: 'owner-typed' }); askFold.refresh();
           ownerAskClosedEvent(session, { id: r.id, via: 'owner-typed', reason: `the owner typed "${String(payload.keys).trim()}" on the card: option ${r.option}: ${r.label}` });
         } else if (r?.unmatched) {
@@ -6432,7 +6452,7 @@ server.listen(PORT, HOST, async () => {
     },
     log: (m) => console.error(m),
   });
-  const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); overCap.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
+  const usageTick = () => usage.get().then(() => { contextAdvisory.tick(); tokenBudget.tick(); overCap.tick(); sessionLimits.tick(); }).catch(() => {});   // one small file read per 30 s keeps the status field cheap
   usageTick();
   setInterval(usageTick, 30000);
   // token audit 2026-11-28: after a self-deploy's safe-restart waiter exits, check every unit running the changed code restarted

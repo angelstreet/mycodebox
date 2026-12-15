@@ -85,7 +85,7 @@ test('install-guard-hooks: adds the Stop hook once, keeps other Stop hooks, no-o
   assert.equal(cur.hooks.Stop.length, 1, 'input not mutated');
   const both = withGuards({}, '/srv/c');
   assert.equal(both.changed, true);
-  assert.equal(both.settings.hooks.PreToolUse.length, 1); assert.equal(both.settings.hooks.Stop.length, 1);
+  assert.equal(both.settings.hooks.PreToolUse.length, 2); assert.equal(both.settings.hooks.Stop.length, 1);
   assert.equal(withGuards(both.settings, '/srv/c').changed, false);
   const r = spawnSync('sh', ['-c', stopCommand('/nonexistent-checkout')], { input: '{"last_assistant_message":"x"}', encoding: 'utf8' });
   assert.equal(r.status, 0); assert.equal(r.stdout, '');
