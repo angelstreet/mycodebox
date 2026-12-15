@@ -55,7 +55,7 @@ import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
-import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '/parked-view.js';
+import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { buildStep } from '/build-reload.js';
@@ -2083,7 +2083,7 @@ function showParked(anchor) {
   const project = tileProject('sg');
   const m = suggestionsModel(namedItems(state.parked), { undelivered: namedItems(state.undelivered), project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
-    ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    ? (m.shown.length ? parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
   placeUnder(pop, anchor, 440);
   wireProjectBar(pop, 'sg', () => {

@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 import { plainGaps, writePlain } from '../suggestion-plain.js';
 import { createSuggestions } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
-import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '../public/parked-view.js';
+import { parkedRowsHtml, undeliveredRowsHtml } from '../public/parked-view.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 const TECH = 'add a --json switch to server.js so the harness reads ownerStop from the lane';
@@ -46,12 +46,7 @@ test('an owner item gets its everyday text in the ledger and in the list; its ow
   const html = parkedRowsHtml(items);
   assert.match(html, new RegExp(`</b> ${PLAIN.replace('.', '\\.')}`));
   assert.match(html, /title="[^"]*--json switch/);
-  assert.match(parkedNoteHtml(items), /If you do nothing: it is not built/);
   assert.equal(ledger.toPlain().length, 0);
-});
-
-test('a list still being sorted does not promise that nothing is built', () => {
-  assert.equal(parkedNoteHtml([{ session: 's', n: 1, text: 't', open: true }]), '');
 });
 
 test('after the last failed try the row says it was not simplified; before that it says nothing', async (t) => {
@@ -87,7 +82,6 @@ test('an undelivered approval gets everyday text too, also once its session is g
   assert.ok(html.includes(`</b> ${PLAIN}`));
   assert.match(html, /title="[^"]*--json switch/);
   assert.match(html, /If you do nothing: it stays approved/);
-  assert.match(parkedNoteHtml([{}]), /Yes: it gets built/);
 });
 
 test('an approval not delivered whose text stayed technical says it was not simplified', (t) => {
