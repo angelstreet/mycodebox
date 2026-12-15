@@ -1741,8 +1741,9 @@ async function fetchInitial() {
 async function fetchParking() {
   try {
     const r = await fetch('/api/parking');
-    state.parking = r.ok ? await r.json() : null;
-  } catch { state.parking = null; }
+    if (!r.ok) return;   // a transient error keeps the last known Parked list rather than hiding the fold
+    state.parking = await r.json();
+  } catch { return; }
   renderParking();
 }
 function renderParking() {
