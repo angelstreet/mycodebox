@@ -26,11 +26,6 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }
 
-// One line above the rows that wait for the owner: what each answer does, and what happens with none. A list still being sorted has none,
-// as such an item may be approved without the owner.
-export const parkedNoteHtml = (items = []) => (items.some((i) => !i.open)
-  ? '<div class="prknote">Yes: it gets built. No: it is dropped. If you do nothing: it is not built and nothing waits for you.</div>' : '');
-
 // Approved for a Mac session by someone else, with no confirmation that it arrived (suggestions.js undelivered). The session has its own
 // line, then "5. <the suggestion>"; who approved it and what each answer and none do stay in the hover text (owner 2026-12-05: the tag and
 // the repeated note took the space). Yes (keep) or No (drop), as nothing has reached the session yet (owner 2026-11-30). The owner's own
