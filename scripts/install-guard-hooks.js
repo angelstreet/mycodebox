@@ -3,7 +3,8 @@
 // an entry that already runs session-guard-hook.js is left alone. It removes nothing: kill-guard.py stays wired as a backup for the
 // killall / pkill rules the guard also holds (manager decision 2026-11-30: it still works if the new hook is missing or throws). A backup <file>.bak-<stamp> is written before any change.
 // Also installs the Stop hook scripts/closing-guard-hook.js (the whole closing block checked in the same turn: STATUS, Summary,
-// closing review, open items, Verification rows; owner 2026-12-05, widened 2026-12-06).
+// closing review, open items, Verification rows; owner 2026-12-05, widened 2026-12-06), and the session limits on every tool
+// (scripts/session-limit-hook.sh, owner 2026-12-15).
 //   node scripts/install-guard-hooks.js [--settings ~/.claude/settings.json] [--checkout ~/ghosty-sessions] [--all-accounts] [--dry-run] [--quiet]
 // The hook command runs the LIVE checkout's copy (updated by every deploy) and is a no-op while that copy does not exist yet, so the
 // install is safe before the change is merged. The Mac is not touched (docs/MAC-HOOK.md "Guard hook").
@@ -40,10 +41,21 @@ export function withStopGuard(settings, checkout) {
   s.hooks.Stop.push({ hooks: [{ type: 'command', command: stopCommand(checkout) }] });
   return { changed: true, settings: s };
 }
-// Both guards. -> { changed, settings }
+// The session limits (scripts/session-limit-hook.sh, owner 2026-12-15): every tool, so its own entry with no matcher. Pure, idempotent.
+export const LIMIT_MARK = 'session-limit-hook.sh';
+export const limitCommand = (checkout) => `sh -c 'f="${checkout}/scripts/${LIMIT_MARK}"; [ -f "$f" ] || exit 0; exec sh "$f"'`;
+export function withLimitGuard(settings, checkout) {
+  const s = settings && typeof settings === 'object' ? structuredClone(settings) : {};
+  s.hooks ||= {};
+  s.hooks.PreToolUse ||= [];
+  if (s.hooks.PreToolUse.flatMap((e) => e.hooks || []).some((h) => String(h.command || '').includes(LIMIT_MARK))) return { changed: false, settings: s };
+  s.hooks.PreToolUse.push({ matcher: '*', hooks: [{ type: 'command', command: limitCommand(checkout) }] });
+  return { changed: true, settings: s };
+}
+// All guards. -> { changed, settings }
 export function withGuards(settings, checkout) {
-  const a = withGuard(settings, checkout), b = withStopGuard(a.settings, checkout);
-  return { changed: a.changed || b.changed, settings: b.settings };
+  const a = withGuard(settings, checkout), b = withStopGuard(a.settings, checkout), c = withLimitGuard(b.settings, checkout);
+  return { changed: a.changed || b.changed || c.changed, settings: c.settings };
 }
 
 // Every Claude config dir on this machine: ~/.claude and each ~/.claude-accounts/<id> that has a settings.json.
@@ -65,11 +77,11 @@ if (isEntry(import.meta.url, process.argv[1])) {
     let file = given; try { file = realpathSync(given); } catch { /* new file */ }
     const cur = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
     const { changed, settings } = withGuards(cur, checkout);
-    if (!changed) { if (!quiet) console.log(`install-guard-hooks: ${file} already runs ${MARK} and ${STOP_MARK}`); continue; }
+    if (!changed) { if (!quiet) console.log(`install-guard-hooks: ${file} already runs ${MARK}, ${STOP_MARK} and ${LIMIT_MARK}`); continue; }
     if (dry) { console.log(file, JSON.stringify({ PreToolUse: settings.hooks.PreToolUse, Stop: settings.hooks.Stop }, null, 2)); continue; }
     if (existsSync(file)) copyFileSync(file, `${file}.bak-${new Date().toISOString().replace(/[:.]/g, '').slice(0, 15)}`);
     writeFileSync(`${file}.tmp`, JSON.stringify(settings, null, 2) + '\n');
     renameSync(`${file}.tmp`, file);
-    console.log(`install-guard-hooks: added ${MARK} + ${STOP_MARK} (checkout ${checkout}) to ${file}`);
+    console.log(`install-guard-hooks: added ${MARK} + ${STOP_MARK} + ${LIMIT_MARK} (checkout ${checkout}) to ${file}`);
   }
 }

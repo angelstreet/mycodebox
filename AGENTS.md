@@ -45,6 +45,7 @@ After a change: run the touched tests yourself, commit by explicit path, `git pu
 ## Safety rules of the product
 
 - **Ask the owner only for the hard floor** (owner 2026-10-31): money, customers, deleting shared data, a credential only the owner holds, a physical action, force-push. A reversible technical step backed by evidence is yours to do, never a `needs-owner` question. Unsure: ask Opus (`scripts/ask-opus.js`), then Fable.
+- **Session limits** (owner 2026-12-15): 80M tokens and 10 subagents per session; past either, only the owner approves more (the harness files the question). Never work around a `session-limit` refusal ([REFERENCE](docs/REFERENCE.md)).
 - **Autonomy by default** (owner 2026-10-14): take the recommended option without asking.
 - **Product facts**: a session is closed only by the one that opened it; no login (Tailscale policy is the gate); pages go out with `page publish <file>`, never a claude.ai Artifact.
 

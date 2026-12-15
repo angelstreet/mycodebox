@@ -271,6 +271,13 @@ export function rawLedgerWrite(cmd) {
     + 'Use `node ~/ghosty-sessions/scripts/manager-action-append.js \'{"decision":"..."}\'` for manager-actions.jsonl, or the dashboard API.');
 }
 
+// The session limits are the owner's (session-limits.js, 2026-12-15): a shell write to their files would be an agent approving itself.
+export function limitsWrite(cmd) {
+  const c = String(cmd || '');
+  if (!/ghosty\/session-limits\b/.test(c) || !/>(?!\s*(?:&|\/dev\/null))|\b(?:rm|mv|cp|ln|dd|tee|touch|truncate|unlink|python3?|node|perl)\b|\bsed\s+(?:-\S+\s+)*-i/.test(c)) return null;
+  return deny('session-limits', 'only the owner changes a session limit, from the dashboard. Reading these files is fine.');
+}
+
 // -> { rule, why } | null. override: the session environment's GHOSTY_GUARD_OVERRIDE (never the command's).
 export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined, waitBusy = undefined } = {}) {
   const c = String(cmd || '');
@@ -285,6 +292,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   if (on('live-checkout-write')) { const w = liveCheckoutWriteCmd(c, { cwd, live }); if (w) return w; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
   if (on('ledger-write')) { const r = rawLedgerWrite(c); if (r) return r; }
+  if (on('session-limits')) { const r = limitsWrite(c); if (r) return r; }
   if (on('integrate-pipe')) { const r = integratePipe(c); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }

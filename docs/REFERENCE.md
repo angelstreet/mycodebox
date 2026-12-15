@@ -2270,6 +2270,16 @@ The budget never forces a park. The watcher runs on the usage tick (30 s). manag
 default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
 to 2026-12-03. Tests: `test/token-budget.test.js`.
 
+**The session limits (`session-limits.js`, owner 2026-12-15).** One session (one conversation id) may use 80M tokens over its whole life
+(cached reads and subagents included) and start 10 subagents; more needs the owner's approval. The server adds up the ledger on the usage
+tick (30 s). Claude sessions are stopped by a PreToolUse hook on every tool (`scripts/session-limit-hook.sh`): over the token limit every
+call is refused, at the subagent limit only a new subagent is (`scripts/session-limit-spawn.js`; finished ones count). Codex, MiniMax and
+OpenCode have no such hook: their turn is interrupted with Escape while they keep spending, and they have no subagent limit. The owner gets
+one question in their list: "Allow" adds one more allowance (+80M or +10), "Stop" keeps the limit; `approve more` sent to the session from
+the owner's dashboard does the same at any time. An answer counts only from the owner's own screen (`fromOwnerUi`). Files:
+`<state>/session-limits/`. Settings: manager.json `sessionLimits`: `{ tokens: 80000000, subagents: 10 }` or `"off"`. Tests:
+`test/session-limits.test.js`.
+
 **The over-cap watcher (`over-cap.js`).** A session whose *context* passed the cap line: the context of its newest call (what the
 model re-reads on every turn), not its spend (the token budget above owns the spend). Over the line, the watcher writes ONE
 `<session>:over-cap` manager event (priority low) per session — one judgement per session per `cooldownMin` (90), and only again
