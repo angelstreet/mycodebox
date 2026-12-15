@@ -61,7 +61,8 @@ in the task-notification sample) is the clear waste case. No message was changed
 `scripts/session-review.js`, a check of the daily runner (`daily-checks.json`, id `session-review`). Report only: no rule, session or
 manager is touched. It digests the 3 dearest sessions of the last 24 h plus the dearest one that did not end `done`, without a model, and
 asks Opus once for a cause from a fixed list. The same cause in 3 sessions within 7 days is shown as a pattern with its proposed change.
-Page `/p/session-review/`, history `<state>/session-review.jsonl`. By hand: `--dry-run` writes nothing, `--no-ai` skips the model calls.
+Page `/p/session-review/`: the latest report and a list of all days, each with its own page. Kept per day in `<state>/session-review/<day>.json`
+(report, verdicts, every prompt decision); the verdicts also go to `<state>/session-review.jsonl`, which the 7-day count reads. By hand: `--dry-run` writes nothing, `--no-ai` skips the model calls.
 
 ## Fresh start against compaction (measured 2026-12-15, 7 days, 284 main-thread transcripts)
 
