@@ -11,7 +11,7 @@ import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { mountBots, totalUnread } from '/bots-view.js';
 import { dockBot, botBar, botReadsFiles, botSpeech } from '/dock-target.js';
 import { sidePlan } from '/side-plan.js';
-import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
+import { platformsBlocks, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
 import { claimAndNote } from '/lane-note.js';
 import { closeBgAtNewlines } from '/term-sgr.js';
@@ -4722,9 +4722,7 @@ function platformsHtml() {
   const err = [l.error ? `registry unreachable &middot; ${escapeHtml(l.error)}` : '', d0 && d0.ok === false ? `deploy queue unreachable &middot; ${escapeHtml(d0.error || '')}` : ''].filter(Boolean);
   const head = err.map((e) => `<div class="mnote dwarn">${e}</div>`).join('');
   if (!view.length) return `${head}<div class="sheet-empty">no leases, no deploys: every platform is free</div>`;
-  const hid = hiddenTestEnvs({ leases: l.leases || [], deploys: d0?.deploys || [], deployed: d0?.deployed || {}, nowMs: Date.now() });
-  const hidden = hid.length ? `<div class="dim pf-none pf-hidden" title="${escapeHtml(hid.join(', '))}">${hid.length} test env hidden</div>` : '';
-  return head + view.map(platformBlockHtml).join('') + hidden;
+  return head + view.map(platformBlockHtml).join('');
 }
 function openPlatforms(focus) {
   if (focus) platCollapsed.clear();   // a focused resource/deploy must be visible
