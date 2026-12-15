@@ -295,8 +295,7 @@ export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null)
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '');
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
     + `<span class="lv-badge">${icon(waiting || BAD.includes(r.state) ? 'alert' : r.state === 'running' || r.state === 'queued' ? 'timer' : r.state === 'cancelled' ? 'x' : 'check', 12)} ${esc(badge)}</span></div>`
-    + `<header class="iv-heading"><p class="iv-project">${esc(r.repo)}</p><h3 class="iv-title">${esc(r.branch)}</h3></header>`
-    + `<p class="iv-story">${esc(story)}</p>`
+    + `<header class="iv-heading"><p class="iv-project">${esc(r.repo)}</p><h3 class="iv-title">${esc(r.branch)}</h3><p class="iv-story">${esc(story)}</p></header>`
     + (waiting ? approvalActionsHtml(r, armed, true) : '')
     + (r.reason && !feedback ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
     + (feedback ? foldHtml(`${fk}:reviews`, 'lv-sub iv-feedback', '<h4 class="lv-h">Reviewer feedback</h4>', `<ul class="iv-reviews">${feedback}</ul>`, collapsed) : '')
