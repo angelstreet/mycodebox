@@ -136,9 +136,9 @@ test('B: createDeployLive reads the record the runner wrote; GET /live and GET /
 });
 
 // ---- C: waiting sessions are woken when it turns live; a "deployed" claim gets one push -----------------------------------------
-function ownJobsHarness(truth) {
+function ownJobsHarness(truth, store = null) {
   const sent = []; let t = 1_700_000_000_000;
-  const jobs = createOwnJobs({ now: () => t, procRoot: tmpdir(), table: async () => ({ children: new Map(), args: new Map() }), agentPid: async () => 10,
+  const jobs = createOwnJobs({ store, now: () => t, procRoot: tmpdir(), table: async () => ({ children: new Map(), args: new Map() }), agentPid: async () => 10,
     integrationState: async () => REQ, liveTruth: async () => truth.v, deployState: (id) => (id === 'abcd1234' ? { state: 'done', finished: t } : null),
     stillWaiting: () => true, canSend: () => true, send: async (s, text) => { sent.push(text); }, record: async () => {}, log: () => {} });
   return { jobs, sent };
@@ -156,6 +156,46 @@ test('C: STATUS waiting on integration <id> is NOT woken while pending, and is w
   assert.equal(woke.length, 1);
   assert.match(h.sent[0], /int-7: merged .*deployed v9.*now live on every host: the deferred restart of vpt-pi1 ran/);
   assert.deepEqual(await h.jobs.tick(), []); assert.equal(h.sent.length, 1, 'once');
+});
+
+test('an integration wakes only the sessions whose required hosts are ready, without changing fleet status', async () => {
+  const truth = { v: { state: 'pending', hosts: [{ host: 'box-b' }, { host: 'box-c' }], skipped: ['box-b', 'box-c'] } };
+  const { jobs, sent } = ownJobsHarness(truth);
+  await jobs.watch('one', { text: 'integration int-7 · catch-up ab123456 · hosts box-a' });
+  await jobs.watch('two', { text: 'integration int-7 · hosts box-a, BOX-B · catch-up ab123456' });
+  await jobs.watch('fleet', { text: 'integration int-7' });
+  await jobs.watch('malformed', { text: 'integration int-7 · hosts box-a,' });
+  assert.deepEqual((await jobs.tick()).map((w) => w.session), ['one']);
+  assert.match(sent[0], /No restart pending for box-a\. Continue verification.*NOT live yet on box-b, box-c/);
+  assert.doesNotMatch(sent[0], /every host|STATUS: waiting/);
+  assert.match(await jobs.progressOf('two'), /NOT live yet on box-b:/);
+  assert.deepEqual(truth.v.hosts.map((h) => h.host), ['box-b', 'box-c']);
+  truth.v = { ...truth.v, hosts: [{ host: 'box-c' }] };
+  assert.deepEqual((await jobs.tick()).map((w) => w.session), ['two']);
+  assert.match(sent[1], /No restart pending for box-a, box-b.*NOT live yet on box-c/);
+  assert.deepEqual(await jobs.tick(), []);
+  truth.v = { ...truth.v, state: 'live', hosts: [] };
+  assert.deepEqual((await jobs.tick()).map((w) => w.session), ['fleet', 'malformed']);
+});
+
+test('a host wait survives unavailable restart data and the lane does not send a competing fleet wait', async () => {
+  const truth = { v: { state: 'unknown', hosts: [], skipped: ['box-b'] } };
+  let saved;
+  const store = { save: (rows) => { saved = structuredClone(rows); }, load: () => saved };
+  await ownJobsHarness(truth, store).jobs.watch('w1', { text: 'integration int-7 · hosts box-a' });
+  const { jobs, sent } = ownJobsHarness(truth, store); // dashboard restarted while waiting
+  assert.deepEqual(await jobs.tick(), []);
+  assert.match(await jobs.progressOf('w1'), /restart status unavailable/);
+  truth.v = { ...truth.v, state: 'pending', hosts: [{ host: 'box-b' }] };
+  const notices = [];
+  const notify = createIntegrationNotify({ liveTruth: async () => truth.v, status: () => ({}), canSend: () => true,
+    hasHostWait: (session, id) => jobs.jobOf(session)?.id === id && !!jobs.jobOf(session).requiredHosts,
+    send: async (s, text) => notices.push([s, text]) });
+  await notify({ ...REQ, forSession: 'other' });
+  assert.deepEqual(notices.map(([s]) => s), ['other']);
+  assert.match(notices[0][1], /Continue now.*· hosts host-a,host-b/);
+  assert.equal((await jobs.tick()).length, 1);
+  assert.match(sent[0], /No restart pending for box-a/);
 });
 
 test('C: STATUS waiting on deploy <id> follows the same truth', async () => {

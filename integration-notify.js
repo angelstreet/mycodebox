@@ -141,7 +141,7 @@ export function timeline(r) {
 const UI_LINES = { lines: 18, chars: 2600 };
 // Live truth (deploy-live.js, owner 2026-11-25): a deployed request whose host restart was deferred is NOT live. The notify path attaches `liveTruth`.
 const liveSuffix = (n, id) => (n.liveTruth?.state === 'pending'
-  ? ` — ${pendingText(n.liveTruth)}. Do not say "deployed" or "live" yet: end on ${waitLine(`integration ${id}`, n.liveTruth)} and you are woken when it is live`
+  ? ` — ${pendingText(n.liveTruth)}. Continue now if none of those hosts are needed. Otherwise end on ${waitLine(`integration ${id}`, n.liveTruth)} and you are woken when it is live. Append “ · hosts host-a,host-b” with just the required host names to wait only for them. Do not claim a fleet-wide deploy yet`
   : n.liveTruth?.state === 'live' && n.liveTruth.skipped?.length ? ` — ${liveAfterSkipText(n.liveTruth)}` : '');
 
 // a merge or a deploy whose UI review left something out says so: it is not a reviewed pass
@@ -277,7 +277,7 @@ export const SESSION_OWNED_STATES = ['returned', 'returned_after_deploy', 'merge
 // defer: (session, request, text) => bool; keeps the wake for the next stop of a session that is not stopped / not listed now (pending-wakes.js).
 //   When it takes the wake, afterSend runs at once (the own-job watch is not needed: the pending wake owns the delivery).
 // quiet: the server decides which states are quiet (manager.json integrationDigest, default on).
-export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, settled = () => false, isManager = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
+export function createIntegrationNotify({ liveTruth = async () => null, hasHostWait = () => false, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, settled = () => false, isManager = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
   const done = new Set();   // `${id}:${state}`: a transition is told once per process
   return async function notify(request, event = {}) {
     try {
@@ -315,6 +315,8 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
           try { afterSend(target, request); } catch { /* best effort */ }
         } else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
+          // A scoped watch owns the wake, including when a different session follows the same deploy fleet-wide.
+          else if (request.state === 'deployed' && hasHostWait(target, request.id)) why = 'required hosts watched by own-jobs';
           else if (isQuietState(request.state) && settled(status(target), request)) why = settledWhy(status(target), request) || 'session settled';
           else {
             const st = status(target);
