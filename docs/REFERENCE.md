@@ -4996,6 +4996,16 @@ Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases no
 (kpi-web 5 and content-mobile 4 raw SQL writes, web-kpi-unblock's 2 `devices:{}` saves, fp194's unchecked claim + restart), no false refusal
 after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-HOOK.md "Guard hook").
 
+**Large command output (`scripts/bash-output-cap.js`, owner suggestion grok-bot-limit-leaks, 2026-12-15).** A PostToolUse(Bash) hook
+(`scripts/bash-output-cap-hook.sh`, installed by `scripts/install-guard-hooks.js`) caps the tool result the model reads at about 8,000
+characters (`CAP`; `GHOSTY_OUTPUT_CAP=<n>` changes it, `off` or `0` turns it off in the session's environment) and appends a notice
+with the total size and the path of the full output. The head is whole lines of stdout, then stderr, up to the cap. The full text
+(stdout + stderr) is saved under `<state>/bash-output/<stamp>-<tool_use_id>.txt` (7-day retention; older `.txt` files pruned on write);
+when Claude Code already persisted a longer output (`persistedOutputPath`, above its own 30,000-character tool limit), the notice points
+there instead. Read the rest by line range with the Read tool (`offset` / `limit`). Small outputs pass untouched; images and empty
+results are skipped; any parse or save error fails open (the original output stays). Only Claude Code runs the hook: Codex, MiniMax
+and OpenCode sessions keep their own output. Tests: `test/bash-output-cap.test.js`.
+
 ## Browser checks that cannot write (2026-11-28)
 
 How to choose an isolation level, run the checks and read the screenshots: [BROWSER-TESTING](BROWSER-TESTING.md).
