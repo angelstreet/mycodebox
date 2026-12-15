@@ -4682,6 +4682,7 @@ function deploysHtml(d0) {
 
 // ---------- Platforms page: one block per platform (status, next deploy, in use, live, history) ----------
 const platOpen = new Set();          // "more queued" / "history" sections the owner expanded
+const platCollapsed = new Set();     // server blocks the owner collapsed
 function platformsData() {
   const l = state.leases;
   const d0 = state.deploys;
@@ -4697,7 +4698,8 @@ function nextRowHtml(n) {
 }
 function platformBlockHtml(e) {
   const key = (k) => `${e.env}|${k}`;
-  const pill = `<span class="pf-pill ${e.status.toLowerCase()}">${e.status === 'FREE' ? '' : e.status === 'BLOCKED' ? icon('lock', 11) : ''}${e.status}</span>`;
+  const collapsed = platCollapsed.has(e.env);
+  const pill = e.status === 'FREE' ? '' : `<span class="pf-pill ${e.status.toLowerCase()}">${e.status === 'BLOCKED' ? icon('lock', 11) : ''}${e.status}</span>`;
   const [first, ...rest] = e.next;
   const next = first ? `<div class="pf-sub">NEXT DEPLOY${e.next.length > 1 ? ` (${e.next.length})` : ''}</div>${nextRowHtml(first)}
     ${rest.length ? `<button class="pf-more" data-pf-toggle="${escapeHtml(key('q'))}"><span class="uch${platOpen.has(key('q')) ? ' on' : ''}"></span>${rest.length} more queued</button>${platOpen.has(key('q')) ? rest.map(nextRowHtml).join('') : ''}` : ''}` : '';
@@ -4710,8 +4712,9 @@ function platformBlockHtml(e) {
     <div class="pf-row${r.failed ? ' bad' : ''}"><span class="pf-r" title="${escapeHtml(r.target)}">${escapeHtml(hostLabel(r.target, e.live.map((x) => x.target)))}</span><span class="pf-w">${r.deployed ? escapeHtml(r.version || '?') : 'never deployed'}${r.ago ? ` &middot; ${escapeHtml(r.ago)}` : ''}</span><span class="pf-l">${r.failed ? `${icon('x', 11)} ${escapeHtml(r.reason || 'last deploy failed')}` : icon('check', 11)}</span></div>`).join('') : '<div class="dim pf-none">nothing recorded yet</div>'}`;
   const hist = e.history.length ? `<button class="pf-more" data-pf-toggle="${escapeHtml(key('h'))}"><span class="uch${platOpen.has(key('h')) ? ' on' : ''}"></span>History (${e.history.length})</button>${platOpen.has(key('h')) ? e.history.map((h) => `
     <div class="pf-hist${h.ok ? '' : ' bad'}">${escapeHtml(h.ago)} &middot; ${h.ok ? '&#10003;' : h.state === 'failed' ? '&#10007;' : escapeHtml(h.state)} &middot; ${escapeHtml(h.scope)} &middot; ${escapeHtml(h.ref)} &middot; ${whoHtml(h.who)}</div>`).join('') : ''}` : '';
-  return `<section class="pf-env" data-env="${escapeHtml(e.env)}">
-    <div class="pf-h"><span class="pf-name" title="${escapeHtml(e.env)}">${escapeHtml(envLabel(e.env, e.allEnvs))}</span>${pill}</div>${deploying}${next}${inUse}${vptOther}${live}${hist}</section>`;
+  const head = `<button class="pf-h" data-pf-collapse="${escapeHtml(e.env)}" aria-expanded="${!collapsed}"><span class="pf-name" title="${escapeHtml(e.env)}"><span class="uch${collapsed ? '' : ' on'}"></span>${escapeHtml(envLabel(e.env, e.allEnvs))}</span>${pill}</button>`;
+  const body = collapsed ? '' : `${deploying}${next}${inUse}${vptOther}${live}${hist}`;
+  return `<section class="pf-env${collapsed ? ' collapsed' : ''}" data-env="${escapeHtml(e.env)}">${head}${body}</section>`;
 }
 function platformsHtml() {
   const { l, d0, view } = platformsData();
@@ -4724,6 +4727,7 @@ function platformsHtml() {
   return head + view.map(platformBlockHtml).join('') + hidden;
 }
 function openPlatforms(focus) {
+  if (focus) platCollapsed.clear();   // a focused resource/deploy must be visible
   openSheet('Platforms', ({ body, close }) => {
     body.closest('.sheet').classList.add('platforms');
     let last = '', pending = focus || null;
@@ -4750,6 +4754,8 @@ function openPlatforms(focus) {
       if (o) { close(); focusSession(o.dataset.open); openCard(o.dataset.open); return; }
       const t = e.target.closest('[data-pf-toggle]');
       if (t) { const k = t.dataset.pfToggle; platOpen.has(k) ? platOpen.delete(k) : platOpen.add(k); draw(); return; }
+      const cp = e.target.closest('[data-pf-collapse]');
+      if (cp) { const env = cp.dataset.pfCollapse; platCollapsed.has(env) ? platCollapsed.delete(env) : platCollapsed.add(env); draw(); return; }
       const db = e.target.closest('[data-dep]');
       if (db) {
         db.disabled = true;
