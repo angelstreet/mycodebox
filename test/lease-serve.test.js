@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { startLeaseServer } from '../scripts/lease-serve.js';
+import { startLeaseServer, deployTrainReader } from '../scripts/lease-serve.js';
 import { tmp } from './helpers-tmp.js';
 
 test('standalone lease service: loopback listener, token required, same routes as the dashboard', async () => {
@@ -34,4 +34,16 @@ test('the shadow store can be seeded with the legacy leases (cut-over shadow win
     assert.equal((await svc.shadow.op('list', {})).leases.length, 1);
     assert.equal((await svc.list({})).leases.length, 0, 'the real store is untouched');
   } finally { await svc.close(); }
+});
+
+
+test('deploy-train.json is hot-read per env and absent means no hold', () => {
+  const dir = tmp('lease-train-');
+  const file = path.join(dir, 'deploy-train.json');
+  const read = deployTrainReader(file, { error() {} });
+  assert.deepEqual(read(), {}, 'absent file: no env is held');
+  fs.writeFileSync(file, JSON.stringify({ 'node1-vpt': { windowMs: 180000, capMs: 600000 } }));
+  assert.deepEqual(read()['node1-vpt'], { windowMs: 180000, capMs: 600000 });
+  fs.writeFileSync(file, JSON.stringify({ 'node1-vpt': { windowMs: 60000 } }));
+  assert.equal(read()['node1-vpt'].windowMs, 60000, 'a changed file is read again without a restart');
 });

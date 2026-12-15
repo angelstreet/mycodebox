@@ -154,6 +154,16 @@ export const deploysIndependent = (a, b, perTarget = true, boxes = []) => {
 // the newer one does not. A skipped host of the newer deploy still gets its own catch-up at the newer ref (owner 2026-11-02).
 const coalescible = (d) => d.scope === 'frontend' || d.scope === 'server' || d.scope === 'server+frontend' || d.scope === 'full' || (d.scope === 'host' && !d.hosts?.length && !/^catch-up[ :]/.test(String(d.purpose || '')) && !d.strict);
 const sameCoal = (a, b) => a.id !== b.id && a.env === b.env && a.scope === b.scope && coalescible(b);
+// Scope union for folded deploys (deploy train combining, suggestion 1): one run must cover every part of what it folds.
+// host + anything else has no narrower scope than full; server + frontend is server+frontend.
+const SCOPE_PARTS = { frontend: ['frontend'], server: ['server'], 'server+frontend': ['frontend', 'server'], host: ['host'], full: ['frontend', 'server', 'host'] };
+export const scopeUnion = (a, b) => {
+  const s = new Set([...(SCOPE_PARTS[a] || []), ...(SCOPE_PARTS[b] || [])]);
+  if (!s.size) return a;
+  if (s.has('host')) return s.size === 1 ? 'host' : 'full';
+  if (s.has('server') && s.has('frontend')) return 'server+frontend';
+  return s.has('server') ? 'server' : 'frontend';
+};
 // Which resources a deploy of this scope disturbs (pending deploys block new claims on these).
 function scopeTouches(scope, hosts, r) {
   if (r.type === 'env' || scope === 'full' || scope === 'server+frontend') return true;
@@ -212,6 +222,16 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   const io = cfg.io;
   const serverBoxesOf = (env) => ((typeof cfg.serverBoxes === 'function' ? cfg.serverBoxes() : cfg.serverBoxes) || DEFAULT_SERVER_BOXES)[env] || [];
   const independent = (x, d) => deploysIndependent(x, d, (typeof cfg.perTargetDeploys === 'function' ? cfg.perTargetDeploys() : cfg.perTargetDeploys) !== false, serverBoxesOf(d.env));
+  // Deploy train (suggestion 2): per-env hold window for plain (coalescible) deploy requests, e.g. { 'node1-vpt': { windowMs, capMs } }.
+  // Read through cfg.deployTrain (object or function) on every start so a live config file is honoured without a restart.
+  const deployTrainOf = (env) => {
+    const raw = typeof cfg.deployTrain === 'function' ? cfg.deployTrain() : cfg.deployTrain;
+    const e = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw[env] : null;
+    if (!e || typeof e !== 'object') return null;
+    const windowMs = Number(e.windowMs), capMs = Number(e.capMs);
+    if (!Number.isFinite(windowMs) || windowMs <= 0) return null;
+    return { windowMs, capMs: Number.isFinite(capMs) && capMs > 0 ? capMs : 10 * MIN };
+  };
   const journalPath = join(dir, 'journal.jsonl');
   const snapshotPath = join(dir, 'snapshot.json');
   const auditPath = join(dir, 'audit.jsonl');
@@ -1353,19 +1373,39 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         if (!d) return fail('E_NOT_FOUND', `no such deploy ${a.id}`);
         const no = deployAuth(d, a); if (no) return no;
         if (d.state !== 'queued') return fail('E_INVALID', `deploy ${d.id} is ${d.state}, not queued`);
+        const isAnc = cfg.isAncestor || (() => null);
+        const ancestor = (newerRef, olderRef) => !!newerRef && !!olderRef && (newerRef === olderRef || isAnc(newerRef, olderRef) === true);
+        // A request already folded into another queued/running deploy never starts on its own: its run covers it.
+        if (d.coveredBy) {
+          const by = findDeploy(d.coveredBy);
+          if (by && (by.state === 'queued' || by.state === 'running')) return fail('E_HELD', `deploy ${d.id} is covered by ${by.id} (${by.ref})`, { reason: 'covered', covered_by: by.id, holders: [] });
+        }
         // One deploy per scope-resource at a time. Only a frontend deploy and a host deploy are independent (frontend vs hosts,
         // disjoint lease sets); server and full stay exclusive against everything (owner 2026-11-01).
         const other = S.deploys.find((x) => x.env === d.env && x.state === 'running' && !independent(x, d));
         if (other) return fail('E_HELD', `deploy ${other.id} is already running on ${d.env}`, { running: deployView(other), holders: [] });
-        // Same-scope coalescing: a newer queued deploy of the same env and scope will run instead; this one is covered when it finishes.
-        const newer = coalescible(d) && S.deploys.find((x) => sameCoal(d, x) && x.state === 'queued' && x.created > d.created);
-        if (newer) return fail('E_HELD', `deploy ${d.id} is covered by the newer ${d.scope} deploy ${newer.id} (${newer.ref}), which runs instead`, { reason: 'covered', covered_by: newer.id, holders: [] });
+        // Combining (suggestion 1): a newer queued deploy of the same env will run instead (same scope as before, or another scope
+        // whose commit already contains this one's commit); this one is covered when it finishes.
+        const newer = coalescible(d) && S.deploys.filter((x) => x.id !== d.id && x.env === d.env && x.state === 'queued' && !x.coveredBy && coalescible(x) && x.created > d.created
+          && (sameCoal(d, x) || (x.scope !== d.scope && ancestor(x.ref, d.ref)))).sort((a, b) => b.created - a.created)[0];
+        if (newer) return fail('E_HELD', `deploy ${d.id} is covered by the newer ${newer.scope} deploy ${newer.id} (${newer.ref}), which runs instead`, { reason: 'covered', covered_by: newer.id, holders: [] });
         const t = now();
+        // Deploy train (suggestion 2): hold a plain deploy request for the env until its quiet window passed (reset by each new
+        // request, i.e. each merge) or the hard cap from the oldest queued request is reached. Then the newest commit runs and
+        // folds everything held (see below).
+        if (coalescible(d)) {
+          const tr = deployTrainOf(d.env);
+          if (tr) {
+            const q = S.deploys.filter((x) => x.env === d.env && x.state === 'queued' && !x.coveredBy && coalescible(x));
+            const newest = Math.max(...q.map((x) => x.created)), oldest = Math.min(...q.map((x) => x.created));
+            const until = Math.min(newest + tr.windowMs, oldest + tr.capMs);
+            if (t < until) return fail('E_HELD', `deploy ${d.id} is held for the deploy train on ${d.env} until ${iso(until)} (${q.length} queued)`, { reason: 'train', holders: [], train_until: iso(until) });
+          }
+        }
         // Never deploy an older ref over a newer one (owner 2026-11-11): a host another queued host deploy lists at a ref that CONTAINS
         // this one is left to that deploy; this request keeps only the rest (or ends `superseded` when nothing is left).
         if (d.scope === 'host' && d.hosts?.length) {
-          const contains = cfg.isAncestor || (() => null);
-          const newer = S.deploys.filter((x) => x.id !== d.id && x.env === d.env && x.scope === 'host' && x.state === 'queued' && x.ref !== d.ref && contains(x.ref, d.ref) === true);
+          const newer = S.deploys.filter((x) => x.id !== d.id && x.env === d.env && x.scope === 'host' && x.state === 'queued' && x.ref !== d.ref && ancestor(x.ref, d.ref));
           const covered = new Set(newer.flatMap((x) => (x.hosts?.length ? x.hosts : d.hosts)));
           const gone = d.hosts.filter((h) => covered.has(h));
           if (gone.length) {
@@ -1379,6 +1419,23 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
             emit({ t: 'dep_set', deploy: d, at: t });
           }
         }
+        // Combining (suggestion 1): fold every queued deploy of the env whose commit is already contained in this (newest) commit
+        // into this run; the run's scope widens to cover all their parts. They stay queued, marked coveredBy, until this deploy
+        // finishes: each then ends with its result (done or failed, with the failure text), per request.
+        let folded = [];
+        if (coalescible(d)) {
+          folded = S.deploys.filter((x) => x.id !== d.id && x.env === d.env && x.state === 'queued' && coalescible(x) && !x.coveredBy
+            && (sameCoal(d, x) || ancestor(d.ref, x.ref)));
+          const scope = folded.reduce((sc, x) => scopeUnion(sc, x.scope), d.scope);
+          if (scope !== d.scope) d = { ...d, scope };
+        }
+        if (folded.length) {
+          // the widened scope must still be independent of any running deploy on the env (a host running beside frontend
+          // does not let a combined frontend+server run through)
+          const clash = S.deploys.find((x) => x.env === d.env && x.state === 'running' && !independent(x, d));
+          if (clash) return fail('E_HELD', `deploy ${clash.id} is already running on ${d.env}`, { running: deployView(clash), holders: [] });
+        }
+        if (d.coveredBy) { const { coveredBy: _stale, ...rest } = d; d = rest; }
         let { blockers, leasedHosts } = deployBlockers(d, { skipLeased: !!a.skip_leased, agent });
         // Per host (owner 2026-11-11): a host request blocked on only SOME of its hosts starts on the free ones; the blocked hosts
         // go back to the queue as their own strict request (same age and ref), so one busy host never holds the others.
@@ -1421,6 +1478,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         const parsed = raw.map((r) => parseResource(r));
         if (parsed.some((r) => !r)) return fail('E_INVALID', `deploy ${d.id} names a host that is not a valid name: ${raw.filter((r, i) => !parsed[i]).join(',').slice(0, 120)}`);
         const resources = [...new Set(parsed.map(canonical))].sort();
+        for (const x of folded) emit({ t: 'dep_set', deploy: { ...x, coveredBy: d.id }, at: t });
         emit({ t: 'dep_set', deploy: nd, event: 'start', at: t });
         // every named host is only device-leased: update_core syncs them without a lease, so the deploy holds nothing
         if (!resources.length) return { ok: true, state: 'running', deploy: deployView(nd), granted: [], leased_hosts: leasedHosts, skipped_hosts: leasedHosts.map((x) => x.host) };
@@ -1486,10 +1544,18 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         const failTargets = hostList(a.fail_targets);
         if (typeof a.tail === 'string') nd.tail = a.tail.slice(-6000);
         emit({ t: 'dep_set', deploy: nd, event: 'finish', at: t });
-        // queued same-scope deploys older than this one are covered by it: they end with its result (coalescedInto), like the runner's same-ref merge
-        if (d.state === 'running' && coalescible(d)) {
-          for (const x of S.deploys.filter((y) => sameCoal(d, y) && y.state === 'queued' && y.created < (d.started || t))) {
-            emit({ t: 'dep_set', deploy: { ...x, state: a.status, finished: t, coalescedInto: d.id, version: nd.version || x.version, reason: `covered by ${d.id} at ${d.ref}` }, event: 'finish', at: t });
+        // Covered requests end with this deploy's result (coalescedInto): the ones folded into it at start (coveredBy), and queued
+        // same-scope deploys older than its start (legacy rule). A failed combined deploy says so per request, with its failure text.
+        const failText = a.status === 'failed' ? (String(nd.tail || '').trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() || '') : '';
+        if (d.state === 'running') {
+          for (const x of S.deploys.filter((y) => y.id !== d.id && y.env === d.env && y.state === 'queued'
+            && (y.coveredBy === d.id || (coalescible(d) && sameCoal(d, y) && y.created < (d.started || t))))) {
+            const out = { ...x, state: a.status, finished: t, coalescedInto: d.id, version: nd.version || x.version };
+            if (a.status === 'failed') {
+              if (nd.tail) out.tail = nd.tail;
+              out.reason = `combined deploy ${d.id} (${d.scope} at ${d.ref}) failed${failText ? `: ${failText.slice(0, 300)}` : ''}`;
+            } else out.reason = `covered by ${d.id} at ${d.ref}`;
+            emit({ t: 'dep_set', deploy: out, event: 'finish', at: t });
           }
         }
         const own = Object.values(S.leases).filter((l) => l.deployId === d.id && l.system).map((l) => l.id);
