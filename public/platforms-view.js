@@ -16,9 +16,14 @@ export const kindLabel = (kind) => (leaseKind(kind) === 'host' ? 'host-bound' : 
 
 // Plain name for an agent id. `codebox:TASK-28-tp-worker` -> "task28", `claude-mac:labox-dongle-disk` -> "mac",
 // `manager:deploy` -> "manager". A holder on this codebox / this host whose tmux session no longer exists -> gone.
-export function whoName(agent, sessionNames = [], machines = new Set()) {
+export function whoName(agent, sessionNames = [], machines = new Set(), lane = []) {
   const a = String(agent || '');
   const i = a.indexOf(':');
+  if (a.startsWith('integration:')) {   // a lane deploy: say which integration id and which session asked for it
+    const id = a.slice(12), r = (lane || []).find((x) => x.id === id), raw = String(r?.session || r?.forSession || '').replace(/^[^:]*:/, '');
+    const session = raw && sessionNames.includes(raw) ? raw : null;
+    return { text: [raw, id].filter(Boolean).join(' · '), gone: false, session };
+  }
   const machine = (i > 0 ? a.slice(0, i) : a).toLowerCase();
   const rest = i > 0 ? a.slice(i + 1) : '';
   if (machine === 'manager') return { text: 'manager', gone: false, session: null };
@@ -122,14 +127,14 @@ export const hiddenTestEnvs = ({ leases = [], deploys = [], deployed = {}, nowMs
   const busy = new Set([...leases.map((l) => l.env), ...deploys.filter((d) => PENDING.includes(d.state) || d.state === 'running').map((d) => d.env)]);
   return Object.keys(deployed || {}).filter((e) => !busy.has(e) && isTestResidueEnv(deployed[e], nowMs));
 };
-export function platformsBlocks({ leases = [], deploys = [], deployed = {}, sessionNames = [], machines = new Set(), nowMs = Date.now(), vptLocks = null }) {
+export function platformsBlocks({ leases = [], deploys = [], deployed = {}, sessionNames = [], machines = new Set(), nowMs = Date.now(), vptLocks = null, lane = [] }) {
   const nowSec = nowMs / 1000;
   const active = (d) => PENDING.includes(d.state) || d.state === 'running';
   const busy = new Set([...leases.map((l) => l.env), ...deploys.filter(active).map((d) => d.env)]);
   const residue = Object.keys(deployed || {}).filter((e) => !busy.has(e) && isTestResidueEnv(deployed[e], nowMs));
   const envs = new Set([...busy, ...Object.keys(deployed || {}).filter((e) => !residue.includes(e))]);
   if (vptLocks?.ok && vptLocks.locks?.length && vptLocks.env) envs.add(vptLocks.env);   // a held lock shows even when no lease or deploy names the env
-  const who = (a) => whoName(a, sessionNames, machines);
+  const who = (a) => whoName(a, sessionNames, machines, lane);
   return [...envs].map((env) => {
     const ds = deploys.filter((d) => d.env === env);
     const status = envStatus(ds);

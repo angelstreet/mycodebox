@@ -1475,7 +1475,7 @@ const namedDevices = (text) => nameDevices(text, state.deviceNames);
 function renderDeployBanner() {
   const el = $('#deployBanner');
   if (!el) return;
-  const m = deployModel(state.deploys?.deploys || [], { since: (id) => state.depSeen.get(id) || null, dur: fmtDur, shortRef, named: namedDevices });
+  const m = deployModel(state.deploys?.deploys || [], { lane: state.integ?.requests || [], since: (id) => state.depSeen.get(id) || null, dur: fmtDur, shortRef, named: namedDevices });
   const key = `${m.key}|${m.rows.map((r) => `${r.who}${r.blocking.join()}`).join('|')}`;   // the names may arrive after the deploy
   if (el.dataset.key === key) return;
   el.dataset.key = key;
@@ -4686,7 +4686,7 @@ function platformsData() {
   const l = state.leases;
   const d0 = state.deploys;
   const hostname = l?.hostname || '';
-  return { l, d0, view: l && !l.error ? platformsBlocks({ leases: l.leases || [], deploys: d0?.deploys || [], deployed: d0?.deployed || {}, sessionNames: state.sessions.map((s) => s.name), machines: machinesOf(hostname), nowMs: Date.now(), vptLocks: state.vptLocks }) : [] };
+  return { l, d0, view: l && !l.error ? platformsBlocks({ leases: l.leases || [], deploys: d0?.deploys || [], deployed: d0?.deployed || {}, sessionNames: state.sessions.map((s) => s.name), machines: machinesOf(hostname), nowMs: Date.now(), vptLocks: state.vptLocks, lane: state.integ?.requests || [] }) : [] };
 }
 const whoHtml = (w) => (w.gone ? '<span class="pf-gone" title="no live tmux session has this name">&#9888; session gone</span>'
   : w.session ? `<button class="pf-sess" data-open="${escapeHtml(w.session)}">${escapeHtml(w.text)}</button>` : escapeHtml(w.text));

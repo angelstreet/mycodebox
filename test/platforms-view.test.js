@@ -125,3 +125,10 @@ test('test-residue env (every agent test:*, older than 24 h) is hidden and count
   assert.deepEqual(hiddenTestEnvs({ deployed, nowMs: now }), ['e']);
   assert.deepEqual(platformsBlocks({ leases: [{ env: 'e', resource: '*', id: 'l' }], deployed, nowMs: now }).map((b) => b.env).sort(), ['e', 'real']);
 });
+
+test('whoName: an integration deploy names its session and integration id', async () => {
+  const { whoName } = await import('../public/platforms-view.js');
+  const w = whoName('integration:int-abc', ['my-sess'], new Set(), [{ id: 'int-abc', session: 'codebox:my-sess' }]);
+  assert.deepEqual(w, { text: 'my-sess · int-abc', gone: false, session: 'my-sess' });
+  assert.equal(whoName('integration:int-zzz', [], new Set(), []).text, 'int-zzz');
+});

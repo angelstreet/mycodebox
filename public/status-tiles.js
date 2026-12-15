@@ -79,8 +79,9 @@ export function suggestionsModel(parked = [], { name = (s) => s, undelivered = [
 }
 
 // ---- Deploying ----
+const laneSession = (agent, lane) => { const r = String(agent || '').startsWith('integration:') && (lane || []).find((x) => x.id === String(agent).slice(12)); return r ? String(r.session || r.forSession || '').replace(/^[^:]*:/, '') : ''; };
 // deploys: the runner's active deploys; since(id) -> ms first seen running or null; dur(sec) -> "47s"
-export function deployModel(deploys = [], { now = Date.now(), since = () => null, dur = (s) => `${Math.round(s)}s`, shortRef = (r) => r, named = (s) => s } = {}) {
+export function deployModel(deploys = [], { now = Date.now(), since = () => null, dur = (s) => `${Math.round(s)}s`, shortRef = (r) => r, named = (s) => s, lane = [] } = {}) {
   const rank = { running: 0, 'awaiting-approval': 1, queued: 2 };
   const act = deploys.filter((x) => x.state in rank).sort((p, q) => rank[p.state] - rank[q.state] || (p.created ?? 0) - (q.created ?? 0));
   if (!act.length) return { count: 0, title: 'Deploying', line: 'Nothing running', idle: true, rows: [], key: 'idle' };
@@ -92,7 +93,7 @@ export function deployModel(deploys = [], { now = Date.now(), since = () => null
   const state = lead.state === 'running' ? (t0 ? `<i data-since="${t0}">${esc(dur((now - t0) / 1000))}</i>` : '') : lead.state === 'awaiting-approval' ? 'approve?' : 'queued';
   const rest = act.filter((x) => x !== lead);
   const restTxt = rest.length ? (rest.every((x) => x.state === 'queued') ? `${rest.length} queued` : `+${rest.length} more`) : '';
-  const rows = act.map((x) => ({ id: x.id, state: x.state, what: `${x.env} ${x.scope} · ${shortRef(x.ref)}`, who: named([String(x.agent || '').replace(/^[^:]*:/, ''), x.purpose].filter(Boolean).join(' · ')), blocking: (x.blocking || []).map((b) => named(String(b.agent || b.purpose || b.id).replace(/^[^:]*:/, ''))) }));
+  const rows = act.map((x) => ({ id: x.id, state: x.state, what: `${x.env} ${x.scope} · ${shortRef(x.ref)}`, who: named([laneSession(x.agent, lane), String(x.agent || '').replace(/^[^:]*:/, ''), x.purpose].filter(Boolean).join(' · ')), blocking: (x.blocking || []).map((b) => named(String(b.agent || b.purpose || b.id).replace(/^[^:]*:/, ''))) }));
   return { count: act.length, title, line: `<b>${esc(lead.env)}</b> ${esc(lead.scope)}`, meta: [state, restTxt].filter(Boolean).join(' · '), idle: false, spin: !!running.length, wait: !running.length, rows, key: act.map((x) => x.id + x.state).join('|') };
 }
 export function deployRowsHtml(rows) {
