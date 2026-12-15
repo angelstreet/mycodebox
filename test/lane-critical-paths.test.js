@@ -94,7 +94,7 @@ test('critical path: the chain reads the hold and a pass merges that commit; the
   assert.equal(owner.length, 0, 'no owner item on a pass');
 });
 
-test('critical path: every reviewer refuses -> the owner gets it with their reasons; nothing is merged', async (t) => {
+test('critical path: the first reviewer that runs and refuses -> the owner gets it with their reasons; nothing is merged', async (t) => {
   const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
   const calls = [], owner = [];
   const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops the log check' }, sonnet: { ok: true, text: 'VERDICT: return\nFLAGS: none\nSUMMARY: unclear' } };
@@ -103,10 +103,10 @@ test('critical path: every reviewer refuses -> the owner gets it with their reas
   const h = await go(lane, { branch: 'ff', session: 'worker' });
   assert.equal(h.outcome, 'needs_approval');
   await lane.realertApprovals(); await lane.aiIdle();
-  assert.deepEqual(calls.map((c) => c.name), ['opus', 'sonnet'], 'the chain reads it in order');
+  assert.deepEqual(calls.map((c) => c.name), ['opus'], 'a refusal is the answer: the fallback is not asked');
   assert.equal(owner.length, 1, JSON.stringify(owner));
   assert.match(owner[0].title, /no AI reviewer passed it/);
-  assert.match(owner[0].body, /opus: flags: weakens-gate/); assert.match(owner[0].body, /sonnet: the reviewer returned it/);
+  assert.match(owner[0].body, /opus: flags: weakens-gate/);
   assert.equal(w.main(), before, 'nothing merged');
   assert.equal(lane.get(h.id).aiReview.pass, false);
 });

@@ -1140,6 +1140,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       tried.push({ name: s.name, model: s.model || null, pass: v.pass, why: v.why, ran: !!a?.ok, ...(v.summary ? { summary: v.summary } : {}) });
       log(`ai approver ${r.id} ${s.name}: ${v.pass ? 'pass' : v.why}`);
       if (v.pass) { passed = s; break; }
+      if (a?.ok) break;   // a reviewer that ran and refused is the answer; the next step is only a fallback for one that could not run (owner 2026-12-15)
     }
     return { files, tried, passed, truncated, size, overBudget: false, onlyExcluded: false, excluded };
   }
@@ -1784,7 +1785,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     return { reason, tail: stat, extra: { outcome: 'needs_approval', criticalPaths: touched, reasons: [reason], ...(byAi ? { aiApprover: true } : {}) },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: touched, diffStat: stat, ownerOnly: !byAi,
-        text: byAi ? `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nAn AI reviewer reads this commit's diff (Opus first, then Sonnet): the first one that passes it queues it again, approved for this commit only; if every reviewer refuses it comes to you on the dashboard (Integration).`
+        text: byAi ? `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nAn AI reviewer reads this commit's diff (Opus first; Sonnet only if Opus cannot run): a pass queues it again, approved for this commit only; a refusal comes to you on the dashboard (Integration).`
           : `${reason}\n${stat}\nRead: git diff ${c.target}...${sha12}\nOnly the owner approves a critical-path change: Approve on the dashboard (Integration), for commit ${sha12} only. --approved-by manager does not cover it; do not request it again.` } };
   }
   // Duplicate task numbers (owner 2026-12-03): a branch that adds docs/tasks/TASK-<n>-*.md next to another file with that n is returned.
