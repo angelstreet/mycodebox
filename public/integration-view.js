@@ -40,8 +40,9 @@ export const rowsOf = (data) => (Array.isArray(data) ? data : Array.isArray(data
 // A section the reader can fold away (owner 2026-12-03: "all sections must be collapsible"). `collapsed` is the set (or array)
 // of folded keys the caller remembers across repaints; a key that is absent means open. The whole summary is the tap target.
 const isFolded = (collapsed, key) => (collapsed instanceof Set ? collapsed.has(key) : Array.isArray(collapsed) ? collapsed.includes(key) : false);
-export const foldHtml = (key, cls, head, body, collapsed) =>
-  `<details class="${cls} iv-fold" data-iv-fold="${esc(key)}"${isFolded(collapsed, key) ? '' : ' open'}><summary class="iv-fold-sum">${head}</summary><div class="iv-fold-body">${body}</div></details>`;
+// For a default-closed section, membership records an explicit expansion instead; the same toggle handler still works.
+export const foldHtml = (key, cls, head, body, collapsed, defaultClosed = false) =>
+  `<details class="${cls} iv-fold" data-iv-fold="${esc(key)}"${isFolded(collapsed, key) !== defaultClosed ? '' : ' open'}><summary class="iv-fold-sum">${head}</summary><div class="iv-fold-body">${body}</div></details>`;
 
 // the live output tail: the request's own, else the current (last) step's; the last lines only
 export function tailOf(r) {
@@ -92,12 +93,13 @@ const kv = (k, v) => `<span class="lv-c"><span class="lv-k">${k}</span> ${v}</sp
 const shaHtml = (r) => r.sha ? `<code>${esc(sha12(r.sha))}</code>` : '';
 
 // armed: the request id whose cancel button was tapped once
-export function cancelHtml(r, armed) {
+export function cancelHtml(r, armed, { inline = false } = {}) {
   const held = r.state === 'returned' && awaitingAnswer(r);
   if (r.state !== 'queued' && !held) return '';
   const on = armed === r.id;
   const label = held ? 'decline' : 'cancel';
-  return `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-cancel="${esc(r.id)}">${icon('x', 12)} ${on ? `tap again to ${label}` : label}</button></span>`;
+  const button = `<button class="sbtn${on ? ' danger' : ''}" data-iv-cancel="${esc(r.id)}">${icon('x', 12)} ${on ? `tap again to ${label}` : label}</button>`;
+  return inline ? button : `<span class="lv-acts">${button}</span>`;
 }
 
 export function queueRowHtml(r, { armed = null } = {}) {
@@ -128,9 +130,10 @@ export function resultRowHtml(r, now = Date.now()) {
 
 // A request held as "needs approval" (the lane says which: ownerApprovable): what it waits on, the diff summary and the owner's
 // button. The button carries the commit shown, and the approval counts for that commit only.
-function approveHtml(n, armed) {
+function approvalActionsHtml(n, armed, primary = false) {
   const on = armed === `approve:${n.id}`;
-  return `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha || '')}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span>`;
+  return `<div class="lv-acts iv-actions" role="group" aria-label="Integration decision"><button class="sbtn${on ? ' danger' : primary ? ' primary' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha || '')}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button>`
+    + cancelHtml(n, armed, { inline: true }) + '</div>';
 }
 const heldBadge = (n) => (n.aiReading ? 'AI review' : ownerTurn(n) ? 'needs you' : 'needs approval');
 
@@ -141,7 +144,7 @@ export function heldRowHtml(r, { armed = null } = {}) {
     + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
-    + approveHtml(n, armed) + cancelHtml(n, armed) + '</div>';
+    + approvalActionsHtml(n, armed) + '</div>';
 }
 
 export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
@@ -174,7 +177,7 @@ export function actionRequest(id) {
 export const STEP_TEXT = {
   fetch: 'get the branch', resolve: 'find the commit to merge', worktree: 'prepare a clean copy', precheck: 'quick safety checks',
   install: 'install packages', merge: 'merge it with main', test: 'run the tests', evaluate: 'check the change is safe to merge',
-  'ui-review': 'review the screens it changes', push: 'publish it on main', 'ci-tip': 'wait for the GitHub checks',
+  'ui-review': 'review the screens it changes', 'ai-review': 'review the change', push: 'publish it on main', 'ci-tip': 'wait for the GitHub checks',
   deploy: 'deploy it', 'deploy-pull': 'download it on the server', 'deploy-install': 'install it on the server',
   'deploy-syntax': 'check the server code starts', 'deploy-check': 'check the live version is the new one',
   'registry-install': 'install the lease files', 'ui-review-live': 'look at the live screens',
@@ -236,20 +239,58 @@ export function stepsHtml(raw, now = Date.now()) {
     + tries.map((t) => list(t, false)).join('') + '</details>' : '');
 }
 
-// the request picked in the tile or the list: sentence, steps, then the technical facts in small print
+const REVIEW_CONCERNS = {
+  'runs-downloaded-code': 'Executes downloaded code.', 'downloaded-code': 'Executes downloaded code.',
+  'weakens-gate': 'Weakens a safety check.', 'self-approval': 'Changes its own approval rules.', unclear: 'Needs clarification.',
+};
+function reviewConcern(x) {
+  const flags = /^flags:\s*(.+)/i.exec(x.why || '');
+  if (flags) return [...new Set(flags[1].split(',').map((s) => REVIEW_CONCERNS[s.trim()] || s.trim().replace(/-/g, ' ')))].join(' ');
+  if (/usage limit/i.test(x.why || '')) return 'Usage limit reached.';
+  if (/timeout|timed out/i.test(x.why || '')) return 'Review timed out.';
+  if (/^no answer/i.test(x.why || '')) return 'No verdict returned.';
+  return firstLine(x.summary || x.why || 'No explanation supplied.', 140);
+}
+const reviewsOf = (r) => {
+  const reviews = Array.isArray(r.aiReview?.steps) && r.aiReview.steps.length ? r.aiReview.steps : r.aiRefused;
+  return Array.isArray(reviews) ? reviews.filter((x) => x && typeof x === 'object') : [];
+};
+// Short concerns are scannable; the original reviewer explanations remain under technical details.
+function reviewerFeedbackHtml(r) {
+  return reviewsOf(r).map((x) => {
+    const unavailable = x.ran === false || /^no answer|^cannot run/i.test(x.why || '');
+    const label = x.pass ? 'Approved' : unavailable ? 'Unavailable' : 'Changes requested';
+    const mark = x.pass ? 'check' : unavailable ? 'x' : 'alert';
+    return `<li class="iv-review"><div class="iv-review-head"><b>${esc(x.name || 'Reviewer')}</b><span class="iv-review-state">${icon(mark, 12)} ${label}</span></div>`
+      + `<p>${esc(reviewConcern(x))}</p></li>`;
+  }).join('');
+}
+
+const reviewDetailHtml = (r) => reviewsOf(r).map((x) => `<p class="iv-diagnostic"><b>${esc(x.name || 'Reviewer')}:</b> ${esc(firstLine(x.summary || x.why || 'No explanation supplied.', 600))}</p>`).join('');
+
+// The decision comes first. Diagnostics start folded and remain toggleable across polling repaints.
 export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null) {
   const r = normRequest(raw);
   const waiting = awaitingAnswer(r);
   const tail = r.state === 'running' || BAD.includes(r.state) ? tailOf(r) : '';
   const fk = `focus:${r.id}`;
   const badge = waiting ? heldBadge(r) : (LABEL[r.state] || r.state);
+  const feedback = reviewerFeedbackHtml(r);
+  const story = waiting && !r.aiReading && !r.destructiveMigrations?.length
+    ? 'Nothing has merged. Approve this change or decline the request.' : storyOf(r, now);
+  const facts = `<dl class="iv-facts"><div><dt>Session</dt><dd>${sessionHtml(r.session)}</dd></div><div><dt>Request</dt><dd>${esc(r.id)}</dd></div>`
+    + (r.task ? `<div><dt>Task</dt><dd>${esc(r.task)}</dd></div>` : '')
+    + (r.branchSha || r.sha ? `<div><dt>Commit</dt><dd><code>${esc(sha12(r.branchSha || r.sha))}</code></dd></div>` : '')
+    + (r.version ? `<div><dt>Version</dt><dd>${esc(r.version)}</dd></div>` : '') + '</dl>';
+  const diagnostics = facts + reviewDetailHtml(r) + (r.reason ? `<p class="iv-diagnostic">${esc(r.reason)}</p>` : '')
+    + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '');
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
-    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(badge)}</span></div>`
-    + `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(r.branch)} <span class="dim">${esc(r.repo)}</span></h3>`
-    + `<p class="iv-story">${esc(storyOf(r, now))}</p>`
-    + (r.reason ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
-    + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">what the lane did</h4>', stepsHtml(r, now), collapsed)
-    + (tail ? foldHtml(`${fk}:tail`, 'lv-sub', '<h4 class="lv-h">last output</h4>', `<pre class="iv-tail">${esc(tail)}</pre>`, collapsed) : '')
-    + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div>`
-    + (waiting ? approveHtml(r, armed) + cancelHtml(r, armed) : '') + '</section>';
+    + `<span class="lv-badge">${icon(waiting || BAD.includes(r.state) ? 'alert' : r.state === 'running' || r.state === 'queued' ? 'timer' : r.state === 'cancelled' ? 'x' : 'check', 12)} ${esc(badge)}</span></div>`
+    + `<header class="iv-heading"><p class="iv-project">${esc(r.repo)}</p><h3 class="iv-title">${esc(r.branch)}</h3></header>`
+    + `<p class="iv-story">${esc(story)}</p>`
+    + (waiting ? approvalActionsHtml(r, armed, true) : '')
+    + (r.reason && !feedback ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
+    + (feedback ? foldHtml(`${fk}:reviews`, 'lv-sub iv-feedback', '<h4 class="lv-h">Reviewer feedback</h4>', `<ul class="iv-reviews">${feedback}</ul>`, collapsed) : '')
+    + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">Checks</h4>', stepsHtml(r, now), collapsed, r.state !== 'running')
+    + foldHtml(`${fk}:technical`, 'lv-sub iv-technical', '<h4 class="lv-h">Technical details</h4>', diagnostics, collapsed, true) + '</section>';
 }
