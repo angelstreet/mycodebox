@@ -106,3 +106,16 @@ test('list held rows use the same decision-first, folded diagnostics treatment',
   assert.match(noReviews, /class="lv-c lv-over iv-why"/);
   assert.doesNotMatch(noReviews, /Reviewer feedback/);
 });
+
+test('detail and list rows stay compact: one line for heading, story, and each reviewer, shared button font', () => {
+  const list = viewHtml({ requests: [held] });
+  const detail = focusHtml(held);
+  assert.match(detail, /<header class="iv-heading">[\s\S]*<p class="iv-story">Nothing has merged\./);
+  const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.lv-row\.iv-held \.iv-story\{[^}]*white-space:nowrap/);
+  assert.match(css, /\.iv-heading\{[^}]*display:flex[^}]*align-items:baseline/);
+  assert.match(css, /\.iv-review\{[^}]*display:flex[^}]*align-items:baseline/);
+  assert.match(css, /\.iv-review p\{[^}]*white-space:nowrap[^}]*text-overflow:ellipsis/);
+  assert.match(css, /\.iv-actions \.sbtn\{[^}]*font-family:var\(--iv-font\)/);
+  assert.match(list, /iv-review/);
+});
