@@ -1,6 +1,6 @@
 // Integration view (round 13, brief B): pure HTML builders for GET /api/integration/requests. No DOM, no fetch (unit tested).
 // Per repo: the queue (position, branch, session, requested deploy), the running request with its current step and live output tail, recent
-// results (state, sha, deploy version, reason). A queued request can be cancelled; the button is armed by a first tap (second tap in app.js).
+// results (state, sha, deploy version, reason). Queued requests can be cancelled and held returns declined, with two-tap confirmation.
 // request (lane): { id, repo, branch, target, session, deployScope, deployed { id, version, env, scope }, state, sha, reason,
 //                    endedAt ISO (final), createdAt/startedAt/updatedAt ISO, live { step, tail } while running, tail (final) };
 // the helpers below call `normRequest` so HTML builders see `deploy`, `version`, `env`, `finishedAt`, numeric timestamps and the live tail.
@@ -93,9 +93,11 @@ const shaHtml = (r) => r.sha ? `<code>${esc(sha12(r.sha))}</code>` : '';
 
 // armed: the request id whose cancel button was tapped once
 export function cancelHtml(r, armed) {
-  if (r.state !== 'queued') return '';
+  const held = r.state === 'returned' && awaitingAnswer(r);
+  if (r.state !== 'queued' && !held) return '';
   const on = armed === r.id;
-  return `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-cancel="${esc(r.id)}">${icon('x', 12)} ${on ? 'tap again to cancel' : 'cancel'}</button></span>`;
+  const label = held ? 'decline' : 'cancel';
+  return `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-cancel="${esc(r.id)}">${icon('x', 12)} ${on ? `tap again to ${label}` : label}</button></span>`;
 }
 
 export function queueRowHtml(r, { armed = null } = {}) {
@@ -139,7 +141,7 @@ export function heldRowHtml(r, { armed = null } = {}) {
     + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
-    + approveHtml(n, armed) + '</div>';
+    + approveHtml(n, armed) + cancelHtml(n, armed) + '</div>';
 }
 
 export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
@@ -249,5 +251,5 @@ export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null)
     + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">what the lane did</h4>', stepsHtml(r, now), collapsed)
     + (tail ? foldHtml(`${fk}:tail`, 'lv-sub', '<h4 class="lv-h">last output</h4>', `<pre class="iv-tail">${esc(tail)}</pre>`, collapsed) : '')
     + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div>`
-    + (waiting ? approveHtml(r, armed) : '') + '</section>';
+    + (waiting ? approveHtml(r, armed) + cancelHtml(r, armed) : '') + '</section>';
 }
