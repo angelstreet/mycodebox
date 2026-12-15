@@ -3596,6 +3596,14 @@ body.rows-folded .rows-toggle{ width:24px; height:22px; margin:2px 8px; }
 .iv-story{ flex-basis:100%; color:var(--ink); font-size:12.5px; line-height:1.45; }
 p.iv-story{ margin:4px 0 10px; font-size:14px; }
 .lv-row[data-iv-focus]{ cursor:pointer; }
+.lv-row .iv-actions{ flex:1 1 100%; margin-top:4px; }
+.lv-row .iv-fold{ flex:1 1 100%; min-width:0; }
+.lv-row .iv-fold > summary{ margin:4px 0 2px; min-height:0; }
+.lv-row .iv-fold-body{ display:flex; flex-wrap:wrap; gap:3px 12px; min-width:0; }
+.lv-row .iv-fold-body > :is(pre,ul,p){ flex:1 1 100%; min-width:0; }
+.lv-row .iv-fold-body .iv-review{ padding:6px 0; }
+.lv-row .iv-fold-body .iv-review:first-child{ padding-top:2px; }
+.lv-row .iv-fold-body .iv-tail{ margin-top:4px; }
 .iv-focus-top{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .iv-steps{ list-style:none; margin:0 0 10px; padding:0; display:grid; gap:4px; font-size:13px; }
 .iv-steps li{ display:flex; align-items:center; gap:8px; }

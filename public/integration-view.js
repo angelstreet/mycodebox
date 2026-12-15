@@ -137,14 +137,24 @@ function approvalActionsHtml(n, armed, primary = false) {
 }
 const heldBadge = (n) => (n.aiReading ? 'AI review' : ownerTurn(n) ? 'needs you' : 'needs approval');
 
-export function heldRowHtml(r, { armed = null } = {}) {
+// The decision comes first in both the list row and the detail: a hold that waits on a person says what to do next.
+const decisionStory = (r, now = Date.now()) => awaitingAnswer(r) && !r.aiReading && !r.destructiveMigrations?.length
+  ? 'Nothing has merged. Approve this change or decline the request.' : storyOf(r, now);
+
+export function heldRowHtml(r, { armed = null, collapsed = null } = {}) {
   const n = normRequest(r);
-  const tail = String(n.tail || '').split('\n').slice(-TAIL_LINES).join('\n').slice(-1500);
-  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">${heldBadge(n)}</span></span>`
-    + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
+  const tail = tailOf(n);
+  const fk = `row:${n.id}`;
+  const feedback = reviewerFeedbackHtml(n);
+  const diagnostics = kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
-    + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
-    + approvalActionsHtml(n, armed) + '</div>';
+    + reviewDetailHtml(n) + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '');
+  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">${heldBadge(n)}</span></span>`
+    + `<span class="lv-c iv-story">${esc(decisionStory(n))}</span>`
+    + approvalActionsHtml(n, armed)
+    + (n.reason && !feedback ? `<span class="lv-c lv-over iv-why">${icon('alert', 11)} ${esc(firstLine(n.reason, 240))}</span>` : '')
+    + (feedback ? foldHtml(`${fk}:reviews`, 'lv-sub iv-feedback', '<h4 class="lv-h">Reviewer feedback</h4>', `<ul class="iv-reviews">${feedback}</ul>`, collapsed) : '')
+    + foldHtml(`${fk}:technical`, 'lv-sub iv-technical', '<h4 class="lv-h">Technical details</h4>', diagnostics, collapsed, true) + '</div>';
 }
 
 export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
@@ -156,7 +166,7 @@ export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focu
   return groups.map((g) => {
     const rk = `repo:${g.repo}`;
     const heldLabel = g.held.some(ownerTurn) ? 'needs you' : 'waiting for approval';
-    const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} ${heldLabel} (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed })).join(''), collapsed) : '';
+    const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} ${heldLabel} (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed, collapsed })).join(''), collapsed) : '';
     const running = g.running.length ? foldHtml(`${rk}:running`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} running (${g.running.length})</h4>`, g.running.map((r) => runningRowHtml(r, now)).join(''), collapsed) : '<div class="sheet-empty">nothing running</div>';
     const queue = g.queue.length ? foldHtml(`${rk}:queue`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>`, g.queue.map((r) => queueRowHtml(r, { armed })).join(''), collapsed) : '';
     const results = g.results.length > g.held.length ? foldHtml(`${rk}:results`, 'lv-sub', '<h4 class="lv-h">recent results</h4>', g.results.filter((r) => !awaitingAnswer(r)).slice(0, limit).map((r) => resultRowHtml(r, now)).join(''), collapsed) : '';
@@ -276,8 +286,7 @@ export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null)
   const fk = `focus:${r.id}`;
   const badge = waiting ? heldBadge(r) : (LABEL[r.state] || r.state);
   const feedback = reviewerFeedbackHtml(r);
-  const story = waiting && !r.aiReading && !r.destructiveMigrations?.length
-    ? 'Nothing has merged. Approve this change or decline the request.' : storyOf(r, now);
+  const story = decisionStory(r, now);
   const facts = `<dl class="iv-facts"><div><dt>Session</dt><dd>${sessionHtml(r.session)}</dd></div><div><dt>Request</dt><dd>${esc(r.id)}</dd></div>`
     + (r.task ? `<div><dt>Task</dt><dd>${esc(r.task)}</dd></div>` : '')
     + (r.branchSha || r.sha ? `<div><dt>Commit</dt><dd><code>${esc(sha12(r.branchSha || r.sha))}</code></dd></div>` : '')
