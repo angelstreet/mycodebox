@@ -55,3 +55,25 @@ Reading it: "no tool call" is an upper bound on waste, not waste. In a sample of
 session's real final report; a status-check reply usually restated the done line in the required form. The integration result is still by
 far the largest: about two thirds of all tokens read by tool-less replies. A wake that only confirms an already reported result (seen once
 in the task-notification sample) is the clear waste case. No message was changed from this measurement.
+
+## Daily session review (owner 2026-12-15)
+
+`scripts/session-review.js`, a check of the daily runner (`daily-checks.json`, id `session-review`). Report only: no rule, session or
+manager is touched. It digests the 3 dearest sessions of the last 24 h plus the dearest one that did not end `done`, without a model, and
+asks Opus once for a cause from a fixed list. The same cause in 3 sessions within 7 days is shown as a pattern with its proposed change.
+Page `/p/session-review/`, history `<state>/session-review.jsonl`. By hand: `--dry-run` writes nothing, `--no-ai` skips the model calls.
+
+## Fresh start against compaction (measured 2026-12-15, 7 days, 284 main-thread transcripts)
+
+| What | Figure |
+|---|---|
+| automatic compactions; sessions with 3 or more | 284; 46, making 51% of all calls |
+| context before a compaction, at the first call after it, at the first call of a new session | 168k, 61k, 36k (medians) |
+| files touched again that were already known: 20 calls before a compaction, 20 calls after | 52%, 58% |
+| context growth over 20 calls: before, after | 26k, 28k |
+| most that replacing every automatic compaction with a fresh start (4k handover) could save | 6.7% of the main-thread cost |
+
+Compaction loses little memory here; the saving is an upper bound, because a fresh session must read its way back in.
+**Prompt gate** (`prompt-gate.js`): 793 owner prompts replayed. Rules settle 82% as `continue` (context under 80k, a short answer, work still
+open). Of 64 others, Opus said `continue` for 62. MiniMax M3 agreed with Opus on 55 of 64, but on only 1 of the 9 prompts where M3 wanted to
+compact, start fresh or batch. So M3 must not act alone: the daily review runs it in shadow and counts (`<state>/prompt-gate.jsonl`).
