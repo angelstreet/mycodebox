@@ -1237,3 +1237,20 @@ test('leaseCheckHosts keeps only real host names: the Windows line "vpt-windows:
   assert.deepEqual(leaseCheckHosts('=== Lease check (vpt-windows: *) ==='), []);
   assert.deepEqual(leaseCheckHosts('=== Lease check (node1-vpt: vpt-pi1 VPT-Unoq *) [skip-leased] ==='), ['vpt-pi1', 'vpt-unoq']);
 });
+
+
+test('adopts the registry-widened scope and hosts after a start and never re-finishes a request the registry folded', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'frontend', ref: 'main' })] });
+  const base = reg.fn;
+  reg.fn = async (args, opts) => {
+    const r = await base(args, opts);
+    if (args[1] === 'start' && r.code === 0) reg.deploys[0].scope = 'server+frontend';   // the registry folded a server request into this run
+    return r;
+  };
+  const { runner, ran } = make(reg);
+  await runner.tick();
+  await until(() => reg.deploys[0].state === 'done');
+  assert.equal(ran[0].remoteCmd, 'VPT_LEASE_AGENT=manager:deploy VPT_DEPLOY_ID=1 bash update_core.sh main --server --frontend --skip-leased');
+  assert.deepEqual(ran[0].flags, ['--server', '--frontend']);
+  assert.equal(mergeable({ id: 'd', env: 'e', scope: 'full' }, { id: 'x', env: 'e', state: 'queued', ref: 'main', scope: 'frontend', coveredBy: 'd' }), false, 'a request folded by the registry is finished by the registry, not again by the runner');
+});

@@ -35,6 +35,9 @@ export function inventoryReader(file, log = console) {
   };
 }
 
+// <dir>/deploy-train.json: per-env deploy train setting { "<env>": { windowMs, capMs } }; absent = no hold (plain deploys start at once).
+export const deployTrainReader = (file, log = console) => inventoryReader(file, log);
+
 export const HEALTH_MAX_AGE_MS = 15 * 60 * 1000;
 // -> (env) => { hosts, devices } | null. { "<env>"|"*": { at: ISO, hosts: { h: { up, reason? } }, devices: { "h/dN": { present, reason? } } } }.
 export function healthReader(file, log = console, now = Date.now) {
@@ -61,7 +64,7 @@ export const mergedHealth = (health, equiv) => (env) => {
 export function startLeaseServer({ dir, port = 17777, host = '127.0.0.1', envs = [], ownServers = {}, tune = {}, log = console } = {}) {
   // No tmux here: liveness is unknown (never releases anything); holders are reclaimed by TTL and declared heartbeats only.
   const service = createLeaseService({ dir, sessions: { isAlive: () => undefined, trackable: () => false },
-    onEvent: (ev) => log.log(`[lease] ${ev.kind || 'event'} ${ev.id || ''} ${ev.agent || ''}`.trim()), config: { ...tune, envs, ownServers, inventory: inventoryReader(path.join(dir, 'inventory.json'), log), health: mergedHealth(healthReader(path.join(dir, 'health.json'), log), equivalenceReader(path.join(dir, 'equivalence.json'), log)) } });
+    onEvent: (ev) => log.log(`[lease] ${ev.kind || 'event'} ${ev.id || ''} ${ev.agent || ''}`.trim()), config: { ...tune, envs, ownServers, inventory: inventoryReader(path.join(dir, 'inventory.json'), log), deployTrain: deployTrainReader(path.join(dir, 'deploy-train.json'), log), health: mergedHealth(healthReader(path.join(dir, 'health.json'), log), equivalenceReader(path.join(dir, 'equivalence.json'), log)) } });
   const routes = createLeaseRoutes({ service, dir });
   const server = http.createServer(async (req, res) => {
     try {

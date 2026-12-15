@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createLeaseService, resourceConflict, parseResource, canonical, toLegacyRows } from '../lease-service.js';
+import { createLeaseService, resourceConflict, parseResource, canonical, toLegacyRows, scopeUnion } from '../lease-service.js';
 import { tmp } from './helpers-tmp.js';
 
 const MIN = 60000;
@@ -1401,4 +1401,154 @@ test('a server+frontend deploy holds both targets, no host, and records both', a
   assert.ok(done.ok, done.message);
   const rec = JSON.stringify(done.recorded?.targets ?? done);
   assert.ok(rec.includes('frontend') && rec.includes('server'), rec);
+});
+
+
+// ---- deploy train combining (suggestions 1, 2, 4) ---------------------------------------------------------------------------
+// Linear history for the containment checks: rank tells which ref contains which.
+const linear = (rank) => (newer, older) => (newer === older ? false : rank[newer] != null && rank[older] != null ? rank[newer] > rank[older] : null);
+const RANK = { c1: 1, c2: 2, c3: 3, c4: 4, c5: 5, c6: 6, c7: 7 };
+
+test('combining: one start folds every queued deploy whose commit it contains, across scopes, and widens the run\'s scope', async () => {
+  assert.equal(scopeUnion('frontend', 'server'), 'server+frontend');
+  assert.equal(scopeUnion('server+frontend', 'frontend'), 'server+frontend');
+  assert.equal(scopeUnion('host', 'frontend'), 'full');
+  assert.equal(scopeUnion('frontend', 'frontend'), 'frontend');
+  const h = harness({ isAncestor: linear(RANK) });
+  const d = h.svc.deploy;
+  const fe = await qd(h, 'frontend', 'c1'); await h.advance(1000);
+  const sv = await qd(h, 'server', 'c2'); await h.advance(1000);
+  const ho = await qd(h, 'host', 'c3');
+  const get = async (id) => (await d.list({ all: true })).deploys.find((x) => x.id === id);
+  for (const old of [fe, sv]) {
+    const r = await d.start({ id: old.id });
+    assert.equal(r.code, 'E_HELD'); assert.equal(r.reason, 'covered'); assert.equal(r.covered_by, ho.id, 'an older scope is covered by the newest commit that contains it');
+    assert.equal((await get(old.id)).state, 'queued');
+  }
+  const r = await d.start({ id: ho.id });
+  assert.equal(r.state, 'running');
+  assert.equal(r.deploy.scope, 'full', 'the run covers host + server + frontend');
+  assert.deepEqual(r.granted, ['*'], 'a full run takes the env-wide lease');
+  assert.equal((await get(fe.id)).coveredBy, ho.id);
+  assert.equal((await get(sv.id)).coveredBy, ho.id);
+  assert.equal((await get(fe.id)).state, 'queued', 'covered requests stay queued until the run finishes');
+  const again = await d.start({ id: fe.id });
+  assert.equal(again.code, 'E_HELD'); assert.equal(again.reason, 'covered'); assert.equal(again.covered_by, ho.id);
+  await d.finish({ id: ho.id, status: 'done', version: 'v9' });
+  for (const old of [fe, sv]) {
+    const x = await get(old.id);
+    assert.equal(x.state, 'done'); assert.equal(x.coalescedInto, ho.id); assert.equal(x.version, 'v9'); assert.equal(x.coveredBy, ho.id);
+  }
+});
+
+test('combining: a widened run still obeys the independence rule against a running deploy', async () => {
+  const h = harness({ perTargetDeploys: false, isAncestor: linear(RANK) });
+  const d = h.svc.deploy;
+  const host = await qd(h, 'host', 'c1', { hosts: ['host-1'] });
+  assert.equal((await d.start({ id: host.id })).state, 'running');
+  const sv = await qd(h, 'server', 'c2');
+  const fe = await qd(h, 'frontend', 'c3');
+  assert.equal((await d.start({ id: fe.id })).code, 'E_HELD', 'the frontend alone is independent of host, but folded with c2 server it is not under the old rule');
+  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === fe.id).state, 'queued');
+  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === sv.id).coveredBy, undefined, 'nothing is folded when the run cannot start');
+  await d.finish({ id: host.id, status: 'done' });
+  const ok = await d.start({ id: fe.id });
+  assert.equal(ok.state, 'running');
+  assert.equal(ok.deploy.scope, 'server+frontend');
+});
+
+test('combining: same ref folds across scopes even when containment is unknown; diverged commits never fold', async () => {
+  const h = harness({ isAncestor: () => null });
+  const d = h.svc.deploy;
+  const fe = await qd(h, 'frontend', 'same'); await h.advance(1000);
+  const sv = await qd(h, 'server', 'same');
+  assert.equal((await d.start({ id: fe.id })).covered_by, sv.id, 'same ref: equal commits are contained');
+  const r = await d.start({ id: sv.id });
+  assert.equal(r.state, 'running');
+  assert.equal(r.deploy.scope, 'server+frontend');
+  assert.deepEqual(r.granted, ['frontend', 'server']);
+  await d.finish({ id: sv.id, status: 'done', version: 'v10' });
+  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === fe.id).state, 'done');
+
+  const h2 = harness({ isAncestor: () => false });
+  const a = await qd(h2, 'frontend', 'div-a'); await h2.advance(1000);
+  const b = await qd(h2, 'server', 'div-b');
+  const ra = await h2.svc.deploy.start({ id: a.id });
+  assert.equal(ra.state, 'running', 'diverged commits do not cover each other');
+  assert.equal(ra.deploy.scope, 'frontend', 'no widening for a diverged deploy');
+  assert.equal((await h2.svc.deploy.list({ all: true })).deploys.find((x) => x.id === b.id).coveredBy, undefined);
+  await h2.svc.deploy.finish({ id: a.id, status: 'done', version: 'v1' });
+  const rb = await h2.svc.deploy.start({ id: b.id });
+  assert.equal(rb.state, 'running');
+  assert.equal(rb.deploy.scope, 'server', 'the diverged request runs on its own scope');
+});
+
+test('deploy train: holds plain requests for the window reset by each new request, up to the hard cap from the oldest', async () => {
+  const train = { 'env-a': { windowMs: 3 * MIN, capMs: 10 * MIN } };
+  const h = harness({ isAncestor: linear(RANK), deployTrain: () => train });
+  const d = h.svc.deploy;
+  const t0 = h.clock.t;
+  const fe = await qd(h, 'frontend', 'c1');
+  const r1 = await d.start({ id: fe.id });
+  assert.equal(r1.code, 'E_HELD'); assert.equal(r1.reason, 'train');
+  assert.equal(r1.train_until, new Date(t0 + 3 * MIN).toISOString());
+  await h.advance(MIN);
+  const sv = await qd(h, 'server', 'c2');
+  const r2 = await d.start({ id: sv.id });
+  assert.equal(r2.reason, 'train');
+  assert.equal(r2.train_until, new Date(t0 + 4 * MIN).toISOString(), 'each new request resets the window');
+  const rc = await d.start({ id: fe.id });
+  assert.equal(rc.reason, 'covered'); assert.equal(rc.covered_by, sv.id, 'the older request is covered by the newer commit that contains it');
+  await h.advance(3 * MIN);   // t0 + 4 min: the reset window is over
+  const go = await d.start({ id: sv.id });
+  assert.equal(go.state, 'running', 'the train leaves when its quiet window passed');
+  await d.finish({ id: sv.id, status: 'done', version: 'v9' });
+  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === fe.id).state, 'done');
+
+  // hard cap: requests keep arriving inside the window; the oldest + cap ends the hold even with a fresh request
+  const t1 = h.clock.t + MIN;
+  h.clock.t = t1; h.clock.m += MIN;
+  await qd(h, 'frontend', 'c3');
+  await h.advance(2 * MIN); await qd(h, 'server', 'c4');
+  await h.advance(2 * MIN); await qd(h, 'frontend', 'c5');
+  await h.advance(2 * MIN); await qd(h, 'server', 'c6');
+  const capUntil = new Date(t1 + 10 * MIN).toISOString();
+  await h.advance(2 * MIN);
+  const f = await qd(h, 'frontend', 'c7');   // t1 + 8: newest + 3 = t1 + 11, cap = t1 + 10
+  assert.equal((await d.start({ id: f.id })).train_until, capUntil);
+  h.clock.t = t1 + 10 * MIN; h.clock.m += 2 * MIN;
+  const out = await d.start({ id: f.id });
+  assert.equal(out.state, 'running', 'the hard cap ends the hold even with a fresh request in the window');
+  assert.equal(out.deploy.scope, 'server+frontend', 'it folded the queued frontend/server requests it contains');
+});
+
+test('combined deploy failure is reported per covered request, and the next deploy at a newer commit retries their work', async () => {
+  const h = harness({ isAncestor: linear(RANK) });
+  const d = h.svc.deploy;
+  const fe = await qd(h, 'frontend', 'c1'); await h.advance(1000);
+  const sv = await qd(h, 'server', 'c2');
+  const st = await d.start({ id: sv.id });
+  assert.equal(st.deploy.scope, 'server+frontend');
+  const tail = 'update_core: frontend build ok\nupdate_core: server health check failed on node1-vpt\nERROR: exit 1';
+  const fin = await d.finish({ id: sv.id, status: 'failed', tail });
+  assert.equal(fin.ok, true);
+  const get = async (id) => (await d.list({ all: true })).deploys.find((x) => x.id === id);
+  {
+    const x = await get(fe.id);
+    assert.equal(x.state, 'failed'); assert.equal(x.coalescedInto, sv.id);
+    assert.match(x.tail || '', /server health check failed/);
+    assert.match(x.reason || '', new RegExp('combined deploy ' + sv.id + ' \\(server\\+frontend at c2\\) failed: ERROR: exit 1'));
+  }
+  { const x = await get(sv.id); assert.equal(x.state, 'failed'); assert.match(x.tail || '', /server health check failed/); }
+  const w = await d.wait({ id: fe.id });
+  assert.equal(w.final, true); assert.equal(w.state, 'failed'); assert.equal(w.success, false);
+  assert.match(w.deploy.tail, /server health check failed/);
+  // the next deploy of a newer commit contains both failed commits: its run covers their work again
+  const nxt = await qd(h, 'frontend', 'c3');
+  const r = await d.start({ id: nxt.id });
+  assert.equal(r.state, 'running');
+  assert.equal(r.deploy.scope, 'frontend', 'failed requests are not re-folded silently: the new run simply deploys the newer commit');
+  const fin2 = await d.finish({ id: nxt.id, status: 'done', version: 'v11' });
+  assert.equal(fin2.ok, true);
+  assert.equal((await get(fe.id)).state, 'failed', 'finished failures keep their result');
 });

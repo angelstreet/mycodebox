@@ -1499,10 +1499,12 @@ const leaseLiveness = createLiveness({ ready: () => listOk && !!(latest || lastP
 // TASK-276 G1: manager.json `perTargetQueues` (default on; false = the old two lanes per env) drives both the registry rule and the runner keys.
 const serverBoxesCfg = () => { try { const b = JSON.parse(readFileSync(managerConfigFile, 'utf8')).serverBoxes; if (b && typeof b === 'object' && !Array.isArray(b)) return b; } catch { /* default */ } return { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] }; };   // per env: boxes that run a secondary server
 const perTargetQueuesOn = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).perTargetQueues !== false; } catch { return true; } };
+// Deploy train (suggestion 2): <STATE_DIR>/deploy-train.json, per env { windowMs, capMs }; hot-read, absent = no hold.
+const deployTrainCfg = () => { try { const j = JSON.parse(readFileSync(join(STATE_DIR, 'deploy-train.json'), 'utf8')); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch { /* none */ } return {}; };
 const leaseService = createLeaseService({ dir: join(STATE_DIR, 'leases'), now: Date.now, sessions: { isAlive: leaseLiveness.isAlive, trackable: leaseLiveness.trackable, priority: (name) => sessionMeta.priorityIfKnown(name) },
   onEvent: (ev) => onLeaseEvent(ev).catch((e) => console.error('[lease] event', e.message)),
   config: { envs: (process.env.LEASE_ENVS || '').split(',').map((x) => x.trim()).filter(Boolean),
-    perTargetDeploys: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
+    perTargetDeploys: perTargetQueuesOn, serverBoxes: serverBoxesCfg, deployTrain: deployTrainCfg,
     ...(leaseServiceIsAuthority ? {} : { notAuthority: { authority: leaseAuthority === 'legacy' ? 'the legacy registry' : 'the registry host service (reached through the ssh vpt-lease wrapper)' } }) } });
 const leaseSource = createLeaseSource({ authority: leaseAuthority, legacy: { store: leaseStore, registry: defaultDeployRegistry() }, getService: () => leaseService });
 const leaseTracker = createSessionTracker({ source: leaseSource });

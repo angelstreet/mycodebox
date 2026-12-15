@@ -86,7 +86,7 @@ export const parseSkipped = (lines) => {
 };
 // Which queued requests does finishing `d` also finish? Same env + ref and a covered scope; a request limited to
 // `hosts` is only covered when d is unrestricted or lists all of them.
-export const mergeable = (d, x) => x.id !== d.id && x.env === d.env && x.state === 'queued' && x.ref === d.ref && covers(d.scope, x.scope)
+export const mergeable = (d, x) => x.id !== d.id && x.env === d.env && x.state === 'queued' && !x.coveredBy && x.ref === d.ref && covers(d.scope, x.scope)
   && (!d.hosts?.length || (x.scope === 'host' && !!x.hosts?.length && x.hosts.every((h) => d.hosts.includes(h))));
 
 // A catch-up: the runner's own request for hosts a leased deploy skipped ("catch-up: hosts skipped by <id> (leased): ...").
@@ -716,26 +716,29 @@ export function createDeployRunner({
               // `vpt-lease deploy start` prints the single word "running", never the lease id: read the deploy's own lease
               // (system lease, deploy_id == d.id) back from `deploy list --json`, so the child can join it (VPT_LEASE_ID)
               try { const j = JSON.parse(r.stdout); const lid = j?.lease?.id ?? j?.lease_id; if (lid != null) leaseIds.set(d.id, String(lid)); } catch { /* text output */ }
-              if (!leaseIds.has(d.id)) {
-                try {
-                  const l = await reg(['deploy', 'list', '--json']);
-                  const own = (JSON.parse(l.stdout).leases || []).find((x) => x.deploy_id === d.id && x.id != null);
-                  if (own) leaseIds.set(d.id, String(own.id));
-                } catch { /* no lease id: the child claims by deploy_id (service-side join) */ }
-              }
-              // the registry splits a host request per host (some hosts leased): the deploy now lists only the hosts it runs on,
-              // the rest is a new queued request. Run with the narrowed list, never the stale one from this tick's snapshot.
+              // One `deploy list --json` read after a start gives the lease id and the deploy's current scope/hosts: the registry
+              // widens the scope when it folds queued commits (deploy train, combined run) and narrows hosts when it splits a host
+              // request (some hosts leased, the rest is a new queued request). Run with that, never the stale tick snapshot.
               let dd = d;
-              if (d.scope === 'host' && d.hosts?.length > 1) {
-                try {
-                  const cur = (JSON.parse((await reg(['deploy', 'list', '--json'])).stdout).deploys || []).find((x) => x.id === d.id);
-                  if (cur?.hosts?.length && cur.hosts.join(',') !== d.hosts.join(',')) {
-                    dd = { ...d, hosts: cur.hosts };
-                    await note(d.id, `# split per host: running on ${cur.hosts.join(',')}; ${d.hosts.filter((h) => !cur.hosts.includes(h)).join(',')} re-queued${cur.splitTo ? ` as ${cur.splitTo}` : ''} (leased or covered by a newer ref)`);
-                  }
-                } catch { /* keep the full list: update_core skips a leased host itself */ }
-              }
-              hold(d);
+              try {
+                const l = JSON.parse((await reg(['deploy', 'list', '--json'])).stdout);
+                if (!leaseIds.has(d.id)) {
+                  const own = (l.leases || []).find((x) => x.deploy_id === d.id && x.id != null);
+                  if (own) leaseIds.set(d.id, String(own.id));
+                }
+                // requests the registry folded into this run are finished by the registry on finish: don't finish them again
+                for (const y of l.deploys || []) if (y.coveredBy) { const o = deploys.find((x) => x.id === y.id); if (o) o.coveredBy = y.coveredBy; }
+                const cur = (l.deploys || []).find((x) => x.id === d.id);
+                if (cur?.scope && cur.scope !== d.scope) {
+                  dd = { ...dd, scope: cur.scope };
+                  await note(d.id, `# combined deploy: scope ${d.scope} -> ${cur.scope} (folded queued commits it covers)`);
+                }
+                if (d.scope === 'host' && cur?.hosts?.length && d.hosts?.length > 1 && cur.hosts.join(',') !== d.hosts.join(',')) {
+                  dd = { ...dd, hosts: cur.hosts };
+                  await note(d.id, `# split per host: running on ${cur.hosts.join(',')}; ${d.hosts.filter((h) => !cur.hosts.includes(h)).join(',')} re-queued${cur.splitTo ? ` as ${cur.splitTo}` : ''} (leased or covered by a newer ref)`);
+                }
+              } catch { /* no lease id: the child claims by deploy_id (service-side join); keep the tick snapshot */ }
+              hold(dd);
               runDeploy(dd, deploys).catch((e) => { release(d.id); log.error?.('[deploy] run', e.message); });
             }
           }
