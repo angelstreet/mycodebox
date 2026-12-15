@@ -5689,7 +5689,12 @@ async function openIntegrationView(focus = null) {
       if (!b) return;
       const approve = b.dataset.ivApprove, sha = b.dataset.ivSha;   // the commit on screen at this tap
       const t = armTap(v, approve ? `approve:${approve}` : b.dataset.ivCancel, approve ? 10000 : 4000, () => { if (body.isConnected) paint(); });
-      if (t.arm) { paint(); return; }
+      if (t.arm) {
+        paint();
+        const attr = approve ? 'data-iv-approve' : 'data-iv-cancel';
+        body.querySelector(`[${attr}="${CSS.escape(approve || b.dataset.ivCancel)}"]`)?.focus({ preventScroll: true });
+        return;
+      }
       const req = approve ? iv.approveRequest(approve, sha) : iv.actionRequest(t.fire);
       if (!req) return;
       try {
@@ -7458,7 +7463,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest?.('.rd-copy, .rd-copy-pop')) return;   // clipboard menu keys must never be typed into the session
   if (COARSE) return;
   if (state.mode !== 'card' || !state.active) return;
-  if (sheetEl) return;
+  if (sheetEl || els.main.classList.contains('page-open')) return;   // page controls own their keys; never forward them to a session
   if (barBot() && (e.key === 'Enter' || e.key.startsWith('Arrow'))) return;   // the bot card covers the session: no keys reach it
   const ap = document.getElementById('askPopup');
   if (ap && !ap.classList.contains('hidden')) return;
