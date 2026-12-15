@@ -11,7 +11,7 @@ import { createIntegrationLane } from '../integration-lane.js';
 import { createIntegrationRoutes } from '../integration-routes.js';
 import { isLoopback } from '../reporter.js';
 import { tmp } from './helpers-tmp.js';
-import { viewHtml } from '../public/integration-view.js';
+import { viewHtml, actionRequest, tap, awaitingAnswer } from '../public/integration-view.js';
 
 const SHA = 'a'.repeat(40);
 const AT = '2026-12-05T12:45:00.000Z'; // 13:45 Europe/Paris
@@ -135,4 +135,48 @@ test('the Integration page keeps the exact record in needs you, with approve, pa
   assert.match(viewHtml({ requests: [...fresh, expired] }, { now: NOW, limit: 8 }), /needs you \(1\)[\s\S]*data-iv-approve="int-exp"/);
   const superseded = { ...hold(), ownerApprovable: false, needsOwner: false };
   assert.doesNotMatch(viewHtml({ requests: [...fresh, superseded] }, { now: NOW, limit: 8 }), /data-iv-approve/);
+});
+
+test('held requests offer a two-tap decline in the list and focused view', () => {
+  const data = { requests: [hold(), managerHold] };
+  for (const focus of [null, HOLD_ID, managerHold.id]) {
+    const id = focus || HOLD_ID;
+    const html = viewHtml(data, { now: NOW, focus });
+    assert.match(html, new RegExp(`data-iv-cancel="${id}">[\\s\\S]*? decline</button>`));
+    assert.match(html, new RegExp(`data-iv-approve="${id}"`));
+    const armed = viewHtml(data, { now: NOW, focus, armed: id });
+    assert.match(armed, /tap again to decline/);
+    assert.doesNotMatch(armed, /tap again to approve/);
+  }
+  assert.deepEqual(tap(null, HOLD_ID), { arm: HOLD_ID, fire: null });
+  assert.deepEqual(tap(HOLD_ID, HOLD_ID), { arm: null, fire: HOLD_ID });
+  assert.deepEqual(actionRequest(HOLD_ID), { url: `/api/integration/requests/${HOLD_ID}/cancel`, body: {} });
+  for (const state of ['running', 'merged', 'deployed', 'returned_after_deploy', 'cancelled']) {
+    const html = viewHtml({ requests: [hold({ state, needsOwner: false, ownerApprovable: false })] }, { now: NOW, focus: HOLD_ID });
+    assert.doesNotMatch(html, /data-iv-cancel/);
+  }
+});
+
+test('dashboard decline cancels a held return and removes its approval controls', async () => {
+  const { lane, stop } = boot([hold()]);
+  const routes = createIntegrationRoutes({ lane, stateDir: tmp('decline-hold-routes-'), isLoopback, reporterOk: () => false });
+  const server = http.createServer((req, res) => { routes.handle(req, res).then((ok) => { if (!ok) { res.writeHead(404); res.end(); } }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const request = actionRequest(HOLD_ID);
+    const send = (origin) => fetch(`${base}${request.url}`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(request.body),
+    });
+    assert.equal((await send('https://other.invalid')).status, 403);
+    assert.equal(lane.get(HOLD_ID).state, 'returned');
+    const response = await send(base);
+    assert.equal(response.status, 200);
+    const { request: declined } = await response.json();
+    assert.equal(declined.state, 'cancelled');
+    assert.equal(awaitingAnswer(declined), false);
+    const html = viewHtml({ requests: lane.list() }, { now: NOW, focus: HOLD_ID });
+    assert.doesNotMatch(html, /data-iv-approve|data-iv-cancel/);
+    assert.match(html, /nothing was merged/);
+  } finally { server.close(); stop(); }
 });
