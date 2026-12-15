@@ -87,3 +87,22 @@ test('detail styles constrain prose and keep the two actions on one row with tou
   assert.match(css, /\.iv-review p\{[^}]*max-width:var\(--iv-prose\)/);
   assert.match(css, /@media \(prefers-color-scheme:light\)/);
 });
+
+test('list held rows use the same decision-first, folded diagnostics treatment', () => {
+  const html = viewHtml({ requests: [held] });
+  assert.ok(html.indexOf('iv-actions') < html.indexOf('Technical details'));
+  assert.match(html, /Nothing has merged\. Approve this change or decline the request\./);
+  assert.match(html, /data-iv-fold="row:int-ui-held:reviews" open/);
+  assert.match(html, /data-iv-fold="row:int-ui-held:technical">/);
+  assert.match(html, /reviewer-a[\s\S]*Changes requested[\s\S]*Executes downloaded code\./);
+  assert.match(html, /reviewer-b[\s\S]*Unavailable[\s\S]*Usage limit reached/);
+  assert.ok(html.indexOf('full diagnostic output') > html.indexOf('Technical details'));
+  assert.match(html, /<dt>Commit<\/dt>|<span class="lv-c"><span class="lv-k">commit<\/span> <code>a{12}/);
+  const expanded = viewHtml({ requests: [held] }, { collapsed: new Set(['row:int-ui-held:technical']) });
+  assert.match(expanded, /data-iv-fold="row:int-ui-held:technical" open/);
+  const folded = viewHtml({ requests: [held] }, { collapsed: new Set(['row:int-ui-held:reviews']) });
+  assert.match(folded, /data-iv-fold="row:int-ui-held:reviews">/);
+  const noReviews = viewHtml({ requests: [held.reason ? { ...held, aiReview: null } : held] });
+  assert.match(noReviews, /class="lv-c lv-over iv-why"/);
+  assert.doesNotMatch(noReviews, /Reviewer feedback/);
+});
