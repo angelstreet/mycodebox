@@ -3628,7 +3628,7 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
   .iv-focus{ --iv-surface:#faf9f6; --iv-ink:#292824; --iv-muted:#626058; --iv-border:#87847b; --iv-line:#d8d6ce; --iv-danger:#b42318; --iv-link:#8a4b09; --iv-success:#187943; color-scheme:light; }
 }
 .iv-actions{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--iv-space-2); width:100%; max-width:var(--iv-actions); }
-.iv-actions .sbtn{ display:flex; align-items:center; justify-content:center; gap:var(--iv-space-2); min-width:0; height:auto; min-height:var(--iv-touch); padding:var(--iv-space-2); font-family:var(--iv-font); white-space:normal; overflow-wrap:anywhere; }
+.iv-actions .sbtn{ display:flex; align-items:center; justify-content:center; gap:var(--iv-space-2); min-width:0; height:auto; min-height:var(--iv-touch); padding:var(--iv-space-2); font-family:var(--iv-font); font-size:var(--iv-body); white-space:normal; overflow-wrap:anywhere; }
 .iv-actions .ico{ flex-shrink:0; }
 .iv-focus{ width:100%; max-width:var(--measure); min-width:0; margin:0 auto var(--iv-space-4); padding:var(--iv-space-4); border:var(--iv-border-width) solid var(--iv-line); border-radius:var(--iv-radius); background:var(--iv-surface); color:var(--iv-ink); font:var(--iv-body)/var(--iv-leading) var(--iv-font); user-select:text; }
 .iv-focus .iv-focus-top{ flex-wrap:wrap; gap:var(--iv-space-2); margin:0 0 var(--iv-space-4); }

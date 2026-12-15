@@ -37,7 +37,7 @@ test('detail leads with the decision, separates reviewer feedback, and folds tec
   const html = focusHtml(held);
   assert.ok(html.indexOf('iv-actions') < html.indexOf('Reviewer feedback'));
   assert.ok(html.indexOf('Reviewer feedback') < html.indexOf('Technical details'));
-  assert.match(html, /Nothing has merged\. Approve this change or decline the request\./);
+  assert.match(html, /A change from the session example-session waits for your approval before it can merge\./);
   assert.match(html, /reviewer-a[\s\S]*Changes requested[\s\S]*Executes downloaded code\./);
   assert.match(html, /reviewer-b[\s\S]*Unavailable[\s\S]*Usage limit reached/);
   assert.doesNotMatch(html, /class="iv-why/);
@@ -91,7 +91,7 @@ test('detail styles constrain prose and keep the two actions on one row with tou
 test('list held rows use the same decision-first, folded diagnostics treatment', () => {
   const html = viewHtml({ requests: [held] });
   assert.ok(html.indexOf('iv-actions') < html.indexOf('Technical details'));
-  assert.match(html, /Nothing has merged\. Approve this change or decline the request\./);
+  assert.match(html, /A change from the session example-session waits for your approval before it can merge\./);
   assert.match(html, /data-iv-fold="row:int-ui-held:reviews" open/);
   assert.match(html, /data-iv-fold="row:int-ui-held:technical">/);
   assert.match(html, /reviewer-a[\s\S]*Changes requested[\s\S]*Executes downloaded code\./);
@@ -110,12 +110,12 @@ test('list held rows use the same decision-first, folded diagnostics treatment',
 test('detail and list rows stay compact: one line for heading, story, and each reviewer, shared button font', () => {
   const list = viewHtml({ requests: [held] });
   const detail = focusHtml(held);
-  assert.match(detail, /<header class="iv-heading">[\s\S]*<p class="iv-story">Nothing has merged\./);
+  assert.match(detail, /<header class="iv-heading">[\s\S]*<p class="iv-story">A change from the session example-session waits for your approval/);
   const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.lv-row\.iv-held \.iv-story\{[^}]*white-space:nowrap/);
   assert.match(css, /\.iv-heading\{[^}]*display:flex[^}]*align-items:baseline/);
   assert.match(css, /\.iv-review\{[^}]*display:flex[^}]*align-items:baseline/);
   assert.match(css, /\.iv-review p\{[^}]*white-space:nowrap[^}]*text-overflow:ellipsis/);
-  assert.match(css, /\.iv-actions \.sbtn\{[^}]*font-family:var\(--iv-font\)/);
+  assert.match(css, /\.iv-actions \.sbtn\{[^}]*font-family:var\(--iv-font\)[^}]*font-size:var\(--iv-body\)/);
   assert.match(list, /iv-review/);
 });
