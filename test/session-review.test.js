@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sessionsOf, pick, digest, parseVerdicts, patterns, run } from '../scripts/session-review.js';
+import { sessionsOf, pick, digest, parseVerdicts, patterns, run, dayOf } from '../scripts/session-review.js';
 
 const now = Date.parse('2026-12-15T06:00:00Z'), at = now - 3600e3, iso = new Date(at).toISOString();
 let n = 0;
@@ -76,6 +76,15 @@ test('run: one call, masked digests, history and page written; dry-run writes no
     assert.equal(JSON.parse(readFileSync(history, 'utf8')).cause, 'none');
     assert.equal(JSON.parse(readFileSync(join(stateDir, 'prompt-gate.jsonl'), 'utf8')).fresh, 1); assert.match(r.report, /\| fresh \| 150k \| Now build/);
     assert.match(readFileSync(join(stateDir, 'pages', 'session-review', 'site', 'index.html'), 'utf8'), /L-a/);
+    const site = join(stateDir, 'pages', 'session-review', 'site'), next = now + 24 * 3600e3;
+    const kept = JSON.parse(readFileSync(join(stateDir, 'session-review', `${dayOf(now)}.json`), 'utf8'));
+    assert.deepEqual([kept.judged, kept.decisions[0].action, kept.report === r.report], [true, 'fresh', true]);
+    await run({ stateDir, claudeDir, now, ask: async () => ({ ok: false, error: 'limit' }), gateAsk });
+    assert.equal(JSON.parse(readFileSync(join(stateDir, 'session-review', `${dayOf(now)}.json`), 'utf8')).judged, true, 'a failed rerun keeps the judged day');
+    await run({ stateDir, claudeDir, now: next, ask, gateAsk });
+    const index = readFileSync(join(site, 'index.html'), 'utf8');
+    for (const d of [now, next]) assert.ok(index.includes(`href="${dayOf(d)}.html"`), index.slice(-900));
+    assert.match(readFileSync(join(site, `${dayOf(now)}.html`), 'utf8'), /L-a/);
     const bad = await run({ stateDir, claudeDir, now, ask: async () => ({ ok: false, error: 'limit' }), gateAsk, dryRun: true });
     assert.match(bad.report, /No judgement today.*limit/); assert.match(bad.report, /\$5/);
   } finally { rmSync(dir, { recursive: true, force: true }); }

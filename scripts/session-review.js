@@ -8,6 +8,7 @@
 // cause. 4. COUNT causes: the same one in 3 different sessions within 7 days is a pattern, shown as a proposal for the owner.
 // 5. PROMPT GATE in shadow (prompt-gate.js): the owner's prompts of the day replayed through MiniMax M3 (flat plan): would it have gone on,
 // compacted, started fresh or batched? Counts go to <state>/prompt-gate.jsonl. Nothing acts on them.
+// Every day is kept: <state>/session-review/<day>.json holds the report, the verdicts and each prompt decision; the page lists the days.
 // Runs as a check of scripts/daily-checks.js (one JSON line on stdout). History: <state>/session-review.jsonl; page: /p/session-review/.
 // Both name sessions: they stay out of this public repo. Method and the fresh-start measurement: docs/TOKEN-AUDIT.md.
 import { createReadStream, appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ import { itemsOfLine, loopsOf } from '../usage/loops.js';
 import { maskKeys, maskedJson } from '../mask-keys.js';
 import { usableAccounts } from '../claude-accounts.js';
 import { askOpusOnAccounts } from '../suggestion-triage.js';
-import { publishPage } from '../pages.js';
+import { publishPage, markdownPage } from '../pages.js';
 import { createFallbackDecider } from '../minimax-fallback.js';
 import { ownerPrompts, decide, savedTokens } from '../prompt-gate.js';
 import { isEntry } from './is-entry.js';
@@ -162,6 +163,21 @@ export function report({ from, to, total, picked, verdicts, aiError, found, gate
   return L.join('\n');
 }
 
+// One row per kept day, newest first; each links to that day's full report. The page holds PAGE_DAYS days, the state dir all of them.
+export const PAGE_DAYS = 180;
+export function daysTable(days) {
+  return ['## Day by day', '', '| day | cost of the day | causes found | your prompts: continue / compact / fresh / batch |', '|---|---|---|---|', ...days.map((d) => {
+    const causes = d.reviewed.map((s) => s.cause).filter((c) => c && c !== 'none').map((c) => CAUSES[c] || c);
+    const g = d.gate ? `${d.gate.continue} / ${d.gate.compact} / ${d.gate.fresh} / ${d.gate.batch}` : 'not checked';
+    return `| [${d.day}](${d.day}.html) | $${Math.round(d.total)} | ${causes.length ? cell(causes.join(', '), 160) : d.judged ? 'none' : 'not judged'} | ${g} |`;
+  }), ''].join('\n');
+}
+export const dayOf = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+export function readDays(dir) {
+  let f = []; try { f = readdirSync(dir).filter((n) => /^\d{4}-\d\d-\d\d\.json$/.test(n)).sort().reverse(); } catch { /* none yet */ }
+  return f.flatMap((n) => { try { return [JSON.parse(readFileSync(join(dir, n), 'utf8'))]; } catch { return []; } });
+}
+
 const jsonl = (file) => { try { return readFileSync(file, 'utf8').split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } }); } catch { return []; } };
 export function transcriptOf(claudeDir, id) {
   if (!/^[\w-]+$/.test(id)) return null;
@@ -223,8 +239,17 @@ export async function run({ stateDir, claudeDir, now = Date.now(), hours = 24, d
     if (rows.length) appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     if (gate) appendFileSync(join(stateDir, 'prompt-gate.jsonl'), JSON.stringify({ at: now, ...gateCounts(gate) }) + '\n');
     const tmp = mkdtempSync(join(tmpdir(), 'session-review-'));
-    try { writeFileSync(join(tmp, 'session-review.md'), md); publishPage(stateDir, join(tmp, 'session-review.md'), { slug: 'session-review', title: 'Daily session review', session: 'session-review', now }); }
-    finally { rmSync(tmp, { recursive: true, force: true }); }
+    const dir = join(stateDir, 'session-review'), day = dayOf(now), dayFile = join(dir, `${day}.json`); mkdirSync(dir, { recursive: true });
+    // a second run of the day replaces the first, unless only the first one was judged
+    if (verdicts || !readDays(dir).some((d) => d.day === day && d.judged)) writeFileSync(dayFile, JSON.stringify({ day, at: now, total, judged: !!verdicts,
+      reviewed: picked.map((s, i) => ({ id: s.id, label: s.label, cost: s.cost, ...verdicts?.[i] })), gate: gate && gateCounts(gate),
+      decisions: (gate || []).map((g) => ({ at: g.at, by: g.by, action: g.action, said: g.said, confidence: g.confidence, why: g.why, context: g.context, callsAfter: g.callsAfter, prompt: cut(g.prompt, 300) })), report: md }, null, 1));
+    const days = readDays(dir).slice(0, PAGE_DAYS);
+    try {
+      for (const d of days) writeFileSync(join(tmp, `${d.day}.html`), markdownPage(`[All days](index.html)\n\n${d.report}`, `Session review ${d.day}`));
+      writeFileSync(join(tmp, 'index.md'), `${days[0].report}\n${daysTable(days)}`);
+      publishPage(stateDir, tmp, { slug: 'session-review', title: 'Daily session review', session: 'session-review', now });
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
   }
   return { summary: `${picked.length} sessions reviewed, ${found.length} pattern(s)${aiError ? `; no judgement: ${cut(aiError, 80)}` : ''}; page /p/session-review/`, report: md, findings: [] };
 }
