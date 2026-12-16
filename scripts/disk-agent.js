@@ -54,7 +54,7 @@ is cleaning. You work alone (no workers), change no code and push nothing.
      \`git worktree remove <path>\` (never --force), then \`git branch -d\`;
    - node_modules / .vite / .playwright / __pycache__ / build caches inside worktrees idle > 3 days; \`npm cache clean --force\`;
      \`~/.cache/ms-playwright\` versions other than the newest; pip/uv caches;
-   - /tmp entries idle > 48 h that no process uses; trash entries > 14 days.
+   - /tmp entries idle > 24 h that no process uses; trash entries > 14 days.
 5. NEVER delete: ${['~/ghosty-sessions', '~/virtualpytest', '~/evolai', '~/mycodebox-v2', '~/vpt-private', '~/vpt-backups', '~/vpt-deliverables'].join(', ')},
    any .env / key / cert / database / sqlite file, ~/.claude/projects or ~/.codex transcripts, ~/.minimax history, recordings, datasets,
    docker images or volumes, anything a live session uses. No sudo. Owner-class items: list them with size, do not touch.
