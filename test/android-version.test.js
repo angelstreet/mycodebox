@@ -52,9 +52,11 @@ test('the row: version alone when current, an Update button when the server has 
   const latest = { version: '6', download: '/codebox.apk?v=6' };
   assert.equal(androidVersionHtml(null, latest), '');
   assert.doesNotMatch(androidVersionHtml('6', latest), /button/);
-  assert.match(androidVersionHtml('5', latest), /App version 5<.*data-href="\/codebox\.apk\?v=6".*Update to 6</);
-  assert.match(androidVersionHtml('', latest), /App version unknown<.*Update to 6</);
+  assert.match(androidVersionHtml('5', latest), /Version 5\.0\.0<.*>-<.*data-href="\/codebox\.apk\?v=6".*Update 6\.0\.0</);
+  assert.match(androidVersionHtml('', latest), /Version unknown<.*Update 6\.0\.0</);
   assert.doesNotMatch(androidVersionHtml('5', null), /button/);
+  assert.match(androidVersionHtml('6.1', null), /Version 6\.1\.0</);
+  assert.match(androidVersionHtml('6.1.2', null), /Version 6\.1\.2</);
 });
 
 test('the installed version comes from the browser, on Android only', async () => {

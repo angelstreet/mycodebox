@@ -5,12 +5,15 @@ import { newerThan } from './desktop-version.js';
 import { isAppWindow } from './external-links.js';
 import { esc } from './escape.js';
 
+// Always three numbers (owner 2026-12-16): an APK built as "5" reads 5.0.0.
+const xyz = (v) => (/^\d+(\.\d+)?$/.test(v) ? `${v}.0.0`.split('.').slice(0, 3).join('.') : v);
+
 // installed: the version, '' = in the app but not readable, null = no app here. latest: { version, download } | null.
 export function androidVersionHtml(installed, latest) {
   if (installed === null) return '';
-  const label = `<span class="av-ver">${installed ? `App version ${esc(installed)}` : 'App version unknown'}</span>`;
+  const label = `<span class="av-ver">Version ${installed ? esc(xyz(installed)) : 'unknown'}</span>`;
   if (!latest?.version || !latest.download || !newerThan(latest.version, installed)) return label;
-  return `${label}<button type="button" class="av-up" data-href="${esc(latest.download)}" title="Download the new app, then open the file to install it">Update to ${esc(latest.version)}</button>`;
+  return `${label}<span>-</span><button type="button" class="av-up" data-href="${esc(latest.download)}" title="Download the new app, then open the file to install it">Update ${esc(xyz(latest.version))}</button>`;
 }
 
 export async function installedAndroidVersion(win = window, pkg = '') {
