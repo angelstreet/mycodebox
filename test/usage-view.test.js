@@ -316,7 +316,7 @@ test('usage and speed table: every provider, its models by full name, tokens and
   const h = usageTableHtml(u, 'today', ui());
   assert.match(h, /Speed \(tok\/s\)/); assert.match(h, /Tokens &middot; share/); assert.match(h, /Calls/);
   assert.match(h, /<b>OpenCode<\/b>/, 'OpenCode has its own row');
-  assert.match(h, /opencode-go\/deepseek-v4.1-flash/, 'the model keeps its full name');
+  assert.match(h, /<span class="ut-model"[^>]*>deepseek-v4\.1-flash-1214<\/span>/, 'the model shows the coherent 1214 name');
   assert.match(h, /<b>30\.0M<\/b>/, 'OpenCode shows its usage');
   assert.match(h, /<b>80<\/b>/, 'and its speed');
   assert.match(h, /<b>Codex<\/b><\/div><div class="ut-none dim">no usage/, 'a provider with nothing is one dim line');

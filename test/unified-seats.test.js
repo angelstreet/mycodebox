@@ -190,7 +190,7 @@ test('the seat sheet offers Codex and OpenCode the same model catalogs as New se
   assert.equal(by('codex:main').defaultModel, 'gpt-6.1-sol');
   // The proxy launches opencode-go/<model>, so the value is resolved and the label stays the New session name.
   assert.deepEqual(by('opencode-go:main').models, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.3-flash', 'opencode-go/glm-5.4', 'opencode/nemotron-3.5-super-vl-free']);
-  assert.equal(by('opencode-go:main').modelLabels['opencode-go/deepseek-v4.1-flash'], 'deepseek/deepseek-v4.1-flash:free');
+  assert.equal(by('opencode-go:main').modelLabels['opencode-go/deepseek-v4.1-flash'], 'deepseek-v4.1-flash-1214');
   assert.equal(by('opencode-go:main').defaultModel, 'opencode-go/deepseek-v4.1-flash');
   assert.equal(validateMove(reg, { from: 'claude:seat-a', to: 'opencode-go:main', model: 'opencode-go/glm-5.3-flash' }).ok, true, 'a catalog choice validates and is the model the launch passes');
   assert.equal(by('claude:seat-a').models, undefined, 'the current row shows no picker');

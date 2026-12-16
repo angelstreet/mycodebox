@@ -12,6 +12,7 @@ import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows, speedByDay, provid
 export { lastDays, modelAgent, OTHERS };
 import { esc } from './escape.js';
 export { esc };
+import { displayModelName } from './model-names.js';
 
 
 
@@ -224,7 +225,7 @@ export function agentsHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(a.cache_read))}</div>
       <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(a.cache_creation))}</div>
       <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, a.unpriced > 0 && cost !== 0, num(a.est) > 0)}</div>
-      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(m.name)}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m), false, num(m.est) > 0)}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
+      ${on ? `<div class="uv-models">${modelsOf(a).map((m) => `<div class="uv-tr sub"><div class="uv-td uv-name"><b>${esc(displayModelName(m.name, a.name))}</b><span class="dim">${esc(providerLabel(providerOfModel(m.name)))}</span></div><div class="uv-td uv-c">${m.nocost ? '' : `<b class="tk">${esc(fmtTok(m.total))}</b>`}</div><div class="uv-td uv-c dim" data-l="in">${m.nocost ? '' : esc(fmtTok(m.input))}</div><div class="uv-td uv-c dim" data-l="out">${m.nocost ? '' : esc(fmtTok(m.output))}</div><div class="uv-td uv-c dim" data-l="cache r">${m.nocost ? '' : esc(fmtTok(m.cache_read))}</div><div class="uv-td uv-c dim" data-l="cache w">${m.nocost ? '' : esc(fmtTok(m.cache_creation))}</div><div class="uv-td uv-c" data-l="api-equiv.">${m.nocost ? '' : usdCell(costOrNull(m), false, num(m.est) > 0)}</div></div>`).join('') || '<div class="uv-note dim">no models</div>'}</div>` : ''}
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
@@ -405,7 +406,7 @@ export const speedProvider = (m) => {
 
 // A model name without what its provider row already says: "claude-opus-5-5" -> "opus-5-5",
 // "opencode/nemotron-3.5-lightning-free" -> "nemotron-3.5-lightning-free", ":free" dropped.
-export const shortModel = (m) => String(m).replace(/^.*\//, '').replace(/^claude-/, '').replace(/:free$/, '');
+export const shortModel = (m) => displayModelName(m).replace(/^.*\//, '').replace(/^claude-/, '').replace(/:free$/, '');
 
 export function speedTimeHtml(u, tab, ui) {
   const today = tab === 'today';
@@ -440,7 +441,7 @@ export function speedTimeHtml(u, tab, ui) {
   const ranked = [...totals].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const series = dim === 'provider'
     ? SPEED_PROVIDERS.map(([k, label]) => ({ key: k, label, color: SPEED_COLOR[k] }))   // all five, always
-    : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: k, color: PAL[i] }));
+    : ranked.slice(0, 5).map(([k], i) => ({ key: k, label: displayModelName(k), color: PAL[i] }));
   const valueOf = (d, k) => num(dayPool(d).get(k)?.avg);
   const sel = ui.selDay && days.includes(ui.selDay) ? ui.selDay : null;
   const ctrl = `<div class="uv-ctrl">${chips('dim-speed', [['provider', 'provider'], ['model', 'model']], dim)}</div>`;
@@ -515,7 +516,7 @@ export function usageTableHtml(u, tab, ui = {}) {
     const n = p.models.length;
     const head = row('prov', `<i style="background:${p.color}"></i><b>${esc(p.label)}</b><span class="dim">${n} model${n === 1 ? '' : 's'}</span>`, p, p.color);
     const subs = p.models.sort((a, b) => (b.total - a.total) || (b.calls - a.calls))
-      .map((x) => row('sub', `<span class="ut-model" title="${esc([x.name, ...x.alias].join(' \u00b7 '))}">${esc(x.name)}</span>`, x, p.color)).join('');
+      .map((x) => row('sub', `<span class="ut-model" title="${esc([x.name, ...x.alias].join(' \u00b7 '))}">${esc(displayModelName(x.name))}</span>`, x, p.color)).join('');
     return `<div class="ut-group">${head}${subs}</div>`;
   }).join('');
   return `<section class="uv-sec ut"><h2>${title} <span class="dim">${esc(when)}</span></h2>
@@ -551,7 +552,7 @@ function trendRows(u, today, keys, dim) {
   const src = today ? u.perHourModel : u.perDayModel;
   if (!src) return null;
   const models = modelTrend(src, keys);
-  if (dim === 'model') return models.map((r) => ({ k: r.m, name: r.m, prov: providerOfModel(r.m), sub: providerLabel(providerOfModel(r.m)), series: r.series, total: r.total }));
+  if (dim === 'model') return models.map((r) => ({ k: r.m, name: displayModelName(r.m), prov: providerOfModel(r.m), sub: providerLabel(providerOfModel(r.m)), series: r.series, total: r.total }));
   const by = new Map();
   for (const r of models) {
     const pk = providerOfModel(r.m), p = providerLabel(pk);
