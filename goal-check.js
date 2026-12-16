@@ -304,6 +304,11 @@ export function answerOnlyPrompt(prompt) {
   if (!t || harnessNoticeOf(t) || /\bdone when\b/i.test(t) || IMPERATIVE.test(t)) return false;
   return ASKS.test(t) || QUESTION_CLAUSE.test(t);
 }
+// Pure. The turn only answered the owner's question (stream-wall-live-50-channels, 2026-12-16: "did we start other walls?" answered "No, not
+// started" was told its goal was not achieved, then asked the goal of an earlier task). Stricter than answerOnlyPrompt: "can we have 50
+// channels" and "could you ..." are orders in question form, and a done line on those is still held to its goal.
+const ORDER_QUESTION = /(?:^|[.?!;:,]\s*)(?:please\s+)?(?:can|could|would|will)\s+(?:you|we|i)\b|\bi (?:want|need|would like|expect)\b|\blet'?s\b/i;
+export const plainAnswerTurnOf = (text, prompt) => typeof prompt === 'string' && answerOnlyPrompt(prompt) && !ORDER_QUESTION.test(stripAttachments(prompt)) && answerOnlyTurnOf(text, null, prompt);
 // Pure. A short reply to a harness notice (a lane result, a judge's guidance) ends bare (owner 2026-12-06): the closing block was given on
 // the turn before, so a `done` line and at most 3 lines of prose answer it. A reply to a judge that cites a commit or a run id reports
 // new work and keeps the full block; a lane result's own sha does not count. Only `done`: a failed deploy or a return keeps the block.
@@ -564,6 +569,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
       if (e.reopenTold === reopenKey) return null;
       return { kind: 'task-reopened', bounce: true, sig, reopenKey, goal: '', message: reopenedMessage(ro) };
     }
+    if (s.plainAnswer) return null;   // this turn answered a question: the stored goal belongs to an earlier turn (plainAnswerTurnOf)
     let goal = ''; try { goal = String(await goalFor(s.name) || ''); } catch { goal = ''; }
     let parts = []; try { parts = doneWhenParts(((await partsOf(s.name)) || []).map(String).slice(0, 8)); } catch { parts = []; }
     // an accepted done closes the goal for good: a later done of the same task (a rewritten line, a leftover fixed) is not questioned again

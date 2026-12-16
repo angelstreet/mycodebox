@@ -13,7 +13,7 @@ import { cosmeticOf } from './auto-ship.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
-import { bareTurnOf, answersOnlyOf } from './goal-check.js';
+import { bareTurnOf, answersOnlyOf, plainAnswerTurnOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
@@ -335,13 +335,15 @@ export function createDoneCheck({
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   ruleOn = () => true,   // the owner's per-line switches (manager.json rulesOff, public/rule-switches.js RULE_LINES)
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
-  onAccepted = async () => {},   // (fresh-start.js) an accepted done: compact the finished session once (name, doneAt)
+  onAccepted = async () => {},   // (fresh-start.js) an accepted done: mark the session, compacted when the owner's next request arrives (name, doneAt)
   promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   prevStatusOf = async () => '',   // the STATUS line of the closing before the last prompt, '' when unknown (goal-check.js noticeShortReplyOf)
   lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
-  const failedDone = (s, goal) => (testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
+  // s.plainAnswer (set at the start of a tick): the turn answered a question, so "not started" is the answer, not a missed goal
+  const unprovenOf = (s) => (s.plainAnswer ? null : proofWithoutEvidenceOf(s.text));
+  const failedDone = (s, goal) => (s.plainAnswer || testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
   const unaccepted = (list) => async () => (await list()).filter((s) => !skipSession(s.name) && !finalAccepted(s.name));
   const listDone = unaccepted(listDoneAll), listBlocked = unaccepted(listBlockedAll), listSessions = unaccepted(listSessionsAll);
   const stFile = join(stateDir, 'done-check.json');
@@ -518,6 +520,7 @@ export function createDoneCheck({
       // (2) a done the goal gate already accepted is closed: never poll it again (approved suggestion 2, 2026-12-06; 58% of the
       // "Status check:" wakes restated a done line nobody disputed). A later done turn reopens it through a new doneAt / text.
       sessions = (await Promise.all(sessions.map(async (s) => [s, await closedDoneOf(s)]))).filter(([, c]) => !c).map(([s]) => s);
+      for (const s of sessions) { let p = ''; try { p = await promptTextOf(s.name); } catch { p = ''; } s.plainAnswer = plainAnswerTurnOf(s.text, p); }
       const live = new Set(sessions.map((s) => s.name));
       for (const n of Object.keys(st.told)) if (!live.has(n)) delete st.told[n];
       const findings = [];
@@ -630,7 +633,7 @@ export function createDoneCheck({
       for (const s of sessions) {
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         let goal = ''; try { goal = String(await goalOf(s.name) || ''); } catch { goal = ''; }
-        const fail = failedDone(s, goal), proof = fail ? null : proofWithoutEvidenceOf(s.text);
+        const fail = failedDone(s, goal), proof = fail ? null : unprovenOf(s);
         if (!fail && !proof) continue;
         (fail ? doneButFailed : noEvidence).push(s.name);
         if (s.working || s.draft || touched.has(s.name)) continue;   // one push per session per tick: the next tick sends this one
@@ -787,7 +790,7 @@ export function createDoneCheck({
         openDone.add(s.name);
         if (s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // they spoke about this line
+        if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || unprovenOf(s)) continue;   // they spoke about this line
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (noRoom(s.name)) continue;
@@ -803,7 +806,7 @@ export function createDoneCheck({
       for (const s of sessions) {
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
+        if (leftoverItemsOf(s.text).length || failedDone(s) || unprovenOf(s)) continue;
         if (await answerOnlyOf(s)) continue;   // an answer-only turn shipped nothing: no release note for code an earlier turn merged (2026-12-06)
         let g = null;
         let ints = [];
@@ -850,7 +853,7 @@ export function createDoneCheck({
       if (pm !== 'off') for (const s of sessions) {
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || evidenceOpen.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
+        if (leftoverItemsOf(s.text).length || failedDone(s) || unprovenOf(s)) continue;
         let g = null;
         try { g = proofGapOf(s.text, ofThisRound(await integrationsOf(s.name), (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since), { goal: await goalOf(s.name).catch(() => ''), home, ...(proofStat ? { statMtime: proofStat } : {}) }); } catch (e) { log.error?.('[done-check] proof risk', s.name, e.message); }
         if (!g) continue;
@@ -913,8 +916,8 @@ export function createDoneCheck({
           const rowsPass = verified.has(s.name);   // every Done-when row passes with its evidence: the Verification block is the owner's question answered
           if (rowsPass) goalCheck.accepted.push(s.name);
           if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // an old done turn is not reopened by the rollout
-          if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // (B)/(C)/(F)/(G) first
-          if (rowsPass) { await closeBox(s.name); try { await onAccepted(s.name, s.doneAt); } catch {} }
+          if (leftoverItemsOf(s.text).length || (!s.plainAnswer && closingReviewOf(s.text)?.missing) || failedDone(s) || unprovenOf(s)) continue;   // (B)/(C)/(F)/(G) first
+          if (rowsPass || s.plainAnswer) { await closeBox(s.name); try { await onAccepted(s.name, s.doneAt); } catch {} }
           if (followUps.has(s.name)) continue;   // a bare done after its merge: the reflection was answered in the waiting turn
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
