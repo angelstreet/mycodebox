@@ -230,6 +230,7 @@ import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
 import { startDesktopArtifactSync } from './desktop-artifact.js';
+import { apkReader, withRelatedApp } from './android-apk.js';
 import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
@@ -3535,6 +3536,7 @@ async function serveStatic(req, res, urlPath) {
   res.end(g.body);
 }
 const gzCache = new Map();
+const androidApk = apkReader(join(PUBLIC_DIR, 'codebox.apk'));
 
 const MAX_BODY = 64 * 1024;
 // raw request body (audio upload), capped
@@ -5861,6 +5863,19 @@ async function handleHttp(req, res) {
     res.writeHead(200, { 'content-type': 'application/x-apple-diskimage', 'content-length': statSync(dmg).size,
       'content-disposition': `attachment; filename="mycodebox-${version}-universal.dmg"` });
     createReadStream(dmg).on('error', () => { try { res.end(); } catch {} }).pipe(res);
+    return;
+  }
+  // The Android app: the version of the APK served here (android-apk.js); ?v= keeps a cached older file from being installed.
+  if (req.method === 'GET' && p === '/api/android/latest') {
+    const apk = await androidApk();
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ package: apk?.package || '', version: apk?.version || '', download: apk ? `/codebox.apk?v=${apk.versionCode}` : null }));
+    return;
+  }
+  if (req.method === 'GET' && p === '/manifest.webmanifest') {
+    const manifest = JSON.parse(readFileSync(join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8'));
+    res.writeHead(200, { 'content-type': MIME['.webmanifest'], 'cache-control': 'no-cache' });
+    res.end(JSON.stringify(withRelatedApp(manifest, (await androidApk())?.package)));
     return;
   }
   if (req.method === 'GET' && p === '/api/health') {
