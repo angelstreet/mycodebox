@@ -63,17 +63,46 @@ export function createJudge(cfg, { fetchFn = fetch, random = Math.random, log = 
     if (!url) return { skipped: 'invalid JEV_URL' };
     const now = cfg.now ? cfg.now() : Date.now();
     const day = new Date(now).toISOString().slice(0, 10);
-    let st = { day, calls: 0, done: {}, failed: {} };
+    let st = { day, calls: 0, done: {}, failed: {}, stallsOffset: null, stallsIno: null, pending: [] };
     try { st = { ...st, ...JSON.parse(await fs.readFile(cfg.judgeStateFile, 'utf8')) }; } catch {}
     if (st.day !== day) { st.day = day; st.calls = 0; }
     if (!st.failed || typeof st.failed !== 'object') st.failed = {};
     for (const k of Object.keys(st.failed)) if (now - st.failed[k] >= RETRY_AFTER_MS * 24) delete st.failed[k];
     const since = now - 24 * 3600e3;
-    const recs = [];
-    for (const l of (await fs.readFile(cfg.stallsFile, 'utf8').catch(() => '')).split('\n')) {
-      if (!l.includes('"type":"triage"') || !l.includes('"ai"')) continue;
-      try { const r = JSON.parse(l); if (r.type === 'triage' && r.ai && Date.parse(r.at) >= since && !st.done[r.id] && !(now - (st.failed[r.id] || -Infinity) < RETRY_AFTER_MS)) recs.push(r); } catch {}
+    // Read only what was appended since the last pass. Records left undecided (daily cap, failed, retry hour) stay in
+    // `pending` so the file does not have to be read again for them.
+    let info = null;
+    try { info = await fs.stat(cfg.stallsFile); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    let offset = Number.isFinite(st.stallsOffset) && st.stallsOffset >= 0 ? st.stallsOffset : null;
+    let fresh = [];
+    let nextOffset = offset;
+    let ino = st.stallsIno;
+    if (info) {
+      const reset = offset === null || info.size < offset || (st.stallsIno && info.ino !== st.stallsIno);
+      if (reset) { offset = 0; nextOffset = 0; ino = info.ino; }
+      if (info.size > offset) {
+        const buf = Buffer.allocUnsafe(info.size - offset);
+        const fh = await fs.open(cfg.stallsFile, 'r');
+        try { await fh.read(buf, 0, buf.length, offset); } finally { await fh.close(); }
+        const nl = buf.lastIndexOf(10);
+        if (nl >= 0) {
+          nextOffset = offset + nl + 1;
+          for (const l of buf.toString('utf8', 0, nl).split('\n')) {
+            if (!l.includes('"type":"triage"') || !l.includes('"ai"')) continue;
+            try { const r = JSON.parse(l); if (r.type === 'triage' && r.ai && Date.parse(r.at) >= since) fresh.push(r); } catch {}
+          }
+        }
+      } else if (nextOffset === null) nextOffset = 0;
     }
+    const pending = Array.isArray(st.pending) ? st.pending : [];
+    const allPending = [];
+    const seen = new Set();
+    for (const r of [...pending, ...fresh]) {
+      if (!r || !r.id || !(Date.parse(r.at) >= since) || seen.has(r.id)) continue;
+      seen.add(r.id);
+      allPending.push(r);
+    }
+    const recs = allPending.filter((r) => !st.done[r.id] && !(now - (st.failed[r.id] || -Infinity) < RETRY_AFTER_MS));
     const events = [];
     const ledgerRows = [];
     let judged = 0;
@@ -111,6 +140,14 @@ export function createJudge(cfg, { fetchFn = fetch, random = Math.random, log = 
       catch (e) { log('[lfeval] judge usage rows not recorded:', e.message); }
     }
     for (const k of Object.keys(st.done)) if (Object.keys(st.done).length > 2000) delete st.done[k];
+    const nextPending = [];
+    for (const r of allPending) {
+      if (st.done[r.id]) continue;   // judged, sampled-out or unparsable
+      nextPending.push(r);   // includes failed: the retry hour gates it, not the pending list
+    }
+    st.stallsOffset = nextOffset;
+    st.stallsIno = ino;
+    st.pending = nextPending.slice(-500);
     await fs.writeFile(cfg.judgeStateFile, JSON.stringify(st));
     return { judged, skipped: recs.length - judged, rows: ledgerRows };
   };

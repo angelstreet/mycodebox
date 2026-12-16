@@ -179,6 +179,83 @@ test('sync: rejected events are not recorded as sent (retried next pass)', async
   assert.equal((await sync.sync({ force: true })).scores, 2);
 });
 
+test('sync: reads only the appended tail; a half-written line waits; a truncated log is parsed whole again', async () => {
+  const lf = await mock();
+  const f = await setup([stall('b', 20), label('b', 'legit')], lf);
+  const sync = createEvalSync(f.cfg, { log: () => {} });
+  await sync.sync();
+  lf.calls.length = 0;
+  // A non-relevant complete line advances the offset without a full parse or a network call.
+  const irrelevant = JSON.stringify(stall('c', 5)) + '\n';
+  await fs.appendFile(f.cfg.stallsFile, irrelevant);
+  assert.equal((await sync.sync()).skipped, 'nothing new');
+  assert.equal(lf.calls.length, 0);
+  const afterIrrelevant = JSON.parse(await fs.readFile(f.cfg.evalStateFile, 'utf8')).size;
+  assert.equal(afterIrrelevant, (await fs.stat(f.cfg.stallsFile)).size);
+  // A half-written relevant line (no newline yet) is not acted on and does not move the offset past it.
+  const full = JSON.stringify(label('c', 'lit')) + '\n';
+  await fs.appendFile(f.cfg.stallsFile, full.slice(0, 12));
+  assert.equal((await sync.sync()).skipped, 'nothing new');
+  assert.equal(JSON.parse(await fs.readFile(f.cfg.evalStateFile, 'utf8')).size, afterIrrelevant);
+  assert.equal(lf.calls.length, 0);
+  // Once the rest arrives, the relevant line is parsed and scored.
+  await fs.appendFile(f.cfg.stallsFile, full.slice(12));
+  const done = await sync.sync();
+  assert.ok(done.scores > 0 || done.items > 0, JSON.stringify(done));
+  const sentSize = JSON.parse(await fs.readFile(f.cfg.evalStateFile, 'utf8')).size;
+  assert.equal(sentSize, (await fs.stat(f.cfg.stallsFile)).size);
+  // Truncated/replaced log smaller than the saved offset: full parse from 0 again.
+  lf.calls.length = 0;
+  await f.write([stall('z', 5), label('z', 'no_reason')]);
+  const reset = await sync.sync();
+  assert.ok(reset.scores > 0 || reset.items > 0, JSON.stringify(reset));
+  assert.equal(JSON.parse(await fs.readFile(f.cfg.evalStateFile, 'utf8')).size, (await fs.stat(f.cfg.stallsFile)).size);
+});
+
+test('judge: reads only appended lines and keeps pending records across restarts and log truncation', async () => {
+  const { createJudge } = await import('../usage/judge.js');
+  const lf = await mock();
+  let clock = Date.parse('2026-10-04T23:59:30Z');
+  const ago = (m) => new Date(clock - m * 60000).toISOString();
+  const f = await setup([triage('a', 0, { at: ago(30) }), triage('b', 0, { at: ago(20) })], lf);
+  const cfg = { ...f.cfg, now: () => clock, judgeStateFile: join(tmpdir(), `judge-restart-${Date.now()}-${Math.random()}.json`), jevUrl: 'http://127.0.0.1:5555/server/ai/decide', jevApiKey: 'vpt-key', judgeMaxPerDay: 1 };
+  let calls = 0;
+  const fetchFn = async (url, init) => {
+    if (url.startsWith(lf.url)) return fetch(url, init);
+    calls++;
+    return new Response(JSON.stringify({ success: true, content: '{"reasoning":"ok","score":0.8}', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }, model: 'mock-judge' }), { status: 200 });
+  };
+  const state = async () => JSON.parse(await fs.readFile(cfg.judgeStateFile, 'utf8'));
+  const j1 = createJudge(cfg, { fetchFn, log: () => {} });
+  assert.equal((await j1()).judged, 1);
+  let st = await state();
+  assert.equal(st.stallsOffset, (await fs.stat(cfg.stallsFile)).size);
+  assert.equal(st.pending.length, 1, 'b stayed pending because of the cap');
+  // Restart inside the same day: no file reread effect, still capped, b remains pending.
+  assert.equal((await createJudge(cfg, { fetchFn, log: () => {} })()).judged, 0);
+  assert.equal(calls, 1);
+  // New line while capped: picked up from the offset, added to pending, no call.
+  await f.append([triage('c', 0, { at: ago(1) })]);
+  assert.equal((await createJudge(cfg, { fetchFn, log: () => {} })()).judged, 0);
+  assert.equal(calls, 1);
+  assert.equal((await state()).pending.length, 2);
+  // UTC day rollover with a fresh cap: the pending records are judged without rereading the whole file.
+  clock += 60e3;
+  cfg.now = () => clock;
+  cfg.judgeMaxPerDay = 2;
+  const rolled = await createJudge(cfg, { fetchFn, log: () => {} })();
+  assert.equal(rolled.judged, 2);
+  assert.equal(calls, 3);
+  assert.equal((await state()).pending.length, 0);
+  // The log is truncated/replaced smaller than the saved offset: reset and judge the new record.
+  await f.write([triage('d', 0, { at: new Date(clock - 60000).toISOString() })]);
+  cfg.judgeMaxPerDay = 3;
+  const afterTruncate = await createJudge(cfg, { fetchFn, log: () => {} })();
+  assert.equal(afterTruncate.judged, 1);
+  assert.equal(calls, 4);
+  assert.equal((await state()).stallsOffset, (await fs.stat(cfg.stallsFile)).size);
+});
+
 test('judge: scores a new AI proposal on its generation, once, capped per day, failures retried', async () => {
   const { createJudge, parseJudge, judgeMessages } = await import('../usage/judge.js');
   const lf = await mock();
