@@ -166,7 +166,7 @@ export function listBadgeLabel(model, agentLabel, max = 12) {
 export function modelProvider(model) {
   const m = String(model || '').trim().toLowerCase();
   if (!m || pathLikeModel(m)) return '';
-  if (/minimax|(^|\/)m\d/.test(m)) return 'minimax';
+  if (/minimax|(^|\/)m\d|^deepseek-flash/.test(m)) return 'minimax';
   if (/^(claude|opus|sonnet|haiku|fable)/.test(m)) return 'claude';
   if (/^(gpt|codex|o\d)/.test(m)) return 'codex';
   if (/^opencode(-go)?\//.test(m)) return 'opencode';
