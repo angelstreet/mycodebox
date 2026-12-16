@@ -142,6 +142,6 @@ test('resolveConflicts: too many files, no step, or a file without a conflict st
 
 test('the chain is cheap first, and Claude before OpenCode (opencode does not exit on a provider error)', () => {
   assert.deepEqual(CHEAP_CHAIN.map((s) => s.name), ['minimax', 'claude', 'opencode']);
-  assert.match(CHEAP_CHAIN[0].model, /MiniMax/);
+  assert.equal(CHEAP_CHAIN[0].model, 'minimax/DeepSeek-Flash');
   assert.match(CHEAP_CHAIN[1].model, /haiku/);
 });
