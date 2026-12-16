@@ -13,9 +13,9 @@ const plan = (name, pct) => ({ plan: name, at: NOW, stale: false, windows: [{ na
 test('opencode has room: the opencode seat', () => {
   assert.equal(chooseOpencodeFallback({ plans: [plan('opencode', 40), plan('minimax', 10)], now: NOW }).seat, 'opencode-go:main');
 });
-test('opencode full: MiniMax M3.1-Flash', () => {
+test('opencode full: DeepSeek Flash on MiniMax', () => {
   const r = chooseOpencodeFallback({ plans: [plan('opencode', 97), plan('minimax', 10)], now: NOW });
-  assert.equal(r.seat, 'minimax:main'); assert.equal(r.model, 'MiniMax-M3.1-Flash');
+  assert.equal(r.seat, 'minimax:main'); assert.equal(r.model, 'DeepSeek-Flash');
 });
 test('opencode and minimax full, or the minimax seat not ready: Sonnet', () => {
   let r = chooseOpencodeFallback({ plans: [plan('opencode', 100), plan('minimax', 99)], now: NOW });
@@ -43,8 +43,8 @@ test('cbsession -p opencode follows the chain from quota-windows.json', () => {
   snap(50, 10);
   let r = go('fb1'); assert.equal(r.status, 0, r.stderr); assert.match(launch('fb1'), /bin\/opencode -m deepseek\/deepseek-v4\.1-flash/);
   snap(98, 10);
-  r = go('fb2'); assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /opencode is full: MiniMax M3\.1-Flash/);
-  assert.match(launch('fb2'), /GHOSTY_UNIFIED_SEAT='minimax:main'/); assert.match(launch('fb2'), /MiniMax-M3\.1-Flash/); assert.doesNotMatch(launch('fb2'), /deepseek/);
+  r = go('fb2'); assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /opencode is full: DeepSeek Flash on MiniMax/);
+  assert.match(launch('fb2'), /GHOSTY_UNIFIED_SEAT='minimax:main'/); assert.match(launch('fb2'), /DeepSeek-Flash/); assert.doesNotMatch(launch('fb2'), /deepseek/);
   snap(98, 99);
   r = go('fb3'); assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /Sonnet/);
   assert.match(launch('fb3'), /claude .*--model sonnet /); assert.doesNotMatch(launch('fb3'), /GHOSTY_UNIFIED_SEAT/);

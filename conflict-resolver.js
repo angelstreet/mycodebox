@@ -26,7 +26,7 @@ const MARKERS = /(^|\n)(<{7}[ \n]|={7}\s*\n|>{7}[ \n]|\|{7}[ \n])/;   // a confl
 // Claude comes before OpenCode: `opencode run` does not exit on a provider error, it retries until the timeout (measured 2026-12-04:
 // 90 s with no answer), so it is the last resort.
 export const CHEAP_CHAIN = [
-  { name: 'minimax', model: 'minimax/MiniMax-M3.1-Flash' },
+  { name: 'minimax', model: 'minimax/DeepSeek-Flash' },
   { name: 'claude', model: 'claude-haiku-5-5' },
   { name: 'opencode', model: 'opencode/nemotron-3.5-lightning-free' },
 ];

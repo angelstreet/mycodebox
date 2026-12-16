@@ -14,7 +14,7 @@ const REGION = process.env.MCODE_TOKEN_REGION || 'en';
 const AUTH_FILE = process.env.MCODE_AUTH_FILE || join(homedir(), '.minimax', 'auth', 'prod', REGION, 'mcode-public', 'auth.json');
 const MIN_VALIDITY_MS = Number(process.env.MCODE_TOKEN_MIN_VALIDITY_MS || 60_000);
 const MCODE = process.env.MCODE_BIN || 'mcode';
-const REFRESH_MODEL = process.env.MCODE_REFRESH_MODEL || 'minimax/MiniMax-M3.1-Flash';
+const REFRESH_MODEL = process.env.MCODE_REFRESH_MODEL || 'minimax/DeepSeek-Flash';
 
 export function readToken(file = AUTH_FILE, region = REGION) {
   let data;
