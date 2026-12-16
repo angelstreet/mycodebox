@@ -636,6 +636,7 @@ async function sendKeys(session, keys, enter = true, origin = {}) {   // origin:
   // before the notes: a held message keeps them for the day it is typed
   const parked = await draftHold.text(session, { by: origin.by, keys: String(keys || ''), enter, queueId: origin.queueId });
   if (parked) return parked;
+  if (enter && !origin.accepting) await freshStart.beforeRequest(session, { by: origin.by, text: String(keys || '') });
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
   const st = (latest || lastPolled)?.status?.[session];
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
@@ -1098,6 +1099,24 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn finishes (off: only 'needs you' + disk)
 const NTFY_DEBOUNCE_MS = /^\d+$/.test(process.env.GHOSTY_ALERT_DEBOUNCE_MS || '') ? Number(process.env.GHOSTY_ALERT_DEBOUNCE_MS) : 60000;   // one alert per key in this window; tests shorten it
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+// fresh-start.js: a finished Claude session over 100k tokens is compacted when the owner's next request arrives (sendKeys), not at its done.
+// manager.json freshStart: live | dry | off. typeKeys, not sendKeys: carried notes or a prefix would break the slash command.
+const freshStart = createFreshStart({ stateDir: STATE_DIR, agentOf: agentOfPane,
+  idleDone: (name) => { const st = (latest || lastPolled)?.status?.[name], ex = st?.stall?.excerpt; return !!ex && st.state !== 'working' && statusLine(String(ex).split('\n'))?.kind === 'done'; },
+  contextOf: async (name) => { const id = (latest || lastPolled)?.status?.[name]?.claudeSessionId; if (!id) return null; const u = await sessionUsage.claude(id).catch(() => null); return Number.isFinite(u?.context?.used) ? u.context.used : null; },
+  mode: () => { try { const m = readManagerConfig().freshStart; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  send: async (name, text) => {
+    await typeKeys(name, text, true, text, { by: 'harness' });
+    // the request is pasted next: it must not land behind an unsent "/compact" (it would become the command's argument)
+    const unsent = async () => String(promptDraft(await capturePane(name, 30)) || '').trim().startsWith(text);
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!(await unsent())) return;
+      if (i === 5) await exec(TMUX, ['send-keys', '-t', tgt(name), 'Enter']);
+    }
+    await exec(TMUX, ['send-keys', '-t', tgt(name), 'C-u']);
+    throw new Error('/compact was not taken; cleared');
+  } });
 lastSend = createLastSend({ file: join(STATE_DIR, 'last-send.json') });
 // every delivery, written before it is typed, so a restart or a swallowed Enter cannot leave it unsent (send-journal.js)
 const sendJournal = createSendJournal({
@@ -2464,10 +2483,7 @@ const doneCheck = createDoneCheck({
   },
   ruleOn: ruleOnLive,
   summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
-  // recommendation 2 of the token audit (2026-12-13): compact a finished Claude session over 100k tokens once its done is accepted; manager.json freshStart: live | dry | off (sendKeys, not harnessSend: a starter or manager prefix would break the slash command)
-  onAccepted: createFreshStart({ stateDir: STATE_DIR, agentOf: agentOfPane, send: (name, text) => sendKeys(name, text, true, { by: 'harness' }),
-    contextOf: async (name) => { const id = (latest || lastPolled)?.status?.[name]?.claudeSessionId; if (!id) return null; const u = await sessionUsage.claude(id).catch(() => null); return Number.isFinite(u?.context?.used) ? u.context.used : null; },
-    mode: () => { try { const m = readManagerConfig().freshStart; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } } }),
+  onAccepted: (name, doneAt) => freshStart.accepted(name, doneAt),   // marks it; sendKeys compacts before the owner's next request
   promptTextOf: (name) => transcriptPromptOf(name),
   replyTextOf: (name) => transcriptReplyOf(name),
   prevStatusOf: async (name) => { const f = await claudeTranscriptFile(name); return f ? prevStatusLineText(f) : ''; },
@@ -5151,7 +5167,7 @@ async function handleHttp(req, res) {
       try {
         out = payload.key !== undefined
           ? await sendKey(session, String(payload.key), { by })
-          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
+          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by, accepting });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
       afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by), sender }); answering(); });
