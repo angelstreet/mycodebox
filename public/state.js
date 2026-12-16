@@ -23,7 +23,16 @@ export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 
 const OWNER_WORDS = /\b(?:you|your|owner|approval|approve|decision|decide|go-ahead|answer|permission|input|review|confirm|sign[- ]?off|credentials?|token)\b|\?/i;
 // "waiting: approval of <branch>" is the lane's AI reviewer reading the request, not the owner (AGENTS.md: needs-owner once the owner has it): it reads as working (green).
 const LANE_APPROVAL = /\bapproval of \S+/gi;
-const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true && !OWNER_WORDS.test((stall.question || '').replace(LANE_APPROVAL, ''));
+// "waiting: session <name> to confirm ..." waits on another session's work, not on the owner: same peer forms as stall.js waitsOnPeer
+// (a hyphenated, non-manager name after session / worker / peer). Words like "confirm" / "review" in it name what the peer does
+// (owner 2026-12-16: the wait on table-rows-single-line read blue done because of "confirm"). A line that names the owner or asks a question stays out.
+const PEER_WAIT = /^(?:(?:on|for)\s+)?(?:the\s+)?(?:(?:other|another)\s+)?(?:(?:worker|peer)\s+session|session|worker|peer)\s+[`'"]?([\w.-]*\w)/i;
+const peerWait = (text) => {
+  const m = PEER_WAIT.exec(String(text || ''));
+  return !!m && m[1].includes('-') && !/manager/i.test(m[1]) && !/\b(?:you|your|owner)\b/i.test(text) && !/\?/.test(text);
+};
+const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true
+  && (peerWait(stall.question || '') || !OWNER_WORDS.test((stall.question || '').replace(LANE_APPROVAL, '')));
 
 // The routine success states a lane request ends in without waking the session (owner 2026-12-06). When the closing
 // wait names that same integration and the lane is already here, the wait is over: the card reads done with no AI turn
