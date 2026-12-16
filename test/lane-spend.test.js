@@ -5,7 +5,7 @@ import path from 'node:path';
 import { aggregate } from '../minimax-meter.js';
 import { laneAggregate, laneOf, laneSpend, mergeSessions } from '../usage/lane-spend.js';
 import { main, planResetsAt, readOverrides, renderTable, sessionsFor } from '../scripts/lane-spend-report.js';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
 const NOW = 1_800_000_000_000, MIN = 60000, H = 3600000;
 const row = (o) => ({ agent: 'minimax', label: 'a', session: 'mvs_1', model: 'MiniMax-M3', ts: NOW - MIN, usage: { input: 1000, output: 500, cache_read: 200000 }, ...o });
@@ -116,7 +116,7 @@ test('the report prints the owner\'s columns and the window start', () => {
 });
 
 test('the CLI prints a per-lane table from a ledger file', (t) => {
-  const dir = makeTmp('lane-spend-');
+  const dir = tmp('lane-spend-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'usage-ledger.jsonl');
   const rows = [row({ label: 'rtsp-nightly-20261201-0545' }), row({ label: 'rtsp-nightly-20261202-0545' }), row({ label: 'coc-daily-20261202' })];
@@ -133,7 +133,7 @@ test('the CLI prints a per-lane table from a ledger file', (t) => {
 });
 
 test('the plan reset is read from the quota mirror, and a missing one is no reset', (t) => {
-  const dir = makeTmp('lane-spend-');
+  const dir = tmp('lane-spend-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'minimax-rate-limits.json');
   writeFileSync(file, JSON.stringify({ at: Date.now(), rate_limits: { five_hour: { used_percentage: 23, resets_at: 1796310000 } } }));
@@ -142,7 +142,7 @@ test('the plan reset is read from the quota mirror, and a missing one is no rese
 });
 
 test('the CLI merges the dated runs of a job in the tail view', (t) => {
-  const dir = makeTmp('lane-spend-');
+  const dir = tmp('lane-spend-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'usage-ledger.jsonl');
   const now = Date.now();
