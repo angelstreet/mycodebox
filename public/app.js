@@ -50,6 +50,7 @@ import { spokenSummaryOf, closingKind, goalStart, repeatedStatus } from '/reader
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
+import { displayModelName } from '/model-names.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -553,12 +554,13 @@ function agentBadgeHtml(name, { model = true } = {}) {
   // the nav list has no room for the account either (its label ran into the age column, owner 2026-11-12): it goes in the tooltip there
   // the account is always in the tooltip too: a grid card of several hides the label to save room (owner 2026-11-22)
   const acct = model ? acctBadgeHtml(name) : '', acctTip = acctLabelOf(name);
-  const tip = [m, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
+  const shown = m ? displayModelName(m, a) : m;
+  const tip = [shown, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
   // The badge names the provider the model belongs to, not the CLI that runs it (owner 2026-12-11: "opencode deepseek-v4.1-flash",
   // green, not "claude"). The text after it is the bare model id. A Claude model keeps the CLI name and the full id.
   const p = modelProvider(m), prov = p && p !== 'claude' ? p : '';
   const cls = prov || a, word = prov ? (AGENT_LABEL[prov] || prov) : (AGENT_LABEL[a] || a);
-  const mtxt = prov && m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
+  const mtxt = shown !== m ? shown : prov && m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
   return `<span class="agent ${cls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${word}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(mtxt)}</span>` : ''}${reporterMarkHtml(name)}`;
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
@@ -571,7 +573,7 @@ function sideBadgeHtml(name) {
   const label = listBadgeLabel(st.model, AGENT_LABEL[a] || a);
   const p = modelProvider(st.model) || a;   // the model's provider keeps its colour
   const acctTip = acctLabelOf(name);
-  const tip = [st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
+  const tip = [displayModelName(st.model, a) || st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
   return `<span class="agent ${p}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
 }
 // Claude account rotation (claude-accounts.js): which account a Claude session runs on, shown once there is more than one.
@@ -5052,7 +5054,7 @@ function trendHtml(u, tab, ui) {
   const val = (e) => e.total || 0, fmtV = fmtTok;   // trending is by tokens only, never price (unpriced models count too)
   const rows = modelTrend(dm, lastDays(14));
   const ctrl = '<div class="octrl"><span class="dim">tokens &middot; last 7 days vs the 7 before</span></div>';
-  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0', { w: 84, h: 26, stroke: '1.6' })}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
+  return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(displayModelName(r.m))}</b><div class="u2">${escapeHtml(providerLabel(providerOfModel(r.m)))}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? OTHER_C : '#6ed1c0', { w: 84, h: 26, stroke: '1.6' })}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
 }
 // Output speed (owner 2026-12-03): output tok/s of one API call, per provider and per model, from the tailer's
 // stored speed block (usage/speed.js). sp = speedRows(summary, tab) or null (an older tailer).
@@ -5061,7 +5063,7 @@ function speedSectionHtml(sp) {
   const v = (x) => (x == null ? '&mdash;' : escapeHtml(fmtTok(x)));
   const table = (title, rows) => `<div class="urow"><div class="u1"><b>${escapeHtml(title)}</b></div></div>
     <div class="trow"><div class="tn"><span class="dim">name</span></div><div class="tv"><span class="dim">slow</span></div><div class="tv"><span class="dim">median</span></div><div class="tv"><span class="dim">fast</span></div></div>
-    ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(e.name)}</b><div class="u2">${escapeHtml(fmtTok(e.calls))} call${e.calls === 1 ? '' : 's'} &middot; avg ${v(e.avg)}</div></div><div class="tv"><b>${v(e.slow)}</b></div><div class="tv"><b>${v(e.median)}</b></div><div class="tv"><b>${v(e.fast)}</b></div></div>`).join('') || '<div class="dim">no measured call</div>'}`;
+    ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(displayModelName(e.name))}</b><div class="u2">${escapeHtml(fmtTok(e.calls))} call${e.calls === 1 ? '' : 's'} &middot; avg ${v(e.avg)}</div></div><div class="tv"><b>${v(e.slow)}</b></div><div class="tv"><b>${v(e.median)}</b></div><div class="tv"><b>${v(e.fast)}</b></div></div>`).join('') || '<div class="dim">no measured call</div>'}`;
   const models = sp.models.slice(0, 20);
   const left = sp.models.length - models.length;
   return `<div class="urow"><div class="u2">output ${escapeHtml(sp.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile</div></div>`
@@ -5114,7 +5116,7 @@ function usageHtml(u, tab, ui) {
     return `<div class="urow ag"><div class="u1 tog" data-agent="${escapeHtml(a.name)}">${chev(on)}<i class="adot ${escapeHtml(a.name)}"></i><b>${escapeHtml(a.name)}</b><span class="dim">${ms.length} model${ms.length === 1 ? '' : 's'}</span><span class="grow"></span><b class="tk">${fmtTok(a.total)}</b></div>
       <div class="u2">${escapeHtml((SUBSCRIPTION[a.name] || 'subscription ?').replace(/\s*\d+\s*EUR\/month/i, ''))} &middot; ${quotaOfAgent(a.name)}</div>
       <div class="u2">${tokenLine(a)}</div>
-      ${on ? `<div class="umodels">${ms.map((m) => `<div class="urow sub"><div class="u1"><b>${escapeHtml(m.name)}</b><span class="grow"></span>${m.nocost ? '' : `<b class="tk">${fmtTok(m.total)}</b>`}</div>${m.nocost ? '' : `<div class="u2">${ioLine(m)}</div>`}</div>`).join('') || '<div class="dim">none</div>'}</div>` : ''}</div>`;
+      ${on ? `<div class="umodels">${ms.map((m) => `<div class="urow sub"><div class="u1"><b>${escapeHtml(displayModelName(m.name, a.name))}</b><span class="grow"></span>${m.nocost ? '' : `<b class="tk">${fmtTok(m.total)}</b>`}</div>${m.nocost ? '' : `<div class="u2">${ioLine(m)}</div>`}</div>`).join('') || '<div class="dim">none</div>'}</div>` : ''}</div>`;
   }).join('') || '<div class="dim">none</div>';
 
   const projects = (fa || q ? groupRows(rows, 'project') : topEntries(src.perProject)).filter((p) => !fp || p.name === fp).sort(byTok).slice(0, 12);
@@ -6078,14 +6080,16 @@ function syncDockModel(n, bot = null) {
     dk.dmodel.classList.toggle('hidden', !html);
     return;
   }
-  const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {}, m = [st.model, st.effort, cloudLoginText(st)].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 · medium"
+  const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {};
   // the reader's mode switch, left of the model label where it is always in reach (owner 2026-11-28)
   const rc = n && !dock.multi && readerOn(n) ? state.replies.get(n) : null;
   const sw = rc ? `<button class="rd-mode" data-act="${rc.full != null ? 'less' : 'more'}" data-n="${escapeHtml(n)}">${rc.full != null ? 'last reply only' : '\u2191 earlier conversation'}</button>` : '';
   if (n) loadDockUsage(n);
   // the provider of the model, not the CLI that runs it (owner 2026-12-11): "opencode deepseek-v4.1-flash", green
   const mp = modelProvider(st.model), pv = mp && mp !== 'claude' && PROVIDER_LABEL[mp] ? mp : a;
-  const mm = pv !== a && String(st.model).includes('/') ? m.replace(st.model, String(st.model).slice(String(st.model).lastIndexOf('/') + 1)) : m;
+  const shown = st.model ? displayModelName(st.model, a) : '';
+  const m = [shown, st.effort, cloudLoginText(st)].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 M-BM-7 medium"
+  const mm = shown === st.model && pv !== a && String(st.model || '').includes('/') ? m.replace(st.model, String(st.model).slice(String(st.model).lastIndexOf('/') + 1)) : m;
   const html = PROVIDER_LABEL[a] ? `${sw}${dockUsageHtml(dockUsage.get(n)?.usage)}<span class="dr"><span class="dp ${pv}">${PROVIDER_LABEL[pv]}</span>${mm ? `<span class="dm">${escapeHtml(mm)}</span>` : ''}</span>` : '';
   if (dk.dmodel.dataset.h === html) return;
   dk.dmodel.dataset.h = html;
@@ -6482,10 +6486,13 @@ function openNewSession(want) {
       nameIn.value = '';
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
-    // Keep the provider/model id visible in the model list; free entries are explicitly marked for quick scanning.
-    const modelLabel = (m) => agent === 'claude'
-      ? ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m)
-      : m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
+    // The owner sees the model by its coherent name (deepseek-v4.1-flash-1214 on MiniMax, OpenCode and OpenRouter,
+    // owner 2026-12-16); any other model keeps its provider/model id, free entries are marked for quick scanning.
+    const modelLabel = (m) => {
+      if (agent === 'claude') return { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m;
+      const name = displayModelName(m, agent);
+      return m.endsWith(':free') ? `${name} (free)` : name;
+    };
     const currentModels = () => {   // ticked: free models; unticked: paid models, for either OpenCode or OpenRouter
       const c = catalog[agent] || { models: [] };
       return (agent === 'opencode' || agent === 'openrouter') ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;

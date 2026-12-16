@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { OPENROUTER_MODELS, CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.js';
 import { opencodeModel } from './opencode-config.js';
 import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
+import { displayModelName } from './public/model-names.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
@@ -113,7 +114,7 @@ function modelChoices(seat, providerModels, proxyModels) {
     models = [...catalog.models];
   } else {
     labels = new Map();
-    for (const m of catalog.models) { const id = opencodeModel(m); if (!labels.has(id)) labels.set(id, m); }
+    for (const m of catalog.models) { const id = opencodeModel(m); if (!labels.has(id)) labels.set(id, displayModelName(m, 'opencode')); }
     models = [...labels.keys()];
   }
   // The bridge refuses a model id it does not know (its /v1/models list is the local allow-list); offer only those it

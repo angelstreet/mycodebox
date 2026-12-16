@@ -6,6 +6,8 @@
 // always wins) or 'offline'. Pure: no globals, no DOM, used from app.js and
 // unit-tested in test/state.test.js.
 
+import { displayModelName } from './model-names.js';
+
 export const STATE_RANK = { waiting: 0, manager: 1, starter: 1, deploy: 2, done: 3, working: 4, idle: 5, offline: 6 };
 export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 'manager', starter: 'its starter', deploy: 'waiting deploy', done: 'done', idle: 'idle', offline: 'offline' };
 
@@ -148,7 +150,7 @@ const MODEL_PROVIDERS = new Set(['openrouter', 'opencode', 'opencode-go', 'minim
   'z-ai', 'moonshotai', 'deepseek', 'mistralai', 'meta-llama', 'qwen', 'x-ai', 'cohere', 'together', 'groq', 'fireworks',
   'cerebras', 'gemini', 'perplexity', 'amazon', 'microsoft', 'liquid', 'nousresearch', 'bytedance', 'baidu', 'alibaba']);
 export function listBadgeLabel(model, agentLabel, max = 12) {
-  const m = String(model || '').trim();
+  const m = displayModelName(model, agentLabel);
   if (!m || pathLikeModel(m)) return agentLabel || '';
   if (m.includes('/') && !MODEL_PROVIDERS.has(m.split('/')[0].toLowerCase())) return agentLabel || '';
   // A seat model's context tag is not part of the name: "MiniMax-M3[1m]" reads as "MiniMax-M3" in the list.
