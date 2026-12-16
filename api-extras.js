@@ -235,7 +235,7 @@ export function footerInfo(lines) {
   let m = foot.match(/Context (\d+)% left/i) || foot.match(/(\d+)%\s+context left/i) || foot.match(/Context left until auto-compact:\s*(\d+)%/i) || foot.match(/auto-compact[^\n]*?(\d+)%/i);
   if (m) contextLeft = Number(m[1]);
   const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
-  const mcode = foot.match(/✦\s*((?:M\d[\w.-]*|minimax[\w.-]*))/i);
+  const mcode = foot.match(/✦\s*((?:M\d[\w.-]*|minimax[\w.-]*|DeepSeek-Flash[\w.-]*))/i);
   const gpt = foot.match(/\b(gpt-[\w.-]+)/i);
   const fam = foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i);
   const vendor = foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);

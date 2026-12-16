@@ -20,7 +20,7 @@ export function providerOfModel(m) {
   const s = String(m || '').trim().toLowerCase();
   if (!s) return 'other';
   if (s.startsWith('opencode-go/') || s.startsWith('opencode/')) return 'opencode';
-  if (s.startsWith('minimax/') || s.startsWith('minimax') || /^m\d/.test(s)) return 'minimax';
+  if (s.startsWith('minimax/') || s.startsWith('minimax') || /^m\d/.test(s) || s.startsWith('deepseek-flash')) return 'minimax';
   if (s.startsWith('claude')) return 'claude';
   if (s.startsWith('gpt') || s.startsWith('codex') || /^o\d/.test(s)) return 'codex';
   const i = s.indexOf('/');

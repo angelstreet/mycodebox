@@ -1,3 +1,5 @@
+import { modelProvider as dsProvider } from '../public/state.js';
+import { providerOfModel as dsUsageProvider } from '../public/usage.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayState, displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert } from '../public/state.js';
@@ -239,4 +241,12 @@ test('displayState: a "1 shell" footer keeps a finished turn green, but not over
   assert.equal(displayState({ state: 'done', paneShell: true }), 'working');
   assert.equal(displayState({ state: 'done', paneShell: true, stall: saidDone }), 'done');
   assert.equal(displayState({ state: 'done', paneShell: true, lastTurn: { status: 'done', source: 'reporter' } }), 'done');
+});
+
+test('DeepSeek-Flash on the MiniMax plan counts as MiniMax', () => {
+  for (const m of ['DeepSeek-Flash', 'minimax/DeepSeek-Flash', 'DeepSeek-Flash-1214']) {
+    assert.equal(dsProvider(m), 'minimax');
+    assert.equal(dsUsageProvider(m), 'minimax');
+  }
+  assert.equal(dsUsageProvider('deepseek/deepseek-v4.1-flash-1214'), 'openrouter');
 });

@@ -30,15 +30,16 @@ test('launch args carry the model per CLI and read the prompt from a file', () =
 });
 
 test('the MiniMax picker offers M4 too, with M3 still first and the default (owner 2026-12-05)', () => {
-  assert.deepEqual(MINIMAX_MODELS, ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash']);
+  assert.deepEqual(MINIMAX_MODELS, ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash']);
+  assert.ok(OPENROUTER_PAID_MODELS.includes('deepseek/deepseek-v4.1-flash-1214'));
   assert.equal(DEFAULT_MODELS.minimax, 'MiniMax-M3', 'picking nothing must start M3, not M4');
   assert.equal(launchArgs('minimax', { model: 'MiniMax-M4' }), " -m 'minimax/MiniMax-M4'");
 });
 
-test('OpenRouter exposes four free and three paid coding models and rejects anything else', () => {
+test('OpenRouter exposes four free and four paid coding models and rejects anything else', () => {
   assert.equal(OPENROUTER_FREE_MODELS.length, 4);
-  assert.equal(OPENROUTER_PAID_MODELS.length, 3);
-  assert.equal(OPENROUTER_MODELS.length, 7);
+  assert.equal(OPENROUTER_PAID_MODELS.length, 4);
+  assert.equal(OPENROUTER_MODELS.length, 8);
   assert.deepEqual(OPENROUTER_FREE_MODELS, ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free']);
   assert.ok(OPENROUTER_PAID_MODELS.includes('deepseek/deepseek-v4.1-flash'));
   assert.ok(OPENROUTER_PAID_MODELS.includes('z-ai/glm-5.3-flash'));
