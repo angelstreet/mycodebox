@@ -161,12 +161,19 @@ export function createEvalSync(cfg, { fetchFn = fetch, log = console.log, ...hoo
   async function sync({ force = false } = {}) {
     await load();
     let st; try { st = await fs.stat(cfg.stallsFile); } catch (e) { if (e.code === 'ENOENT') return { skipped: 'no log' }; throw e; }
+    // Incremental: an unchanged file or a tail with no relevant record is checked without reading the whole log.
+    if (!force && state.size > 0 && st.size >= state.size) {
+      if (st.size === state.size) return { skipped: 'nothing new' };
+      const tail = Buffer.allocUnsafe(st.size - state.size);
+      const fh = await fs.open(cfg.stallsFile, 'r');
+      try { await fh.read(tail, 0, tail.length, state.size); } finally { await fh.close(); }
+      const nl = tail.lastIndexOf(10);
+      if (nl < 0) return { skipped: 'nothing new' };   // only an incomplete line yet
+      const end = state.size + nl + 1;
+      if (!RELEVANT.some((k) => tail.toString('utf8', 0, nl).includes(k))) { state.size = end; await save(); return { skipped: 'nothing new' }; }
+    }
     const buf = await fs.readFile(cfg.stallsFile);
     const end = buf.lastIndexOf(10) + 1;   // complete lines only
-    if (!force && state.size > 0 && end >= state.size) {
-      const fresh = buf.toString('utf8', state.size, end);
-      if (end === state.size || !RELEVANT.some((k) => fresh.includes(k))) { state.size = end; await save(); return { skipped: 'nothing new' }; }
-    }
     const recs = [];
     for (const l of buf.toString('utf8', 0, end).split('\n')) { if (!l) continue; try { recs.push(JSON.parse(l)); } catch {} }
     const prevItems = Object.keys(state.sent).filter((k) => k.startsWith('item:'));
