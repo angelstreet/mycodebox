@@ -1469,6 +1469,7 @@ without picking it. Starred projects are listed first, then recently used ones, 
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
 **cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
+Over 70 % CPU (the top bar's figure, owner 2026-12-16; `public/cloud-note.js` `CPU_CLOUD_PCT`) the box is ticked by itself for Claude and Codex, with a line saying why; it stays ticked while the window is open, and unticking it starts the session here. The automatic tick is never saved as the last choice. The other agents have no cloud and start here.
 **free** (OpenCode only) is a tick box under the models, unticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, glm-5.4), while a text-only one (deepseek-v4-pro, glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
@@ -2096,7 +2097,7 @@ spending tokens in the same 5 min: 6-8 working sessions -> median load 9.5 on 6 
 `tmux new-session` and waits while held, checking every 30 s (`CBSESSION_CAP_POLL`), saying the reason once; after `CBSESSION_CAP_WAIT`
 seconds (default 3600) it starts anyway with a warning; a server that does not answer never holds a start; `CBSESSION_CAP=off` skips it.
 Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessionCap: {"max": 8, "loadPerCore": 3}` or `"off"`
-(read at server start). Cloud-by-default (start new work in a cloud VM instead) is not built: it spends money, so it is the owner's call.
+(read at server start). The New session window starts in the cloud by default over 70 % CPU (owner 2026-12-16, see **cloud** below); `cbsession` starts are not redirected, they wait here.
 
 **Token-fix gates and the hourly check (manager-approved 2026-11-28, audit savings #1 and #3).** `cbsession -m fable` starts on Opus unless `-F` (or `CBSESSION_ALLOW_FABLE=1`); the V2 claude adapter does the same unless the run says `allow_fable: true`. Claude sessions get `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (subagents on Sonnet) unless the main model is Haiku, the caller's env already sets it, or `CBSESSION_SUBAGENT_MODEL` is empty or `inherit`. `node scripts/token-watch.js` re-reads `/api/usage` `waste` and sums the last hour of the ledger (Fable share, cost of context above 300k, poll-size calls, subagent share and models, cache writes 1h/5m, top sessions, MiniMax polls) against the audit's figures; it appends one line per run to `$GHOSTY_STATE_DIR/token-watch.jsonl` and is run once an hour after each token-fix ship.
 
