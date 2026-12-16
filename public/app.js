@@ -41,7 +41,7 @@ import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { resourcesHtml } from '/resources-view.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
-import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
+import { cloudPictureNote, cloudLoginText, cpuOverload, startsInCloud, cpuCloudNote } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
@@ -1917,6 +1917,8 @@ async function fetchLeases() {
 
 function onHealth(h) {
   const el = els.health;
+  state.cpuPct = h?.cpu?.pct ?? null;
+  state.newCloudSync?.();   // an open New session window follows the CPU
   if (!h) { el.classList.add('hidden'); return; }
   const pct = (v) => (v == null ? '–' : `${Math.round(v)}%`);
   const gb = (b) => `${(b / 2 ** 30).toFixed(b < 10 * 2 ** 30 ? 1 : 0)}G`;
@@ -6427,6 +6429,9 @@ function openNewSession(want) {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
+  // CPU over 70 % (owner 2026-12-16): the cloud tick is on by default, whatever the last choice. Once on it stays on in this window; a tap on the tick wins.
+  let cpuBusy = cpuOverload(state.cpuPct) ? state.cpuPct : null, cloudTouched = false;
+  const inCloud = () => startsInCloud({ agent, cloud, busy: cpuBusy != null, touched: cloudTouched });
   let harness = true;   // harness tick (owner 2026-12-06): unticked = light Claude Code (bare-mode.js), no automatic checks; on again each new dialog
   let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
@@ -6450,6 +6455,7 @@ function openNewSession(want) {
         <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
         <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
         <label class="nscloud" id="nsHarness" title="Untick for a light Claude Code: no CLAUDE.md / AGENTS.md, hooks, plugins, skills or MCP, only the Bash tool and a short descriptive prompt, and no automatic check types into it"><input type="checkbox" id="nsHarnessBox">harness</label></div>
+      <div class="nscpu hidden" id="nsCpu" role="status"></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
@@ -6549,8 +6555,11 @@ function openNewSession(want) {
       const codex = agent === 'codex';
       body.querySelector('#nsCloud').classList.toggle('hidden', !can);
       body.querySelector('#nsCloud').title = codex ? "Run on OpenAI's Codex Cloud: code only, it uses the project's pushed branch" : 'Run in an Anthropic cloud VM: code only, it pushes a claude/ branch';
-      const on = can && cloud;
+      const on = inCloud();
       cloudBox.checked = on;
+      const why = on && !cloudTouched && cpuBusy != null ? cpuCloudNote(cpuBusy) : '';
+      body.querySelector('#nsCpu').textContent = why;
+      body.querySelector('#nsCpu').classList.toggle('hidden', !why);
       body.querySelector('.nsmodelrow').classList.toggle('nomodel', codex && on);   // Codex Cloud picks its own model; the ticks stay
       body.querySelector('#nsHarness').classList.toggle('hidden', agent === 'bash' || on);   // every local start is Claude Code (Codex, MiniMax, OpenCode, OpenRouter on their seats): each can drop the harness
       harnessBox.checked = harness;
@@ -6559,7 +6568,13 @@ function openNewSession(want) {
         : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
-    cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
+    cloudBox.onchange = () => { cloud = cloudBox.checked; cloudTouched = true; drawCloud(); saveDraft(); };
+    state.newCloudSync = () => {
+      if (!body.isConnected) { state.newCloudSync = null; return; }
+      if (cpuBusy != null || !cpuOverload(state.cpuPct) || foot.querySelector('#nsGo').disabled) return;   // a start under way keeps its place
+      cpuBusy = state.cpuPct;
+      drawCloud();
+    };
     harnessBox.onchange = () => { harness = harnessBox.checked; saveDraft(); };
     const freeBox = body.querySelector('#nsFreeBox');
     const drawFree = () => {   // both OpenCode and OpenRouter expose a free-only view
@@ -6571,7 +6586,7 @@ function openNewSession(want) {
     const drawMedia = () => {
       const off = isTextOnlyModel(agent, models[agent]);
       clip.classList.toggle('hidden', off);
-      if (!(cloud && (agent === 'claude' || agent === 'codex'))) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+      if (!inCloud()) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
     };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
@@ -6658,7 +6673,7 @@ function openNewSession(want) {
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
-      if (cloud && (agent === 'claude' || agent === 'codex')) {   // cloud-start takes up to 2 min: no 20 s abort here
+      if (inCloud()) {   // cloud-start takes up to 2 min: no 20 s abort here
         if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
         go.disabled = true; go.textContent = 'starting in cloud…';
         try {

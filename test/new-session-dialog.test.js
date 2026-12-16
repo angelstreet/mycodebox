@@ -46,7 +46,7 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
 test('the cloud toggle is offered to Codex too, with its own wording', () => {
   assert.match(app, /const can = agent === 'claude' \|\| agent === 'codex';/);
   assert.match(app, /Codex Cloud/);
-  assert.match(app, /if \(cloud && \(agent === 'claude' \|\| agent === 'codex'\)\) \{/);
+  assert.match(app, /if \(inCloud\(\)\) \{/);
   assert.match(app, /nsmodelrow'\)\.classList\.toggle\('nomodel', codex && on\)/);
 });
 
