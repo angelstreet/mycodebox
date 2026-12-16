@@ -195,6 +195,7 @@ import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines,
 import { silentStop } from './silent-stop.js';
 import { liveState, nextWorkingSince, dialogRows } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
+import { slashSafe } from './slash-guard.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
@@ -655,6 +656,10 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null,
   // OpenCode resolves an @-mention only inside the project folder: an upload outside it matches nothing ("No matching items"),
   // so the message is never sent and the session sits empty. Its path goes plainly; the agent reads it (send-verify.js).
   if (await agentOfPane(session) === 'opencode') text = mentionAsPath(text);
+  if (text.startsWith('/') && await agentOfPane(session) === 'claude') {   // an unknown "/word" would be lost as "Unknown command" (slash-guard.js)
+    const cwd = await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}']).then((r) => r.stdout.trim(), () => null);
+    text = slashSafe(text, { cwd });
+  }
   // Always go through a tmux paste-buffer (QF-06). `send-keys -l` needs an
   // attached client on some tmux versions and the user hit "no current
   // client" with single-line text on codeboxv2. `paste-buffer` works without
@@ -3742,6 +3747,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     const pdir = join(STATE_DIR, 'prompts');
     await mkdir(pdir, { recursive: true });
     promptFile = join(pdir, `${real}-${Date.now()}.txt`);
+    if (agent === 'claude') prompt = slashSafe(prompt, { cwd: dir });   // slash-guard.js
     // OpenCode's @-mention picker searches the project folder only: an upload outside it matches nothing ("No matching items"),
     // so the first message is never sent. Its path goes plainly; the agent reads it (send-verify.js).
     await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
