@@ -53,7 +53,8 @@ test('estimated prices: the unpriced models of 2026-12 get an OpenRouter list pr
   assert.equal(priceFor(prices, 'MiniMax-M3').output, 1.2);
   assert.equal(priceFor(prices, 'MiniMax-M3.1-Flash').output, 0.3, 'the Flash model is not priced as M3');
   assert.equal(priceFor(prices, 'minimax/MiniMax-M3.1-Flash').output, 0.3);
-  assert.equal(priceFor(prices, 'opencode-go/deepseek-v4.1-flash').output, 0.48);
+  assert.equal(priceFor(prices, 'opencode-go/deepseek-v4.1-flash').input, 0.15);
+  assert.equal(priceFor(prices, 'opencode-go/deepseek-v4.1-flash').output, 0.6);
   assert.equal(priceFor(prices, 'claude-haiku-5-5').input, 0.1);
   assert.equal(priceFor(prices, 'gpt-6.1-sol').input, 2);
   assert.equal(priceFor(prices, 'gpt-6-luna').input, 0.1);
