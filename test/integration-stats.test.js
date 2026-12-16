@@ -123,4 +123,9 @@ test('focus: the picked request alone, with its steps in plain words; rows open 
   assert.doesNotMatch(twice, /restarted/); assert.equal((twice.match(/<li /g) || []).length, 3);
   assert.match(viewHtml({ ok: true, requests: [retried] }, { now: NOW, focus: 'int-3' }), /class="iv-why lv-over">.* tests red<\/p>/);
   assert.match(storyOf({ ...done, state: 'deployed', env: 'live' }, NOW), /live on the dashboard/);
+  // elapsed total in the Checks header: counts up while running, shows total once done
+  const { totalElapsed } = await import('../public/integration-view.js');
+  assert.equal(totalElapsed(run, NOW), '10m');
+  assert.match(viewHtml(data, { now: NOW, focus: 'int-2' }), /Checks<\/h4><span class="dim iv-total">total 10m<\/span>/);
+  assert.match(viewHtml({ ok: true, requests: [done] }, { now: NOW, focus: 'int-3' }), /Checks<\/h4><span class="dim iv-total">total 20m<\/span>/);
 });
