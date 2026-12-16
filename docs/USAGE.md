@@ -84,6 +84,7 @@ The entries the owner took out of the More menu (owner 2026-12-06) open by their
 - **Voice mode** (`/?voice=1`): the hands-free page, also opened by the notification's **Speak it** button ([VOICE](VOICE.md)).
 - **V2 tasks** (`/?tasks=1`): goals, evidence, approvals (needs `GHOSTY_V2=1` on the server).
 - **Install app** (`/?install=1`): add the app to the home screen (an APK on Android; the browser menu does the same).
+- **App version** (Android): the bottom of the ⋮ menu shows the installed version, with an **Update** button when `public/codebox.apk` is newer. To publish one, build it with a higher `versionCode` and `versionName` and the same signing key, then replace that file.
 - **Platforms** (`/?platforms=1`), **Review stops** (`/?review=1`), **Jev decisions** (`/?decisions=1`): the old pages a newer one replaced.
 - **Page mockups** (`/page-preview.html`): sample-data designs of the old pages, a separate tab.
 - **Text size**: no entry any more — the keyboard (Ctrl `-`, Ctrl `=`, Ctrl `0`) and the S / M / L button on a card still change it.

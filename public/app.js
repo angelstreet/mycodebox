@@ -74,6 +74,7 @@ import { escNoApos as escapeHtml } from '/escape.js';
 import { clockOf } from '/format.js';
 import { armTap } from '/two-tap.js';
 import { installLinkGuard, trackPlainPort, isAppWindow } from '/external-links.js';
+import { showAndroidVersion } from '/android-version.js';
 import { showDesktopVersion } from '/desktop-version.js';
 import { sendJson, readJson, okJson, jsonOrNull } from '/http.js';
 
@@ -4955,7 +4956,9 @@ $('#hiddenBtn').onclick = openHiddenSheet;
 // (owner 2026-12-06), so it has no button wiring here; the pages keep their addresses and the page pane lists them.
 {
   const mb = $('#moreBtn'), mp = $('#morePop');
-  mb.onclick = (e) => { e.stopPropagation(); mp.classList.toggle('hidden'); };
+  const appVersion = () => showAndroidVersion($('#appVersion'), { getJson, toast });
+  mb.onclick = (e) => { e.stopPropagation(); if (!mp.classList.toggle('hidden')) appVersion(); };
+  appVersion();
   $('#moreClose').onclick = (e) => { e.stopPropagation(); mp.classList.add('hidden'); };
   mp.onclick = (e) => { e.stopPropagation(); if (e.target.closest('.icon-btn')) mp.classList.add('hidden'); };
   document.addEventListener('click', () => mp.classList.add('hidden'));
