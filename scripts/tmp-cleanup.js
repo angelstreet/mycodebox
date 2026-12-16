@@ -112,7 +112,7 @@ export function repoKeeps({ at, gitDir }) {
   return null;
 }
 
-export function planTmp({ dir, minAgeH = 48, refHours = 72, keep = [], state, home, now = Date.now(), uid = process.getuid(), used, named }) {
+export function planTmp({ dir, minAgeH = 24, refHours = 72, keep = [], state, home, now = Date.now(), uid = process.getuid(), used, named }) {
   const items = [], skipped = [];
   const root = path.resolve(dir);
   used ||= usedNames(root);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { usedNames, namedInFiles, transcriptFiles, planTmp, stillUnused, planTrash, planTaskLogs, repoKeeps } from '../scripts/tmp-cleanup.js';
-import { runCleanup, report } from '../scripts/disk-cleanup.js';
+import { runCleanup, report, loadPolicy } from '../scripts/disk-cleanup.js';
 import { tmp } from './helpers-tmp.js';
 
 const LATER = Date.now() + 96 * 36e5;   // ctime cannot be back-dated: the clock is moved instead
@@ -22,6 +22,17 @@ test('tmp: only our old, unused, unnamed entries; protected prefixes and dot ent
   assert.deepEqual(names(r.items), ['file.log', 'old']);
   assert.deepEqual(r.skipped.map((s) => s.why).sort(), ['named in a recent or parked conversation', 'used by a process']);
   assert.deepEqual(planTmp(base(root, { now: Date.now() })).items, [], 'nothing young goes');
+});
+
+test('tmp: the house limit is 24 h, so yesterday goes and today stays', () => {
+  assert.equal(loadPolicy().tmp.minAgeH, 24, 'the policy carries the shorter limit');
+  const root = tmp('ghosty-left-tmproot-');
+  put(root, 'a/x');
+  const at = (h) => Date.now() + h * 36e5;   // ctime cannot be back-dated: the clock is moved instead
+  const planned = (h, extra = {}) => planTmp(base(root, { now: at(h), ...extra })).items.map((i) => path.basename(i.path));
+  assert.deepEqual(planned(30), ['a'], 'an entry idle for 30 h goes with the 24 h limit');
+  assert.deepEqual(planned(10), [], 'an entry idle for 10 h stays');
+  assert.deepEqual(planned(30, { minAgeH: 48 }), [], 'the old 48 h limit would have kept it');
 });
 
 test('tmp: git work that would be lost keeps the entry', () => {

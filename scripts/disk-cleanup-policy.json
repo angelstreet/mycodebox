@@ -14,7 +14,7 @@
     { "file": "overlap-guard.jsonl", "maxMB": 20, "keepMB": 5 },
     { "file": "shared-checkout-guard.jsonl", "maxMB": 20, "keepMB": 5 }
   ],
-  "tmp": { "dir": "/tmp", "minAgeH": 48, "refHours": 72, "keep": ["claude-", "tmux-", "systemd-", "codex-", "cc-", "snap-", "ssh-"] },
+  "tmp": { "dir": "/tmp", "minAgeH": 24, "refHours": 72, "keep": ["claude-", "tmux-", "systemd-", "codex-", "cc-", "snap-", "ssh-"] },
   "trash": { "dir": "~/.local/share/Trash", "maxAgeDays": 14 },
   "taskLogs": [{ "dir": "~/.minimax/background-tasks", "prefix": "bg_", "maxAgeDays": 30 }],
   "sqlite": [

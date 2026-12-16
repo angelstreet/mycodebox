@@ -85,7 +85,7 @@ Along the way: 84 → 82 % (Rust), → 79 % (`/tmp`), → 68 % (approved list), 
 - A merged worktree is no longer kept just for a build cache file.
 - **Closing a session removes its worktree** when merged, clean and unused by a process, session, lease, open request or unit file. Parking does not.
   The first version kept every worktree of the dashboard's own repository; fixed the same day.
-- The 04:30 run also removes **unused `/tmp` entries** (unchanged 48 h), **trash** older than 14 days and **MiniMax task folders** older than 30 days.
+- The 04:30 run also removes **unused `/tmp` entries** (unchanged 24 h, was 48 h until 2026-12-16), **trash** older than 14 days and **MiniMax task folders** older than 30 days.
   Rules: [DISK-CLEANUP](DISK-CLEANUP.md).
 
 ## Still open: check these first next time
