@@ -245,6 +245,14 @@ export function stepsHtml(raw, now = Date.now()) {
     + tries.map((t) => list(t, false)).join('') + '</details>' : '');
 }
 
+// Total elapsed time of the request: from when it was created (or its first step) to now while running, to its end once finished.
+export function totalElapsed(r, now = Date.now()) {
+  const n = normRequest(r);
+  const from = n.createdAt ?? n.startedAt ?? toMs((n.steps || [])[0]?.startedAt ?? (n.steps || [])[0]?.start);
+  const to = n.finishedAt ?? now;
+  return span(from, to);
+}
+
 const REVIEW_CONCERNS = {
   'runs-downloaded-code': 'Executes downloaded code.', 'downloaded-code': 'Executes downloaded code.',
   'weakens-gate': 'Weakens a safety check.', 'self-approval': 'Changes its own approval rules.', unclear: 'Needs clarification.',
@@ -289,12 +297,14 @@ export function focusHtml(raw, now = Date.now(), collapsed = null, armed = null)
     + (r.version ? `<div><dt>Version</dt><dd>${esc(r.version)}</dd></div>` : '') + '</dl>';
   const diagnostics = facts + reviewDetailHtml(r) + (r.reason ? `<p class="iv-diagnostic">${esc(r.reason)}</p>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '');
+  const total = totalElapsed(r, now);
+  const checksHead = `<h4 class="lv-h">Checks</h4>${total ? `<span class="dim iv-total">total ${esc(total)}</span>` : ''}`;
   return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
     + `<span class="lv-badge">${icon(waiting || BAD.includes(r.state) ? 'alert' : r.state === 'running' || r.state === 'queued' ? 'timer' : r.state === 'cancelled' ? 'x' : 'check', 12)} ${esc(badge)}</span></div>`
     + `<header class="iv-heading"><p class="iv-project">${esc(r.repo)}</p><h3 class="iv-title">${esc(r.branch)}</h3><p class="iv-story">${esc(story)}</p></header>`
     + (waiting ? approvalActionsHtml(r, armed, true) : '')
     + (r.reason && !feedback ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
     + (feedback ? foldHtml(`${fk}:reviews`, 'lv-sub iv-feedback', '<h4 class="lv-h">Reviewer feedback</h4>', `<ul class="iv-reviews">${feedback}</ul>`, collapsed) : '')
-    + foldHtml(`${fk}:steps`, 'lv-sub', '<h4 class="lv-h">Checks</h4>', stepsHtml(r, now), collapsed, r.state !== 'running')
+    + foldHtml(`${fk}:steps`, 'lv-sub', checksHead, stepsHtml(r, now), collapsed, r.state !== 'running')
     + foldHtml(`${fk}:technical`, 'lv-sub iv-technical', '<h4 class="lv-h">Technical details</h4>', diagnostics, collapsed, true) + '</section>';
 }
