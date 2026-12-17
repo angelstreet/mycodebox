@@ -23,6 +23,16 @@ test('separator stripping: em dash, en dash, hyphen, colon, middle dot; text tha
   assert.equal(stripSeparator('--flag stays'), '--flag stays');
 });
 
+test('a wrapped STATUS: done line whose continuation row starts with "STATUS: running" stays done (blue LED, not green)', () => {
+  // a closing review quoting "STATUS: running" wrapped so the quote starts a pane row (2026-12-17 regression)
+  const rows = [
+    'STATUS: done · closing review: leftovers none · unverified none · bugs: fixed — a cloud session ending its turn with',
+    'STATUS: running showed a grey idle LED instead of green working · self-review: checked scan cache keying, stale-event',
+    'guard, and waiting/blocked precedence in cloud-remote.js',
+  ];
+  assert.equal(statusLine(rows).kind, 'done');
+});
+
 test('formatting: duration, tokens, the line; every unknown part is left out', () => {
   assert.equal(formatDuration(241000), '4m 01s');
   assert.equal(formatDuration(45000), '45s');

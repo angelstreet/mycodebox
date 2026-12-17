@@ -1073,13 +1073,19 @@ export function statusLine(lines) {
   const rows = lines.slice(panel ? -14 : -3);
   if (!panel) {
     const width = Math.max(WRAP_MIN, ...lines.slice(-(MAX_WRAP_ROWS + 1)).map((l) => l.trim().length));
-    for (let i = lines.length - 1, n = 0; i > 0 && n < MAX_WRAP_ROWS && wrapsInto(lines[i - 1], lines[i], width); i--, n++) {
-      if (!STATUS_LINE_RE.test(lines[i - 1])) continue;
-      // inside the last 3 rows the joined line takes the place of its parts: the first row alone cut the needs-manager reason mid-sentence (bug-b6adb518)
-      const at = i - 1 - (lines.length - rows.length);
-      if (lines.slice(i).some(isChrome)) break;
-      rows.splice(Math.max(0, at), at < 0 ? 0 : rows.length - at, lines.slice(i - 1).map((l) => l.trim()).join(' '));
-      break;
+    // Walk up to the first row of the wrapped tail. A long STATUS line wraps over rows, and a continuation row can
+    // itself start with "STATUS:" (a closing review quoting an earlier word, 2026-12-17): the verdict is the line's
+    // first row, never a wrapped row below it.
+    let start = lines.length - 1;
+    for (let i = lines.length - 1, n = 0; i > 0 && n < MAX_WRAP_ROWS && wrapsInto(lines[i - 1], lines[i], width); i--, n++) start = i - 1;
+    if (start < lines.length - 1) {
+      const tail = lines.slice(start);
+      const k = tail.findIndex((l) => STATUS_LINE_RE.test(l));
+      if (k >= 0 && !tail.slice(k + 1).some(isChrome)) {
+        // inside the last 3 rows the joined line takes the place of its parts: the first row alone cut the needs-manager reason mid-sentence (bug-b6adb518)
+        const at = start + k - (lines.length - rows.length);
+        rows.splice(Math.max(0, at), at < 0 ? 0 : rows.length - at, tail.slice(k).map((l) => l.trim()).join(' '));
+      }
     }
   }
   for (const l of rows.reverse()) {
