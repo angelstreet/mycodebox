@@ -202,6 +202,8 @@ for anyone signed in to another of the logins).
   that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token use). Other binaries are refused. A long paste is sent as text, not as a file.
 - **Card chips.** The line under a cloud card's input box ends with `login <name>` (the Claude login running it; on a phone that line is hidden, like for every session), and attaching a picture while a cloud card is the
   target shows a note that it is shrunk to about 18 KB (`public/cloud-note.js`). Larger pictures: options in `cloud-pictures-design.md`, none chosen.
+- **Tokens.** The list's token chip and the usage line under the input are counted from the session's own records (`cloud-remote.js` scanUsage), read again
+  only after a new event, at most every 30 s. They are not in the usage ledger: the Usage view's totals and costs cover local sessions only.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Files shared back to codebox.** Use `SendUserFile` for every file linked in a reply, and share it again after changing it. Codebox
   reads successful share results from the conversation and downloads the exact files through the owning login, including screenshots
