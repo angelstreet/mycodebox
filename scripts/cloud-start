@@ -7,6 +7,8 @@
 # The session keeps running in the cloud. Each start is one line in $GHOSTY_STATE_DIR/cloud-sessions.jsonl.
 # The session is told to push exactly claude/<label> (default label: c-<UTC time>), printed on stderr and logged as `branch`:
 # left to choose, a session named its own branch and codebox could not find it by label (2026-11-28).
+# It is also told to install the check tools with scripts/cloud-setup.sh and to leave integration to codebox: a repo's AGENTS.md can lose
+# that rule (VirtualPyTest's did on 2026-12-04), and a session then ended blocked with no node_modules and no integrate (2026-12-17).
 # Follow-up message to a running session: claude -p "<text>" --cloud <session-id>
 set -euo pipefail
 usage() { sed -n '2,3p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -26,7 +28,9 @@ PUSH=claude/$LABEL
 TASK="$TASK
 
 Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name.
-Codebox shows only files you share: send every file you link in a reply (docs, handovers, pages with their assets, screenshots) with SendUserFile, and again after each change."
+Codebox shows only files you share: send every file you link in a reply (docs, handovers, pages with their assets, screenshots) with SendUserFile, and again after each change.
+Run the checks yourself (type-check, lint, the tests of what you touched) before you push. A missing node_modules or Python package is not a blocker: if the repository has scripts/cloud-setup.sh, run it once before the first check (bash scripts/cloud-setup.sh, 1 to 3 minutes, give it a 10 minute timeout); it installs what they need. Use the repository's own tools after it, not npx downloads.
+The integrate command, deploys and checks on a live service do not exist in this VM and are not yours: integration is requested on codebox after your push. Do not try them and never end blocked over them: with the work pushed and the checks passing, end STATUS: done."
 # The dashboard service's PATH has no ~/.local/bin (2026-12-01: every start from New session said "claude: command not found").
 CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
