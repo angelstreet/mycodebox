@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
-import { parseItem, stateOfItem, sendWithCli, createCloudRemote, urlOf, HIDDEN_FILE } from '../cloud-remote.js';
+import { parseItem, stateOfItem, sendWithCli, createCloudRemote, urlOf, HIDDEN_FILE, needsOwnerText } from '../cloud-remote.js';
 import { panelOfText } from '../session-panel.js';
 import { CLOUD_LOG } from '../cloud-sessions.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -180,4 +180,17 @@ test('a manager message to the cloud session answers its needs-manager request',
   s.tick(6 * 60e3);
   const row = cloud.rows()[name];
   assert.notEqual(row.stall?.managerSilent, true, 'answered: never pushed to the owner');
+});
+
+test('a session that needs you never reads STATUS: done, only its last line changes', () => {
+  assert.equal(needsOwnerText('STATUS: done — a\n\ntext\n\nSTATUS: done — pushed'), 'STATUS: done — a\n\ntext\n\nSTATUS: needs-owner — pushed');
+  assert.equal(needsOwnerText('**STATUS:** done'), '**STATUS:** needs-owner');
+  assert.equal(needsOwnerText('STATUS: blocked: x'), 'STATUS: blocked: x');
+});
+test('a blocked cloud session that ended done is served as needs-owner, in the chat and the last reply', async () => {
+  const s = setup({ items: [item({ status_bucket: 'blocked' })], pages: [[rec('user', 'go'), rec('assistant', 'STATUS: done — pushed')]] });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  assert.match((await s.cloud.transcript(name)).text, /STATUS: needs-owner — pushed/);
+  assert.equal(await s.cloud.lastReply(name), 'STATUS: needs-owner — pushed');
 });

@@ -13,7 +13,7 @@ import { renderConversation, lastReplyOf } from './conversation.js';
 import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
-import { needsManagerText, managerSilent, silentReason } from './manager-silent.js';
+import { needsManagerText, managerSilent, silentReason, statusOfText } from './manager-silent.js';
 import { createCloudFiles, safeCloudPath } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
@@ -30,6 +30,15 @@ export function stateOfItem(x) {
   if (x.worker_status === 'requires_action' || x.status_bucket === 'blocked' || x.requires_action_details_list?.length) return 'waiting';
   if (x.status_bucket === 'working') return 'working';
   return x.status_bucket === 'completed' ? 'done' : 'idle';
+}
+
+// A card that reads "needs you" never shows `STATUS: done` (owner 2026-12-17). The cloud agent wrote done while claude.ai holds the session
+// for the owner (a migration to apply), and no harness check can push a cloud session back: the last done line is served as needs-owner.
+const DONE_LINE = /^([ \t]*(?:[●⏺•-][ \t]*)?(?:\*\*)?STATUS:(?:\*\*)?[ \t]*(?:\*\*)?)done(?![A-Za-z-])/gim;
+export function needsOwnerText(text) {
+  const last = [...String(text).matchAll(DONE_LINE)].pop();
+  if (!last) return String(text);
+  return `${text.slice(0, last.index)}${last[1]}needs-owner${text.slice(last.index + last[0].length)}`;
 }
 
 const str = (v, n = 300) => (typeof v === 'string' && v ? v.slice(0, n) : null);
@@ -214,6 +223,12 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     return c;
   }
 
+  // Only when the reply of the current turn ended done: an older turn's line stays as written (a permission prompt mid-turn).
+  async function served(name, pick) {
+    const c = await records(name), text = pick(c), i = items.get(name);
+    return i && stateNow(i) === 'waiting' && statusOfText(lastReplyOf(c.jsonl))?.kind === 'done' ? needsOwnerText(text) : text;
+  }
+
   // Enforcement (owner 2026-12-13): opening a file the session linked but never shared asks the session, once per file, to share it.
   // Fire and forget: the reply comes later, so the reader says so instead of waiting on the cloud.
   const asked = new Set();
@@ -242,12 +257,12 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     },
     names: () => [...items.keys()],
     async transcript(name, maxChars = 0) {
-      const { text } = await records(name);
+      const text = await served(name, (c) => c.text);
       if (!maxChars || text.length <= maxChars) return { text, partial: false };
       const cut = text.slice(-maxChars);
       return { text: cut.slice(cut.indexOf('\n') + 1), partial: true };
     },
-    async lastReply(name) { return lastReplyOf((await records(name)).jsonl); },
+    async lastReply(name) { return served(name, (c) => lastReplyOf(c.jsonl)); },
     async send(name, text) {
       const i = await need(name);
       const run = (sends.get(i.id) || Promise.resolve()).catch(() => {}).then(() => send({ id: i.id, text, account: i.account }));
