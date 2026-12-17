@@ -1,6 +1,6 @@
-// Two small cloud-card helpers (owner 2026-12-01). A picture sent to a cloud session is shrunk to about 8 KB (cloud-attach.js
+// Two small cloud-card helpers (owner 2026-12-01). A picture sent to a cloud session is shrunk to about 18 KB (cloud-attach.js
 // CLOUD_PICTURE_MAX): say it when the picture is attached, not after the blurry answer. And the card names the Claude login that runs it.
-export const CLOUD_PICTURE_NOTE = 'Sent to a cloud session, a picture is shrunk to about 8 KB: fine for a layout, a colour or a big word, not for small print.';
+export const CLOUD_PICTURE_NOTE = 'Sent to a cloud session, a picture is shrunk to about 18 KB: a screenshot stays readable, very small print may not.';
 const IMAGE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
 // paths: the @paths just added to the box; -> the note to show, or '' (not a cloud target, or no picture)
 export function cloudPictureNote(target, paths) {

@@ -1,5 +1,8 @@
 # Cloud pictures above 8 KB: design note (2026-12-01, options only, nothing built)
 
+**Superseded 2026-12-17**: a Claude cloud session now saves the picture from its own transcript (`CLOUD.md`, `cloud-attach.js`), up to 24 KB
+of base64 and nothing retyped. The note below still describes Codex Cloud.
+
 Today a picture goes into the message as base64, at most 8 KB (`CLOUD_PICTURE_MAX`), because the cloud session has to write the block
 into a file itself and refused to retype 25 KB. That is enough for a layout, a colour or a big word, not for small print.
 
