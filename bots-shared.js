@@ -100,10 +100,10 @@ export function defaultShared() {
     models: {
       main: { provider: 'minimax', model: 'MiniMax-M3' },
       // A rate limit is usually account-wide (MiniMax throttles every model on the same key), so the chain leaves the
-      // provider: Sonnet on the host's own Claude Code login, then Codex (owner 2026-12-08). Hermes switches only up to
+      // provider: Sonnet on the host's own Claude Code login, then Codex (owner 2026-12-08); the MiniMax M3.1-Flash rung
+      // it replaced is gone (owner 2026-12-17). Hermes switches only up to
       // the `claude-code` entry; the dashboard runs the rest and skips a full plan before sending (bots-ladder.js).
       fallbacks: [
-        { provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true },
         { provider: 'claude-code', model: 'claude-sonnet-5-5', enabled: true, note: 'the host\'s Claude Code on its subscription, only the bot\'s connectors' },
         { provider: 'openai-codex', model: 'gpt-5.5', enabled: true },
       ],

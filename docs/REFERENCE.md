@@ -2681,8 +2681,9 @@ Code: `bots-model.js` (pure: status, threads, toolset allowlist, remote commands
   agent in the Hermes gateway (`scripts/hermes/mcb_stop_turn.py`): killing the CLI client alone only detaches it.
 - **A turn:** `timeout <max> hermes -p mcb-<id> --provider minimax -m <model> -t <allowlist> --usage-file <tmp> [--resume
   <session_id>] -z "$(cat)"`, the text on stdin. The usage file gives the `session_id` the thread resumes next time.
-- **Which model (2026-12-08, `bots-ladder.js`):** the shared chain is a ladder: MiniMax M3, M3.1 Flash, Sonnet on the
-  host's Claude Code (provider `claude-code`), then Codex. Hermes switches inside a turn only up to the `claude-code`
+- **Which model (2026-12-08, `bots-ladder.js`):** the shared chain is a ladder: MiniMax M3, Sonnet on the
+  host's Claude Code (provider `claude-code`), then Codex (the MiniMax M3.1 Flash rung was removed, owner 2026-12-17).
+  Hermes switches inside a turn only up to the `claude-code`
   entry; the dashboard runs the later ones. Before sending, a provider whose quota window is at 100% (`GET /api/quota`)
   is skipped; with all of them full the turn fails at once and names the next reset. A turn that fails or goes silent
   moves to the next stage, with the recent messages and the calls already made; not after Stop, the hard cap, or a stop

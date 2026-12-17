@@ -427,7 +427,7 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   assert.equal(seatModel({ models: ['gpt-6-sol'] }, 'gpt-6.1-sol'), 'gpt-6-sol', 'a model the seat does not list falls back to its first');
   // owner 2026-12-05: the MiniMax seat lists M4 first, but a launch that names no model (a move to it, cbsession -S) must
   // start the documented M3, never silently M4; an explicit M3 or M4 is still honoured.
-  const mm = { id: 'minimax:main', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash'] };
+  const mm = { id: 'minimax:main', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'DeepSeek-Flash'] };
   assert.equal(seatModel(mm, null), 'MiniMax-M3[1m]', 'no model asked: M3, not the first listed M4');
   assert.equal(seatModel(mm, 'MiniMax-M3'), 'MiniMax-M3[1m]');
   assert.equal(seatModel(mm, 'MiniMax-M4'), 'MiniMax-M4');

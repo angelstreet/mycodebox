@@ -16,7 +16,7 @@ const NOW = Date.parse('2026-01-01T00:00:00Z');
 const chain = {
   main: { provider: 'minimax', model: 'MiniMax-M3' },
   fallbacks: [
-    { provider: 'minimax', model: 'MiniMax-M3.1-Flash', enabled: true },
+    { provider: 'minimax', model: 'DeepSeek-Flash', enabled: true },
     { provider: 'claude-code', model: 'claude-sonnet-5-5', enabled: true },
     { provider: 'openai-codex', model: 'gpt-5.5', enabled: true },
   ],
@@ -25,10 +25,10 @@ const full = (plan, inS = 3600) => ({ plan, windows: [{ name: '5h', usedPercent:
 
 test('the chain is a ladder: Hermes switches up to Claude, then each model is its own stage', () => {
   assert.deepEqual(L.stagesOf(chain).map((s) => [s.kind, s.models.map((m) => m.model)]),
-    [['hermes', ['MiniMax-M3', 'MiniMax-M3.1-Flash']], ['claude', ['claude-sonnet-5-5']], ['hermes', ['gpt-5.5']]]);
+    [['hermes', ['MiniMax-M3', 'DeepSeek-Flash']], ['claude', ['claude-sonnet-5-5']], ['hermes', ['gpt-5.5']]]);
   assert.equal(L.stagesOf({ ...chain, fallbacks: chain.fallbacks.filter((f) => f.provider !== 'claude-code') }).length, 1, 'no claude entry: all inside Hermes, as before');
   const a = S.profileApply({ ...S.defaultShared(), models: { main: chain.main, fallbacks: chain.fallbacks } }, { id: 'ops' });
-  assert.deepEqual(a.set.fallback_providers, [{ provider: 'minimax', model: 'MiniMax-M3.1-Flash' }], 'Hermes never jumps to Codex ahead of Claude');
+  assert.deepEqual(a.set.fallback_providers, [{ provider: 'minimax', model: 'DeepSeek-Flash' }], 'Hermes never jumps to Codex ahead of Claude');
 });
 
 test('a full model is skipped before sending; old or past data never counts as full', () => {

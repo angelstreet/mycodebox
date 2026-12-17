@@ -53,8 +53,7 @@ const ALLOWED = new Set(TOOLSETS.map((t) => t.id));
 // The models offered in Settings (per call, `-m`). The provider is the Hermes profile's own (its key lives on the VM).
 // `context` is the model's window (models.dev, 2026-12-06): a model without one shows its used tokens alone.
 export const MODELS = [
-  { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax', context: 1_000_000 },
-  { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash', provider: 'minimax', context: 1_000_000 },
+  { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax', context: 1_000_000 },   // M3.1-Flash removed (owner 2026-12-17)
   { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax', context: 204_800 },
 ];
 // Ids a bot can never take: `shared` is the Shared row (/api/bots/shared).
