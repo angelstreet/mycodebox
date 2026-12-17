@@ -208,3 +208,24 @@ test('lane: a returned (unmerged) request never cleans', async () => {
   await lane.idle(); const r = lane.get(id); lane.stop();
   assert.equal(r.state, 'returned'); assert.equal(r.worktreeCleanup, undefined); assert.ok(fs.existsSync(wt));
 });
+
+test('a linked skill (.claude/skills symlink) does not block the removal, and its target survives; a real ignored skill does', async () => {
+  const { wt, args } = merged();
+  const ex = path.join(path.resolve(wt, git(wt, 'rev-parse', '--git-common-dir').trim()), 'info', 'exclude');
+  fs.appendFileSync(ex, '.claude/skills/*\n');
+  const shared = path.join(tmp('skills-'), 'shared-skill'); fs.mkdirSync(shared, { recursive: true }); fs.writeFileSync(path.join(shared, 'SKILL.md'), 'x');
+  fs.mkdirSync(path.join(wt, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(shared, path.join(wt, '.claude', 'skills', 's'));
+  const r = await cleanupWorktree(args);
+  assert.equal(r.removed, true, r.reason);
+  assert.equal(fs.existsSync(wt), false);
+  assert.ok(fs.existsSync(path.join(shared, 'SKILL.md')));
+  // a real folder (not a link) at the same ignored path still keeps the tree
+  const second = merged();
+  const ex2 = path.join(path.resolve(second.wt, git(second.wt, 'rev-parse', '--git-common-dir').trim()), 'info', 'exclude');
+  fs.appendFileSync(ex2, '.claude/skills/*\n');
+  fs.mkdirSync(path.join(second.wt, '.claude', 'skills', 's'), { recursive: true });
+  fs.writeFileSync(path.join(second.wt, '.claude', 'skills', 's', 'SKILL.md'), 'mine');
+  const r2 = await cleanupWorktree(second.args);
+  assert.equal(r2.removed, false); assert.match(r2.reason, /ignored file/); assert.ok(fs.existsSync(second.wt));
+});
