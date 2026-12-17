@@ -130,8 +130,10 @@ No token is read or copied: only the `claude` program runs on the chosen login.
 ## Environment
 
 - **Default** (exists on a Max plan; used for the 2026-11-28 proofs): network *Limited* with package managers allowed
-  (GitHub, npm, PyPI ...), no variables, no secrets. Nothing else is needed: each repo's `AGENTS.md` tells the agent to
-  run `bash scripts/cloud-setup.sh` first (idempotent, a no-op outside the cloud).
+  (GitHub, npm, PyPI ...), no variables, no secrets. Nothing else is needed: `cloud-start` adds to each
+  task that the agent runs `bash scripts/cloud-setup.sh` before its first check (idempotent, a no-op outside the cloud), runs
+  type-check, lint and tests itself, and leaves integration to codebox (2026-12-17: it was only in the repos' `AGENTS.md`,
+  VirtualPyTest's lost it, and a session ended `blocked` with no `node_modules`).
 - **Optional one-time owner step (speed only):** claude.ai/code → environment selector under the message box → the
   gear next to *Default* (or *New environment*, name `mycodebox-cloud`) → *Setup script* → paste, then *Save*:
 

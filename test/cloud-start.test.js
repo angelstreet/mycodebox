@@ -77,6 +77,15 @@ test('cloud-start tells the session its exact branch claude/<label>, logs it and
   assert.equal(l2.branch, `claude/${l2.label}`);
 });
 
+// 2026-12-17: a session ended blocked: no node_modules for tsc and eslint, no integrate command. The VM can install the first; the second is codebox's.
+test('cloud-start tells the session to install the check tools itself and to leave integration to codebox', (t) => {
+  const r = run(t, ['-l', 'fix-foo', '-t', 'do it']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.task, /bash scripts\/cloud-setup\.sh/);
+  assert.match(r.task, /integration is requested on codebox after your push/);
+  assert.match(r.task, /never end blocked over them/);
+});
+
 // 2026-12-01: the dashboard service's PATH has no ~/.local/bin; every start from New session waited 120 s on "command not found".
 test('cloud-start finds claude in ~/.local/bin when the PATH has none, and sends no API key', (t) => {
   const home = makeTmp('cloud-home-');
