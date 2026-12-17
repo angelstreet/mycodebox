@@ -13,7 +13,7 @@ import { renderConversation, lastReplyOf } from './conversation.js';
 import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
-import { needsManagerText, managerSilent, silentReason, statusOfText } from './manager-silent.js';
+import { managerSilent, silentReason, statusOfText } from './manager-silent.js';
 import { createCloudFiles, safeCloudPath } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
@@ -137,7 +137,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
 
   // A cloud card has no pane, so no harness check reads its stop. Its last STATUS line is read here, once per new event: a `needs-manager` one
   // raises the manager's item (the same feed event a local session raises) and rows() carries it as the card's stop (manager-silent.js).
-  const statusSeen = new Map();   // cse id -> { at, text }: the needs-manager text of the event `at`, or null
+  const statusSeen = new Map();   // cse id -> { at, text, running }: the needs-manager text and the running line of the event `at`
   const told = new Map();         // cse id -> the `at` already raised
   let scanning = false;
   async function scan() {
@@ -151,9 +151,9 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
         if (!s || s.at !== i.at) {
           if (fetched >= SCAN_MAX) continue;
           fetched++;
-          let text = null;
-          try { text = needsManagerText(lastReplyOf((await records(name)).jsonl)); } catch (e) { log(`[cloud] status ${name}: ${String(e.message).slice(0, 100)}`); continue; }
-          statusSeen.set(i.id, s = { at: i.at, text });
+          let line = null;
+          try { line = statusOfText(lastReplyOf((await records(name)).jsonl)); } catch (e) { log(`[cloud] status ${name}: ${String(e.message).slice(0, 100)}`); continue; }
+          statusSeen.set(i.id, s = { at: i.at, text: line?.kind === 'needs-manager' ? line.text : null, running: line?.kind === 'running' });
         }
         if (s.text && told.get(i.id) !== i.at) {
           told.set(i.id, i.at);
@@ -177,7 +177,9 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
   function rows() {
     const out = {};
     for (const [name, i] of items) {
-      const state = stateNow(i), sentAt = sent.get(i.id) || null;
+      const raw = stateNow(i), seen = statusSeen.get(i.id), sentAt = sent.get(i.id) || null;
+      // A cloud session whose last STATUS says running is working (green), not grey idle: its worker_status reads idle / review_ready after the turn.
+      const state = (raw === 'idle' || raw === 'done') && seen?.running && seen.at === i.at ? 'working' : raw;
       out[name] = {
         state, agent: 'claude', agentCmd: 'claude', waitReason: state === 'waiting' ? i.needs || i.line : null, stall: stopOf(i), triage: null, auto: null, handoffs: [],
         lastActivitySec: Math.max(0, Math.round((now() - i.at) / 1000)), lastActivity: i.at, lastSendAt: sentAt, lastSendAck: sentAt, workingSinceMs: null, doneAt: state === 'done' ? i.at : null,
