@@ -194,3 +194,13 @@ test('a blocked cloud session that ended done is served as needs-owner, in the c
   assert.match((await s.cloud.transcript(name)).text, /STATUS: needs-owner — pushed/);
   assert.equal(await s.cloud.lastReply(name), 'STATUS: needs-owner — pushed');
 });
+
+test('a cloud session whose last STATUS is running reads working (green), not grey idle', async () => {
+  const s = setup({ items: [item({ worker_status: 'idle', status_bucket: 'review_ready' })],
+    pages: [[rec('user', 'go'), rec('assistant', 'Both new tests were skipped.\n\nSTATUS: running: frontend type-check and the integration request — both still open')]] });
+  await s.cloud.refresh();
+  for (let i = 0; i < 50 && Object.values(s.cloud.rows())[0]?.state !== 'working'; i++) await new Promise((r) => setTimeout(r, 10));
+  const row = Object.values(s.cloud.rows())[0];
+  assert.equal(row.state, 'working');
+  assert.equal(row.stall, null);
+});
