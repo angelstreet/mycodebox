@@ -14,7 +14,7 @@ export function displayModelName(model, agent = '') {
   if (/^(?:opencode-go\/)?deepseek-v4\.1-flash$/i.test(m) || /^opencode\/deepseek-v4\.1-flash-free$/i.test(m)) return DEEPSEEK_1214_NAME;
   // OpenRouter also serves the older deepseek/deepseek-v4.1-flash: only the -1214 id is the coherent model.
   if (/^openrouter\/deepseek\/deepseek-v4\.1-flash-1214$/i.test(m)) return DEEPSEEK_1214_NAME;
-  if (/^deepseek\/deepseek-v4\.1-flash-1214$/i.test(m)) return DEEPSEEK_1214_NAME;
+  if (/^deepseek\/deepseek-v4\.1-flash-1214(?::free)?$/i.test(m)) return DEEPSEEK_1214_NAME;
   if (a === 'opencode' && /^deepseek\/deepseek-v4\.1-flash(?::free)?$/i.test(m)) return DEEPSEEK_1214_NAME;
   return m;
 }

@@ -16,6 +16,7 @@ test('MiniMax, OpenCode and OpenRouter 1214 ids show the same name', () => {
     ['deepseek/deepseek-v4.1-flash', 'opencode'],
     ['opencode/deepseek-v4.1-flash-free', ''],
     ['deepseek/deepseek-v4.1-flash-1214', 'opencode'],
+    ['deepseek/deepseek-v4.1-flash-1214:free', 'opencode'],
     ['openrouter/deepseek/deepseek-v4.1-flash-1214', 'opencode'],
   ]) assert.equal(displayModelName(model, agent), DEEPSEEK_1214_NAME, `${model} (${agent})`);
 });

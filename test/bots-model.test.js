@@ -313,7 +313,7 @@ test('Phase S commands: connectors join -t as mcp-<id>, ids validated; reserved 
   assert.equal(M.applyCommand(), `HERMES_HOME="$HOME"/'hermes/home' "$HOME"/'hermes/venv314/bin/python' "$HOME"/'hermes/shared'/bin/mcb_profile_apply.py`);
   assert.match(M.installCommand('mcb_ro_mcp.py'), /^mkdir -p .*\/skills .*\/docs && cat > /);
   assert.throws(() => M.installCommand('../evil.py'), /script/);
-  assert.ok(M.MODELS.some((m) => m.id === 'MiniMax-M3.1-Flash'));
+  assert.deepEqual(M.MODELS.map((m) => m.id), ['MiniMax-M3', 'MiniMax-M2.7-highspeed']);   // M3.1-Flash removed (owner 2026-12-17)
 });
 
 test('long text: the session bar rule (1000 chars or 50 lines) and an upload name the copier accepts', () => {

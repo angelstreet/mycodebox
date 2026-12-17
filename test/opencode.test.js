@@ -28,10 +28,10 @@ const SCREENS = {
 const screen = (n) => SCREENS[n];
 const tail = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-15);
 
-test('the same list as the OpenRouter era, now on the Go plan: the agent never calls OpenRouter', () => {
+test('the Go plan list, the flash under its 1214 name (owner 2026-12-17): the agent never calls OpenRouter', () => {
   assert.equal(OPENCODE_MODELS.length, 6);
-  assert.equal(OPENCODE_MODELS[0], 'deepseek/deepseek-v4.1-flash:free');
-  assert.equal(OPENCODE_MODELS[1], 'deepseek/deepseek-v4.1-flash');
+  assert.equal(OPENCODE_MODELS[0], 'deepseek/deepseek-v4.1-flash-1214:free');
+  assert.equal(OPENCODE_MODELS[1], 'deepseek/deepseek-v4.1-flash-1214');
   assert.equal(OPENCODE_MODELS[2], 'z-ai/glm-5.3-flash:free');
   assert.equal(OPENCODE_MODELS[3], 'z-ai/glm-5.3-flash');
   assert.equal(OPENCODE_MODELS[4], 'z-ai/glm-5.4');

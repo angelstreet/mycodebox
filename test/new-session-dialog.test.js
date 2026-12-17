@@ -34,7 +34,8 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
   const config = app.match(/openrouter: \{ models: (\[[^\n]+?\]), default:/)[1];
   const models = Function('return ' + config)();
   const allowed = JSON.parse(readFileSync(new URL('../openrouter-allowlist.json', import.meta.url))).models;
-  assert.deepEqual(models, allowed);
+  // the dialog offers only what may be sent; the file also holds the Langfuse judge and Jev ids (owner 2026-10-27)
+  assert.deepEqual(models.filter((m) => !allowed.includes(m)), []);
   assert.deepEqual(models.filter((m) => m.endsWith(':free')), ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free']);
   assert.doesNotMatch(app, /id="nsPrio"/);
   assert.doesNotMatch(app, /class="nsmodellabel"/);

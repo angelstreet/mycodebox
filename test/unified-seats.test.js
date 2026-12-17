@@ -105,7 +105,7 @@ test('a move to the MiniMax seat carries the chosen model: M3 by default, M4 whe
   assert.equal(validateMove(on, { from: 'claude:seat-a', to: 'minimax:main', model: 'MiniMax-M4' }).selected.model, 'MiniMax-M4');
   assert.equal(validateMove(on, { from: 'claude:seat-a', to: 'minimax:main', model: 'MiniMax-9' }).code, 'unsupported-model');
   const opt = moveOptions(on, { currentSeat: 'claude:seat-a' }).find((o) => o.id === 'minimax:main');
-  assert.deepEqual(opt.models, ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash']);
+  assert.deepEqual(opt.models, ['MiniMax-M4', 'MiniMax-M3[1m]', 'DeepSeek-Flash']);
   assert.equal(opt.defaultModel, 'MiniMax-M3[1m]', 'the sheet preselects M3, so a move never silently switches to M4');
 });
 
@@ -176,7 +176,7 @@ test('move options carry the usage naming for every provider: account label and 
 test('the seat sheet offers Codex and OpenCode the same model catalogs as New session', () => {
   const providerModels = {
     codex: { models: ['gpt-6.1-sol', 'gpt-6-luna'], default: 'gpt-6.1-sol' },
-    opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
+    opencode: { models: ['deepseek/deepseek-v4.1-flash-1214:free', 'deepseek/deepseek-v4.1-flash-1214', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash-1214:free' },
   };
   const config = { enabled: true, seats: {
     'claude:seat-a': { enabled: true },
@@ -427,7 +427,7 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   assert.equal(seatModel({ models: ['gpt-6-sol'] }, 'gpt-6.1-sol'), 'gpt-6-sol', 'a model the seat does not list falls back to its first');
   // owner 2026-12-05: the MiniMax seat lists M4 first, but a launch that names no model (a move to it, cbsession -S) must
   // start the documented M3, never silently M4; an explicit M3 or M4 is still honoured.
-  const mm = { id: 'minimax:main', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'MiniMax-M3.1-Flash'] };
+  const mm = { id: 'minimax:main', models: ['MiniMax-M4', 'MiniMax-M3[1m]', 'DeepSeek-Flash'] };
   assert.equal(seatModel(mm, null), 'MiniMax-M3[1m]', 'no model asked: M3, not the first listed M4');
   assert.equal(seatModel(mm, 'MiniMax-M3'), 'MiniMax-M3[1m]');
   assert.equal(seatModel(mm, 'MiniMax-M4'), 'MiniMax-M4');

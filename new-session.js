@@ -17,9 +17,9 @@ export function pickableProject(path, home) {
 
 const MODEL_RE = /^[\w.\-[\]/]{1,64}$/;
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
-export const MINIMAX_MODELS = ['MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'];   // M4 added 2026-12-05 (owner); M3 stays first and is the default, so picking M3 starts M3. M3.1-Flash is mcode's own default model (2026-12-03). DeepSeek-Flash is V4.1 Flash 1214 on the MiniMax plan (2026-12-16)
+export const MINIMAX_MODELS = ['MiniMax-M3', 'MiniMax-M4', 'DeepSeek-Flash'];   // M4 added 2026-12-05 (owner); M3 stays first and is the default, so picking M3 starts M3. M3.1-Flash removed (owner 2026-12-17). DeepSeek-Flash is V4.1 Flash 1214 on the MiniMax plan (2026-12-16)
 export const OPENROUTER_FREE_MODELS = ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free'];
-export const OPENROUTER_PAID_MODELS = ['deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1214', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'];
+export const OPENROUTER_PAID_MODELS = ['deepseek/deepseek-v4.1-flash-1214', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'];   // the older deepseek/deepseek-v4.1-flash is gone (owner 2026-12-17): the 1214 model is the one we offer
 export const OPENROUTER_MODELS = [...OPENROUTER_FREE_MODELS, ...OPENROUTER_PAID_MODELS];
 // Preselected until the owner picks another one (owner 2026-11-12); at most 5 models per provider.
 export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' };   // answers with tools; the Gemma ones are often rate-limited upstream, the Perplexity one was withdrawn (2026-12-03)
