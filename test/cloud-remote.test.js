@@ -194,3 +194,39 @@ test('a blocked cloud session that ended done is served as needs-owner, in the c
   assert.match((await s.cloud.transcript(name)).text, /STATUS: needs-owner — pushed/);
   assert.equal(await s.cloud.lastReply(name), 'STATUS: needs-owner — pushed');
 });
+
+const said = (id, output, over = {}) => ({ type: 'assistant', timestamp: '2026-01-10T11:00:00Z', sessionId: 's1',
+  message: { id, role: 'assistant', model: 'claude-x', content: [], usage: { input_tokens: 2, output_tokens: output, cache_read_input_tokens: 20, cache_creation_input_tokens: 3 } }, ...over });
+const settle = async () => { for (let n = 0; n < 20; n++) await new Promise((ok) => setImmediate(ok)); };
+
+test('tokens: the card and the dock line count the conversation, a repeated message once, without opening it', async () => {
+  const s = setup({ pages: [[said('m1', 1), said('m1', 5)], [said('m0', 10, { timestamp: '2026-01-09T11:00:00Z' })]] });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  assert.equal(s.cloud.rows()[name].usage, null, 'not counted yet');
+  await settle();
+  const u = s.cloud.rows()[name].usage;
+  assert.deepEqual([u.totalTokens, u.todayTokens, u.todayOutput, u.todayFresh], [65, 30, 5, true]);
+  const d = await s.cloud.usage(name);
+  assert.deepEqual([d.total.tokens, d.context.used, d.context.window, d.cachePct], [65, 25, 100, 80]);
+});
+
+test('tokens: read again only after a new event, at most every 30 s; a failed read keeps the last figures', async () => {
+  const pages = [[said('m1', 5)]];
+  const s = setup({ items: [item({ last_event_at: '2026-01-10T01:00:00Z' })], pages });   // too old for the STATUS scan
+  const reads = () => s.calls.filter((c) => c.url.includes('teleport-events')).length;
+  const turn = async (ms) => { s.tick(ms); await s.cloud.refresh({ force: true }); await settle(); return s.cloud.rows()[s.cloud.names()[0]].usage.totalTokens; };
+  assert.equal(await turn(0), 30);
+  await turn(60e3);
+  assert.equal(reads(), 1, 'no new event');
+  pages[0].push(said('m2', 5));
+  s.data.items = [item({ last_event_at: '2026-01-10T01:01:00Z' })];
+  assert.equal(await turn(0), 60);
+  s.data.items = [item({ last_event_at: '2026-01-10T01:02:00Z' })];
+  await turn(5e3);
+  assert.equal(reads(), 2, 'too soon');
+  const good = pages[0]; pages[0] = null;
+  assert.equal(await turn(60e3), 60, 'the read failed');
+  pages[0] = [...good, said('m3', 5)];
+  assert.equal(await turn(60e3), 90);
+});

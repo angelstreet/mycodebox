@@ -14,6 +14,7 @@ import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
 import { needsManagerText, managerSilent, silentReason, statusOfText } from './manager-silent.js';
+import { messagesOf, chipUsageOf, totalsOf, withShares } from './session-usage.js';
 import { createCloudFiles, safeCloudPath } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
@@ -21,6 +22,7 @@ export const HIDDEN_FILE = 'cloud-hidden.json';
 const BASE = 'https://api.anthropic.com/v1/code/sessions';
 const ID_RE = /^cse_[A-Za-z0-9]{10,64}$/;
 const SCAN_AGE_MS = 6 * 3600e3, SCAN_MAX = 3;   // a cloud session's last STATUS is read for the ones that moved in the last 6 h, three per refresh
+const USAGE_MS = 30e3, USAGE_MAX = 3;   // token figures: a moving session is read again at most every 30 s, three sessions per refresh
 const DAYS = 7, LIST_MS = 8000, CONVO_MS = 6000, PAGES = 30, SEND_MS = 120e3, SENT_HOLD_MS = 20e3;
 
 export const urlOf = (id) => `https://claude.ai/code/${id.replace(/^cse_/, 'session_')}`;
@@ -55,6 +57,7 @@ export function parseItem(x, now = Date.now()) {
     model: str(x.config?.model, 60), repo: str(String(source.url || '').replace(/\.git$/, '').split('/').pop(), 80),
     branch: str(Object.values(meta.current_branches || {})[0], 120) || str(source.revision, 120),
     contextLeft: Number.isFinite(used) && max > 0 ? Math.max(0, Math.round(100 - (used / max) * 100)) : null,
+    contextMax: Number.isFinite(max) && max > 0 ? max : null,
     line: str(x.status_line), needs: str(meta.post_turn_summary?.needs_action),
   };
 }
@@ -131,7 +134,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     if (listing) return listing;
     if (!force && now() - listAt < LIST_MS) return Promise.resolve();
     listing = list().catch((e) => log(`[cloud] list: ${e.message}`)).finally(() => { listAt = now(); listing = null; });
-    listing.then(scan).catch((e) => log(`[cloud] scan: ${e.message}`));   // not awaited: the cards show first
+    listing.then(scan).then(scanUsage).catch((e) => log(`[cloud] scan: ${e.message}`));   // not awaited: the cards show first
     return listing;
   }
 
@@ -162,6 +165,33 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       }
     } finally { scanning = false; }
   }
+  // Token figures. The usage tailer reads conversation files, and a cloud session has none on this machine: its messages carry the
+  // same usage numbers, so they are counted here, once per new event. Only the numbers are kept, not the conversation.
+  const usages = new Map();   // cse id -> { at: the event counted, triedAt, msgs, chip, chipDay }
+  function countUsage(id, at, records) { usages.set(id, { at, triedAt: now(), msgs: messagesOf(records), chip: null, chipDay: null }); }
+  let counting = false;
+  async function scanUsage() {
+    if (counting) return;
+    counting = true;
+    try {
+      const due = [...items.values()].filter((i) => { const u = usages.get(i.id); return !u || (u.at !== i.at && now() - u.triedAt >= USAGE_MS); });
+      for (const i of due.sort((a, b) => b.at - a.at).slice(0, USAGE_MAX)) {
+        try { countUsage(i.id, i.at, await fetchRecords(i)); }
+        catch (e) {   // the last good figures stay; tried again after USAGE_MS
+          usages.set(i.id, { msgs: new Map(), chip: null, chipDay: null, ...usages.get(i.id), at: null, triedAt: now() });
+          log(`[cloud] usage ${i.id}: ${String(e.message).slice(0, 100)}`);
+        }
+      }
+    } finally { counting = false; }
+  }
+  function chipOf(i) {
+    const u = usages.get(i.id);
+    if (!u) return null;
+    const day = Math.floor(now() / 864e5);
+    if (u.chipDay !== day) { u.chip = chipUsageOf(u.msgs, now()); u.chipDay = day; }   // "today" moves at midnight UTC
+    return u.chip;
+  }
+
   // the card's stop when its last STATUS asks the manager: hidden from the owner until the manager has been silent for 5 minutes
   function stopOf(i) {
     const s = statusSeen.get(i.id);
@@ -182,7 +212,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
         state, agent: 'claude', agentCmd: 'claude', waitReason: state === 'waiting' ? i.needs || i.line : null, stall: stopOf(i), triage: null, auto: null, handoffs: [],
         lastActivitySec: Math.max(0, Math.round((now() - i.at) / 1000)), lastActivity: i.at, lastSendAt: sentAt, lastSendAck: sentAt, workingSinceMs: null, doneAt: state === 'done' ? i.at : null,
         activity: null, lastMessage: i.line, lastTurn: null, replyHash: String(i.at),   // a new event -> the reader loads again
-        cwd: null, repo: i.repo, branch: i.branch, dirty: null, project: i.repo, github: false, worktree: null, contextLeft: i.contextLeft, model: i.model,
+        cwd: null, repo: i.repo, branch: i.branch, dirty: null, project: i.repo, github: false, worktree: null, contextLeft: i.contextLeft, model: i.model, usage: chipOf(i),
         lease: null, deployWait: null, cols: 0, rows: 0, attached: false, windows: 0, cmd: 'claude', priority: 'P2', paused: false, held: null, ready: null,
         cloud: { id: i.id, url: urlOf(i.id), account: i.account.id, title: i.title },
       };
@@ -198,6 +228,17 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     return i;
   }
 
+  async function fetchRecords(i) {
+    const out = [];
+    let cursor = '';
+    for (let n = 0; n < PAGES; n++) {
+      const j = await get(i.account, `/${i.id}/teleport-events?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      for (const e of j.data || []) if (e?.payload) out.push(e.payload);
+      if (!(cursor = j.next_cursor)) break;
+    }
+    return out;
+  }
+
   // The conversation's records (the same JSONL a local session writes), read again only when the session has a new event.
   async function records(name) {
     const i = await need(name);
@@ -208,14 +249,9 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     if (c.jsonl !== null && c.key === key && !(live && now() - c.at > CONVO_MS)) return c;
     if (!c.busy) {
       c.busy = (async () => {
-        const lines = [], records = [];
-        let cursor = '';
-        for (let n = 0; n < PAGES; n++) {
-          const j = await get(i.account, `/${i.id}/teleport-events?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-          for (const e of j.data || []) if (e?.payload) { lines.push(JSON.stringify(e.payload)); records.push(e.payload); }
-          if (!(cursor = j.next_cursor)) break;
-        }
-        c.jsonl = lines.join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now(); c.records = records;
+        const records = await fetchRecords(i);
+        countUsage(i.id, i.at, records);
+        c.jsonl = records.map((r) => JSON.stringify(r)).join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now(); c.records = records;
         c.copies = files.sync(i.id, records, fileAuth(i)).catch(() => { log('[cloud] shared files could not be stored'); });
       })().finally(() => { c.busy = null; });
     }
@@ -256,6 +292,13 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       return r.status === 404 ? askToShare(i, path, base) || r : r;
     },
     names: () => [...items.keys()],
+    // the usage line under the dock input, the shape session-usage.js gives a local session; null before the first reply
+    async usage(name) {
+      const i = await need(name);
+      await records(name);
+      const t = totalsOf([usages.get(i.id)?.msgs || new Map()]);
+      return t.total.tokens ? withShares('claude', t.used, t.used <= i.contextMax ? i.contextMax : null, t.total, t.subagents) : null;
+    },
     async transcript(name, maxChars = 0) {
       const text = await served(name, (c) => c.text);
       if (!maxChars || text.length <= maxChars) return { text, partial: false };

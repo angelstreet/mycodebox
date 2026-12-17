@@ -4865,6 +4865,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p.startsWith('/api/session-usage/')) {   // the usage line under the dock input
     const session = decodeURIComponent(p.slice('/api/session-usage/'.length));
+    if (cloudRemote.owns(session)) return json(res, 200, { session, usage: await cloudRemote.usage(session).catch(() => null) });   // no file here: counted from its records
     const st = (latest || await poll().catch(() => null))?.status?.[session];
     let usage = null;
     if (st?.agent === 'claude' && st.claudeSessionId) usage = await sessionUsage.claude(st.claudeSessionId).catch(() => null);
