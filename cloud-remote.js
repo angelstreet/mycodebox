@@ -54,7 +54,7 @@ export function parseItem(x, now = Date.now()) {
   const used = meta.context_usage?.used_tokens, max = meta.context_usage?.max_tokens;
   return {
     id: x.id, title: str(x.title, 120) || '', state: stateOfItem(x), at, createdAt: Date.parse(x.created_at) || at,
-    model: str(x.config?.model, 60), repo: str(String(source.url || '').replace(/\.git$/, '').split('/').pop(), 80),
+    model: str(x.config?.model, 60), repo: str(String(source.url || '').replace(/\.git$/, '').split('/').pop(), 80), sourceUrl: str(source.url, 300), label: null,
     branch: str(Object.values(meta.current_branches || {})[0], 120) || str(source.revision, 120),
     contextLeft: Number.isFinite(used) && max > 0 ? Math.max(0, Math.round(100 - (used / max) * 100)) : null,
     contextMax: Number.isFinite(max) && max > 0 ? max : null,
@@ -83,7 +83,7 @@ export function sendWithCli({ id, text, account, bin = process.env.CLAUDE_BIN ||
   });
 }
 
-export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {} }) {
+export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {}, onDone = () => {} }) {
   const files = createCloudFiles({ stateDir });
   const fileAuth = (i) => ({ bearer: token(i.account.configDir, now()), fetchImpl });
   let items = new Map();         // name -> item (+ account)
@@ -108,7 +108,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
   function nameFor(item, labels) {
     let n = names.get(item.id);
     if (n) return n;
-    const base = PREFIX + (titleSlug(labels.get(item.id) || item.title).slice(0, 40) || item.id.slice(-8).toLowerCase());
+    const base = PREFIX + (titleSlug(labels.get(item.id)?.label || item.title).slice(0, 40) || item.id.slice(-8).toLowerCase());
     const taken = new Set(names.values());
     n = taken.has(base) ? `${base}-${item.id.slice(-6).toLowerCase()}` : base;
     names.set(item.id, n);
@@ -121,9 +121,9 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       try { perAccount.set(a.id, { account: a, rows: ((await get(a, '?limit=100')).data || []).map((x) => parseItem(x, t)).filter(Boolean) }); }
       catch (e) { if (e.message !== 'no current login') log(`[cloud] list ${a.id}: ${String(e.message).slice(0, 120)}`); }
     }));
-    const labels = new Map(readCloudSessions(stateDir, { limit: 500 }).map((c) => [String(c.id).replace(/^session_/, 'cse_'), c.label]));
+    const labels = new Map(readCloudSessions(stateDir, { limit: 500 }).map((c) => [String(c.id).replace(/^session_/, 'cse_'), c]));
     const found = new Map();
-    for (const { account, rows } of perAccount.values()) for (const r of rows) if (!found.has(r.id) && !hiddenIds().has(r.id)) found.set(r.id, { ...r, account });
+    for (const { account, rows } of perAccount.values()) for (const r of rows) if (!found.has(r.id) && !hiddenIds().has(r.id)) found.set(r.id, { ...r, account, label: labels.get(r.id)?.label || null });
     const next = new Map();
     for (const item of [...found.values()].sort((a, b) => a.createdAt - b.createdAt)) next.set(nameFor(item, labels), item);   // oldest first: it keeps the plain name
     items = next;
@@ -140,8 +140,10 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
 
   // A cloud card has no pane, so no harness check reads its stop. Its last STATUS line is read here, once per new event: a `needs-manager` one
   // raises the manager's item (the same feed event a local session raises) and rows() carries it as the card's stop (manager-silent.js).
-  const statusSeen = new Map();   // cse id -> { at, text, running }: the needs-manager text and the running line of the event `at`
-  const told = new Map();         // cse id -> the `at` already raised
+  // A `done` one (not held for the owner: that reads needs-owner on the card) asks codebox to file its integration request (cloud-ship.js).
+  const statusSeen = new Map();   // cse id -> { at, text, running, done }: the needs-manager text and the running / done line of the event `at`
+  const told = new Map();         // cse id -> the `at` already raised for needs-manager
+  const toldDone = new Map();     // cse id -> the `at` already handed off to cloud-ship
   let scanning = false;
   async function scan() {
     if (scanning) return;
@@ -156,11 +158,20 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
           fetched++;
           let line = null;
           try { line = statusOfText(lastReplyOf((await records(name)).jsonl)); } catch (e) { log(`[cloud] status ${name}: ${String(e.message).slice(0, 100)}`); continue; }
-          statusSeen.set(i.id, s = { at: i.at, text: line?.kind === 'needs-manager' ? line.text : null, running: line?.kind === 'running' });
+          statusSeen.set(i.id, s = { at: i.at, text: line?.kind === 'needs-manager' ? line.text : null, running: line?.kind === 'running', done: line?.kind === 'done' });
         }
         if (s.text && told.get(i.id) !== i.at) {
           told.set(i.id, i.at);
           try { onNeedsManager({ session: name, id: i.id, at: i.at, text: s.text }); } catch (e) { log(`[cloud] needs-manager item: ${e.message}`); }
+        }
+        // A session claude.ai holds for the owner (state waiting: the card reads needs-owner, the reply is served rewritten) is not ended:
+        // no hand-off until it finishes. `s.at` must still be this event; the record reader is cached per `at`.
+        if (s.done && s.at === i.at && stateNow(i) !== 'waiting' && toldDone.get(i.id) !== i.at) {
+          toldDone.set(i.id, i.at);
+          try {
+            const p = onDone({ session: name, id: i.id, at: i.at, repo: i.repo, sourceUrl: i.sourceUrl, branch: i.branch, label: i.label, title: i.title });
+            if (p && typeof p.catch === 'function') p.catch((e) => log(`[cloud] done hand-off: ${String(e?.message || e).slice(0, 120)}`));
+          } catch (e) { log(`[cloud] done hand-off: ${e.message}`); }
         }
       }
     } finally { scanning = false; }

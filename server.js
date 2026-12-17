@@ -185,6 +185,7 @@ import { createManagerOwned, forManagerSession, forStarterSession, starterAskTex
 import { createFinalAccept, isTaskActor, mayAcceptFinal, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, recordAcceptAsk, OPUS_APPROVER, handOverOpen, openOfDoneTurn } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createAutoShip, autoShipModeOf, DEFAULT_AUTO_SHIP_REPOS, DEFAULT_AUTO_SHIP_DOCS_REPOS } from './auto-ship.js';
+import { createCloudShip, cloudShipModeOf } from './cloud-ship.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
@@ -2450,6 +2451,22 @@ const autoShip = createAutoShip({
   record: (e) => { appendFile(join(STATE_DIR, 'auto-ship.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n', () => {}); },
   log: (e) => console.error('[auto-ship]', JSON.stringify(e)),
 });
+// Cloud auto ship (cloud-ship.js, suggestion approved 2026-12-17 for session cloud-session-permissions): a cloud session whose last STATUS
+// is done (not held for the owner) cannot reach the lane, so codebox files its lane request itself (`--mac cloud-<label>`), once per
+// pushed branch ahead of the target. Journal: cloud-ship.jsonl. manager.json `cloudAutoShip`: live (default) | dry | off.
+const cloudShip = createCloudShip({
+  git: async (cwd, args) => (await exec('git', ['-C', cwd, ...args], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })).stdout,
+  repoForUrl: (url) => integrationLane.repoForUrl(url),
+  cloneOf: (repo) => integrationLane.config().repos?.[repo]?.clone || null,
+  targetOf: (repo) => integrationLane.config().repos?.[repo]?.target || null,
+  remoteOf: (repo) => integrationLane.config().repos?.[repo]?.remote || 'origin',
+  labelOf: (branch) => cloudBranchLabel(STATE_DIR, branch),
+  requests: () => integrationLane.list({ limit: 500 }),
+  enqueue: (input) => integrationLane.enqueue(input),
+  mode: () => { try { return cloudShipModeOf(readManagerConfig().cloudAutoShip); } catch { return 'live'; } },
+  record: (e) => { appendFile(join(STATE_DIR, 'cloud-ship.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...e }) + '\n', () => {}); },
+  log: (e) => console.error('[cloud-ship]', JSON.stringify(e)),
+});
 
 const doneCheck = createDoneCheck({
   finalAccepted, handedOff, lastMessageAt: (n) => Math.max(lastSend.at(n) ?? 0, reporter.messageAt(n) ?? 0) || null,
@@ -2921,7 +2938,9 @@ const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => cla
   // a cloud session's `STATUS: needs-manager` reaches the manager like a local one (the harness cannot read its screen, cloud-remote.js scan)
   onNeedsManager: ({ session, text }) => managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: needs the manager`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default', session,
     body: `${`${session} needs the manager: ${text}`.slice(0, 220)} [a cloud session: answer by POST /api/send/${session} {"by":"manager-agent","keys":"..."}; unanswered in 5 min it goes to the owner]` })
-    .catch((e) => console.error('[cloud] needs-manager event', e.message)) });
+    .catch((e) => console.error('[cloud] needs-manager event', e.message)),
+  // a cloud session's own `STATUS: done` (not held for the owner) asks codebox to file its lane request (cloud-ship.js)
+  onDone: (e) => cloudShip.check(e) });
 const cloudCards = process.env.GHOSTY_CLOUD_CARDS !== '0' && !process.env.NODE_TEST_CONTEXT;   // a test server never reads the real account
 const pageStatus = (status) => (cloudCards ? { ...status, ...cloudRemote.rows() } : status);
 const quotaCfg = quotaDefaults();

@@ -13,7 +13,7 @@ codebox                                   GitHub                         Anthrop
                                                                           3. bash scripts/cloud-setup.sh
                                                                           4. edit, run the tests
                                            claude/<slug>  ◀───────────── 5. push its own branch
-6. integrate request claude/<slug> --mac cloud-<label>
+6. on STATUS done codebox files integrate request claude/<slug> --mac cloud-<label> (cloud-ship.js; or by hand)
 7. the lane merges, tests, deploys (on codebox, as for any branch)
 ```
 
@@ -182,7 +182,7 @@ own branch and codebox missed it (2026-11-28). Run it once per task for parallel
 From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
 message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; a picture is shrunk and goes in as base64 that one command saves from the session's transcript; other binaries are refused, `cloud-attach.js`), the name becomes the label, the project's current branch must be
 pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`, and the dashboard opens the new
-session's card. The hand-off to the lane is still by hand.
+session's card. When the session ends `STATUS: done`, codebox files its lane request itself (`cloud-ship.js`, next section).
 
 ### In the dashboard (owner 2026-12-01: never redirected)
 
@@ -218,6 +218,7 @@ for anyone signed in to another of the logins).
   to retry a failed copy; a newer failed share does not serve the old bytes. Copies survive dashboard restarts; cloud cards still follow
   the seven-day listing window above. No public upload, repository commit, new credential or network access into codebox is needed.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
+  The only readings are `cloud-remote.js` scan: a `STATUS: needs-manager` becomes a manager item, and a `STATUS: done` files the lane request (`cloud-ship.js`).
 
 Also listed: the **cloud group of History** (More menu > History, one group with a cloud badge, filter where = cloud; `/?cloud=1` opens it so: each session started with `cloud-start`, its task, its hand-off integration,
 and "open" for one that has a card), the claude.ai/code sidebar of the login that started it, and `cloud-sessions.jsonl`. The hand-off shows
@@ -227,7 +228,15 @@ Follow-up message to a running one: `claude -p "<text>" --cloud <session-id>`; t
 
 ## Hand-off back to codebox
 
-The cloud cannot reach the lane. The session that started the cloud session (or the manager) queues the branch:
+The cloud cannot reach the lane. **Automatic** (suggestion approved 2026-12-17 for session cloud-session-permissions): when a cloud
+card's last `STATUS` is `done`, `cloud-remote.js` scan tells `cloud-ship.js`, which files the request itself:
+`{ repo, branch, external: cloud-<label>, sha: head }` through the lane — the same request as the manual command below. It files
+only when the repo is on the lane (`repoForUrl` from the API's source URL), the branch is a `claude/` branch pushed to GitHub with
+at least one commit ahead of the target, and the lane has no queued or running request for that branch and no request for that
+same head (`cloud-ship.jsonl` journal). Nothing is filed while claude.ai holds the session for the owner (the card reads
+`needs-owner`), nor for a session that ended on another `STATUS` or pushed nothing. When the session fixes a returned request
+and ends `done` on a new head, it is filed again. Switch: `manager.json` `cloudAutoShip` `live` (default) | `dry` | `off`.
+The session that started the cloud session (or the manager) can still queue the branch by hand:
 
 ```bash
 integrate request claude/fix-foo --repo mycodebox --mac cloud-fix-foo      # or --repo virtualpytest

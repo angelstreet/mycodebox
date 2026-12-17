@@ -182,6 +182,33 @@ test('a manager message to the cloud session answers its needs-manager request',
   assert.notEqual(row.stall?.managerSilent, true, 'answered: never pushed to the owner');
 });
 
+test('a cloud session whose last STATUS is done asks for its lane hand-off once per event, with its branch and label', async () => {
+  const done = [];
+  const s = setup({ pages: [[rec('assistant', 'Finished.\n\nSTATUS: done — pushed claude/fix')]] });
+  writeFileSync(join(s.stateDir, CLOUD_LOG), JSON.stringify({ id: 'session_FAKE0000000001', label: 'fix-a', branch: 'claude/fix', at: '2026-01-10T10:00:00Z', url: 'https://claude.ai/code/session_FAKE0000000001', repo: 'demo', base: 'main' }) + '\n');
+  const cloud = createCloudRemote({ ...s.deps, onDone: (e) => done.push(e) });
+  await cloud.refresh();
+  for (let i = 0; i < 50 && !done.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(done.length, 1);
+  assert.deepEqual([done[0].session, done[0].id, done[0].branch, done[0].label, done[0].sourceUrl, done[0].repo],
+    ['cloud:fix-a', 'cse_FAKE0000000001', 'claude/fix', 'fix-a', 'https://example.invalid/org/demo.git', 'demo']);
+  await cloud.refresh({ force: true });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(done.length, 1, 'one hand-off per event, not per refresh');
+});
+
+test('no hand-off: a session held for the owner (needs-owner), or one ending on another STATUS', async () => {
+  for (const [over, text] of [[{ status_bucket: 'blocked' }, 'STATUS: done — pushed'], [{ worker_status: 'requires_action' }, 'STATUS: done — pushed'],
+    [{}, 'STATUS: needs-manager: run it'], [{}, 'STATUS: running: work'], [{}, 'all done here']]) {
+    const done = [];
+    const s = setup({ items: [item(over)], pages: [[rec('assistant', text)]] });
+    const cloud = createCloudRemote({ ...s.deps, onDone: (e) => done.push(e) });
+    await cloud.refresh();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(done.length, 0, `${JSON.stringify(over)} ${text}`);
+  }
+});
+
 test('a session that needs you never reads STATUS: done, only its last line changes', () => {
   assert.equal(needsOwnerText('STATUS: done — a\n\ntext\n\nSTATUS: done — pushed'), 'STATUS: done — a\n\ntext\n\nSTATUS: needs-owner — pushed');
   assert.equal(needsOwnerText('**STATUS:** done'), '**STATUS:** needs-owner');
