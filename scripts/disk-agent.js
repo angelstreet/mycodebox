@@ -50,7 +50,8 @@ is cleaning. You work alone (no workers), change no code and push nothing.
 3. Find the largest consumers (\`nice du -xsm ~/* ~/.[!.]* /tmp | sort -rn | head -30\`, worktree count, \`~/.cache\`, docker if readable).
 4. You may remove only regenerable or finished by-products, each checked first:
    - git worktrees that are clean, have nothing unpushed (\`git log @{u}..\` empty, or branch merged to origin/main), no live tmux pane /
-     process with its cwd inside (\`ls -l /proc/*/cwd 2>/dev/null | grep <path>\`), not named in ~/.local/state/ghosty/parked*.{md,json}:
+     process with its cwd inside (\`ls -l /proc/*/cwd 2>/dev/null | grep <path>\`), not named in ~/.local/state/ghosty/parked*.{md,json}
+     (a parked-sessions.json entry whose parkedAt is over 2 days old does not count when the branch is merged to origin/main):
      \`git worktree remove <path>\` (never --force), then \`git branch -d\`;
    - node_modules / .vite / .playwright / __pycache__ / build caches inside worktrees idle > 3 days; \`npm cache clean --force\`;
      \`~/.cache/ms-playwright\` versions other than the newest; pip/uv caches;
