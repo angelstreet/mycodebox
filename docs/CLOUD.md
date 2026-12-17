@@ -178,7 +178,7 @@ own branch and codebox missed it (2026-11-28). Run it once per task for parallel
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.
 
 From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
-message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; a picture is shrunk to a small JPEG and goes in as a base64 block the cloud session decodes and reads; other binaries are refused, `cloud-attach.js`), the name becomes the label, the project's current branch must be
+message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; a picture is shrunk and goes in as base64 that one command saves from the session's transcript; other binaries are refused, `cloud-attach.js`), the name becomes the label, the project's current branch must be
 pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`, and the dashboard opens the new
 session's card. The hand-off to the lane is still by hand.
 
@@ -193,14 +193,15 @@ for anyone signed in to another of the logins).
   priority or pause. Same as a `mac:` card.
 - **Text only, pictures as text.** A message goes to the session through `claude -p --cloud <id>` (stdin): the Claude program sends text only. The VM
   cannot read a file on codebox, so an attached text file goes inside the message (60 KB over all files). A picture is shrunk on codebox
-  (ImageMagick `convert`: longest side 800 px, then smaller steps down to 200 px, JPEG quality 50 down to 30) until its base64 is at most
-  8 KB (`CLOUD_PICTURE_MAX`), and goes in as a base64 block with one line telling the session to `base64 -d` it to `/tmp/<name>.jpg`
-  and open it with its Read tool. The cap is low on purpose: the cloud session has to write the block into a file itself, and it
-  refused to retype 25 KB (2026-12-01); at 8 KB it did and read the picture (proof: zz-pic-test8). So a picture arrives small (fine for
-  a layout, a colour or a big word, not for small print). Pictures share the 60 KB cap; one that does not fit at 200 px is refused with
+  (ImageMagick `convert` to WebP: longest side 1600 px, then smaller steps down to 200 px) until its base64 is at most 24 KB
+  (`CLOUD_PICTURE_MAX`, about 18 KB of picture), and goes in as one `PICTURE_<id>:<base64>` line. The message is in the session's own
+  transcript on the VM, so it also carries one `grep ... ~/.claude/projects | base64 -d` command that cuts the picture out to
+  `/tmp/<name>.webp`, to be opened with the Read tool. Until 2026-12-17 the session had to retype the block into a file: it skipped that
+  and asked for the picture again. Codex Cloud has no such transcript and keeps the old way (JPEG, 8 KB, `CODEX_PICTURE_MAX`).
+  Pictures share the 60 KB cap; one that does not fit at 200 px is refused with
   that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token use). Other binaries are refused. A long paste is sent as text, not as a file.
 - **Card chips.** The line under a cloud card's input box ends with `login <name>` (the Claude login running it; on a phone that line is hidden, like for every session), and attaching a picture while a cloud card is the
-  target shows a note that it is shrunk to about 8 KB (`public/cloud-note.js`). Larger pictures: options in `cloud-pictures-design.md`, none chosen.
+  target shows a note that it is shrunk to about 18 KB (`public/cloud-note.js`). Larger pictures: options in `cloud-pictures-design.md`, none chosen.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Files shared back to codebox.** Use `SendUserFile` for every file linked in a reply, and share it again after changing it. Codebox
   reads successful share results from the conversation and downloads the exact files through the owning login, including screenshots

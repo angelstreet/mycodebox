@@ -6,7 +6,7 @@ import { cloudPictureNote, cloudLoginText, CLOUD_PICTURE_NOTE, cpuOverload, star
 
 test('the size note shows for a picture sent to a cloud card, and for nothing else', () => {
   assert.equal(cloudPictureNote('cloud:zz-a', ['@/h/.ghosty/uploads/1-ab-shot.png']), CLOUD_PICTURE_NOTE);
-  assert.match(CLOUD_PICTURE_NOTE, /8 KB/);
+  assert.match(CLOUD_PICTURE_NOTE, /18 KB/);
   assert.equal(cloudPictureNote('cloud:zz-a', ['@/h/.ghosty/uploads/1-ab-notes.md']), '');
   assert.equal(cloudPictureNote('manager', ['@/h/.ghosty/uploads/1-ab-shot.png']), '');
   assert.equal(cloudPictureNote('', ['@/x.jpg']), '');
