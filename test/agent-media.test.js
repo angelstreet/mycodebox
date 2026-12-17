@@ -17,7 +17,7 @@ test('the config id and the resolved provider id normalize to the same bare mode
 
 test('OpenCode vision models read a picture; only its text-only models do not', () => {
   // the models the picker offers read a picture; deepseek-v4-pro of the plan reads none
-  for (const m of ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4']) {
+  for (const m of ['deepseek/deepseek-v4.1-flash-1214:free', 'deepseek/deepseek-v4.1-flash-1214', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4']) {
     assert.equal(isTextOnlyModel('opencode', m), false, m);
     assert.equal(isTextOnlyModel('opencode', m.replace(':free', '-free')), false, m);
   }
@@ -44,7 +44,7 @@ test('the dock hides voice and attach for a text-only target and ignores drop an
   assert.match(app, /const noMedia = allTextOnly\(tg\.map\(\(name\) => \[agentOf\(name\), state\.status\[name\]\?\.model\]\)\)/);
   assert.match(app, /els\.micBtn\.classList\.toggle\('hidden', noMedia\)/);
   assert.match(app, /els\.attachBtn\.classList\.toggle\('hidden', noMedia\)/);
-  assert.match(app, /const dockRefusesMedia = \(\) => allTextOnly\(dockTargets\(\)\.map\(\(name\) => \[agentOf\(name\), state\.status\[name\]\?\.model\]\)\)/);
+  assert.match(app, /const dockRefusesMedia = \(\) => \{ const bb = barBot\(\); return bb \? !botReadsFiles\(bb\) : allTextOnly\(dockTargets\(\)\.map\(\(name\) => \[agentOf\(name\), state\.status\[name\]\?\.model\]\)\); \}/);
   assert.match(app, /async function attachImages\(files\) \{\n  if \(dockRefusesMedia\(\)\) return;/);
 });
 

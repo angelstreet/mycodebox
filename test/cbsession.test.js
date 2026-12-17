@@ -264,12 +264,12 @@ test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat n
   let r = go({}, '-x', '-n', 'cb-seat0', '-d', w, '-p', 'minimax', '-t', 'x');
   assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /unified Claude Code sessions are turned off/);
   fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true } } }));
-  r = go({}, '-x', '-n', 'cb-seat1', '-d', w, '-p', 'minimax', '-m', 'MiniMax-M3.1-Flash', '-t', 'x');
+  r = go({}, '-x', '-n', 'cb-seat1', '-d', w, '-p', 'minimax', '-m', 'MiniMax-M4', '-t', 'x');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /-p minimax starts Claude Code on seat minimax:main/);
   const l = fs.readFileSync(path.join(h, 'handovers', 'cb-seat1.launch.sh'), 'utf8');
   assert.match(l, /GHOSTY_UNIFIED_SEAT='minimax:main'/);
-  assert.match(l, /\.local\/bin\/claude --dangerously-skip-permissions -n '?cb-seat1'? --settings '[^']+' --model 'MiniMax-M3\.1-Flash' "\$\(cat /);
+  assert.match(l, /\.local\/bin\/claude --dangerously-skip-permissions -n '?cb-seat1'? --settings '[^']+' --model 'MiniMax-M4' "\$\(cat /);
   assert.doesNotMatch(l, /mcode -m|--remote-control|CLAUDE_CODE_SUBAGENT_MODEL/);
   assert.ok(!fs.readdirSync(state).some((f) => f.endsWith('.settings.json')), 'a dry run writes no settings file into the live state dir');
   // batch: headless claude -p, the answer next to the prompt

@@ -110,15 +110,15 @@ test('a seat that is not ready refuses the start with its reason; legacyAgent ke
 
 test('an OpenRouter start runs Claude Code on the openrouter:main seat with the chosen model; no key file refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
-  const r = await s.api('POST', '/api/sessions', { name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', cwd: s.home, prompt: 'hello router' });
+  const r = await s.api('POST', '/api/sessions', { name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'hello router' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.agent, 'claude');
   assert.equal(r.body.seat, 'openrouter:main');
-  assert.equal(r.body.model, 'deepseek/deepseek-v4.1-flash');
+  assert.equal(r.body.model, 'deepseek/deepseek-v4.1-flash-1214');
   const got = await s.ran('claude');
   assert.ok(got, `the fake claude never ran\n${s.log()}`);
   assert.match(got, /^seat=openrouter:main account= /);
-  assert.match(got, /--model deepseek\/deepseek-v4\.1-flash hello router/);
+  assert.match(got, /--model deepseek\/deepseek-v4\.1-flash-1214 hello router/);
   assert.equal(await s.ran('openrouter'), null, 'the OpenRouter CLI is not started');
   const off = await boot({ signedIn: false });
   const no = await off.api('POST', '/api/sessions', { name: 'seat-or-off', agent: 'openrouter', cwd: off.home });
@@ -144,7 +144,7 @@ test('the harness tick: harness:false starts the light Claude Code and marks the
 
 test('the harness tick on a seat: an OpenRouter start without the harness is the light Claude Code on its seat', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
-  const r = await s.api('POST', '/api/sessions', { name: 'bare-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash', cwd: s.home, prompt: 'no harness', harness: false });
+  const r = await s.api('POST', '/api/sessions', { name: 'bare-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'no harness', harness: false });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.seat, 'openrouter:main');
   assert.equal(r.body.harness, false);

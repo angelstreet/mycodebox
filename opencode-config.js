@@ -17,11 +17,12 @@ export const OPENCODE_PROVIDER = 'opencode-go';
 // Nemotron is not on the Go plan: it runs on OpenCode's own free tier (provider 'opencode'), a second, whitelisted provider.
 export const OPENCODE_FREE_PROVIDER = 'opencode';
 
-// The dashboard ids, unchanged since the OpenRouter era: the picker shows the same names, the ':free' suffix still
-// marks the cheap flash models of the plan, and a saved selection keeps working.
+// The dashboard ids: the ':free' suffix still marks the cheap flash models of the plan, and the flash carries the
+// 1214 name the plan serves (owner 2026-12-17: the old deepseek-v4.1-flash is gone). A saved selection of the old
+// OpenRouter-era ids keeps working through LEGACY_MODELS below.
 export const OPENCODE_MODELS = [
-  'deepseek/deepseek-v4.1-flash:free',
-  'deepseek/deepseek-v4.1-flash',
+  'deepseek/deepseek-v4.1-flash-1214:free',
+  'deepseek/deepseek-v4.1-flash-1214',
   'z-ai/glm-5.3-flash:free',
   'z-ai/glm-5.3-flash',
   'z-ai/glm-5.4',
@@ -30,8 +31,8 @@ export const OPENCODE_MODELS = [
 
 // The model of the Go plan a dashboard id runs on.
 const GO_MODELS = {
-  'deepseek/deepseek-v4.1-flash:free': 'opencode-go/deepseek-v4.1-flash',
-  'deepseek/deepseek-v4.1-flash': 'opencode-go/deepseek-v4.1-flash',
+  'deepseek/deepseek-v4.1-flash-1214:free': 'opencode-go/deepseek-v4.1-flash',
+  'deepseek/deepseek-v4.1-flash-1214': 'opencode-go/deepseek-v4.1-flash',
   'z-ai/glm-5.3-flash:free': 'opencode-go/glm-5.3-flash',
   'z-ai/glm-5.3-flash': 'opencode-go/glm-5.3-flash',
   'z-ai/glm-5.4': 'opencode-go/glm-5.4',
@@ -46,6 +47,9 @@ const LEGACY_MODELS = {
   'opencode-go/glm-5.4': 'opencode-go/glm-5.4',
   'opencode/nemotron-3.5-super-vl-free': 'opencode/nemotron-3.5-super-vl-free',
   'opencode/deepseek-v4.1-flash-free': 'opencode-go/deepseek-v4.1-flash',
+  // The pre-1214 dashboard ids (owner 2026-12-17): a saved selection or an old pane runs the 1214 model of the plan.
+  'deepseek/deepseek-v4.1-flash:free': 'opencode-go/deepseek-v4.1-flash',
+  'deepseek/deepseek-v4.1-flash': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/deepseek/deepseek-v4.1-flash:free': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/deepseek/deepseek-v4.1-flash': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/z-ai/glm-5.3-flash:free': 'opencode-go/glm-5.3-flash',
