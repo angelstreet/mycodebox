@@ -149,18 +149,28 @@ export function isLive(state = stateDir()) {
 }
 
 // Absolute paths named in the parked-worktree review files: never touched.
-export function parkedPaths(policy, state = stateDir()) {
+// maxAgeDays (owner 2026-12-17): a parked-sessions.json entry older than this no longer counts, because the registry only drops an
+// entry on resume and so protected every merged worktree forever. An entry without a valid parkedAt still counts.
+function dropOldParked(text, maxAgeDays, now) {
+  let j; try { j = JSON.parse(text); } catch { return text; }
+  if (!j?.parked || typeof j.parked !== 'object') return text;
+  const keep = Object.values(j.parked).filter((e) => !(Number.isFinite(e?.parkedAt) && e.parkedAt > 0 && now - e.parkedAt > maxAgeDays * 864e5));
+  return JSON.stringify({ ...j, parked: keep });
+}
+
+export function parkedPaths(policy, state = stateDir(), { maxAgeDays = null, now = Date.now() } = {}) {
   const out = new Set();
   for (const f of policy.parkedFiles || []) {
     let t = ''; try { t = fs.readFileSync(path.join(state, f), 'utf8'); } catch { continue; }
+    if (maxAgeDays != null && f === 'parked-sessions.json') t = dropOldParked(t, maxAgeDays, now);
     for (const m of t.matchAll(/(\/[\w.@-]+\/[\w.@-]+\/[\w./@-]+)/g)) out.add(m[1].replace(/[.,/]+$/, ''));
   }
   return out;
 }
 
-export function protector(policy, state = stateDir()) {
+export function protector(policy, state = stateDir(), parkedOpts = {}) {
   const never = (policy.never || []).map((p) => real(expand(p)));
-  const parked = [...parkedPaths(policy, state)].map((p) => real(p));
+  const parked = [...parkedPaths(policy, state, parkedOpts)].map((p) => real(p));
   return (p) => {
     const r = real(p);
     if (never.some((n) => r === n)) return 'protected: live checkout or owner data';
@@ -182,10 +192,12 @@ export function busy(wt, { cwds, refs }) {
 }
 
 // Ignored entries that are not regenerable caches (.env, keystores, notes): git worktree remove would delete them silently.
+// A skill linked into the worktree (.claude/skills/<name> -> the shared skills folder) holds nothing: only the link goes. A real one stays.
+const skillLink = (wtPath, rel) => { try { return /^\.claude\/skills\/[^/]+$/.test(rel) && fs.lstatSync(path.join(wtPath, rel)).isSymbolicLink(); } catch { return false; } };
 export function precious(wtPath) {
   const out = git(wtPath, 'status', '--porcelain', '--ignored', '--untracked-files=all');
   if (out == null) return '<git status failed>';
-  return out.split('\n').find((l) => l.startsWith('!! ') && !SAFE_IGNORED.test(l.slice(3)) && !SAFE_IGNORED_FILE.test(l.slice(3))) ?.slice(3) || null;
+  return out.split('\n').find((l) => l.startsWith('!! ') && !SAFE_IGNORED.test(l.slice(3)) && !SAFE_IGNORED_FILE.test(l.slice(3)) && !skillLink(wtPath, l.slice(3))) ?.slice(3) || null;
 }
 
 function findCaches(root, names, maxDepth, links) {
@@ -215,6 +227,8 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   const fetchFailed = noFetch ? [] : fetchOrigin(repos);
   cwds ||= usedCwds(); refs ||= await liveRefs({ state, url });
   const prot = protector(policy, state);
+  // Only merged, clean worktrees lose the parked protection with age: a resume recreates the folder (cwd-gone.js restoreGoneCwd).
+  const protMerged = protector(policy, state, { maxAgeDays: policy.worktrees?.parkedMaxAgeDays ?? null, now });
   const items = [];   // { step, path, bytes, action, why }
   const skipped = [];
   // a) merged worktrees
@@ -222,7 +236,7 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   const planned = [];
   for (const i of p.items) {
     if (i.verdict !== 'remove') continue;
-    const why = prot(i.path) || (!i.missing && precious(i.path) && `ignored non-cache file: ${precious(i.path)}`);
+    const why = protMerged(i.path) || (!i.missing && precious(i.path) && `ignored non-cache file: ${precious(i.path)}`);
     if (why) { skipped.push({ step: 'worktree', path: i.path, why }); continue; }
     planned.push(i);
     items.push({ step: 'worktree', path: i.path, branch: i.branch, bytes: i.bytes, why: i.why });

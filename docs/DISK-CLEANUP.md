@@ -79,7 +79,7 @@ the generated `frontend/public/docs/api/specs/server-all.yaml`. Every other igno
 `--help` / `-h` prints usage; an unknown argument or a flag without its value exits 2. Neither starts a run (before 2026-11-28 `--help` ran a live cleanup).
 
 Never touched: the policy `never` list (live checkouts `~/ghosty-sessions`, `~/virtualpytest`, `~/vpt-private`, `~/vpt-backups`,
-`~/vpt-deliverables`), any path named in `parked-worktrees-review.md`, `parked-sessions.json` or `parked.json` (state dir), `.env` files,
+`~/vpt-deliverables`), any path named in `parked-worktrees-review.md`, `parked-sessions.json` or `parked.json` (state dir; owner 2026-12-17: for step a, a `parked-sessions.json` entry protects a merged, clean worktree only for `worktrees.parkedMaxAgeDays` = 2 days after parking; ignored `.claude/skills/<name>` symlinks do not block step a, a real file there does), `.env` files,
 state files that are not a listed log. Each live removal is appended to `$GHOSTY_STATE_DIR/disk-cleanup.jsonl`; worktree removals also
 go to `worktree-prune.jsonl` with the tip sha (`git branch <name> <sha>` recreates a branch).
 A truncated log loses its head (the stall log is a diagnostic record, not a ledger).

@@ -84,6 +84,35 @@ test('live: caches of idle worktrees go, of a busy or young one stay; logs keep 
   assert.ok(t.length < 120000 && t.endsWith('row 299999\n') && t.startsWith('row '), 'tail kept at a line boundary');
 });
 
+test('a parked session protects a merged worktree only for parkedMaxAgeDays; an unmerged one always stays', async () => {
+  const f = fixture();
+  const policy = { ...f.policy, worktrees: { minAgeH: 24, parkedMaxAgeDays: 2 }, parkedFiles: ['parked.json', 'parked-sessions.json'] };
+  const [old, fresh, both, undated, listed, ahead] = ['old', 'fresh', 'both', 'undated', 'listed', 'ahead'].map((n) => f.wt(`wt-${n}`, `feat/${n}`));
+  fs.writeFileSync(path.join(ahead, 'b.txt'), '1'); sh(ahead, 'add', '.'); sh(ahead, ...G, 'commit', '-qm', 'unmerged');
+  for (const w of [old, fresh, both, undated, listed, ahead]) age(w);
+  const at = (days) => Date.now() - days * 864e5;
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: { a: { cwd: old, parkedAt: at(2.1) }, b: { cwd: fresh, parkedAt: at(1.9) },
+    c: { cwd: both, parkedAt: at(9) }, c2: { cwd: both, parkedAt: at(1) }, d: { cwd: undated }, e: { cwd: listed, parkedAt: at(9) }, g: { cwd: ahead, parkedAt: at(9) } } }));
+  fs.writeFileSync(path.join(f.state, 'parked.json'), JSON.stringify({ cwd: listed }));
+  const removed = async (p) => (await planCleanup(opts(f, { policy: p }))).items.filter((i) => i.step === 'worktree').map((i) => i.path);
+  assert.deepEqual(await removed(policy), [old]);
+  assert.deepEqual(await removed({ ...policy, worktrees: { minAgeH: 24 } }), [], 'without the limit every entry protects');
+});
+
+test('a linked skill does not keep a merged worktree, and its target survives; a real ignored skill does', async () => {
+  const f = fixture();
+  fs.appendFileSync(path.join(f.repo, '.git', 'info', 'exclude'), '.claude/skills/*\n');
+  const shared = path.join(f.root, 'shared-skill'); fs.mkdirSync(shared); fs.writeFileSync(path.join(shared, 'SKILL.md'), 'x');
+  const linked = f.wt('wt-linked', 'feat/linked'), own = f.wt('wt-own', 'feat/own');
+  for (const w of [linked, own]) fs.mkdirSync(path.join(w, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(shared, path.join(linked, '.claude', 'skills', 's'));
+  fs.mkdirSync(path.join(own, '.claude', 'skills', 's')); fs.writeFileSync(path.join(own, '.claude', 'skills', 's', 'SKILL.md'), 'mine');
+  age(linked); age(own);
+  await runCleanup({ ...opts(f), live: true });
+  assert.ok(!fs.existsSync(linked)); assert.ok(fs.existsSync(path.join(shared, 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(own, '.claude', 'skills', 's', 'SKILL.md')));
+});
+
 test('never touches a protected path or one named in the parked files', async () => {
   const f = fixture();
   const parked = f.wt('wt-parked', 'feat/parked'); age(parked);
