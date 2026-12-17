@@ -42,7 +42,7 @@ export function checkCodexCloudStart(b = {}, { home = homedir(), exists = exists
   let prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';
   if (!prompt) return { ok: false, status: 400, error: 'a cloud session needs a first message (the task)' };
   if (prompt.startsWith('-')) return { ok: false, status: 400, error: 'the task must not start with -' };
-  const att = inlineAttachments(prompt, { home });
+  const att = inlineAttachments(prompt, { home, transcript: false });
   if (!att.ok) return { ok: false, status: 400, error: att.error };
   prompt = att.text;
   if (/(^|\s)@\//.test(prompt.split('\n\n----- attached ')[0])) return { ok: false, status: 400, error: 'attached files stay on codebox: the cloud session cannot read them' };
