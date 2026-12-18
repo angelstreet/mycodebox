@@ -27,10 +27,11 @@ export function desktopBadgeHtml(ua, latest) {
   return `<a class="dv-ver dv-up" href="${esc(latest.download)}" target="_blank" rel="noopener" title="Download the new desktop app, open the .dmg and drag mycodebox to Applications">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
 }
 
-// The web dashboard has no app version: the corner shows the commit the server runs (owner 2026-12-18).
-export function webBadgeHtml(commit) {
-  const c = String(commit || '').slice(0, 7);
-  return c ? `<span class="dv-ver" title="mycodebox web dashboard, commit ${esc(commit)}">${esc(c)}</span>` : '';
+// The web app's version, x.x.x (owner 2026-12-18: "version of our app is x.x.x"); the commit it runs is in the tooltip.
+export function webBadgeHtml(version, commit = '') {
+  if (!version) return '';
+  const tip = `mycodebox web app${commit ? `, commit ${String(commit).slice(0, 7)}` : ''}`;
+  return `<span class="dv-ver" title="${esc(tip)}">${esc(version)}</span>`;
 }
 
 // The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-18), as the Android app has its
@@ -42,13 +43,13 @@ export function downloadMenuHtml(desk, android) {
   return links.length ? `<span class="av-ver">Download app</span>${links.join('<span>·</span>')}` : '';
 }
 
-// Bottom right: the desktop app's version (with an update link), or the web dashboard's commit. menuEl: the ⋮ menu row.
+// Bottom right: the desktop app's version (with an update link), or the web app's version. menuEl: the ⋮ menu row.
 export async function showDesktopVersion({ ua = navigator.userAgent, getJson, doc = document, menuEl = null } = {}) {
   if (/Android/i.test(ua)) return;   // the Android app has its own row (android-version.js)
   const get = (u) => getJson(u, 5000).catch(() => null);
   const [latest, android, health] = await Promise.all([get('/api/desktop/latest'), get('/api/android/latest'),
     desktopVersion(ua) === null ? get('/api/health') : null]);
-  const html = desktopVersion(ua) === null ? webBadgeHtml(health?.runningCommit) : desktopBadgeHtml(ua, latest);
+  const html = desktopVersion(ua) === null ? webBadgeHtml(health?.version, health?.runningCommit) : desktopBadgeHtml(ua, latest);
   if (html) {
     const el = doc.createElement('div');
     el.className = 'dv-corner';

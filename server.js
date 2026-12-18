@@ -167,6 +167,8 @@ import { liveFromLog, readCommit } from './live-version.js';
 import { createDashboardLoad, createFreshDashboardText } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
+// The web app's version (x.x.x, package.json), shown bottom right on the web (desktop-version.js).
+const APP_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version || ''; } catch { return ''; } })();
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 // a lane text's "Running dashboard: ..." sentence read again now (kept wakes, the send queue; dashboard-load.js)
@@ -5922,7 +5924,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, runningCommit: RUNNING_COMMIT, sessions: lastSnapshots.size, port: PORT, eventLoop: lagMonitor.snapshot(), claudeAccounts: (({ total, usable, allUsedUp }) => ({ total, usable: usable.length, allUsedUp }))(accountsHealth(STATE_DIR)) }));
+    res.end(JSON.stringify({ ok: true, version: APP_VERSION, runningCommit: RUNNING_COMMIT, sessions: lastSnapshots.size, port: PORT, eventLoop: lagMonitor.snapshot(), claudeAccounts: (({ total, usable, allUsedUp }) => ({ total, usable: usable.length, allUsedUp }))(accountsHealth(STATE_DIR)) }));
     return;
   }
 
