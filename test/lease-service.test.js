@@ -1488,22 +1488,22 @@ test('deploy train: holds plain requests for the window reset by each new reques
   const h = harness({ isAncestor: linear(RANK), deployTrain: () => train });
   const d = h.svc.deploy;
   const t0 = h.clock.t;
-  const fe = await qd(h, 'frontend', 'c1');
-  const r1 = await d.start({ id: fe.id });
+  const sv = await qd(h, 'server', 'c1');
+  const r1 = await d.start({ id: sv.id });
   assert.equal(r1.code, 'E_HELD'); assert.equal(r1.reason, 'train');
   assert.equal(r1.train_until, new Date(t0 + 3 * MIN).toISOString());
   await h.advance(MIN);
-  const sv = await qd(h, 'server', 'c2');
-  const r2 = await d.start({ id: sv.id });
-  assert.equal(r2.reason, 'train');
+  const fe = await qd(h, 'frontend', 'c2');
+  const r2 = await d.start({ id: fe.id });
+  assert.equal(r2.reason, 'train', 'a frontend deploy with another one queued rides the train');
   assert.equal(r2.train_until, new Date(t0 + 4 * MIN).toISOString(), 'each new request resets the window');
-  const rc = await d.start({ id: fe.id });
-  assert.equal(rc.reason, 'covered'); assert.equal(rc.covered_by, sv.id, 'the older request is covered by the newer commit that contains it');
+  const rc = await d.start({ id: sv.id });
+  assert.equal(rc.reason, 'covered'); assert.equal(rc.covered_by, fe.id, 'the older request is covered by the newer commit that contains it');
   await h.advance(3 * MIN);   // t0 + 4 min: the reset window is over
-  const go = await d.start({ id: sv.id });
+  const go = await d.start({ id: fe.id });
   assert.equal(go.state, 'running', 'the train leaves when its quiet window passed');
-  await d.finish({ id: sv.id, status: 'done', version: 'v9' });
-  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === fe.id).state, 'done');
+  await d.finish({ id: fe.id, status: 'done', version: 'v9' });
+  assert.equal((await d.list({ all: true })).deploys.find((x) => x.id === sv.id).state, 'done');
 
   // hard cap: requests keep arriving inside the window; the oldest + cap ends the hold even with a fresh request
   const t1 = h.clock.t + MIN;
@@ -1520,6 +1520,14 @@ test('deploy train: holds plain requests for the window reset by each new reques
   const out = await d.start({ id: f.id });
   assert.equal(out.state, 'running', 'the hard cap ends the hold even with a fresh request in the window');
   assert.equal(out.deploy.scope, 'server+frontend', 'it folded the queued frontend/server requests it contains');
+});
+
+test('deploy train: a frontend-only deploy alone in the queue starts at once', async () => {
+  const h = harness({ isAncestor: linear(RANK), deployTrain: () => ({ 'env-a': { windowMs: 3 * MIN, capMs: 10 * MIN } }) });
+  const fe = await qd(h, 'frontend', 'c1');
+  const out = await h.svc.deploy.start({ id: fe.id });
+  assert.equal(out.state, 'running', 'nothing else is queued: no window to wait');
+  assert.equal(out.deploy.scope, 'frontend');
 });
 
 test('combined deploy failure is reported per covered request, and the next deploy at a newer commit retries their work', async () => {
