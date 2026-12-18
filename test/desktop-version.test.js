@@ -37,11 +37,13 @@ test('the web corner shows the app version x.x.x, the commit in its tooltip', ()
   assert.equal(webBadgeHtml('', '84025bb9'), '');
 });
 
-test('the menu Download app row links the Mac and Android builds the server has', () => {
-  const row = downloadMenuHtml({ version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' }, { version: '5', download: '/codebox.apk?v=5' });
-  assert.match(row, /Download app/);
-  assert.match(row, /href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac 0\.1\.3</);
-  assert.match(row, /href="\/codebox\.apk\?v=5"[^>]*>Android 5</);
-  assert.doesNotMatch(downloadMenuHtml({ version: '0.1.3', download: null }, { download: '/codebox.apk?v=5', version: '5' }), /Mac/);
-  assert.equal(downloadMenuHtml(null, null), '');
+test('the menu Download app row offers only the build for the user system', () => {
+  const desk = { version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' };
+  const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+  const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+  assert.match(downloadMenuHtml(CHROME, desk), /Download app.*href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac 0\.1\.3</);
+  assert.equal(downloadMenuHtml(WIN, desk), '');     // no Windows build, and no Android link on a PC
+  assert.equal(downloadMenuHtml(LINUX, desk), '');
+  assert.equal(downloadMenuHtml(CHROME, { version: '0.1.3', download: null }), '');
+  assert.doesNotMatch(downloadMenuHtml(CHROME, desk), /Android/);
 });

@@ -34,20 +34,27 @@ export function webBadgeHtml(version, commit = '') {
   return `<span class="dv-ver" title="${esc(tip)}">${esc(version)}</span>`;
 }
 
-// The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-18), as the Android app has its
-// version row: the Mac .dmg and the Android APK, when the server has them. desk/android: the /api/*/latest answers.
-export function downloadMenuHtml(desk, android) {
-  const links = [];
-  if (desk?.download) links.push(`<a class="av-up" href="${esc(desk.download)}" target="_blank" rel="noopener" title="Open the .dmg and drag mycodebox to Applications">Mac ${esc(desk.version)}</a>`);
-  if (android?.download) links.push(`<a class="av-up" href="${esc(android.download)}" target="_blank" rel="noopener" title="Open the file on the phone to install it">Android ${esc(android.version)}</a>`);
-  return links.length ? `<span class="av-ver">Download app</span>${links.join('<span>·</span>')}` : '';
+// The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-18): only the build for the system the
+// browser runs on (owner: "on Windows, why show Android?"). Only a Mac build exists; Android has its own row
+// (android-version.js), so Windows, Linux and iPhone get no row. desk: the /api/desktop/latest answer.
+export function userOs(ua = '') {
+  if (/Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'mac';
+  if (/Windows/i.test(ua)) return 'windows';
+  return /Linux|X11/i.test(ua) ? 'linux' : '';
+}
+
+export function downloadMenuHtml(ua, desk) {
+  if (userOs(ua) !== 'mac' || !desk?.download) return '';
+  return `<span class="av-ver">Download app</span><a class="av-up" href="${esc(desk.download)}" target="_blank" rel="noopener" title="Open the .dmg and drag mycodebox to Applications">Mac ${esc(desk.version)}</a>`;
 }
 
 // Bottom right: the desktop app's version (with an update link), or the web app's version. menuEl: the ⋮ menu row.
 export async function showDesktopVersion({ ua = navigator.userAgent, getJson, doc = document, menuEl = null } = {}) {
   if (/Android/i.test(ua)) return;   // the Android app has its own row (android-version.js)
   const get = (u) => getJson(u, 5000).catch(() => null);
-  const [latest, android, health] = await Promise.all([get('/api/desktop/latest'), get('/api/android/latest'),
+  const [latest, health] = await Promise.all([get('/api/desktop/latest'),
     desktopVersion(ua) === null ? get('/api/health') : null]);
   const html = desktopVersion(ua) === null ? webBadgeHtml(health?.version, health?.runningCommit) : desktopBadgeHtml(ua, latest);
   if (html) {
@@ -57,7 +64,7 @@ export async function showDesktopVersion({ ua = navigator.userAgent, getJson, do
     doc.body.appendChild(el);
   }
   if (menuEl) {
-    const row = downloadMenuHtml(latest, android);
+    const row = downloadMenuHtml(ua, latest);
     menuEl.innerHTML = row;
     menuEl.classList.toggle('hidden', !row);
   }
