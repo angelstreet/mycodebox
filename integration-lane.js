@@ -20,6 +20,7 @@ import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, matchesAny, isDocFile, isDocsIndexManifest, migrationReasons, APPROVABLE, sensitivePath, CRITICAL_PATHS_FILE, parseCriticalPaths, criticalTouched } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
+import { bumpManifests } from './release-version.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
@@ -2231,6 +2232,29 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return new Ret(`merge conflict outside convention files: ${files.join(', ')}`, m.tail, { conflicts: files });
   }
 
+  // Release step (owner suggestion 2026-12-18): each merge the lane deploys to the live service (self deploy, not docs-only)
+  // gets the next package.json version, committed on top of the tested merge just before the push, so the number the web
+  // shows (/api/health.version, read from package.json) changes with every release. Metadata only: nothing else changes.
+  // -> { ok, sha, version? , skipped? } (sha unchanged when skipped or failed).
+  async function bumpRelease(r, c, wt, fromSha, tipSha) {
+    if (c.deploy?.kind !== 'self') return { ok: true, sha: tipSha, skipped: 'not a self deploy' };
+    if (!tipSha || !fromSha || tipSha === fromSha) return { ok: true, sha: tipSha, skipped: 'nothing merged' };
+    if (await docsOnlyRange(r, c, fromSha, tipSha, wt)) return { ok: true, sha: tipSha, skipped: 'docs-only' };
+    let pkgText; try { pkgText = fs.readFileSync(path.join(wt, 'package.json'), 'utf8'); } catch { return { ok: true, sha: tipSha, skipped: 'no package.json' }; }
+    let lockText = null; try { lockText = fs.readFileSync(path.join(wt, 'package-lock.json'), 'utf8'); } catch { /* no lockfile: package.json alone */ }
+    const bumped = bumpManifests(pkgText, lockText);
+    if (!bumped) return { ok: true, sha: tipSha, skipped: 'no x.y.z version in package.json' };
+    const names = Object.keys(bumped.files);
+    for (const name of names) fs.writeFileSync(path.join(wt, name), bumped.files[name]);
+    const add = await git(['add', '--', ...names], { cwd: wt, timeoutMs: 60_000 });
+    if (add.code !== 0) return { ok: false, sha: tipSha, tail: add.err || add.out };
+    const cm = await git([...ident, 'commit', '--no-edit', '-m', `release: web app ${bumped.version}`], { cwd: wt, timeoutMs: 60_000 });
+    if (cm.code !== 0) return { ok: false, sha: tipSha, tail: cm.err || cm.out };
+    const sha = await rev(r, c, 'HEAD', wt);
+    if (!sha || sha === tipSha) return { ok: false, sha: tipSha, tail: 'the release commit did not land' };
+    return { ok: true, sha, version: bumped.version };
+  }
+
   // Merge the branch into the current remote target, test it, push it. Throws Ret to return the request.
   async function mergeAndPush(r, c, branchSha) {
     let tested = null;   // { sha, reads }: the last merge whose tests passed, and the docs they opened (doc-reads.py)
@@ -2263,7 +2287,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         });
         if (!m.ok) throw mergeRet(r, m);
         const sha = await rev(r, c, 'HEAD', wt);
-        r.sha = sha; r.mergeSha = sha; persist(r);
+        r.sha = sha; r.mergeSha = sha; delete r.release; persist(r);
         // The target moved under a passed test by docs only, none of which the test opened or listed: the same test on this tree
         // would read the same files, so it is not run again (manager 2026-11-29). Anything else, or no record, tests as before.
         if (c.test && tested) absorbed = await unreadDocs(r, c, wt, tested, sha);
@@ -2312,16 +2336,25 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           });
           if (!k.ok) throw new Ret('node --check server.js failed on the merge', r.steps.at(-1).tail);
         }
+        let tip = sha;
+        if (c.deploy?.kind === 'self') {
+          const rel = await step(r, 'release-version', async () => {
+            const b = await bumpRelease(r, c, wt, targetSha, sha);
+            return { ok: b.ok, tail: b.ok ? (b.version ? `web app ${b.version}` : `not bumped: ${b.skipped}`) : b.tail, info: b };
+          });
+          if (!rel.ok) throw new Ret('release version bump failed', r.steps.at(-1).tail);
+          if (rel.info?.sha && rel.info.sha !== tip) { tip = rel.info.sha; r.sha = tip; r.release = { version: rel.info.version, sha: tip }; persist(r); }
+        }
         const p = await step(r, 'push', async () => {
           // compare-and-swap: only if the remote target is still the commit the merge was built on (never clobber a rewind or a newer push)
-          const x = await G(r, c, ['push', '--porcelain', `--force-with-lease=refs/heads/${c.target}:${targetSha}`, c.remote, `${sha}:refs/heads/${c.target}`], { timeoutMs: 120_000 });
+          const x = await G(r, c, ['push', '--porcelain', `--force-with-lease=refs/heads/${c.target}:${targetSha}`, c.remote, `${tip}:refs/heads/${c.target}`], { timeoutMs: 120_000 });
           const f = await G(r, c, ['fetch', '--prune', c.remote]);
           if (f.code !== 0) {   // cannot read the result by fetching: ask the remote itself before deciding anything
-            const tip = await knownTip(r, c);
-            if (tip === sha) return { ok: true, info: { rejected: false } };
-            return { ok: false, tail: x.err || x.out, info: { moved: tip !== targetSha } };
+            const t = await knownTip(r, c);
+            if (t === tip) return { ok: true, info: { rejected: false } };
+            return { ok: false, tail: x.err || x.out, info: { moved: t !== targetSha } };
           }
-          if (await contains(r, c, sha)) return { ok: true, info: { rejected: false } };   // the remote is the truth, whatever push said
+          if (await contains(r, c, tip)) return { ok: true, info: { rejected: false } };   // the remote is the truth, whatever push said
           const now = await rev(r, c, `${c.remote}/${c.target}`);
           return { ok: false, tail: x.err || x.out, info: { moved: now !== targetSha } };   // lease rejected / target changed: re-merge onto it
         });
@@ -3377,7 +3410,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (r.mergeSha) {
           let landed = false;
           try { await fetch(r, c); landed = await contains(r, c, r.mergeSha); } catch (e) { if (!(e instanceof Ret)) throw e; landed = (await knownTip(r, c)) === r.mergeSha; }   // fetch down: read the remote tip
-          if (landed) { markPushed(r); r.sha = r.mergeSha; persist(r); }
+          if (landed) { markPushed(r); r.sha = (r.release?.sha && await contains(r, c, r.release.sha).catch(() => false)) ? r.release.sha : r.mergeSha; persist(r); }
         }
       }
       if (!r.pushed && r.revertOf) { await fetch(r, c); await mergeAndPush(r, c, null); }

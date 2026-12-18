@@ -4046,6 +4046,11 @@ In mycodebox the agent does not ask: it pushes and ends `STATUS: done` and the h
   copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
   alone. Best effort: a failure is recorded (`selfDeploy.cliCopy: 'failed'`, server log) and never blocks the deploy; the `installed-copies`
   daily check still reports drift. The running server does the deploy, so a change to this logic acts from the deploy after its own restart.
+- **Each release bumps the web app version (owner suggestion 2026-12-18; `bumpRelease` in `integration-lane.js`,
+  `release-version.js`).** A merge the lane deploys to the live service (self deploy, not docs-only) gets the next patch
+  version in `package.json` and `package-lock.json`, committed as `release: web app <x.y.z>` on top of the tested merge right
+  before the push; the web corner reads `/api/health.version`, so the number changes with each release. Docs-only merges and
+  repos without an x.y.z version are left alone. Test: `test/release-version.test.js`, `test/integration-self-deploy.test.js`.
   Tests: `test/integration-self-deploy.test.js`.
 - **Self-deploy restart (one waiter).** For `deploy.kind: 'self'` the lane launches one `safe-restart` waiter (files `<state>/integration/restart/<id>.{log,exit,pid}`). While it is alive (no `.exit`, pid file names a live safe-restart shell; a dead or recycled pid does not count) a later self-deploy pulls and checks as usual but launches no second waiter: `selfDeploy.restart: 'coalesced'`, `restartWaiter: <id>`, notice "restart pending (coalesced with <id>)". The pending waiter restarts into whatever the live checkout holds then, so the latest pulled sha goes live. Read from the persisted requests, so it survives a lane restart. **A waiter that gives up is retried (2026-11-29).** When it exits non-zero with a unit still on old code, `restart-check.js` (every 2 min) calls the lane's `retryRestart` before raising anything: a new guarded waiter, 3 per chain at most. The high manager item `integration:<id>:not-live` is raised when a retry is refused or all are used up. Detail: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md).
 

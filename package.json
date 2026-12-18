@@ -1,6 +1,6 @@
 {
   "name": "ghosty-sessions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Mobile-friendly dashboard for tmux Claude/Codex sessions on a single host. Tailscale-only.",
   "type": "module",
