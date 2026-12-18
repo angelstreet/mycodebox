@@ -30,9 +30,11 @@ test('the corner label: plain version when current, an update link when a newer 
 });
 
 // Owner 2026-12-18: the web shows its version bottom right too, and the menu offers the apps to download.
-test('the web corner shows the running commit, short', () => {
-  assert.match(webBadgeHtml('84025bb9abcdef'), />84025bb</);
-  assert.equal(webBadgeHtml(''), '');
+test('the web corner shows the app version x.x.x, the commit in its tooltip', () => {
+  const html = webBadgeHtml('0.1.0', '84025bb9abcdef');
+  assert.match(html, />0\.1\.0</);
+  assert.match(html, /title="[^"]*commit 84025bb"/);
+  assert.equal(webBadgeHtml('', '84025bb9'), '');
 });
 
 test('the menu Download app row links the Mac and Android builds the server has', () => {
