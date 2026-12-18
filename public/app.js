@@ -21,7 +21,7 @@ import { aiSenderOf, senderLabel, foldsPrompt } from '/prompt-sig.js';
 import { MEDIA_LINE, mediaPathsIn, mediaRowHtml } from '/media-links.js';
 import { fitAction, fitSatisfied } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
-import { registerFileLinks, registerUrlLinks } from '/term-links.js';
+import { registerFileLinks, registerUrlLinks, registerTapLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
 import { mapIsStale } from '/map-view.js';
 import { mountMapGraph } from '/map-graph.js';
@@ -1234,6 +1234,7 @@ function mountTerm(session, host) {
     console.warn('[mountTerm]', session, err);
     return;
   }
+  if (term.element && !entry.tapLinks) { entry.tapLinks = true; registerTapLinks(term, term.element, (url) => { window.open(url, '_blank', 'noopener'); }); }   // a finger tap opens a URL (xterm needs a hover)
   if (entry.host !== host) {
     entry.host = host;
     bindAltScroll(session, host);
