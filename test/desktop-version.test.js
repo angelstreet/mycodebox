@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { desktopVersion, newerThan, desktopBadgeHtml } from '../public/desktop-version.js';
+import { desktopVersion, newerThan, desktopBadgeHtml, webBadgeHtml, downloadMenuHtml } from '../public/desktop-version.js';
 
 // Owner 2026-12-13: the desktop app shows its version bottom right, and an update link when a newer build exists.
 const UA = (v) => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) mycodebox/${v} Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36`;
@@ -27,4 +27,19 @@ test('the corner label: plain version when current, an update link when a newer 
   assert.match(old, /href="\/downloads\/mycodebox-desktop\.dmg" target="_blank"/);
   assert.match(old, /0\.1\.2 · update to 0\.1\.3/);
   assert.doesNotMatch(desktopBadgeHtml(UA('0.1.2'), { version: '0.1.3', download: null }), /href=/);   // no build to give
+});
+
+// Owner 2026-12-18: the web shows its version bottom right too, and the menu offers the apps to download.
+test('the web corner shows the running commit, short', () => {
+  assert.match(webBadgeHtml('84025bb9abcdef'), />84025bb</);
+  assert.equal(webBadgeHtml(''), '');
+});
+
+test('the menu Download app row links the Mac and Android builds the server has', () => {
+  const row = downloadMenuHtml({ version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' }, { version: '5', download: '/codebox.apk?v=5' });
+  assert.match(row, /Download app/);
+  assert.match(row, /href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac 0\.1\.3</);
+  assert.match(row, /href="\/codebox\.apk\?v=5"[^>]*>Android 5</);
+  assert.doesNotMatch(downloadMenuHtml({ version: '0.1.3', download: null }, { download: '/codebox.apk?v=5', version: '5' }), /Mac/);
+  assert.equal(downloadMenuHtml(null, null), '');
 });

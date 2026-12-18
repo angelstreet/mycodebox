@@ -27,12 +27,37 @@ export function desktopBadgeHtml(ua, latest) {
   return `<a class="dv-ver dv-up" href="${esc(latest.download)}" target="_blank" rel="noopener" title="Download the new desktop app, open the .dmg and drag mycodebox to Applications">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
 }
 
-export async function showDesktopVersion({ ua = navigator.userAgent, getJson, doc = document } = {}) {
-  if (desktopVersion(ua) === null) return;
-  let latest = null;
-  try { latest = await getJson('/api/desktop/latest', 5000); } catch {}
-  const el = doc.createElement('div');
-  el.className = 'dv-corner';
-  el.innerHTML = desktopBadgeHtml(ua, latest);
-  doc.body.appendChild(el);
+// The web dashboard has no app version: the corner shows the commit the server runs (owner 2026-12-18).
+export function webBadgeHtml(commit) {
+  const c = String(commit || '').slice(0, 7);
+  return c ? `<span class="dv-ver" title="mycodebox web dashboard, commit ${esc(commit)}">${esc(c)}</span>` : '';
+}
+
+// The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-18), as the Android app has its
+// version row: the Mac .dmg and the Android APK, when the server has them. desk/android: the /api/*/latest answers.
+export function downloadMenuHtml(desk, android) {
+  const links = [];
+  if (desk?.download) links.push(`<a class="av-up" href="${esc(desk.download)}" target="_blank" rel="noopener" title="Open the .dmg and drag mycodebox to Applications">Mac ${esc(desk.version)}</a>`);
+  if (android?.download) links.push(`<a class="av-up" href="${esc(android.download)}" target="_blank" rel="noopener" title="Open the file on the phone to install it">Android ${esc(android.version)}</a>`);
+  return links.length ? `<span class="av-ver">Download app</span>${links.join('<span>·</span>')}` : '';
+}
+
+// Bottom right: the desktop app's version (with an update link), or the web dashboard's commit. menuEl: the ⋮ menu row.
+export async function showDesktopVersion({ ua = navigator.userAgent, getJson, doc = document, menuEl = null } = {}) {
+  if (/Android/i.test(ua)) return;   // the Android app has its own row (android-version.js)
+  const get = (u) => getJson(u, 5000).catch(() => null);
+  const [latest, android, health] = await Promise.all([get('/api/desktop/latest'), get('/api/android/latest'),
+    desktopVersion(ua) === null ? get('/api/health') : null]);
+  const html = desktopVersion(ua) === null ? webBadgeHtml(health?.runningCommit) : desktopBadgeHtml(ua, latest);
+  if (html) {
+    const el = doc.createElement('div');
+    el.className = 'dv-corner';
+    el.innerHTML = html;
+    doc.body.appendChild(el);
+  }
+  if (menuEl) {
+    const row = downloadMenuHtml(latest, android);
+    menuEl.innerHTML = row;
+    menuEl.classList.toggle('hidden', !row);
+  }
 }
