@@ -1395,8 +1395,10 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         // folds everything held (see below).
         if (coalescible(d)) {
           const tr = deployTrainOf(d.env);
-          if (tr) {
-            const q = S.deploys.filter((x) => x.env === d.env && x.state === 'queued' && !x.coveredBy && coalescible(x));
+          const q = tr ? S.deploys.filter((x) => x.env === d.env && x.state === 'queued' && !x.coveredBy && coalescible(x)) : [];
+          // a frontend-only deploy alone in the queue has nothing to ride with: it starts at once (owner 2026-12-18, a 1-min
+          // frontend deploy waited the full 3-min window)
+          if (tr && !(d.scope === 'frontend' && q.every((x) => x.id === d.id))) {
             const newest = Math.max(...q.map((x) => x.created)), oldest = Math.min(...q.map((x) => x.created));
             const until = Math.min(newest + tr.windowMs, oldest + tr.capMs);
             if (t < until) return fail('E_HELD', `deploy ${d.id} is held for the deploy train on ${d.env} until ${iso(until)} (${q.length} queued)`, { reason: 'train', holders: [], train_until: iso(until) });
