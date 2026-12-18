@@ -91,3 +91,18 @@ test('a URL that is not the dashboard keeps its address', () => {
   links[0].activate({});
   assert.deepEqual(opened, ['http://127.0.0.1:8099/l']);
 });
+
+test('a touch tap on a URL opens it once; a mouse click is left to xterm', async () => {
+  const { registerTapLinks } = await import('../public/term-links.js');
+  const lines = ['see https://example.test/a now'];
+  const term = { cols: 40, rows: 1, buffer: { active: { length: 1, viewportY: 0, getLine: (i) => ({ translateToString: () => lines[i] || '' }) } } };
+  const h = {};
+  const el = { addEventListener: (n, f) => { h[n] = f; }, querySelector: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 20 }) }) };
+  const opened = [];
+  registerTapLinks(term, el, (u) => opened.push(u), 'https://reader.test');
+  const tap = (type, x) => { h.pointerdown({ pointerType: type, clientX: x, clientY: 5 }); h.pointerup({ pointerType: type, clientX: x, clientY: 5 }); };
+  tap('mouse', 100); tap('touch', 20); tap('touch', 100);
+  assert.deepEqual(opened, ['https://example.test/a']);
+  let stopped = false; h.click({ stopPropagation: () => { stopped = true; }, preventDefault() {} });
+  assert.ok(stopped);
+});
