@@ -407,6 +407,12 @@ const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth f
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 const ROOT_DIR_DESKTOP = fileURLToPath(new URL('./desktop', import.meta.url));
+// The desktop builds served from <state>/desktop, by download URL (desktop-artifact.js names the files).
+const DESKTOP_FILES = {
+  '/downloads/mycodebox-desktop.dmg': { os: 'mac', type: 'application/x-apple-diskimage', name: (v) => `mycodebox-${v}-universal.dmg` },
+  '/downloads/mycodebox-desktop-setup.exe': { os: 'windows', type: 'application/vnd.microsoft.portable-executable', name: (v) => `mycodebox-${v}-setup.exe` },
+  '/downloads/mycodebox-desktop.AppImage': { os: 'linux', type: 'application/octet-stream', name: (v) => `mycodebox-${v}.AppImage` },
+};
 const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
 // HTTPS support. If both TLS_KEY and TLS_CERT exist, we listen on TLS too.
@@ -5892,21 +5898,24 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p === '/api/disk') {
     return json(res, 200, await diskGuard.detail());
   }
-  // The Mac desktop app: the version this checkout builds, and its .dmg when one is in <state>/desktop (desktop-version.js).
-  if (req.method === 'GET' && (p === '/api/desktop/latest' || p === '/downloads/mycodebox-desktop.dmg')) {
+  // The desktop app: the version this checkout builds, and its Mac .dmg, Windows installer and Linux AppImage when they
+  // are in <state>/desktop (desktop-artifact.js pulls them from CI; desktop-version.js shows them; Windows/Linux 2026-12-19).
+  if (req.method === 'GET' && (p === '/api/desktop/latest' || DESKTOP_FILES[p])) {
     let version = '';
     try { version = JSON.parse(readFileSync(join(ROOT_DIR_DESKTOP, 'package.json'), 'utf8')).version || ''; } catch {}
-    const dmg = version ? join(STATE_DIR, 'desktop', `mycodebox-${version}-universal.dmg`) : '';
-    const has = !!dmg && existsSync(dmg);
+    const fileOf = (url) => (version ? join(STATE_DIR, 'desktop', DESKTOP_FILES[url].name(version)) : '');
     if (p === '/api/desktop/latest') {
+      const downloads = Object.fromEntries(Object.entries(DESKTOP_FILES).map(([url, f]) => [f.os, existsSync(fileOf(url)) ? url : null]));
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ version, download: has ? '/downloads/mycodebox-desktop.dmg' : null }));
+      res.end(JSON.stringify({ version, download: downloads.mac, downloads }));
       return;
     }
-    if (!has) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no desktop build'); return; }
-    res.writeHead(200, { 'content-type': 'application/x-apple-diskimage', 'content-length': statSync(dmg).size,
-      'content-disposition': `attachment; filename="mycodebox-${version}-universal.dmg"` });
-    createReadStream(dmg).on('error', () => { try { res.end(); } catch {} }).pipe(res);
+    const file = fileOf(p);
+    if (!file || !existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no desktop build'); return; }
+    const f = DESKTOP_FILES[p];
+    res.writeHead(200, { 'content-type': f.type, 'content-length': statSync(file).size,
+      'content-disposition': `attachment; filename="${f.name(version)}"` });
+    createReadStream(file).on('error', () => { try { res.end(); } catch {} }).pipe(res);
     return;
   }
   // The Android app: the version of the APK served here (android-apk.js); ?v= keeps a cached older file from being installed.

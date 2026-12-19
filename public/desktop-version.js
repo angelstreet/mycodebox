@@ -18,13 +18,19 @@ export function newerThan(a, b) {   // is version a newer than b? '' / null coun
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// latest: { version, download } from /api/desktop/latest. -> HTML of the corner label, '' outside the desktop app.
+// The update of the desktop app itself is the build for the system that app runs on (its user agent names it).
+const appBuild = (ua, latest) => (/Windows NT/.test(ua) ? [latest?.downloads?.windows, 'run the installer']
+  : /Linux|X11/.test(ua) && !/Mac OS X/.test(ua) ? [latest?.downloads?.linux, 'make the AppImage executable and run it']
+    : [latest?.downloads?.mac ?? latest?.download, 'open the .dmg and drag mycodebox to Applications']);
+
+// latest: { version, download, downloads } from /api/desktop/latest. -> HTML of the corner label, '' outside the desktop app.
 export function desktopBadgeHtml(ua, latest) {
   const v = desktopVersion(ua);
   if (v === null) return '';
   const mine = v || 'old build';
-  if (!latest?.version || !newerThan(latest.version, v) || !latest.download) return `<span class="dv-ver" title="mycodebox desktop app">${esc(mine)}</span>`;
-  return `<a class="dv-ver dv-up" href="${esc(latest.download)}" target="_blank" rel="noopener" title="Download the new desktop app, open the .dmg and drag mycodebox to Applications">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
+  const [url, how] = appBuild(ua, latest);
+  if (!latest?.version || !newerThan(latest.version, v) || !url) return `<span class="dv-ver" title="mycodebox desktop app">${esc(mine)}</span>`;
+  return `<a class="dv-ver dv-up" href="${esc(url)}" target="_blank" rel="noopener" title="Download the new desktop app, then ${how}">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
 }
 
 // The web app's version, x.x.x (owner 2026-12-18: "version of our app is x.x.x"); the commit it runs is in the tooltip.
@@ -39,7 +45,9 @@ export function webBadgeHtml(version, commit = '') {
 const SYSTEMS = [['mac', 'Mac'], ['windows', 'Windows'], ['linux', 'Linux'], ['android', 'Android']];
 
 export function downloadMenuHtml(desk, android) {
-  const builds = { mac: desk?.download && desk, android: android?.download && android };
+  const dl = (url, version) => (url ? { download: url, version } : null);
+  const builds = { mac: dl(desk?.downloads?.mac ?? desk?.download, desk?.version), windows: dl(desk?.downloads?.windows, desk?.version),
+    linux: dl(desk?.downloads?.linux, desk?.version), android: dl(android?.download, android?.version) };
   const list = SYSTEMS.map(([id, name]) => {
     const b = builds[id];
     return b

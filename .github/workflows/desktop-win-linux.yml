@@ -1,0 +1,54 @@
+name: Desktop app (Windows, Linux)
+# Builds the unsigned Windows installer (.exe, NSIS) and the Linux AppImage of desktop/ on GitHub runners (owner
+# 2026-12-19). No signing identity, no secrets. The dashboard pulls the newest successful run into <state>/desktop/
+# (desktop-artifact.js) and the ⋮ menu's Download app row links them.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'public/icon-512.png'
+      - '.github/workflows/desktop-win-linux.yml'
+permissions:
+  contents: read
+concurrency:
+  group: desktop-win-linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mycodebox-desktop-win
+          path: desktop/dist/*-setup.exe
+          if-no-files-found: error
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mycodebox-desktop-linux
+          path: desktop/dist/*.AppImage
+          if-no-files-found: error

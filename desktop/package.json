@@ -8,7 +8,10 @@
   "scripts": {
     "start": "electron .",
     "icons": "node scripts/make-icns.mjs",
-    "dist": "npm run icons && electron-builder --mac --universal --publish never"
+    "dist": "npm run icons && electron-builder --mac --universal --publish never",
+    "icon-png": "node -e \"require('fs').mkdirSync('build',{recursive:true});require('fs').copyFileSync('../public/icon-512.png','build/icon.png')\"",
+    "dist:win": "npm run icon-png && electron-builder --win nsis --x64 --publish never",
+    "dist:linux": "npm run icon-png && electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -25,6 +28,18 @@
       "target": [{ "target": "dmg", "arch": ["universal"] }]
     },
     "dmg": { "title": "mycodebox" },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "artifactName": "mycodebox-${version}-setup.${ext}"
+    },
+    "nsis": { "oneClick": true, "perMachine": false },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Development",
+      "target": [{ "target": "AppImage", "arch": ["x64"] }],
+      "artifactName": "mycodebox-${version}.${ext}"
+    },
     "artifactName": "mycodebox-${version}-${arch}.${ext}"
   }
 }
