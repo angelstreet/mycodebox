@@ -64,6 +64,7 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
   notifications use the web Notification API, which Electron supports. Web Push (the phone path) does not work in
   Electron, so use the in-page "needs you" notifications here. Not yet verified on a real Mac.
 - **Permissions:** only notifications, clipboard write, microphone/camera (voice) and fullscreen, and only for the stored origin.
+- **Crash trace:** `desktop.log` and `Crashpad/` (minidumps, never uploaded) in the app data folder (Windows `%APPDATA%\mycodebox-desktop`). A page that crashes is reloaded; a second launch brings the open window back.
 
 ## Code
 
