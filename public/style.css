@@ -1733,6 +1733,12 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 .appver.hidden{ display:none; }
 .av-up{ min-height:40px; padding:0; border:0; background:transparent; color:var(--accent); font:inherit; }
 a.av-up{ display:inline-flex; align-items:center; text-decoration:none; }
+/* the Download app row (desktop-version.js): every system, the reader's own in bold, none built = greyed */
+.appver:has(.dl-list){ flex-wrap:wrap; padding:6px 10px; }
+.dl-list{ display:flex; flex-wrap:wrap; gap:4px 12px; width:100%; }
+.dl-list > *{ min-height:32px; display:inline-flex; align-items:center; }
+.dl-mine{ font-weight:700; }
+.dl-none{ color:var(--ink-3, #888); opacity:.6; cursor:default; }
 @media (hover:hover) and (pointer:fine){
   .morepop .icon-btn:hover{ background:var(--bg-3); }
 }

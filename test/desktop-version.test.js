@@ -37,13 +37,16 @@ test('the web corner shows the app version x.x.x, the commit in its tooltip', ()
   assert.equal(webBadgeHtml('', '84025bb9'), '');
 });
 
-test('the menu Download app row offers only the build for the user system', () => {
+test('the menu Download app row lists every system, the reader own first; no build = greyed, no link', () => {
   const desk = { version: '0.1.3', download: '/downloads/mycodebox-desktop.dmg' };
+  const apk = { version: '5', download: '/codebox.apk?v=5' };
   const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-  const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-  assert.match(downloadMenuHtml(CHROME, desk), /Download app.*href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac 0\.1\.3</);
-  assert.equal(downloadMenuHtml(WIN, desk), '');     // no Windows build, and no Android link on a PC
-  assert.equal(downloadMenuHtml(LINUX, desk), '');
-  assert.equal(downloadMenuHtml(CHROME, { version: '0.1.3', download: null }), '');
-  assert.doesNotMatch(downloadMenuHtml(CHROME, desk), /Android/);
+  const win = downloadMenuHtml(WIN, { version: '0.1.3', download: null }, apk);
+  assert.match(win, /Download app/);
+  assert.match(win, /dl-list"><span class="dl-none dl-mine"[^>]*>Windows</);   // own system first, greyed: no build
+  assert.match(win, /href="\/codebox\.apk\?v=5"[^>]*>Android</);
+  assert.match(win, /dl-none"[^>]*>Mac</);
+  assert.match(win, /dl-none"[^>]*>Linux</);
+  const mac = downloadMenuHtml(CHROME, desk, apk);
+  assert.match(mac, /dl-list"><a class="av-up dl-mine" href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac</);
 });
