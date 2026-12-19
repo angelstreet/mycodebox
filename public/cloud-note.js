@@ -14,4 +14,5 @@ export const CPU_CLOUD_PCT = 70;
 export const cpuOverload = (pct) => typeof pct === 'number' && pct > CPU_CLOUD_PCT;
 // Where the New session window starts a session. Only Claude and Codex have a cloud; a tap on the tick in this window (touched) wins over the CPU.
 export const startsInCloud = ({ agent, cloud, busy, touched }) => (agent === 'claude' || agent === 'codex') && (cloud || (busy && !touched));
-export const cpuCloudNote = (pct) => `codebox CPU is at ${Math.round(pct)}%: this session starts in the cloud. Untick cloud to start it here.`;
+// One short sentence (owner 2026-12-19).
+export const cpuCloudNote = (pct) => `Codebox CPU ${Math.round(pct)}%: cloud by default, untick to run here.`;

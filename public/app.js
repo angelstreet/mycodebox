@@ -6474,6 +6474,7 @@ function openNewSession(want) {
     if (NEW_AGENTS.includes(draft.agent)) agent = draft.agent;
     if (draft.model) models[draft.agent || agent] = draft.model;
     cloud = draft.cloud === true;
+    cloudTouched = draft.cloudTouched === true;   // an untick under high CPU survives closing and reopening the window (owner 2026-12-19)
     harness = draft.harness !== false;
     if (draft.freeOnly !== undefined) freeOnly = draft.freeOnly === true;
   }
@@ -6520,7 +6521,7 @@ function openNewSession(want) {
     let uploading = 0;   // pictures still on their way: create waits, or the prompt would go without them
     let draftTimer = null;
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
-      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, harness, freeOnly, name: nameIn.value, prompt: promptIn.value }));
+      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, cloudTouched, harness, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
     // The field stays empty (owner 2026-12-03): a typed name is kept, and create fills one only when it is left empty
     const suggest = () => {

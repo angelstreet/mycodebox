@@ -30,10 +30,14 @@ test('over 70 % CPU a new Claude or Codex session starts in the cloud without th
   }
   assert.equal(startsInCloud({ agent: 'minimax', cloud: true, busy: true, touched: false }), false);   // no cloud for it
   assert.match(cpuCloudNote(83.6), /84%/);
+  assert.equal(cpuCloudNote(93), 'Codebox CPU 93%: cloud by default, untick to run here.');   // one short sentence (owner 2026-12-19)
 });
 test('the New session window follows the CPU, and the automatic tick never becomes the saved choice', () => {
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(app, /state\.cpuPct = h\?\.cpu\?\.pct \?\? null;\n\s*state\.newCloudSync\?\.\(\);/);
   assert.match(app, /if \(inCloud\(\)\) \{/);
   assert.doesNotMatch(app, /\bcloud = (true|inCloud\(\))/);
+  // an untick under high CPU is kept in the draft, so a reopened window does not tick cloud again (owner 2026-12-19)
+  assert.match(app, /cloudTouched = draft\.cloudTouched === true;/);
+  assert.match(app, /lsSet\(LS_NEW_DRAFT, JSON\.stringify\(\{[^}]*\bcloudTouched\b/);
 });
