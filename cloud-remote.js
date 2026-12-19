@@ -45,6 +45,35 @@ export function needsOwnerText(text) {
 
 const str = (v, n = 300) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 
+// The prompt a cloud session waits on (a permission or an AskUserQuestion), from `external_metadata.pending_actions`. There is no terminal
+// to show it (owner 2026-12-19: "I cannot see the interactive action, I am blocked"), so the card draws it and answers it (answer() below).
+// `input` stays on the server: an allow sends it back unchanged; the page gets `fields` (short text) and the questions.
+const REQ_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const shortValue = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return String(t ?? '').slice(0, 400); };
+export function pendingOf(meta) {
+  const list = Array.isArray(meta?.pending_actions) ? meta.pending_actions : meta?.pending_action ? [meta.pending_action] : [];
+  return list.filter((a) => a && REQ_RE.test(String(a.request_id || ''))).slice(0, 5).map((a) => {
+    const input = a.input && typeof a.input === 'object' ? a.input : {};
+    const ask = a.tool_name === 'AskUserQuestion' && Array.isArray(input.questions);
+    const questions = ask ? input.questions.slice(0, 6).map((q) => ({
+      question: str(q?.question, 500) || '', header: str(q?.header, 40), multi: q?.multiSelect === true,
+      options: (Array.isArray(q?.options) ? q.options : []).slice(0, 8).map((o) => ({ label: str(o?.label, 120) || '', description: str(o?.description, 300) })),
+    })) : null;
+    return {
+      requestId: a.request_id, tool: str(a.tool_name, 120) || 'tool', display: str(a.display_tool_name, 120), server: str(a.mcp_server?.name, 80),
+      description: str(a.action_description, 500), fields: ask ? [] : Object.entries(input).slice(0, 12).map(([k, v]) => [k.slice(0, 60), shortValue(v)]),
+      questions, input,
+    };
+  });
+}
+// The reply a can_use_tool prompt takes (the Agent SDK's permission result): allow with the input (and the AskUserQuestion answers), or deny.
+export function controlResponse(p, { behavior, answers } = {}) {
+  const response = behavior === 'allow'
+    ? { behavior: 'allow', updatedInput: p.questions ? { ...p.input, answers } : p.input }
+    : { behavior: 'deny', message: 'The owner denied this from the codebox dashboard.' };
+  return { event_type: 'control_response', payload: { type: 'control_response', response: { subtype: 'success', request_id: p.requestId, response } } };
+}
+
 // One API item -> what a card needs, or null (not a cloud VM session, archived, or older than the window).
 export function parseItem(x, now = Date.now()) {
   if (!x || !ID_RE.test(String(x.id || '')) || x.environment_kind !== 'anthropic_cloud' || x.status === 'archived') return null;
@@ -58,7 +87,7 @@ export function parseItem(x, now = Date.now()) {
     branch: str(Object.values(meta.current_branches || {})[0], 120) || str(source.revision, 120),
     contextLeft: Number.isFinite(used) && max > 0 ? Math.max(0, Math.round(100 - (used / max) * 100)) : null,
     contextMax: Number.isFinite(max) && max > 0 ? max : null,
-    line: str(x.status_line), needs: str(meta.post_turn_summary?.needs_action),
+    line: str(x.status_line), needs: str(meta.post_turn_summary?.needs_action), pending: pendingOf(meta),
   };
 }
 
@@ -96,10 +125,11 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
   let hidden = null;
   const hiddenIds = () => { if (!hidden) { try { hidden = new Set(JSON.parse(readFileSync(join(stateDir, HIDDEN_FILE), 'utf8'))); } catch { hidden = new Set(); } } return hidden; };
 
-  async function get(account, path) {
+  async function get(account, path, body) {
     const t = token(account.configDir, now());
     if (!t) throw new Error('no current login');
-    const r = await fetchImpl(`${BASE}${path}`, { headers: { Authorization: `Bearer ${t}`, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) });
+    const r = await fetchImpl(`${BASE}${path}`, { headers: { Authorization: `Bearer ${t}`, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json();
   }
@@ -227,7 +257,8 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
         activity: null, lastMessage: i.line, lastTurn: null, replyHash: String(i.at),   // a new event -> the reader loads again
         cwd: null, repo: i.repo, branch: i.branch, dirty: null, project: i.repo, github: false, worktree: null, contextLeft: i.contextLeft, model: i.model, usage: chipOf(i),
         lease: null, deployWait: null, cols: 0, rows: 0, attached: false, windows: 0, cmd: 'claude', priority: 'P2', paused: false, held: null, ready: null,
-        cloud: { id: i.id, url: urlOf(i.id), account: i.account.id, title: i.title },
+        cloud: { id: i.id, url: urlOf(i.id), account: i.account.id, title: i.title,
+          pending: state === 'waiting' ? (i.pending || []).map(({ input, ...shown }) => shown) : [] },
       };
     }
     return out;
@@ -326,6 +357,31 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       try { await run; } catch (e) { throw Object.assign(new Error(`cloud send failed: ${e.message}`), { status: 502 }); }
       sent.set(i.id, now());
       listAt = 0;
+    },
+    // The owner's answer to the prompt the session waits on (pendingOf): one control_response event, the same a claude.ai client posts.
+    // Only a request the session still lists is answered; the card leaves it at once, the next list shows what the session does.
+    async answer(name, { requestId, behavior, answers } = {}) {
+      const i = await need(name);
+      const p = (i.pending || []).find((x) => x.requestId === requestId);
+      if (!p) throw Object.assign(new Error('this prompt is no longer open: it was answered or the session moved on'), { status: 409 });
+      if (behavior !== 'allow' && behavior !== 'deny') throw Object.assign(new Error('behavior must be allow or deny'), { status: 400 });
+      let picked;
+      if (behavior === 'allow' && p.questions) {
+        picked = {};
+        for (const q of p.questions) {
+          const a = answers && typeof answers === 'object' ? answers[q.question] : null;
+          const whole = String(a ?? ''), known = (l) => q.options.some((o) => o.label === l);
+          const labels = known(whole) ? [whole] : q.multi ? whole.split(', ').filter(known) : [];   // a label may itself hold a comma
+          if (!labels.length || (!q.multi && labels.length > 1)) throw Object.assign(new Error(`pick an answer for: ${q.question.slice(0, 80)}`), { status: 400 });
+          picked[q.question] = labels.join(', ');
+        }
+      }
+      try { await get(i.account, `/${i.id}/events`, { events: [controlResponse(p, { behavior, answers: picked })] }); }
+      catch (e) { throw Object.assign(new Error(`cloud answer failed: ${e.message}`), { status: 502 }); }
+      i.pending = i.pending.filter((x) => x !== p);
+      sent.set(i.id, now());
+      listAt = 0;
+      return { tool: p.tool, behavior };
     },
     // Off the dashboard only: the session and its conversation stay on the Claude account.
     async hide(name) {

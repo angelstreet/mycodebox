@@ -267,3 +267,45 @@ test('a cloud session whose last STATUS is running reads working (green), not gr
   assert.equal(row.state, 'working');
   assert.equal(row.stall, null);
 });
+
+const PERM = { request_id: 'req-perm-1', tool_name: 'mcp__remote__add_repo', display_tool_name: 'Add Repo', mcp_server: { name: 'remote' }, action_description: '', input: { owner: 'org', repo: 'demo', access: 'push' } };
+const ASK = { request_id: 'req-ask-1', tool_name: 'AskUserQuestion', input: { questions: [{ question: 'Which lib?', header: 'Lib', multiSelect: false, options: [{ label: 'A', description: 'first' }, { label: 'B' }] }] } };
+const waiting = (actions) => item({ worker_status: 'requires_action', external_metadata: { pending_actions: actions } });
+
+test('pending prompt: a waiting card carries the tool, short fields and questions, never the raw input', async () => {
+  const s = setup({ items: [waiting([PERM, ASK, { request_id: '../bad' }])] });
+  await s.cloud.refresh();
+  const [row] = Object.values(s.cloud.rows());
+  assert.equal(row.state, 'waiting');
+  assert.deepEqual(row.cloud.pending.map((p) => p.requestId), ['req-perm-1', 'req-ask-1']);
+  assert.deepEqual(row.cloud.pending[0].fields, [['owner', 'org'], ['repo', 'demo'], ['access', 'push']]);
+  assert.deepEqual([row.cloud.pending[0].display, row.cloud.pending[0].server], ['Add Repo', 'remote']);
+  assert.deepEqual(row.cloud.pending[1].questions[0].options.map((o) => o.label), ['A', 'B']);
+  assert.ok(!('input' in row.cloud.pending[0]));
+});
+
+test('answer: allow posts one control_response with the input; the prompt leaves the card; a stale id is refused', async () => {
+  const s = setup({ items: [waiting([PERM])] });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  assert.deepEqual(await s.cloud.answer(name, { requestId: 'req-perm-1', behavior: 'allow' }), { tool: 'mcp__remote__add_repo', behavior: 'allow' });
+  const post = s.calls.find((c) => c.opt.method === 'POST');
+  assert.match(post.url, /\/cse_FAKE0000000001\/events$/);
+  assert.deepEqual(JSON.parse(post.opt.body), { events: [{ event_type: 'control_response', payload: { type: 'control_response',
+    response: { subtype: 'success', request_id: 'req-perm-1', response: { behavior: 'allow', updatedInput: PERM.input } } } }] });
+  assert.equal(s.cloud.rows()[name].state, 'working');
+  await assert.rejects(s.cloud.answer(name, { requestId: 'req-perm-1', behavior: 'allow' }), (e) => e.status === 409);
+});
+
+test('answer: deny sends a deny; a question needs a listed option and sends the answers with its input', async () => {
+  const s = setup({ items: [waiting([PERM, ASK])] });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  await assert.rejects(s.cloud.answer(name, { requestId: 'req-perm-1', behavior: 'maybe' }), (e) => e.status === 400);
+  await s.cloud.answer(name, { requestId: 'req-perm-1', behavior: 'deny' });
+  await assert.rejects(s.cloud.answer(name, { requestId: 'req-ask-1', behavior: 'allow', answers: { 'Which lib?': 'C' } }), (e) => e.status === 400);
+  await s.cloud.answer(name, { requestId: 'req-ask-1', behavior: 'allow', answers: { 'Which lib?': 'B' } });
+  const [deny, ask] = s.calls.filter((c) => c.opt.method === 'POST').map((c) => JSON.parse(c.opt.body).events[0].payload.response.response);
+  assert.equal(deny.behavior, 'deny');
+  assert.deepEqual(ask, { behavior: 'allow', updatedInput: { ...ASK.input, answers: { 'Which lib?': 'B' } } });
+});

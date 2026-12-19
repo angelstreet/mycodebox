@@ -5151,6 +5151,21 @@ async function handleHttp(req, res) {
     res.end(JSON.stringify({ session, pane: snap.pane, cols: snap.cols, rows: snap.rows }));
     return;
   }
+  // A cloud session's permission prompt or question, answered from its card (cloud-remote.js answer()). Like a pane's permission
+  // prompt (person-only.js), it is the owner's: no agent answers it through the API.
+  if (req.method === 'POST' && p.startsWith('/api/cloud-answer/')) {
+    const session = decodeURIComponent(p.slice('/api/cloud-answer/'.length));
+    let body;
+    try { body = await readJsonBody(req); } catch (err) { return json(res, err.status || 400, { ok: false, error: err.status ? err.message : 'bad json' }); }
+    try {
+      if (!cloudRemote.owns(session)) throw httpError(400, 'cloud session required');
+      const { by } = await whoSends(req, body);
+      if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a cloud session\'s prompt (dashboard)');
+      const r = await cloudRemote.answer(session, { requestId: String(body.requestId || ''), behavior: body.behavior, answers: body.answers });
+      console.log(`[cloud] prompt answered on ${session}: ${r.behavior} ${r.tool}`);
+      return json(res, 200, { ok: true, session, ...r });
+    } catch (e) { return json(res, e.status || 500, { ok: false, error: e.message }); }
+  }
   if (req.method === 'POST' && p.startsWith('/api/send/')) {
     const session = decodeURIComponent(p.slice('/api/send/'.length));
     let payload;

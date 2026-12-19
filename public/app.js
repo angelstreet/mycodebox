@@ -66,6 +66,7 @@ import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
 import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { promptBoxOf, promptBoxHtml, cutPromptBox } from '/reader-prompt.js';
+import { cloudPromptHtml, picksComplete, answersOf } from '/cloud-prompt.js';
 import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 import { mountSidePanel } from '/side-panel.js';
@@ -3608,6 +3609,33 @@ async function switchReaderMode(n, act) {
   el.scrollTop = act === 'more' ? el.scrollHeight : 0;
   syncDockModel(n);
 }
+// A tap in a cloud session's prompt (cloud-prompt.js): pick an answer, or send allow / deny (POST /api/cloud-answer, owner only).
+state.cloudPicks = new Map();   // requestId -> { question: [labels] }, picked and not sent yet
+async function cloudPromptClick(cell, n, a) {
+  const req = a.dataset.req, p = (state.status[n]?.cloud?.pending || []).find((x) => x.requestId === req);
+  if (!p || a.disabled) return;
+  if (a.dataset.cpa === 'pick') {
+    const q = p.questions?.[Number(a.dataset.q)];
+    if (!q) return;
+    const picked = { ...(state.cloudPicks.get(req) || {}) }, label = a.dataset.label, cur = picked[q.question] || [];
+    picked[q.question] = q.multi ? (cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]) : [label];
+    state.cloudPicks.set(req, picked);
+    const one = p.questions.length === 1 && !q.multi;
+    if (!one) { paintReader(cell, n); return; }
+  }
+  const behavior = a.dataset.cpa === 'deny' ? 'deny' : 'allow';
+  if (behavior === 'allow' && p.questions && !picksComplete(p, state.cloudPicks.get(req))) return;
+  cell.querySelectorAll(`.cpa[data-req="${CSS.escape(req)}"] button`).forEach((b) => { b.disabled = true; });
+  const body = { requestId: req, behavior, ...(behavior === 'allow' && p.questions ? { answers: answersOf(p, state.cloudPicks.get(req)) } : {}) };
+  try {
+    await postJson(`/api/cloud-answer/${encodeURIComponent(n)}`, body);
+    state.cloudPicks.delete(req);
+    const st = state.status[n];
+    if (st?.cloud) st.cloud.pending = st.cloud.pending.filter((x) => x.requestId !== req);   // gone now; the next status shows what the session does
+    toast(behavior === 'deny' ? 'denied' : p.questions ? 'answer sent' : 'allowed');
+  } catch (err) { toast(`not sent: ${err.message}`, 4000); }
+  paintReader(cell, n);
+}
 function paintReader(cell, n, opts = {}) {
   const c = state.replies.get(n);
   const el = cell.querySelector('.reader');
@@ -3623,7 +3651,9 @@ function paintReader(cell, n, opts = {}) {
   if (n === state.active) syncDockModel(n);
   if (full && c.full) text = c.full;   // before the prompt below is added: the conversation must not replace it
   let boxHtml = '';
-  if (stateOf(n) === 'waiting') {
+  const cloudAsk = isCloud(n) && stateOf(n) === 'waiting' ? state.status[n]?.cloud?.pending || [] : [];
+  if (cloudAsk.length) boxHtml = cloudPromptHtml(cloudAsk, state.cloudPicks);   // no terminal: the card draws and answers the prompt (cloud-prompt.js)
+  else if (stateOf(n) === 'waiting') {
     // What is being asked is only on the terminal: add the open box, drawn as the terminal draws it (reader-prompt.js). The last reply
     // alone, with no box found, gets the last lines of the screen; the whole conversation already ends with them.
     const pane = stripAnsi(state.paneText.get(n) || '');
@@ -3678,6 +3708,8 @@ function paintReader(cell, n, opts = {}) {
       const k = d.dataset.k; if (d.open) set.add(k); else set.delete(k);
     }, true);
     el.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-cpa]');
+      if (a) { e.stopPropagation(); await cloudPromptClick(cell, n, a); return; }
       const b = e.target.closest('.rd-more');
       if (!b) return;
       e.stopPropagation();
