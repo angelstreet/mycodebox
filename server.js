@@ -999,11 +999,19 @@ const menuBlock = (lines, menu, end) => ['', '', '```', ...lines.slice(menu, end
 // The whole captured conversation as readable text: prompts, replies, and tool names only.
 function transcriptOf(lines, end) {
   const out = [];
-  let inTool = false;
+  let inTool = false, inTable = false;
   const menu = codexMenuStart(lines.slice(0, end));
   const stop = menu < 0 ? end : menu;
   for (let i = 0; i < stop; i++) {
     const l = lines[i];
+    // A box-drawn table (┌─┬─┐ ... └─┴─┘) keeps its border lines and wrapped fragments: the reader's boxTable needs them to
+    // tell the rows apart (owner 2026-12-19: the table showed as loose lines because the chrome filter dropped its borders).
+    if (!inTable && /^\s*┌─/.test(l) && !inTool) inTable = true;
+    if (inTable) {
+      if (l.trim()) out.push(l.replace(/\s+$/, ''));
+      if (/^\s*└─/.test(l)) inTable = false;
+      continue;
+    }
     if (!l.trim()) { if (!inTool) out.push(''); continue; }
     if (RULE_LINE.test(l) || CHROME_LINE.test(l.replace(/[│┃]/g, ' ')) || NOISE_LINE.test(l)) continue;
     if (/^\s*[❯›>]\s/.test(l)) { inTool = false; out.push('', '**You:** ' + l.replace(/^\s*[❯›>]\s+/, '').trim()); continue; }
