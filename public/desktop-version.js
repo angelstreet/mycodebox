@@ -34,28 +34,17 @@ export function webBadgeHtml(version, commit = '') {
   return `<span class="dv-ver" title="${esc(tip)}">${esc(version)}</span>`;
 }
 
-// The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-18/19: "a generic download app that
-// shows Linux, Windows, Android, Mac"): every system, the reader's own first; a system with no build here is greyed.
-// Android has its own version row in the app (android-version.js). desk/android: the /api/*/latest answers.
-export function userOs(ua = '') {
-  if (/Android/i.test(ua)) return 'android';
-  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
-  if (/Macintosh|Mac OS X/i.test(ua)) return 'mac';
-  if (/Windows/i.test(ua)) return 'windows';
-  return /Linux|X11/i.test(ua) ? 'linux' : '';
-}
-
+// The ⋮ menu's "Download app" row on the web and in the desktop app (owner 2026-12-19: "no autodetect, the user chooses"):
+// every system in a fixed order; a build here is a link, a system without one is greyed. desk/android: /api/*/latest.
 const SYSTEMS = [['mac', 'Mac'], ['windows', 'Windows'], ['linux', 'Linux'], ['android', 'Android']];
 
-export function downloadMenuHtml(ua, desk, android) {
+export function downloadMenuHtml(desk, android) {
   const builds = { mac: desk?.download && desk, android: android?.download && android };
-  const os = userOs(ua);
-  const list = [...SYSTEMS].sort((x, y) => (y[0] === os) - (x[0] === os)).map(([id, name]) => {
+  const list = SYSTEMS.map(([id, name]) => {
     const b = builds[id];
-    const mine = id === os ? ' dl-mine' : '';
     return b
-      ? `<a class="av-up${mine}" href="${esc(b.download)}" target="_blank" rel="noopener" title="${esc(name)} app ${esc(b.version)}">${name}</a>`
-      : `<span class="dl-none${mine}" title="no ${name} build yet">${name}</span>`;
+      ? `<a class="av-up" href="${esc(b.download)}" target="_blank" rel="noopener" title="${esc(name)} app ${esc(b.version)}">${name}</a>`
+      : `<span class="dl-none" title="no ${name} build yet">${name}</span>`;
   });
   return `<span class="av-ver">Download app</span><span class="dl-list">${list.join('')}</span>`;
 }
@@ -74,7 +63,7 @@ export async function showDesktopVersion({ ua = navigator.userAgent, getJson, do
     doc.body.appendChild(el);
   }
   if (menuEl) {
-    const row = downloadMenuHtml(ua, latest, android);
+    const row = downloadMenuHtml(latest, android);
     menuEl.innerHTML = row;
     menuEl.classList.toggle('hidden', !row);
   }
