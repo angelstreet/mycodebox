@@ -12,7 +12,7 @@
 // The module also runs alone for a manual catch-up: `node desktop-artifact.js --once`.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isEntry } from './scripts/is-entry.js';
@@ -65,10 +65,11 @@ export function newestSuccess(runs) {
   return (runs || []).find((r) => r && (r.status || 'completed') === 'completed' && r.conclusion === 'success') || null;
 }
 
-// Pure. Download only when the run is a real id that is not the one already installed.
-export function shouldDownload(marker, run) {
+// Pure. Download when the run is a real id that is not the one already installed, or when the installed .dmg is gone
+// (2026-12-19: the file was deleted, the marker stayed, so the menu offered no Mac download for days). has: the file exists.
+export function shouldDownload(marker, run, has = true) {
   const id = run?.databaseId == null ? '' : String(run.databaseId);
-  return !!id && id !== String(marker?.runId || '');
+  return !!id && (id !== String(marker?.runId || '') || !has);
 }
 
 async function ghCall(args, opts = {}) {
@@ -93,7 +94,7 @@ export async function runSync({ stateDir, repo = REPO, call = ghCall, log = () =
     return { state: 'error', error: `gh run list: ${short(e)}` };
   }
   if (!run) return { state: 'none' };
-  if (!shouldDownload(marker, run)) return { state: 'current', runId: String(run.databaseId) };
+  if (!shouldDownload(marker, run, !!marker.file && existsSync(join(dir, marker.file)))) return { state: 'current', runId: String(run.databaseId) };
 
   let tmp = '';
   try {

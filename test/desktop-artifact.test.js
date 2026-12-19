@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { versionOfDmg, semverCmp, pickDmg, parseRuns, newestSuccess, shouldDownload, runSync, syncEnabled, startDesktopArtifactSync, DMG_RE } from '../desktop-artifact.js';
@@ -58,6 +58,7 @@ test('a run is downloaded only when it is a real id that is not the installed on
   assert.equal(shouldDownload({ runId: '7' }, RUN(7)), false);
   assert.equal(shouldDownload({ runId: '6' }, RUN(7)), true);
   assert.equal(shouldDownload({}, {}), false);
+  assert.equal(shouldDownload({ runId: '7' }, RUN(7), false), true);   // the installed .dmg was deleted: fetch it again
   assert.equal(shouldDownload({}, null), false);
   assert.deepEqual(parseRuns('[{"databaseId":1}]'), [{ databaseId: 1 }]);
   assert.deepEqual(parseRuns('not json'), []);
@@ -109,6 +110,16 @@ test('the same run is not downloaded twice; a newer run is', async (t) => {
   const newer = fakeGh({ runs: [RUN(101)], files: { 'mycodebox-0.1.4-universal.dmg': 'new' } });
   assert.equal((await runSync({ stateDir: dir, call: newer.call, minBytes: 0 })).version, '0.1.4');
   assert.deepEqual(readdirSync(join(dir, 'desktop')).filter((f) => f.endsWith('.dmg')), ['mycodebox-0.1.4-universal.dmg']);
+});
+
+test('a deleted .dmg is downloaded again though the marker names the same run', async (t) => {
+  const dir = state(t);
+  const first = fakeGh({ runs: [RUN(100)] });
+  const r = await runSync({ stateDir: dir, call: first.call, minBytes: 0 });
+  rmSync(join(dir, 'desktop', r.file || readdirSync(join(dir, 'desktop')).find((f) => f.endsWith('.dmg'))));
+  const again = fakeGh({ runs: [RUN(100)] });
+  assert.equal((await runSync({ stateDir: dir, call: again.call, minBytes: 0 })).state, 'synced');
+  assert.equal(readdirSync(join(dir, 'desktop')).filter((f) => f.endsWith('.dmg')).length, 1);
 });
 
 test('a bad artifact never replaces the build already installed', async (t) => {
