@@ -45,3 +45,18 @@ test('the menu Download app row lists every system in a fixed order; no build = 
   assert.match(row, /dl-list"><span class="dl-none"[^>]*>Mac<.*>Windows<.*>Linux<.*href="\/codebox\.apk\?v=5"[^>]*>Android</);
   assert.match(downloadMenuHtml(desk, null), /href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac<.*dl-none"[^>]*>Android</);
 });
+
+// Owner 2026-12-19: Windows and Linux builds. The menu links every build the server has; the app updates to its own.
+test('the menu links the Windows and Linux builds; the desktop app updates to the build of its own system', () => {
+  const desk = { version: '0.1.4', download: '/downloads/mycodebox-desktop.dmg', downloads: { mac: '/downloads/mycodebox-desktop.dmg',
+    windows: '/downloads/mycodebox-desktop-setup.exe', linux: '/downloads/mycodebox-desktop.AppImage' } };
+  const row = downloadMenuHtml(desk, null);
+  assert.match(row, /href="\/downloads\/mycodebox-desktop-setup\.exe"[^>]*>Windows</);
+  assert.match(row, /href="\/downloads\/mycodebox-desktop\.AppImage"[^>]*>Linux</);
+  assert.match(downloadMenuHtml({ ...desk, downloads: { ...desk.downloads, linux: null } }, null), /dl-none"[^>]*>Linux</);
+  const WINAPP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) mycodebox/0.1.3 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36';
+  const LINAPP = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) mycodebox/0.1.3 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36';
+  assert.match(desktopBadgeHtml(WINAPP, desk), /href="\/downloads\/mycodebox-desktop-setup\.exe"/);
+  assert.match(desktopBadgeHtml(LINAPP, desk), /href="\/downloads\/mycodebox-desktop\.AppImage"/);
+  assert.match(desktopBadgeHtml(UA('0.1.3'), desk), /href="\/downloads\/mycodebox-desktop\.dmg"/);
+});

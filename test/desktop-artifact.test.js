@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { versionOfDmg, semverCmp, pickDmg, parseRuns, newestSuccess, shouldDownload, runSync, syncEnabled, startDesktopArtifactSync, DMG_RE } from '../desktop-artifact.js';
+import { versionOfDmg, semverCmp, pickDmg, parseRuns, newestSuccess, shouldDownload, runSync, syncEnabled, startDesktopArtifactSync, DMG_RE, TARGETS } from '../desktop-artifact.js';
 
 // Owner 2026-12-13, approved suggestion 2 of navskel-html-links-new-tab: the desktop CI build must keep the
 // update link on the newest .dmg, never on an old file. The runner cannot reach this tailnet-only server, so
@@ -153,4 +153,19 @@ test('the pull is off on a server with its own state dir unless asked, off when 
   assert.equal(syncEnabled({ GHOSTY_STATE_DIR: '/tmp/x', GHOSTY_DESKTOP_SYNC: 'on' }), true);
   assert.equal(syncEnabled({ GHOSTY_DESKTOP_SYNC: 'off' }), false);
   assert.equal(startDesktopArtifactSync({ stateDir: '/tmp/x', env: { GHOSTY_STATE_DIR: '/tmp/x' } }), null);
+});
+
+// Owner 2026-12-19: the Windows installer and the Linux AppImage are pulled the same way, each with its own marker.
+test('the Windows and Linux builds land beside the .dmg, each from its own artifact and marker', async (t) => {
+  const dir = state(t);
+  const win = fakeGh({ runs: [RUN(200)], files: { 'mycodebox-0.1.3-setup.exe': 'exe' } });
+  const r = await runSync({ stateDir: dir, call: win.call, minBytes: 0, target: 'windows' });
+  assert.equal(r.state, 'synced');
+  assert.match(win.calls.join('\n'), /--workflow desktop-win-linux\.yml/);
+  assert.match(win.calls.join('\n'), /--name mycodebox-desktop-win /);
+  const lin = fakeGh({ runs: [RUN(200)], files: { 'mycodebox-0.1.3.AppImage': 'app' } });
+  assert.equal((await runSync({ stateDir: dir, call: lin.call, minBytes: 0, target: 'linux' })).state, 'synced');
+  assert.deepEqual(readdirSync(join(dir, 'desktop')).sort(), ['mycodebox-0.1.3-setup.exe', 'mycodebox-0.1.3.AppImage', 'synced-linux.json', 'synced-windows.json']);
+  assert.equal((await runSync({ stateDir: dir, call: fakeGh({ runs: [RUN(200)] }).call, minBytes: 0, target: 'windows' })).state, 'current');
+  assert.equal(Object.keys(TARGETS).join(','), 'mac,windows,linux');
 });

@@ -91,12 +91,14 @@ function buildMenu() {
   const t = [
     { label: app.name, submenu: [
       { role: 'about' }, { type: 'separator' },
-      { label: 'Change server address…', accelerator: 'Cmd+,', click: showSetup },
-      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' } ] },
+      { label: 'Change server address…', accelerator: 'CmdOrCtrl+,', click: showSetup },
+      // hide / hide others / show all are Mac-only roles (Windows and Linux builds, owner 2026-12-19)
+      ...(process.platform === 'darwin' ? [{ type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }] : []),
+      { type: 'separator' }, { role: 'quit' } ] },
     { role: 'editMenu' },
     { label: 'View', submenu: [
-      { label: 'Reload', accelerator: 'Cmd+R', click: () => win?.webContents.reload() },
-      { label: 'Force Reload', accelerator: 'Cmd+Shift+R', click: () => win?.webContents.reloadIgnoringCache() },
+      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => win?.webContents.reload() },
+      { label: 'Force Reload', accelerator: 'CmdOrCtrl+Shift+R', click: () => win?.webContents.reloadIgnoringCache() },
       { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
       { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' } ] },
     { role: 'windowMenu' },

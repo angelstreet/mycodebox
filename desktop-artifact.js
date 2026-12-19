@@ -23,6 +23,13 @@ export const REPO = 'angelstreet/mycodebox';
 export const WORKFLOW = 'desktop-mac.yml';
 export const ARTIFACT = 'mycodebox-desktop-dmg';
 export const DMG_RE = /^mycodebox-(\d+\.\d+\.\d+)-universal\.dmg$/;
+// Windows and Linux (owner 2026-12-19): built by desktop-win-linux.yml, one artifact each, their own marker file.
+// mac stays the default target, with its old marker name, so an installed .dmg is not fetched again.
+export const TARGETS = {
+  mac: { workflow: WORKFLOW, artifact: ARTIFACT, re: DMG_RE, marker: 'synced.json' },
+  windows: { workflow: 'desktop-win-linux.yml', artifact: 'mycodebox-desktop-win', re: /^mycodebox-(\d+\.\d+\.\d+)-setup\.exe$/, marker: 'synced-windows.json' },
+  linux: { workflow: 'desktop-win-linux.yml', artifact: 'mycodebox-desktop-linux', re: /^mycodebox-(\d+\.\d+\.\d+)\.AppImage$/, marker: 'synced-linux.json' },
+};
 export const POLL_MS = 10 * 60 * 1000;      // one cheap `gh run list` per tick; a finished build shows up within it
 const LIST_TIMEOUT_MS = 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
@@ -31,8 +38,8 @@ const MIN_DMG_BYTES = 1024 * 1024;          // a truncated or empty artifact nev
 const short = (e) => String(e?.stderr || e?.message || e || 'error').trim().replace(/\s+/g, ' ').slice(0, 300);
 
 // "mycodebox-0.1.3-universal.dmg" -> "0.1.3"; anything else -> null.
-export function versionOfDmg(name) {
-  const m = DMG_RE.exec(String(name || ''));
+export function versionOfDmg(name, re = DMG_RE) {
+  const m = re.exec(String(name || ''));
   return m ? m[1] : null;
 }
 
@@ -45,10 +52,10 @@ export function semverCmp(a, b) {
 }
 
 // Pure. The .dmg among a downloaded artifact's files (highest version if the artifact ever carries two).
-export function pickDmg(names) {
-  const dmgs = (names || []).map(String).filter((n) => DMG_RE.test(n));
+export function pickDmg(names, re = DMG_RE) {
+  const dmgs = (names || []).map(String).filter((n) => re.test(n));
   if (!dmgs.length) return null;
-  return dmgs.sort((a, b) => semverCmp(versionOfDmg(b), versionOfDmg(a)))[0];
+  return dmgs.sort((a, b) => semverCmp(versionOfDmg(b, re), versionOfDmg(a, re)))[0];
 }
 
 // Pure. `gh run list --json` output -> rows; unreadable output is no run at all.
@@ -79,16 +86,18 @@ async function ghCall(args, opts = {}) {
 
 // One check-and-sync pass. Never throws; `state` is synced | current | none | error.
 // `call(args, { timeoutMs })` is injectable so the test runs without gh or the network.
-export async function runSync({ stateDir, repo = REPO, call = ghCall, log = () => {}, now = Date.now, minBytes = MIN_DMG_BYTES } = {}) {
+export async function runSync({ stateDir, repo = REPO, call = ghCall, log = () => {}, now = Date.now, minBytes = MIN_DMG_BYTES, target = 'mac' } = {}) {
   if (!stateDir) return { state: 'error', error: 'no state dir' };
+  const T = TARGETS[target];
+  if (!T) return { state: 'error', error: `unknown target ${target}` };
   const dir = join(stateDir, 'desktop');
-  const markerFile = join(dir, 'synced.json');
+  const markerFile = join(dir, T.marker);
   let marker = {};
   try { marker = JSON.parse(readFileSync(markerFile, 'utf8')); } catch { /* first sync */ }
 
   let run;
   try {
-    run = newestSuccess(parseRuns(await call(['run', 'list', '--repo', repo, '--workflow', WORKFLOW, '--branch', 'main',
+    run = newestSuccess(parseRuns(await call(['run', 'list', '--repo', repo, '--workflow', T.workflow, '--branch', 'main',
       '--limit', '20', '--json', 'databaseId,headSha,conclusion,status,createdAt'])));
   } catch (e) {
     return { state: 'error', error: `gh run list: ${short(e)}` };
@@ -100,16 +109,16 @@ export async function runSync({ stateDir, repo = REPO, call = ghCall, log = () =
   try {
     mkdirSync(dir, { recursive: true });
     tmp = mkdtempSync(join(dir, '.incoming-'));
-    await call(['run', 'download', String(run.databaseId), '--repo', repo, '--name', ARTIFACT, '--dir', tmp],
+    await call(['run', 'download', String(run.databaseId), '--repo', repo, '--name', T.artifact, '--dir', tmp],
       { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-    const name = pickDmg(readdirSync(tmp));
-    if (!name) throw new Error('no mycodebox-<version>-universal.dmg in the artifact');
+    const name = pickDmg(readdirSync(tmp), T.re);
+    if (!name) throw new Error(`no ${T.re.source} in the artifact`);
     const size = statSync(join(tmp, name)).size;
     if (size < minBytes) throw new Error(`the artifact dmg is only ${size} bytes`);
-    const version = versionOfDmg(name);
+    const version = versionOfDmg(name, T.re);
     // Install first (a same-version rebuild replaces its file atomically), then drop the builds it replaces.
     renameSync(join(tmp, name), join(dir, name));
-    for (const f of readdirSync(dir)) if (f !== name && DMG_RE.test(f)) rmSync(join(dir, f), { force: true });
+    for (const f of readdirSync(dir)) if (f !== name && T.re.test(f)) rmSync(join(dir, f), { force: true });
     const rec = { runId: String(run.databaseId), headSha: run.headSha || '', version, file: name, at: now() };
     writeFileSync(`${markerFile}.tmp`, JSON.stringify(rec));
     renameSync(`${markerFile}.tmp`, markerFile);
@@ -133,18 +142,20 @@ export function syncEnabled(env = process.env) {
 // Start the periodic sync on the live server; returns { tick, stop } or null when disabled.
 export function startDesktopArtifactSync({ stateDir, repo = REPO, env = process.env, log = () => {}, call, now, intervalMs } = {}) {
   if (!syncEnabled(env) || !stateDir) return null;
-  let busy = false, last = '';
-  const say = (m) => { if (m !== last) { last = m; log(m); } };   // a stuck error is not repeated every tick
+  let busy = false;
+  const last = {};
+  const say = (m, key = '') => { if (m !== last[key]) { last[key] = m; log(m); } };   // a stuck error is not repeated every tick
   const tick = async () => {
     if (busy) return;                                            // a 180 MB download may outlast one interval
     busy = true;
     try {
-      const r = await runSync({ stateDir, repo, call, now, log: say });
-      if (r.state === 'error') say(`error: ${r.error}`);
-      else if (r.state !== 'current') say(r.version ? `${r.state} ${r.version}` : r.state);
-      else say('current');
+      for (const target of Object.keys(TARGETS)) {
+        const r = await runSync({ stateDir, repo, call, now, target, log: (m) => log(`${target}: ${m}`) });
+        if (r.state === 'error') say(`${target}: error: ${r.error}`, target);
+        else say(`${target}: ${r.state === 'current' ? 'current' : r.version ? `${r.state} ${r.version}` : r.state}`, target);
+      }
     } catch (e) {
-      say(`error: ${short(e)}`);
+      say(`error: ${short(e)}`, '*');
     } finally { busy = false; }
   };
   const ms = Math.max(60_000, Number(intervalMs || env.GHOSTY_DESKTOP_SYNC_MS) || POLL_MS);
@@ -163,9 +174,13 @@ export async function main(argv = []) {
   }
   const i = argv.indexOf('--state');
   const stateDir = (i >= 0 && argv[i + 1]) || process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
-  const r = await runSync({ stateDir, log: (m) => console.log(`[desktop-artifact] ${m}`) });
-  console.log(`[desktop-artifact] ${JSON.stringify(r)}`);
-  return r.state === 'error' ? 1 : 0;
+  let failed = false;
+  for (const target of Object.keys(TARGETS)) {
+    const r = await runSync({ stateDir, target, log: (m) => console.log(`[desktop-artifact] ${target}: ${m}`) });
+    console.log(`[desktop-artifact] ${target}: ${JSON.stringify(r)}`);
+    if (r.state === 'error') failed = true;
+  }
+  return failed ? 1 : 0;
 }
 
 if (process.argv[1] && isEntry(import.meta.url, process.argv[1])) process.exitCode = await main(process.argv.slice(2));

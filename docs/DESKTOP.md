@@ -1,10 +1,19 @@
-# Desktop app (macOS)
+# Desktop app (macOS, Windows, Linux)
 
 A thin Electron wrapper around the dashboard: it opens your mycodebox server in its own window, with a Dock icon,
 remembered window size, and the usual Mac menu. It is not a second client; everything runs on the server.
 
 The server address is not in the repository. You enter it on first run and it is stored on that Mac only
 (`config.json` in the app's user-data folder).
+
+## Windows and Linux (2026-12-19)
+
+`.github/workflows/desktop-win-linux.yml` builds an unsigned Windows installer (`mycodebox-<version>-setup.exe`, NSIS)
+and a Linux AppImage (`mycodebox-<version>.AppImage`) on GitHub runners, on the same pushes as the Mac build. The
+dashboard pulls them into its state folder like the .dmg (`desktop-artifact.js`, artifacts `mycodebox-desktop-win` and
+`mycodebox-desktop-linux`) and the ⋮ menu's *Download app* row links each build it has. By hand: `npm run dist:win` on
+Windows, `npm run dist:linux` on Linux. Windows warns about an unsigned installer (SmartScreen: *More info* → *Run
+anyway*); the AppImage needs `chmod +x` before it runs.
 
 ## Get the .dmg
 
