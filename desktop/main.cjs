@@ -1,14 +1,32 @@
 'use strict';
 // Electron wrapper for the mycodebox dashboard. The server address is never in the repo: it is asked for on first run.
-const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog, crashReporter } = require('electron');
 const path = require('node:path');
 const { parseServerUrl, sameOrigin, loadConfig, saveConfig, sanitizeBounds } = require('./lib/config.cjs');
 const { newWindowRoute, navigationRoute } = require('./lib/links.cjs');
+const { appendLog } = require('./lib/log.cjs');
+
+// A crash leaves a minidump in <userData>/Crashpad and a line in <userData>/desktop.log (nothing is uploaded).
+crashReporter.start({ uploadToServer: false });
+const log = (line) => appendLog(path.join(app.getPath('userData'), 'desktop.log'), line);
+process.on('uncaughtExceptionMonitor', (err) => log(`main error: ${err?.stack || err}`));   // logs only: behaviour unchanged
+app.on('child-process-gone', (_e, d) => log(`child process gone: ${d.type} ${d.reason} exit=${d.exitCode}`));
+
+// One app at a time: a second launch (the Start menu shortcut while the window is open) brings that window back
+// instead of starting a second app on the same profile.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
 
 let win = null;
 let cfgFile;
 let cfg = {};
-const save = () => saveConfig(cfgFile, cfg);
+// A failed write (Windows can refuse the rename while another program holds the file) must not take the app down.
+const save = () => { try { saveConfig(cfgFile, cfg); } catch (err) { log(`config not saved: ${err.message}`); } };
 
 function showSetup() { win?.loadFile(path.join(__dirname, 'pages', 'setup.html')); }
 function loadDashboard() { return cfg.serverUrl ? win.loadURL(cfg.serverUrl) : showSetup(); }
@@ -53,6 +71,22 @@ function createWindow() {
   };
   for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, remember);
   win.on('closed', () => { win = null; });
+  win.on('enter-full-screen', () => log('enter fullscreen'));
+  // F11 or View > Toggle Full Screen while a card is in page fullscreen left the page thinking it was still fullscreen:
+  // the card stayed in reading mode. Leaving window fullscreen now ends page fullscreen too.
+  win.on('leave-full-screen', () => {
+    log('leave fullscreen');
+    if (win && !win.isDestroyed()) {
+      win.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen().catch(() => {})', true).catch(() => {});
+    }
+  });
+  // The page went away (crash, out of memory, killed): reload it rather than leave a blank window.
+  win.webContents.on('render-process-gone', (_e, d) => {
+    log(`page gone: ${d.reason} exit=${d.exitCode}`);
+    if (d.reason !== 'clean-exit' && win && !win.isDestroyed()) setTimeout(() => { if (win && !win.isDestroyed()) loadDashboard(); }, 1000);
+  });
+  win.on('unresponsive', () => log('window unresponsive'));
+  win.on('responsive', () => log('window responsive again'));
 
   guardLinks(win.webContents);
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {

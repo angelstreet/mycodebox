@@ -15,18 +15,24 @@ fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ serverUrl: SERV
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const opened = [];
-const wc = { on(ev, fn) { this[ev] = fn; }, setWindowOpenHandler(fn) { this.openHandler = fn; } };
+const scripts = [];
+const wc = { on(ev, fn) { this[ev] = fn; }, setWindowOpenHandler(fn) { this.openHandler = fn; },
+  executeJavaScript(js) { scripts.push(js); return Promise.resolve(); } };
+const winEvents = {};
+let loads = 0;
 const noop = () => {};
 const windows = [];
 let made = 0;
 class BrowserWindow {
   constructor() { this.webContents = wc; this.n = made++; }
-  on() {} maximize() {} loadFile() {}
-  loadURL(url) { if (this.n > 0) windows.push(url); }   // window 0 is the dashboard itself
+  on(ev, fn) { if (this.n === 0) winEvents[ev] = fn; } maximize() {} loadFile() {} isDestroyed() { return false; }
+  loadURL(url) { if (this.n > 0) windows.push(url); else loads++; }   // window 0 is the dashboard itself
   static getAllWindows() { return []; }
 }
 const electron = {
-  app: { name: 'mycodebox', getPath: () => dir, whenReady: () => Promise.resolve(), on: noop, quit: noop },
+  app: { name: 'mycodebox', getPath: () => dir, whenReady: () => Promise.resolve(), on: noop, quit: noop, exit: noop,
+    requestSingleInstanceLock: () => true },
+  crashReporter: { start: noop },
   BrowserWindow,
   Menu: { buildFromTemplate: (t) => t, setApplicationMenu: noop },
   shell: { openExternal: (url) => { opened.push(url); } },
@@ -101,4 +107,17 @@ test('other schemes are never handed to the system', () => {
     assert.deepEqual(newWindow(url), { action: 'deny', opened: [], windows: [] }, url);
     if (!url.startsWith('file:')) assert.deepEqual(navigate(url), { stayed: false, opened: [], windows: [] }, url);
   }
+});
+
+test('leaving window fullscreen ends page fullscreen; a page that went away is reloaded and logged', async () => {
+  winEvents['leave-full-screen']();
+  assert.match(scripts.at(-1), /document\.exitFullscreen\(\)/);
+  const before = loads;
+  wc['render-process-gone']({}, { reason: 'crashed', exitCode: 1 });
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(loads, before + 1);
+  wc['render-process-gone']({}, { reason: 'clean-exit', exitCode: 0 });
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(loads, before + 1);
+  assert.match(fs.readFileSync(path.join(dir, 'desktop.log'), 'utf8'), /leave fullscreen\n.*page gone: crashed exit=1\n/);
 });
