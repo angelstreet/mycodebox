@@ -263,13 +263,13 @@ function reviewConcern(x) {
   if (/usage limit/i.test(x.why || '')) return 'Usage limit reached.';
   if (/timeout|timed out/i.test(x.why || '')) return 'Review timed out.';
   if (/^no answer/i.test(x.why || '')) return 'No verdict returned.';
-  return firstLine(x.summary || x.why || 'No explanation supplied.', 140);
+  return firstLine(x.summary || x.why || 'No explanation supplied.', 2000);
 }
 const reviewsOf = (r) => {
   const reviews = Array.isArray(r.aiReview?.steps) && r.aiReview.steps.length ? r.aiReview.steps : r.aiRefused;
   return Array.isArray(reviews) ? reviews.filter((x) => x && typeof x === 'object') : [];
 };
-// Short concerns are scannable; the original reviewer explanations remain under technical details.
+// Short concerns are scannable; the full reviewer explanation is shown in the expanded section and under technical details.
 function reviewerFeedbackHtml(r) {
   return reviewsOf(r).map((x) => {
     const unavailable = x.ran === false || /^no answer|^cannot run/i.test(x.why || '');

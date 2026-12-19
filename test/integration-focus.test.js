@@ -107,7 +107,7 @@ test('list held rows use the same decision-first, folded diagnostics treatment',
   assert.doesNotMatch(noReviews, /Reviewer feedback/);
 });
 
-test('detail and list rows stay compact: one line for heading, story, and each reviewer, shared button font', () => {
+test('detail and list rows stay compact: one line for heading and story, shared button font, full feedback when expanded', () => {
   const list = viewHtml({ requests: [held] });
   const detail = focusHtml(held);
   assert.match(detail, /<header class="iv-heading">[\s\S]*<p class="iv-story">A change from the session example-session waits for your approval/);
@@ -115,7 +115,18 @@ test('detail and list rows stay compact: one line for heading, story, and each r
   assert.match(css, /\.lv-row\.iv-held \.iv-story\{[^}]*white-space:nowrap/);
   assert.match(css, /\.iv-heading\{[^}]*display:flex[^}]*align-items:baseline/);
   assert.match(css, /\.iv-review\{[^}]*display:flex[^}]*align-items:baseline/);
-  assert.match(css, /\.iv-review p\{[^}]*white-space:nowrap[^}]*text-overflow:ellipsis/);
+  assert.match(css, /\.iv-review p\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/);
+  assert.doesNotMatch(css, /\.iv-review p\{[^}]*text-overflow:ellipsis/);
   assert.match(css, /\.iv-actions \.sbtn\{[^}]*font-family:var\(--iv-font\)[^}]*font-size:var\(--iv-body\)/);
   assert.match(list, /iv-review/);
+});
+
+test('expanded reviewer feedback shows the full explanation without truncation', () => {
+  const long = 'Adds a lane step that commits a patch bump of the package.json/package-lock.json files on every merge, '
+    + 'which rewrites the dependency manifest without a matching change to the source code and can overwrite a manual bump in flight.';
+  const full = focusHtml({ ...held, aiReview: { steps: [{ name: 'opus', pass: false, ran: true, why: 'the reviewer returned it', summary: long }] } });
+  assert.ok(full.includes(long));
+  assert.doesNotMatch(full, /…/);
+  const row = viewHtml({ requests: [{ ...held, aiReview: { steps: [{ name: 'opus', pass: false, ran: true, why: 'the reviewer returned it', summary: long }] } }] });
+  assert.ok(row.includes(long));
 });
