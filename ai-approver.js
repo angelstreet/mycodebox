@@ -14,8 +14,8 @@ import { askCheap } from './conflict-resolver.js';
 
 // name -> how it runs. manager.json aiApprover.chain lists names in the order they are tried (default: this order).
 export const AI_APPROVER_STEPS = {
-  opus: { name: 'opus', runtime: 'claude', model: 'claude-opus-5-5' },
-  sonnet: { name: 'sonnet', runtime: 'claude', model: 'claude-sonnet-5-5' },   // the second reader (owner 2026-12-05): same runtime, a lighter model
+  opus: { name: 'opus', runtime: 'claude', model: 'claude-opus-5-6' },
+  sonnet: { name: 'sonnet', runtime: 'claude', model: 'claude-sonnet-5-6' },   // the second reader (owner 2026-12-05): same runtime, a lighter model
   codex: { name: 'codex', runtime: 'codex', model: null },   // the account's default Codex model
   minimax: { name: 'minimax', runtime: 'minimax', model: 'minimax/DeepSeek-Flash' },
   'opencode-deepseek': { name: 'opencode-deepseek', runtime: 'opencode', model: 'opencode-go/deepseek-v4.1-flash' },   // the free -free model hangs headless (measured 2026-12-04)

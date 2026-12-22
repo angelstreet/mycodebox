@@ -74,7 +74,7 @@ const FREE_EST_USD = 0.02;
 export const CHEAP_LIMITS = Object.freeze({ timeout_ms: 120_000, max_steps: 40, stall_runs_to_no_progress: 2 });
 export const PROFILES = {
   'claude:haiku': { runtime: 'claude', module: 'claude.js', model: 'claude-haiku-4-5', provider: 'anthropic', tier: 'light', efforts: ['low', 'medium'], effort: null, passModel: true, run_usd: 0.25, est_usd: 0.10, billing: 'per_token', run_limits: { ...CHEAP_LIMITS, effort: 'low' } },
-  'claude:sonnet': { runtime: 'claude', module: 'claude.js', model: 'claude-sonnet-5-5', provider: 'anthropic', tier: 'standard', efforts: ['low', 'medium', 'high'], effort: null, passModel: true, run_usd: 1.00, est_usd: 0.40, billing: 'per_token' },
+  'claude:sonnet': { runtime: 'claude', module: 'claude.js', model: 'claude-sonnet-5-6', provider: 'anthropic', tier: 'standard', efforts: ['low', 'medium', 'high'], effort: null, passModel: true, run_usd: 1.00, est_usd: 0.40, billing: 'per_token' },
   codex: { runtime: 'codex', module: 'codex.js', model: 'default', provider: 'openai', tier: 'standard', efforts: ['low'], effort: 'low', passModel: false, est_usd: 0.30 },
   minimax: { runtime: 'minimax', module: 'minimax.js', model: 'default', provider: 'minimax', tier: 'light', efforts: [], effort: null, passModel: false, est_usd: 0, billing: 'subscription' },
   'minimax:m3': { runtime: 'minimax', module: 'minimax.js', model: 'MiniMax-M3', provider: 'minimax', tier: 'light', efforts: [], effort: null, passModel: true, est_usd: 0, billing: 'subscription', run_limits: { ...CHEAP_LIMITS } },
@@ -101,7 +101,7 @@ export const entryOf = (p) => `${p.runtime}:${p.model}`;
 
 // The model behind a profile, whatever runtime or gateway serves it. Names are compared normalised (no provider/
 // prefix, lowercase, '.' -> '-', no -YYYYMMDD snapshot suffix), whatever the provider: opencode:openrouter/
-// claude-sonnet-5-5 is claude:sonnet. A CLI default ('default') is unknown, so it matches every model of its provider
+// claude-sonnet-5-6 is claude:sonnet. A CLI default ('default') is unknown, so it matches every model of its provider
 // family; gateways (opencode, openrouter) take the family from the model name (claude, gpt/codex, minimax).
 const GATEWAYS = ['opencode', 'openrouter'];
 export const normModel = (m) => String(m).split('/').pop().toLowerCase().replace(/\./g, '-').replace(/-\d{8}$/, '');

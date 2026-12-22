@@ -13,7 +13,7 @@ test('the seed is valid, read-only, and holds the ladder MiniMax, Sonnet on Clau
   assert.equal(s.readOnly, true);
   assert.equal(s.skillsDir, '~/hermes/shared/skills');
   assert.deepEqual(s.models.main, { provider: 'minimax', model: 'MiniMax-M3' });
-  assert.deepEqual(s.models.fallbacks.map((f) => [f.model, f.enabled]), [['claude-sonnet-5-5', true], ['gpt-5.5', true]]);
+  assert.deepEqual(s.models.fallbacks.map((f) => [f.model, f.enabled]), [['claude-sonnet-5-6', true], ['gpt-5.5', true]]);
   // a rate limit is account-wide: the chain needs a provider other than the main one
   assert.ok(S.modelChain(s).fallbacks.some((f) => f.enabled && f.provider !== s.models.main.provider));
   // no address, key or host name in the seed

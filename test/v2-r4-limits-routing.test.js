@@ -223,8 +223,8 @@ const DOC = { version: 1, models: [
   E('MiniMax-M3.1-Flash-Preview', 'light', { runtime: 'minimax', provider: 'minimax', billing: 'subscription', latency_ms: 9000, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }),
   E('MiniMax-M3', 'light', { runtime: 'minimax', provider: 'minimax', billing: 'subscription', efforts: [] }),
   E('claude-haiku-4-5', 'light', { price: { input: 1, output: 5 }, price_as_of: '2026-10-03' }),
-  E('claude-sonnet-5-5', 'standard', { price: { input: 2, output: 10 }, price_as_of: '2026-10-03' }),
-  E('claude-opus-5-5', 'strong', { price: { input: 4, output: 20 }, price_as_of: '2026-10-03', efforts: ['low', 'medium', 'high'] }),
+  E('claude-sonnet-5-6', 'standard', { price: { input: 2, output: 10 }, price_as_of: '2026-10-03' }),
+  E('claude-opus-5-6', 'strong', { price: { input: 4, output: 20 }, price_as_of: '2026-10-03', efforts: ['low', 'medium', 'high'] }),
 ] };
 const reg = () => createRegistry(DOC);
 const T = (o = {}) => ({ task_id: 't1', goal: 'add a retry helper function', risk_class: 'low', scope: ['lib/a.js'], ...o });
@@ -262,10 +262,10 @@ test('escalation ladder: starts on the cheapest good-enough rung, climbs M3.1 ->
   assert.equal(r.escalation.eligible, true);
   assert.equal(r.choice, 'minimax:MiniMax-M3.1-Flash-Preview');
   assert.match(r.rationale.join(' '), /Escalation ladder \(D-026\)/);
-  assert.deepEqual(ladderOf(r).map((c) => c.id), ['minimax:MiniMax-M3.1-Flash-Preview', 'minimax:MiniMax-M3', 'claude:claude-haiku-4-5', 'claude:claude-sonnet-5-5', 'claude:claude-opus-5-5']);
+  assert.deepEqual(ladderOf(r).map((c) => c.id), ['minimax:MiniMax-M3.1-Flash-Preview', 'minimax:MiniMax-M3', 'claude:claude-haiku-4-5', 'claude:claude-sonnet-5-6', 'claude:claude-opus-5-6']);
   const chain = [];
   for (let cur = r.choice, tried = []; cur;) { const nx = nextRung(r, cur, { tried }); tried.push(cur); cur = nx?.id; if (cur) chain.push(cur); }
-  assert.deepEqual(chain, ['claude:claude-haiku-4-5', 'claude:claude-sonnet-5-5', 'claude:claude-opus-5-5'], 'an equal rung (M3) is a sideways step, not an escalation');
+  assert.deepEqual(chain, ['claude:claude-haiku-4-5', 'claude:claude-sonnet-5-6', 'claude:claude-opus-5-6'], 'an equal rung (M3) is a sideways step, not an escalation');
   // off by default in the router, and quality priority ranks by score
   assert.notEqual(route(T(), { registry: reg(), now }).escalation.eligible, true);
   assert.equal(route(T({ priority: 'quality' }), { registry: reg(), now, escalation: true }).escalation.eligible, false);
@@ -295,7 +295,7 @@ test('escalation ladder never drops below a floor: high/critical risk, security 
   assert.equal(hi.escalation.eligible, false);
   assert.ok(hi.candidates.every((c) => c.tier !== 'light'), 'MIN_TIER_BY_RISK high = standard');
   assert.ok(ladderOf(hi).every((c) => c.tier !== 'light'));
-  assert.equal(nextRung(hi, 'claude:claude-sonnet-5-5').id, 'claude:claude-opus-5-5');
+  assert.equal(nextRung(hi, 'claude:claude-sonnet-5-6').id, 'claude:claude-opus-5-6');
   const sec = route(T({ goal: 'fix the auth token check (security)' }), { registry: reg(), now, escalation: true });
   assert.equal(sec.escalation.eligible, false);
   assert.match(escalationEligible(T({ goal: 'review the sandbox permissions' })).reason, /security/);
@@ -304,8 +304,8 @@ test('escalation ladder never drops below a floor: high/critical risk, security 
   assert.deepEqual(pinned.candidates.map((c) => c.id), ['minimax:MiniMax-M3.1-Flash-Preview']);
   assert.equal(nextRung(pinned, 'minimax:MiniMax-M3.1-Flash-Preview'), null);
   // excluded (allowlisted-out) entries are never rungs
-  const al = route(T({ model_allowlist: ['MiniMax-M3.1-Flash-Preview', 'claude-sonnet-5-5'] }), { registry: reg(), now, escalation: true });
-  assert.equal(nextRung(al, 'minimax:MiniMax-M3.1-Flash-Preview').id, 'claude:claude-sonnet-5-5');
+  const al = route(T({ model_allowlist: ['MiniMax-M3.1-Flash-Preview', 'claude-sonnet-5-6'] }), { registry: reg(), now, escalation: true });
+  assert.equal(nextRung(al, 'minimax:MiniMax-M3.1-Flash-Preview').id, 'claude:claude-sonnet-5-6');
 });
 
 // ---------- route history ----------
@@ -319,11 +319,11 @@ test('route history: scorecard -> router history (verified, first pass, errors, 
   assert.deepEqual(tokens, { 'minimax:MiniMax-M3': { input_tokens: 1000, output_tokens: 100, token_attempts: 1 } }, 'developer runs only; incomplete left out');
   const g = (key, o) => ({ key, runtime: key.split(':')[0], model: key.split(':')[1], settled: 6, verified: 4, failed: 2, first_pass: 3, first_pass_rate: 0.5, median_latency_ms: 90000,
     cost: { usd_known_total: 1.2, spend_unknown_tasks: 0 }, ...o });
-  const sc = { by_model: [g('minimax:MiniMax-M3', { cost: { usd_known_total: null, spend_unknown_tasks: 6 } }), g('claude:claude-haiku-4-5', {}), g('claude:claude-sonnet-5-5', { cost: { usd_known_total: 3, spend_unknown_tasks: 1 } }), g('unknown:unknown', { runtime: 'unknown' })] };
+  const sc = { by_model: [g('minimax:MiniMax-M3', { cost: { usd_known_total: null, spend_unknown_tasks: 6 } }), g('claude:claude-haiku-4-5', {}), g('claude:claude-sonnet-5-6', { cost: { usd_known_total: 3, spend_unknown_tasks: 1 } }), g('unknown:unknown', { runtime: 'unknown' })] };
   const h = routeHistory(sc, { tokens, registry: reg() });
-  assert.deepEqual(Object.keys(h).sort(), ['claude:claude-haiku-4-5', 'claude:claude-sonnet-5-5', 'minimax:MiniMax-M3']);
+  assert.deepEqual(Object.keys(h).sort(), ['claude:claude-haiku-4-5', 'claude:claude-sonnet-5-6', 'minimax:MiniMax-M3']);
   assert.deepEqual({ ...h['claude:claude-haiku-4-5'] }, { attempts: 6, verified: 4, errors: 2, first_pass_rate: 0.5, latency_ms: 90000, total_usd: 1.2, billing: 'per_token' });
-  assert.equal(h['claude:claude-sonnet-5-5'].total_usd, null, 'unknown spend on any task keeps USD unknown');
+  assert.equal(h['claude:claude-sonnet-5-6'].total_usd, null, 'unknown spend on any task keeps USD unknown');
   const m3 = h['minimax:MiniMax-M3'];
   assert.equal(m3.total_usd, null); assert.equal(m3.billing, 'subscription');
   assert.equal(m3.token_attempts, 1); assert.equal(m3.quota_share_basis, 'nominal');

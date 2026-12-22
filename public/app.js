@@ -6532,7 +6532,7 @@ function openNewSession(want) {
     // The owner sees the model by its coherent name (deepseek-v4.1-flash-1214 on MiniMax, OpenCode and OpenRouter,
     // owner 2026-12-16); any other model keeps its provider/model id, free entries are marked for quick scanning.
     const modelLabel = (m) => {
-      if (agent === 'claude') return { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m;
+      if (agent === 'claude') return { opus: 'Opus 5.6', sonnet: 'Sonnet 5.6', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m;
       const name = displayModelName(m, agent);
       return m.endsWith(':free') ? `${name} (free)` : name;
     };

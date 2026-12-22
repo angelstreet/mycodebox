@@ -104,7 +104,7 @@ export function defaultShared() {
       // it replaced is gone (owner 2026-12-17). Hermes switches only up to
       // the `claude-code` entry; the dashboard runs the rest and skips a full plan before sending (bots-ladder.js).
       fallbacks: [
-        { provider: 'claude-code', model: 'claude-sonnet-5-5', enabled: true, note: 'the host\'s Claude Code on its subscription, only the bot\'s connectors' },
+        { provider: 'claude-code', model: 'claude-sonnet-5-6', enabled: true, note: 'the host\'s Claude Code on its subscription, only the bot\'s connectors' },
         { provider: 'openai-codex', model: 'gpt-5.5', enabled: true },
       ],
     },

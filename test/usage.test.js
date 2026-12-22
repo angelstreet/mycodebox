@@ -88,6 +88,8 @@ test('cost: opus 5.5 with 5m and 1h cache writes', () => {
   // 1000*4 + 2000*20 + 10000*0.2 + 1000*5 + 1000*8 = 4000+40000+2000+5000+8000 = 59000 per 1M
   assert.equal(c.total, 0.059);
   assert.equal(costOf(priceFor(prices, 'some-unknown-model'), { input: 1, output: 1, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }), null);
+  assert.equal(priceFor(prices, 'claude-opus-5-6').input, 4);   // its own row, not the dearer claude-opus-5
+  assert.equal(priceFor(prices, 'claude-sonnet-5-6').cache_read, 0.1);
   assert.equal(priceFor(prices, 'claude-opus-5-5').input, 4);   // longest prefix wins over claude-opus-5
   assert.equal(priceFor(prices, 'claude-opus-5').input, 5);
   const ph = { models: { 'x-1': { input: 0, output: 0, cache_write: 0, cache_read: 0, source: 'PLACEHOLDER 2026-10-10: owner to set' } } };
