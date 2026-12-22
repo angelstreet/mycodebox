@@ -120,7 +120,7 @@ test('http driver: options, fake needs the two scripted entries, real-mode regis
 
 test('server estimate: a claude run is estimated at min(run limit, cap left), usd only; other runtimes defer to the default', async () => {
   const { claudeRunEstimate } = await import('../orchestration/v2-runtime.js');
-  assert.deepEqual(claudeRunEstimate('claude:claude-sonnet-5-5', 1, 0.4), { usd: 0.4 });
+  assert.deepEqual(claudeRunEstimate('claude:claude-sonnet-5-6', 1, 0.4), { usd: 0.4 });
   assert.deepEqual(claudeRunEstimate('claude:claude-haiku-4-5', 1, null), { usd: 1 });
   assert.deepEqual(claudeRunEstimate('claude:claude-haiku-4-5', 1, 0), { usd: 0.01 });
   assert.equal(claudeRunEstimate('codex:default', 1, 0.4), null);

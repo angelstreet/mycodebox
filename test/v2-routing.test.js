@@ -12,15 +12,15 @@ const R = (t, o = {}) => route(t, { registry: reg(), now, ...o });
 const ids = (r) => r.candidates.map((c) => c.id);
 const rejectedIds = (r) => Object.fromEntries(r.rejected.map((x) => [x.id, x.reason]));
 
-test('registry: shipped models.json validates; PLACEHOLDER and missing price rows are unknown, never 0', () => {
+test('registry: shipped models.json validates; estimated rows are priced, a missing price row is unknown, never 0', () => {
   const r = reg();
   const by = Object.fromEntries(r.entries().map((e) => [e.id, e]));
-  assert.deepEqual(by['claude:claude-sonnet-5-5'].price, { input: 2, output: 10 });
-  assert.equal(by['minimax:MiniMax-M3'].price, null);        // PLACEHOLDER row
-  assert.equal(by['codex:gpt-6.1-sol'].price, null);          // PLACEHOLDER row
+  assert.deepEqual(by['claude:claude-sonnet-5-6'].price, { input: 2, output: 10 });
+  assert.ok(by['minimax:MiniMax-M3'].price.input > 0);         // estimated list price (2026-12-07); PLACEHOLDER rows: T22 below
+  assert.ok(by['codex:gpt-6.1-sol'].price.input > 0);
   assert.ok(by['codex:gpt-6-astra']);                          // existing Codex model remains registered
   assert.equal(by['opencode:opencode-default'].price, null); // no row
-  assert.equal(priceStatus(by['minimax:MiniMax-M3'], { now: NOW }), 'unknown');
+  assert.equal(priceStatus(by['opencode:opencode-default'], { now: NOW }), 'unknown');
 });
 
 test('registry: validation rejects unsupported effort per runtime, unknown capability, duplicates', () => {
@@ -45,14 +45,14 @@ test('registry: effort is rejected, never translated', () => {
 test('registry probe: unavailable runtime is not routable; probe narrows efforts/models and overrides capabilities', () => {
   const r = reg().withProbes({
     codex: { available: false },
-    claude: { available: true, models: ['claude-sonnet-5-5', 'claude-opus-5-5'], efforts: ['low', 'high'], features: { vision: false } },
+    claude: { available: true, models: ['claude-sonnet-5-6', 'claude-opus-5-6'], efforts: ['low', 'high'], features: { vision: false } },
     minimax: { available: 'unknown', features: { vision: true } },
   });
   assert.equal(r.get('codex:gpt-6.1-sol').routable, false);
   assert.match(r.get('codex:gpt-6.1-sol').unroutable_reason, /unavailable/);
   assert.equal(r.get('claude:claude-haiku-4-5').routable, false);                      // not in probe models
-  assert.deepEqual(r.get('claude:claude-sonnet-5-5').efforts, ['low', 'high']);
-  assert.equal(r.get('claude:claude-sonnet-5-5').capabilities.includes('vision'), false);
+  assert.deepEqual(r.get('claude:claude-sonnet-5-6').efforts, ['low', 'high']);
+  assert.equal(r.get('claude:claude-sonnet-5-6').capabilities.includes('vision'), false);
   assert.equal(r.get('minimax:MiniMax-M3').capabilities.includes('vision'), true);       // discovered
   assert.equal(r.get('minimax:MiniMax-M3').availability, 'unknown');
   assert.equal(reg().get('codex:gpt-6.1-sol').routable, true);                          // original untouched
@@ -73,13 +73,13 @@ test('T11: effort xhigh unsupported -> those entries rejected with reason; suppo
   assert.match(rejectedIds(r)['claude:claude-haiku-4-5'], /effort "xhigh" unsupported/);
   assert.match(rejectedIds(r)['minimax:MiniMax-M3'], /effort "xhigh"/);
   assert.ok(ids(r).includes('codex:gpt-6.1-sol'));
-  assert.ok(ids(r).includes('claude:claude-opus-5-5') && ids(r).includes('codex:gpt-6.1-sol'));
+  assert.ok(ids(r).includes('claude:claude-opus-5-6') && ids(r).includes('codex:gpt-6.1-sol'));
   assert.ok(r.fallback.length > 0);
 });
 
 test('T11: runtime unavailable by probe -> rejected, others offered; all unavailable -> no choice, waiting', () => {
   const r1 = route(task(), { registry: reg().withProbes({ claude: { available: false } }), now });
-  assert.match(rejectedIds(r1)['claude:claude-sonnet-5-5'], /unavailable/);
+  assert.match(rejectedIds(r1)['claude:claude-sonnet-5-6'], /unavailable/);
   assert.ok(r1.choice && !r1.choice.startsWith('claude:'));
   const down = Object.fromEntries(['claude', 'codex', 'opencode', 'minimax'].map((k) => [k, { available: false }]));
   const r2 = route(task(), { registry: reg().withProbes(down), now });
@@ -103,7 +103,7 @@ test('context floor: too small or unknown context size is rejected', () => {
   const r = R(task({ context_tokens_estimate: 300000 }));
   assert.match(rejectedIds(r)['claude:claude-haiku-4-5'], /context 200000 < required 300000/);
   assert.match(rejectedIds(r)['opencode:opencode-default'], /context size unknown/);
-  assert.ok(ids(r).includes('claude:claude-sonnet-5-5'));
+  assert.ok(ids(r).includes('claude:claude-sonnet-5-6'));
 });
 
 test('risk floor: high risk excludes light tier; test-only runtime never routed unless allowed', () => {
@@ -183,10 +183,10 @@ test('T12: rate limit/timeout -> backoff first, then compatible fallback, never 
 test('fallback taxonomy: context overflow, unavailable, permission/auth/deploy', () => {
   const r = R(task());
   assert.equal(fallbackPlan(r, { error_class: 'context_overflow', attempt: 0 }).action, 'compact');
-  const small = R(task({ model_allowlist: ['claude-haiku-4-5', 'claude-sonnet-5-5'] }), {});
+  const small = R(task({ model_allowlist: ['claude-haiku-4-5', 'claude-sonnet-5-6'] }), {});
   const big = fallbackPlan(small, { error_class: 'context_overflow', failed: 'claude:claude-haiku-4-5', attempt: 1 });
-  assert.equal(big.action, 'switch'); assert.equal(big.next, 'claude:claude-sonnet-5-5');
-  const none = fallbackPlan(R(task({ model_allowlist: ['claude-sonnet-5-5'] })), { error_class: 'context_overflow', attempt: 1 });
+  assert.equal(big.action, 'switch'); assert.equal(big.next, 'claude:claude-sonnet-5-6');
+  const none = fallbackPlan(R(task({ model_allowlist: ['claude-sonnet-5-6'] })), { error_class: 'context_overflow', attempt: 1 });
   assert.equal(none.action, 'replan');
   assert.equal(fallbackPlan(r, { error_class: 'unavailable' }).action, 'switch');
   for (const ec of ['permission', 'auth', 'credentials', 'deploy']) {
@@ -200,40 +200,40 @@ test('T22: unknown/placeholder/stale pricing is never $0 and never ranked cheape
   const unknown = r.candidates.filter((c) => c.cost_est_usd == null);
   assert.ok(unknown.length >= 2);
   for (const c of r.candidates) assert.notEqual(c.cost_est_usd, 0);
-  assert.ok(unknown.every((c) => c.cost_basis === 'unknown'));
+  assert.ok(unknown.every((c) => ['unknown', 'stale_price'].includes(c.cost_basis)));
   assert.match(r.rationale.join(' '), /never treated as cheapest or \$0/);
   // equal quality (same tier): the known-cost entry must beat the unknown-cost one
   const doc = { version: 1, models: [
-    { runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-5', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, latency_ms: 10 },
+    { runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-6', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, latency_ms: 10 },
     { runtime: 'minimax', provider: 'b', model: 'MiniMax-M3', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, latency_ms: 10, billing: 'per_token' },   // a priced, not subscription, entry
   ] };
-  const prices = { as_of: '2026-10-03', models: { 'claude-sonnet-5-5': { input: 2, output: 10, as_of: '2026-10-03', source: 'x' }, 'MiniMax-M3': { input: 0, output: 0, source: 'PLACEHOLDER x' } } };
+  const prices = { as_of: '2026-10-03', models: { 'claude-sonnet-5-6': { input: 2, output: 10, as_of: '2026-10-03', source: 'x' }, 'MiniMax-M3': { input: 0, output: 0, source: 'PLACEHOLDER x' } } };
   const eq = route(task(), { registry: createRegistry(doc, { prices }), now });
-  assert.equal(eq.choice, 'claude:claude-sonnet-5-5');
+  assert.equal(eq.choice, 'claude:claude-sonnet-5-6');
   assert.equal(eq.candidates[1].cost_est_usd, null);
   // also when listed first / ids sort first
   doc.models.reverse();
-  assert.equal(route(task(), { registry: createRegistry(doc, { prices }), now }).choice, 'claude:claude-sonnet-5-5');
+  assert.equal(route(task(), { registry: createRegistry(doc, { prices }), now }).choice, 'claude:claude-sonnet-5-6');
 });
 
 test('T22: stale price (older than the max age) is treated as unknown for ranking', () => {
-  const doc = { version: 1, models: [{ runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-5', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, latency_ms: 10 }] };
-  const prices = { as_of: '2025-01-01', models: { 'claude-sonnet-5-5': { input: 2, output: 10, as_of: '2025-01-01', source: 'x' } } };
+  const doc = { version: 1, models: [{ runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-6', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, latency_ms: 10 }] };
+  const prices = { as_of: '2025-01-01', models: { 'claude-sonnet-5-6': { input: 2, output: 10, as_of: '2025-01-01', source: 'x' } } };
   const r = route(task(), { registry: createRegistry(doc, { prices }), now });
   assert.equal(r.candidates[0].cost_est_usd, null);
   assert.equal(r.candidates[0].cost_basis, 'stale_price');
-  assert.equal(priceStatus(createRegistry(doc, { prices }).get('claude:claude-sonnet-5-5'), { now: NOW }), 'stale');
+  assert.equal(priceStatus(createRegistry(doc, { prices }).get('claude:claude-sonnet-5-6'), { now: NOW }), 'stale');
 });
 
 test('ranking: history (verified rate, cost per verified completion) beats priors; thin history is ignored', () => {
   const history = {
     'codex:gpt-6.1-sol': { attempts: 20, verified: 19, errors: 0, total_usd: 20, latency_ms: 1000, },
-    'claude:claude-opus-5-5': { attempts: 20, verified: 4, errors: 8, total_usd: 80, latency_ms: 1000 },
-    'claude:claude-sonnet-5-5': { attempts: 2, verified: 2, errors: 0, total_usd: 0.1 },   // too thin
+    'claude:claude-opus-5-6': { attempts: 20, verified: 4, errors: 8, total_usd: 80, latency_ms: 1000 },
+    'claude:claude-sonnet-5-6': { attempts: 2, verified: 2, errors: 0, total_usd: 0.1 },   // too thin
   };
   const r = R(task(), { history });
   assert.equal(r.choice, 'codex:gpt-6.1-sol');
-  const so = r.candidates.find((c) => c.id === 'claude:claude-sonnet-5-5');
+  const so = r.candidates.find((c) => c.id === 'claude:claude-sonnet-5-6');
   assert.equal(so.history, false);
   assert.equal(r.candidates.find((c) => c.id === 'codex:gpt-6.1-sol').cost_basis, 'history');
   assert.match(r.rationale.join(' '), /No meaningful history/);
@@ -246,7 +246,7 @@ test('weights/priority are configurable', () => {
   assert.equal(R(task({ runtime_allowlist: ['claude', 'codex'] }), { weights: { quality: 0, cost: 1, latency: 0, reliability: 0 } }).choice, 'claude:claude-haiku-4-5');
   assert.ok(cheap.candidates.slice(-3).every((c) => c.cost_est_usd == null || c.cost_est_usd > 0));
   const q = R(task({ priority: 'quality' }));
-  assert.ok(['claude:claude-opus-5-5', 'codex:gpt-6.1-sol'].includes(q.choice));
+  assert.ok(['claude:claude-opus-5-6', 'codex:gpt-6.1-sol'].includes(q.choice));
 });
 
 test('classification: types, unknown needs discovery with capped confidence', () => {
@@ -283,7 +283,7 @@ test('shadow only: any other mode throws E_NOT_LIVE', () => {
 test('determinism: same inputs -> deep-equal output, input objects unmutated', () => {
   const t = task({ required_capabilities: ['vision'], effort: 'high' });
   const snap = JSON.stringify(t);
-  const history = { 'claude:claude-opus-5-5': { attempts: 9, verified: 8, errors: 1, total_usd: 9 } };
+  const history = { 'claude:claude-opus-5-6': { attempts: 9, verified: 8, errors: 1, total_usd: 9 } };
   const a = R(t, { history }); const b = R(t, { history });
   assert.deepEqual(a, b);
   assert.equal(JSON.stringify(t), snap);
@@ -334,9 +334,9 @@ test('R5: exclude:null and a circular goal give clean no-route results, not thro
 });
 
 test('R5: a future price_as_of is stale (unknown cost)', () => {
-  const doc = { version: 1, models: [{ runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-5', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, price: { input: 1, output: 1 }, price_as_of: '2027-01-01' }] };
+  const doc = { version: 1, models: [{ runtime: 'claude', provider: 'a', model: 'claude-sonnet-5-6', tier: 'standard', capabilities: ['code'], efforts: [], context_tokens: 1000, price: { input: 1, output: 1 }, price_as_of: '2027-01-01' }] };
   const reg1 = createRegistry(doc);
-  assert.equal(priceStatus(reg1.get('claude:claude-sonnet-5-5'), { now: NOW }), 'stale');
+  assert.equal(priceStatus(reg1.get('claude:claude-sonnet-5-6'), { now: NOW }), 'stale');
   assert.equal(route(task(), { registry: reg1, now }).candidates[0].cost_est_usd, null);
 });
 

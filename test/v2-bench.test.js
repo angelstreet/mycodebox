@@ -277,7 +277,7 @@ test('reviewer independence: the same model is refused across runtimes, before a
   assert.equal(sameModel(p('opencode'), p('claude:haiku')), false);
   assert.equal(sameModel(p('opencode'), p('opencode:opencode/mimo-v2.6-flash-free')), false);
   for (const [dev, rev] of [['opencode:opencode/claude-haiku-4-5', 'claude:haiku'], ['opencode:opencode/gpt-5-codex', 'codex'],
-    ['opencode:openrouter/claude-sonnet-5-5', 'claude:sonnet'], ['opencode:anthropic/claude-haiku-4.5', 'claude:haiku'],
+    ['opencode:openrouter/claude-sonnet-5-6', 'claude:sonnet'], ['opencode:anthropic/claude-haiku-4.5', 'claude:haiku'],
     ['opencode:anthropic/claude-haiku-4-5-20251001', 'claude:haiku']]) assert.equal(sameModel(p(dev), p(rev)), true, `${dev} vs ${rev}`);
   for (const [dev, rev] of [['opencode:anthropic/claude-haiku-4-5', 'claude:haiku'], ['opencode:opencode/gpt-5-codex', 'codex'],
     ['opencode:anthropic/claude-haiku-4-5-20251001', 'claude:haiku'], ['opencode:openai/gpt-6.1-sol', 'codex'], ['opencode:minimax/MiniMax-M3', 'minimax'], ['codex', 'opencode:openai/gpt-6.1-sol']]) {

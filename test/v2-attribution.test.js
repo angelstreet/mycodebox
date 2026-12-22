@@ -16,7 +16,7 @@ const tmp = () => makeTmp('v2attr-', homedir());
 const row = (o) => ({ usage: { input: 10, output: 5, cache_read: 100 }, ...o });
 
 test('flatPlan comes from the registry billing; flat rows have null cost and plan flat', () => {
-  assert.ok(flatPlan('minimax', 'MiniMax-M3')); assert.ok(!flatPlan('claude', 'claude-opus-5-5'));
+  assert.ok(flatPlan('minimax', 'MiniMax-M3')); assert.ok(!flatPlan('claude', 'claude-opus-5-6'));
   const a = attribute([row({ ts: 5, agent: 'minimax', model: 'MiniMax-M3', cost: { total: 9 } })], 0, 10);
   assert.equal(a.costUsd, null); assert.equal(a.plan, 'flat'); assert.equal(a.tokensIn, 10); assert.equal(a.tokensOut, 5); assert.equal(a.tokens, 115);
   const b = attribute([row({ ts: 5, agent: 'claude', model: 'fake-big', cost: { total: 2 } })], 0, 10);

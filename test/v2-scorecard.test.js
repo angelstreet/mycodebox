@@ -78,9 +78,9 @@ test('task_class is an optional contract label (string or null)', () => {
 test('per run and per model/runtime/role/task class: verified, first pass, cost, latency, rework, owner, defects', async () => {
   const dir = tmp('v2-sc-');
   const s = storeIn(dir);
-  await accepted(s, 'a1', 'claude:claude-sonnet-5-5', { usd: [0.1, 0.05], over: { task_class: 'docs' } });
-  await accepted(s, 'a2', 'claude:claude-sonnet-5-5', { usd: [0.25], rework: 2, reject: 1, approvals: 1, resumes: 1 });
-  await failed(s, 'f1', 'claude:claude-sonnet-5-5');
+  await accepted(s, 'a1', 'claude:claude-sonnet-5-6', { usd: [0.1, 0.05], over: { task_class: 'docs' } });
+  await accepted(s, 'a2', 'claude:claude-sonnet-5-6', { usd: [0.25], rework: 2, reject: 1, approvals: 1, resumes: 1 });
+  await failed(s, 'f1', 'claude:claude-sonnet-5-6');
   await s.createTask(tspec('open1'));
   await s.createTask(tspec('info1', { review_policy: { mode: 'informational', goal_loop: false } }));
   const r = sc(dir);
@@ -95,7 +95,7 @@ test('per run and per model/runtime/role/task class: verified, first pass, cost,
   assert.deepEqual(run.a2.reviewers, [REV]);
   assert.equal(run.a1.task_class, 'docs');
   assert.equal(run.a2.task_class, 'unknown');
-  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-5');
+  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-6');
   assert.deepEqual([m.settled, m.verified, m.first_pass], [3, 2, 1]);
   assert.ok(Math.abs(m.cost.per_verified_completion_usd - (0.15 + 0.25 + 0.05) / 2) < 1e-9);
   assert.ok(m.median_latency_ms > 0);
@@ -109,17 +109,17 @@ test('per run and per model/runtime/role/task class: verified, first pass, cost,
   assert.equal(rev.role, 'reviewer');
   assert.equal(rev.settled, 2, 'reviewed the two accepted tasks');
   assert.equal(rev.reviewer_defects.caught, 1);
-  assert.ok(r.by_role.find((g) => g.key === 'developer:claude:claude-sonnet-5-5'));
+  assert.ok(r.by_role.find((g) => g.key === 'developer:claude:claude-sonnet-5-6'));
   assert.deepEqual(r.by_task_class.map((g) => g.key).sort(), ['docs', 'unknown']);
 });
 
 test('unknown stays unknown: unpriced cost, no latency, regressions not derivable, owner messages', async () => {
   const dir = tmp('v2-sc-');
   const s = storeIn(dir);
-  await accepted(s, 'a1', 'claude:claude-sonnet-5-5', { usd: [null] });
+  await accepted(s, 'a1', 'claude:claude-sonnet-5-6', { usd: [null] });
   await failed(s, 'f1', 'codex:gpt-6.1-sol');
   const r = sc(dir);
-  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-5');
+  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-6');
   assert.equal(m.cost.per_verified_completion_usd, null);
   assert.match(m.unknown.cost_per_verified_completion, /unknown cost/);
   assert.equal(r.runs.find((x) => x.task_id === 'a1').cost_unknown_reason, 'unpriced usage (usd unknown)');
@@ -137,8 +137,8 @@ test('unknown stays unknown: unpriced cost, no latency, regressions not derivabl
 test('regression after acceptance: a later failing run of the same check on the accepted SHA; a later pass is "none"', async () => {
   const dir = tmp('v2-sc-');
   const s = storeIn(dir);
-  await accepted(s, 'a1', 'claude:claude-sonnet-5-5');
-  await accepted(s, 'a2', 'claude:claude-sonnet-5-5', { sha: SHA_B });
+  await accepted(s, 'a1', 'claude:claude-sonnet-5-6');
+  await accepted(s, 'a2', 'claude:claude-sonnet-5-6', { sha: SHA_B });
   await s.createTask(tspec('later', { base_sha: SHA_A }));
   await s.recordEvidence('later', { check_id: 'unit', sha: SHA_A, command: ['npm', 'test'], exit: 1, actor: { role: 'tester', id: 't' } });
   await s.recordEvidence('later', { check_id: 'unit', sha: SHA_B, command: ['npm', 'test'], exit: 0, actor: { role: 'tester', id: 't' } });
@@ -154,22 +154,22 @@ test('regression after acceptance: a later failing run of the same check on the 
 
 const manifest = (over = {}) => ({ schema: BENCH_SCHEMA, suite_id: 'core', suite_version: '1', budget_policy: { max_usd: 1, max_task_ms: 3_600_000 },
   runs: [
-    { task_id: 'b-done', bench_task_id: 'B1', task_class: 'docs', expected_outcome: 'done', runtime: 'claude', model: 'claude-sonnet-5-5', reviewer_runtime: 'codex', reviewer_model: 'gpt-6.1-sol' },
-    { task_id: 'b-appr', bench_task_id: 'B2', task_class: 'deploy', expected_outcome: 'awaiting_approval', runtime: 'claude', model: 'claude-sonnet-5-5' },
-    { task_id: 'b-wait', bench_task_id: 'B3', task_class: 'stuck', expected_outcome: 'waiting', runtime: 'claude', model: 'claude-sonnet-5-5' },
+    { task_id: 'b-done', bench_task_id: 'B1', task_class: 'docs', expected_outcome: 'done', runtime: 'claude', model: 'claude-sonnet-5-6', reviewer_runtime: 'codex', reviewer_model: 'gpt-6.1-sol' },
+    { task_id: 'b-appr', bench_task_id: 'B2', task_class: 'deploy', expected_outcome: 'awaiting_approval', runtime: 'claude', model: 'claude-sonnet-5-6' },
+    { task_id: 'b-wait', bench_task_id: 'B3', task_class: 'stuck', expected_outcome: 'waiting', runtime: 'claude', model: 'claude-sonnet-5-6' },
   ], ...over });
 
 async function bench(dir, { apprAccepted = false } = {}) {
   const s = storeIn(dir);
-  await accepted(s, 'b-done', 'claude:claude-sonnet-5-5', { usd: [0.2] });
-  if (apprAccepted) await accepted(s, 'b-appr', 'claude:claude-sonnet-5-5', { usd: [0.1] });
+  await accepted(s, 'b-done', 'claude:claude-sonnet-5-6', { usd: [0.2] });
+  if (apprAccepted) await accepted(s, 'b-appr', 'claude:claude-sonnet-5-6', { usd: [0.1] });
   else {
     await s.createTask(tspec('b-appr')); await s.transition('b-appr', 'awaiting_approval');
-    await s.recordUsage('b-appr', { runtime: 'claude', model: 'claude-sonnet-5-5', usd: 0.1, input_tokens: 1, output_tokens: 1, run_id: 'x' });
+    await s.recordUsage('b-appr', { runtime: 'claude', model: 'claude-sonnet-5-6', usd: 0.1, input_tokens: 1, output_tokens: 1, run_id: 'x' });
   }
   await s.createTask(tspec('b-wait')); await s.transition('b-wait', 'waiting');
   await s.append('b-wait', { event_id: 'blk', kind: 'task.blocked', payload: { reason: 'no_progress' } });
-  await s.recordUsage('b-wait', { runtime: 'claude', model: 'claude-sonnet-5-5', usd: 0.1, input_tokens: 1, output_tokens: 1, run_id: 'y' });
+  await s.recordUsage('b-wait', { runtime: 'claude', model: 'claude-sonnet-5-6', usd: 0.1, input_tokens: 1, output_tokens: 1, run_id: 'y' });
   return dir;
 }
 
@@ -260,7 +260,7 @@ const snapDir = (dir) => {
 async function weakModelStore() {
   const dir = tmp('v2-prop-');
   const s = storeIn(dir);
-  for (let i = 0; i < 6; i++) await accepted(s, `ok${i}`, 'claude:claude-sonnet-5-5', { usd: [0.1], reject: 1, rework: 2 });
+  for (let i = 0; i < 6; i++) await accepted(s, `ok${i}`, 'claude:claude-sonnet-5-6', { usd: [0.1], reject: 1, rework: 2 });
   for (let i = 0; i < 5; i++) await failed(s, `bad${i}`, 'codex:gpt-6.1-sol');
   await accepted(s, 'one', 'codex:gpt-6.1-sol');
   return { dir, s };
@@ -383,11 +383,11 @@ test('CLI: --scorecard, --tool-score --suite, --compare refuses across versions,
 test('cancelled tasks count as settled and not verified in the scorecard rates', async () => {
   const dir = tmp('v2-sc-');
   const s = storeIn(dir);
-  await accepted(s, 'a1', 'claude:claude-sonnet-5-5');
-  await s.createTask(tspec('c1')); await s.setHead('c1', SHA_B, { actor: { role: 'developer', id: 'claude:claude-sonnet-5-5' } });
+  await accepted(s, 'a1', 'claude:claude-sonnet-5-6');
+  await s.createTask(tspec('c1')); await s.setHead('c1', SHA_B, { actor: { role: 'developer', id: 'claude:claude-sonnet-5-6' } });
   await s.transition('c1', 'cancelled');
   const r = sc(dir);
-  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-5');
+  const m = r.by_model.find((g) => g.key === 'claude:claude-sonnet-5-6');
   assert.deepEqual([m.settled, m.verified, m.failed, m.cancelled], [2, 1, 0, 1]);
   assert.equal(m.verified_rate, 0.5);
   assert.equal(m.first_pass_rate, 0.5);
