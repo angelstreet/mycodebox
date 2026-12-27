@@ -2252,6 +2252,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   :root{ --sidew: 380px; }   /* wide enough for a one-line row: name, priority, agent, age (owner 2026-11-06) */
   body.side-dockable .dock-only{ display:inline-flex; }
   body.side-docked #side{ transform:none; top:calc(var(--top-h) + env(safe-area-inset-top)); width:var(--sidew); max-width:none; padding-top:0; z-index:8; box-shadow:none; }
+  body.side-docked #side:has(.session-list li:hover){ z-index:31; }   /* the row actions float out of the list: above an open bot card (z 30) */
   body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
   body.side-docked .side-back, body.side-docked #edgeSwipe{ display:none !important; }
   #sideResize{ display:none; }
