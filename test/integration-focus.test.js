@@ -85,7 +85,7 @@ test('detail styles constrain prose and keep the two actions on one row with tou
   assert.match(css, /\.iv-actions \.sbtn\{[^}]*min-height:var\(--iv-touch\)/);
   assert.match(css, /\.iv-focus\{[^}]*max-width:var\(--measure\)/);
   assert.match(css, /\.iv-review p\{[^}]*max-width:var\(--iv-prose\)/);
-  assert.match(css, /@media \(prefers-color-scheme:light\)/);
+  assert.doesNotMatch(css, /prefers-color-scheme:light/, "the dashboard is dark only: the opened request must not follow the OS theme (owner 2026-12-27)");
 });
 
 test('list held rows use the same decision-first, folded diagnostics treatment', () => {

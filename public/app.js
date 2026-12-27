@@ -55,7 +55,7 @@ import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, manager
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState, asksForHold } from '/ask-model.js';
-import { ownerHolds, storyOf, approveRequest, actionRequest } from '/integration-view.js';
+import { ownerHolds, holdWhy, storyOf, approveRequest, actionRequest } from '/integration-view.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
@@ -2246,7 +2246,7 @@ function showNeedsList(anchor) {
     + (secs.length ? `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>` : n.holds?.length ? '' : noneForHtml(project))
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
       + (x.qs.length ? askRowsHtml(x.qs) : needsDetailHtml(needsDetail(state.status[x.sess], { name: displayName }).map((r) => ({ ...r, text: namedDevices(r.text) })), x.sub || 'Stopped: needs your answer in the session'))).join('')
-    + (n.holds || []).map((r) => `<div class="nlhead"><b>${escapeHtml(r.branch)}</b><span>integration</span><button class="nlopen" data-lane="${escapeHtml(r.id)}">Open</button></div>${needsDetailHtml([], storyOf(r))}`).join('')
+    + (n.holds || []).map((r) => `<div class="nlhold"><div class="nlhead"><b>${escapeHtml(r.branch)}</b><span>integration</span><button class="nlopen" data-lane="${escapeHtml(r.id)}">Open</button></div>${needsDetailHtml([], [storyOf(r), holdWhy(r)].filter(Boolean).join('\n'))}<div class="prkbtns"><button type="button" data-hold="${escapeHtml(r.id)}" data-a="yes">Approve</button><button type="button" data-hold="${escapeHtml(r.id)}" data-a="no">Decline</button></div></div>`).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
   placeUnder(pop, anchor, 600);
   const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
@@ -2256,6 +2256,18 @@ function showNeedsList(anchor) {
     if (head) { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); }
   });
   for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); if (b.dataset.lane) return openIntegrationView(b.dataset.lane); openAtQuestion(b.dataset.session, secs.find((x) => x.sess === b.dataset.session)?.qs); };
+  // approve / decline a held integration request here: the second tap decides, for the commit listed
+  for (const b of pop.querySelectorAll('[data-hold]')) b.onclick = (e) => {
+    e.stopPropagation();
+    const r = n.holds.find((x) => x.id === b.dataset.hold), yes = b.dataset.a === 'yes', row = b.closest('.nlhold');
+    confirmThen(b, true, async () => {
+      const btns = row.querySelectorAll('[data-hold]');
+      btns.forEach((x) => { x.disabled = true; });
+      if (!await decideLane(r, yes)) { btns.forEach((x) => { x.disabled = false; }); return; }
+      row.remove();
+      if (!pop.querySelector('.nlhead')) done();
+    }, yes ? 'Confirm approve?' : 'Confirm decline?');
+  };
   pop.querySelector('[data-needs-filter]').onclick = (e) => { e.stopPropagation(); done(); setFilter(toggleIn(state.filter, 'waiting')); };
   wireAskOptions(pop, all, { statuses: () => state.status, sent: askSent, send: (t, text) => postSend(t, { keys: sanitizeForAgent(text) }),
     onSent: (t, q) => { toast(`${q.id} sent \u2192 ${displayName(t)}`, 1500); setTimeout(pollOwnerAsks, 1500); } });
