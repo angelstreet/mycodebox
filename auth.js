@@ -3,7 +3,7 @@
 // the same as for the rest of mycodebox. What stays: every non-GET request needs an Origin whose host equals Host (a MISSING or
 // `null` Origin is refused, unlike server.js originOk()), which blocks cross-site posts from a browser.
 // Gated paths: /api/boards*, /api/bots*, /api/pages/refresh-ops. Exempt: POST /api/bots/<id>/reply, a webhook bot's answer, which
-// comes from the bot (no browser Origin) and is checked by its own `Authorization: Bearer <callbackToken>` (boards-bots-routes.js).
+// comes from the bot (no browser Origin; GET .../upload/<name> takes the same token) and is checked by its own `Authorization: Bearer <callbackToken>` (boards-bots-routes.js).
 
 // Non-GET requests on gated routes: Origin present and same host as Host.
 export function strictOriginOk(req) {
