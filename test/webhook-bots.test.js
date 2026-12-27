@@ -377,3 +377,39 @@ test('a bot card whose list has not loaded says Loading, not "This bot is gone";
   assert.match(view, /if \(v\.syncPending && bot\(\)\) \{ v\.syncPending = false; if \(bot\(\)\.type === 'webhook'\) requestSync\(false\); \}/);
   assert.equal((view.match(/else if \((v\.sel && )?!\w*\.?loaded\) v\.syncPending = true;/g) || []).length, 2);
 });
+
+test('attachments: the payload carries download URLs, and only this bot\'s own attached files are served, with the token', async () => {
+  const { state } = setup();
+  const uploadsDir = tmp('webhook-uploads-');
+  const png = '1798393141475-873913-image.png', other = '1798393141476-873914-private.md', gone = '1798393141477-873915-gone.txt';
+  fs.writeFileSync(path.join(uploadsDir, png), Buffer.from([0x89, 0x50, 0xff, 0x00]));
+  fs.writeFileSync(path.join(uploadsDir, other), 'not attached');
+  const posts = [];
+  const r = createBoardsBotsRoutes({ stateDir: state, uploadsDir, publicUrl: 'https://dashboard.example.test', json: (res, status, body) => { res.status = status; res.body = body; },
+    readJsonBody: async (req) => req.body, notify: () => {}, fetchImpl: async (u, o) => { posts.push(JSON.parse(o.body)); return { status: 200 }; } });
+  const get = async (bot, name, token = TOKEN) => {
+    const res = { setHeader() {}, writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { this.body = b; } };
+    const url = `/api/bots/${bot}/upload/${name}`;
+    await r.handle({ method: 'GET', url, headers: { host: 'dashboard.example.test', ...(token ? { authorization: `Bearer ${token}` } : {}) } }, res, url);
+    return res;
+  };
+  const s = r.bots.send('grokbot-mycodebox', { text: `look @${uploadsDir}/${png}` });
+  await settle(r.bots, 'grokbot-mycodebox');
+  const url = `https://dashboard.example.test/api/bots/grokbot-mycodebox/upload/${png}`;
+  assert.deepEqual(posts[0].attachments, [{ name: png, type: 'image/png', size: 4, url }]);
+  assert.ok(posts[0].text.startsWith(`look [attachment: ${png}]`)); assert.ok(posts[0].text.includes(url));
+  assert.ok(!posts[0].text.includes(uploadsDir)); assert.ok(!posts[0].text.includes(TOKEN));
+  const ok = await get('grokbot-mycodebox', png);
+  assert.equal(ok.status, 200); assert.equal(ok.headers['content-type'], 'image/png'); assert.deepEqual([...ok.body], [0x89, 0x50, 0xff, 0x00]);
+  assert.equal((await get('grokbot-mycodebox', png, '')).status, 401);
+  assert.equal((await get('grokbot-mycodebox', png, 'wrong-token-000')).status, 401);
+  assert.equal((await get('grokbot-mycodebox', other)).status, 404);
+  assert.equal((await get('grokbot-boss', png)).status, 404);
+  assert.equal((await get('hermes', png)).status, 404);
+  // a file that is gone fails the turn, nothing is posted
+  r.bots.webhookReply('grokbot-mycodebox', `Bearer ${TOKEN}`, { replyTo: s.msg.id, text: 'ok' });
+  r.bots.send('grokbot-mycodebox', { text: `@${uploadsDir}/${gone}`, thread: s.thread });
+  await settle(r.bots, 'grokbot-mycodebox');
+  assert.equal(posts.length, 1);
+  assert.match(r.bots.thread('grokbot-mycodebox', s.thread).at(-1).text, /is gone from the codebox/);
+});

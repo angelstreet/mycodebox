@@ -31,7 +31,9 @@
 //   Webhook bots (type "webhook", a Grok Bot agent; webhook-bots.js): threads, thread, send, stop, queue, progress, seen as above;
 //   POST   /api/bots/:id/reply            {threadId?, replyTo?, text, error?} -> {ok, thread, message}   the bot's answer. Called by the
 //          bot, not a browser: no Origin check; `Authorization: Bearer <callbackToken>` instead (401 bad/missing, 404 not a webhook bot).
+//   GET    /api/bots/:id/upload/:name     the file the owner attached to a message of a webhook bot (same bearer token as /reply)
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
+import { readFile } from 'node:fs/promises';
 import { createAuth } from './auth.js';
 import { createSecretsStore } from './secrets-store.js';
 import { loadBoards } from './boards-config.js';
@@ -47,10 +49,10 @@ function originOf(req) {
   try { const u = new URL(req.headers.origin || ''); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; }
 }
 
-export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota, onBotsChange = () => {}, fetchImpl }) {
+export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota, onBotsChange = () => {}, fetchImpl, uploadsDir }) {
   const secrets = createSecretsStore(stateDir);
   const auth = createAuth();
-  const bots = createBotsService({ stateDir, notify, trace, secrets, publicUrl: publicUrl || process.env.GHOSTY_PUBLIC_URL || '', onChange: onBotsChange, ...(fetchImpl ? { fetchImpl } : {}), ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
+  const bots = createBotsService({ stateDir, notify, trace, secrets, publicUrl: publicUrl || process.env.GHOSTY_PUBLIC_URL || '', onChange: onBotsChange, ...(fetchImpl ? { fetchImpl } : {}), ...(uploadsDir ? { uploadsDir } : {}), ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
   try { bots.recover(); } catch (e) { console.error('[bots] recover:', e.message); }
 
   function send(res, status, body) {
@@ -79,6 +81,15 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'POST' });
       const b = await readJsonBody(req).catch(() => null);
       return send(res, 200, { ok: true, ...bots.webhookReply(rm[1], req.headers.authorization || '', b) });
+    }
+
+    const um = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/upload\/([A-Za-z0-9._-]{1,140})$/.exec(p);
+    if (um) {
+      if (req.method !== 'GET') return send(res, 405, { ok: false, error: 'GET' });
+      const f = bots.webhookUpload(um[1], req.headers.authorization || '', um[2]);
+      const buf = await readFile(f.file);
+      res.writeHead(200, { 'content-type': f.type, 'content-length': buf.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': 'attachment' });
+      return res.end(buf);
     }
 
     const g = auth.gate(req);

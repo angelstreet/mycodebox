@@ -15,7 +15,8 @@ export function dockBot({ cardBot = null, bots = [], multi = false } = {}) {
 }
 
 // A bot reads a picture with its Vision tools and a text file with its Files tools (the file is copied to its host).
-export const botReadsFiles = (b) => !!b && (b.toolsets || []).some((t) => t === 'vision' || t === 'file');
+// A webhook bot (a Grok Bot agent) downloads the file itself, so it takes every attachment a session takes.
+export const botReadsFiles = (b) => !!b && (b.type === 'webhook' || (b.toolsets || []).some((t) => t === 'vision' || t === 'file'));
 
 // What the bar offers for a bot target. Anything a bot cannot take is greyed (disabled), never explained in a line:
 // the terminal keys, multi-target, a picture without Vision / Files. Send stays on while the bot answers: the message

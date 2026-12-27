@@ -29,6 +29,7 @@ test('bar for a bot: name, keys and multi greyed, attach only with Vision or Fil
   assert.deepEqual(['t1', 't2', null].map((th) => T.botBar(par, th).running), [true, false, false]);
   assert.equal(T.botReadsFiles({ toolsets: ['file'] }), true);
   assert.equal(T.botReadsFiles({ toolsets: [] }), false);
+  assert.equal(T.botReadsFiles({ type: 'webhook' }), true);   // a Grok Bot agent downloads the file
   assert.equal(T.botReadsFiles(null), false);
 });
 

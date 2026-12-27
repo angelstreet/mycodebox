@@ -7,7 +7,7 @@
 // whose <entry> holds { "url": "<webhook URL>", "secret": "<HMAC signing secret>", "callbackToken": "<token>" }. A
 // `callbackToken` at the top level of the same file is the shared fallback for every entry that has none.
 //
-// Outgoing body: {botId, threadId, messageId, text, callbackUrl}; header X-Mycodebox-Signature: t=<unix s>,v1=<hex>, where
+// Outgoing body: {botId, threadId, messageId, text, callbackUrl, attachments?}; header X-Mycodebox-Signature: t=<unix s>,v1=<hex>, where
 // v1 = HMAC-SHA256(secret, `${t}.${rawBody}`) (the Stripe scheme: the receiver recomputes it and checks t is recent).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -90,8 +90,25 @@ export function bearerOk(authHeader, token) {
   return safeEqual(m[1], token);
 }
 
-export function payloadOf({ botId, threadId, messageId, text, callbackUrl }) {
-  return { botId, threadId, messageId, text, callbackUrl };
+export function payloadOf({ botId, threadId, messageId, text, callbackUrl, attachments = [] }) {
+  return { botId, threadId, messageId, text, callbackUrl, ...(attachments.length ? { attachments } : {}) };
+}
+
+// Attachments: the bot cannot read the codebox, so each file the message attaches is offered at
+// GET <base>/api/bots/<id>/upload/<name> (same bearer token as /reply).
+export function uploadUrlOf(b, base, name) {
+  return callbackUrlOf(b, base).replace(/\/reply$/, '') + `/upload/${encodeURIComponent(name)}`;
+}
+const UPLOAD_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', json: 'application/json', md: 'text/markdown', markdown: 'text/markdown' };
+// Anything else is plain text: an .html upload is never served as a page of the dashboard's origin.
+export const uploadMime = (name) => UPLOAD_MIME[String(name).split('.').pop().toLowerCase()] || 'text/plain';
+// The text the bot gets: each `@<codebox path>` becomes `[attachment: <name>]`, and the lines at the end say how to download
+// them, so a bot whose routine only passes `text` on can read them too.
+export function textWithAttachments(text, uploads, attachments) {
+  if (!attachments.length) return text;
+  let out = text;
+  for (const u of uploads) out = out.split(u.token).join(`[attachment: ${u.name}]`);
+  return `${out}\n\nAttached files (download each with GET and the header "Authorization: Bearer <callback token>", the token you use for callbackUrl, then open it):\n${attachments.map((a) => `- ${a.name} (${a.type}, ${a.size} bytes): ${a.url}`).join('\n')}`;
 }
 
 // One signed POST. -> {ok:true, status} | {ok:false, reason} (the reason never holds the URL or a secret). Never throws.

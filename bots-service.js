@@ -818,7 +818,14 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
       if (stopping.has(msg.id)) return;
       const deadline = new Date(now() + W.REPLY_TIMEOUT_S * 1000).toISOString();
       setState(b.id, { type: 'started', thread: th.id, deadline, model: badgeOf(b) });
-      const payload = W.payloadOf({ botId: b.id, threadId: th.id, messageId: msg.id, text, callbackUrl: W.callbackUrlOf(b, publicUrl || baseHint) });
+      const base = publicUrl || baseHint;
+      const uploads = M.attachedUploads(text, uploadsDir);
+      const attachments = uploads.map((u) => {
+        let st; try { st = fs.lstatSync(u.file); } catch { /* gone */ }
+        if (!st?.isFile()) throw new Error(`the attached file ${u.name} is gone from the codebox`);
+        return { name: u.name, type: W.uploadMime(u.name), size: st.size, url: W.uploadUrlOf(b, base, u.name) };
+      });
+      const payload = W.payloadOf({ botId: b.id, threadId: th.id, messageId: msg.id, text: W.textWithAttachments(text, uploads, attachments), callbackUrl: W.callbackUrlOf(b, base), attachments });
       res = await W.deliver({ url: sec.url, secret: sec.secret, payload, fetchImpl, nowMs: now() });
     } catch (e) { res = { ok: false, reason: e.message }; }
     if (!res.ok && M.runsOf(stateOf(b.id)).some((r) => r.thread === th.id && r.msgId === msg.id)) finishWebhook(b, th.id, msg.id, { ok: false, reason: `could not deliver the message: ${res.reason}` });
@@ -854,6 +861,18 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
       const end = Date.parse(r.deadline) || ((Date.parse(r.at) || now()) + W.REPLY_TIMEOUT_S * 1000);
       if (now() >= end) finishWebhook(b, r.thread, r.msgId || randomUUID(), { ok: false, reason: `no reply from the bot in ${Math.round(W.REPLY_TIMEOUT_S / 60)} min` });
     }
+  }
+  // GET /api/bots/:id/upload/:name: a file the owner attached to a message of this bot, same bearer auth as /reply. Only
+  // files named in this bot's own thread are served, never the rest of the uploads folder. -> {file, type}
+  function webhookUpload(id, authHeader, name) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    if (!W.bearerOk(authHeader, W.webhookSecrets(secrets, b).callbackToken)) throw httpErr(401, 'missing or wrong callback token');
+    const u = messagesOf(id).filter((m) => m.from === 'owner' && !m.mirror).flatMap((m) => M.attachedUploads(m.text, uploadsDir)).find((x) => x.name === name);
+    let st; try { st = u && fs.lstatSync(u.file); } catch { /* gone */ }
+    if (!st?.isFile()) throw httpErr(404, 'no such attachment');
+    return { file: u.file, type: W.uploadMime(name) };
   }
   // POST /api/bots/:id/reply: the bot's answer. 404 unless a webhook bot, 401 unless `Authorization: Bearer <callbackToken>`.
   // Thread: threadId, else the thread of the message replyTo answers, else the only waiting thread, else a new thread
@@ -1019,7 +1038,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return { status: 'requested', threadId: tid };
   }
 
-  return { webhookSyncRequest, webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { webhookSyncRequest, webhookUpload, webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 
