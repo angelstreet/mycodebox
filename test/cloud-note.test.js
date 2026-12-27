@@ -30,6 +30,7 @@ test('over 70 % CPU a new Claude or Codex session starts in the cloud without th
   }
   assert.equal(startsInCloud({ agent: 'minimax', cloud: true, busy: true, touched: false }), false);   // no cloud for it
   assert.match(cpuCloudNote(83.6), /84%/);
+  assert.doesNotMatch(cpuCloudNote(83.6), /Untick cloud/);
 });
 test('the New session window follows the CPU, and the automatic tick never becomes the saved choice', () => {
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
