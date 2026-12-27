@@ -82,10 +82,11 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
     <span class="grow"></span><button class="bt-ghost bt-panelbtn" data-panel-toggle aria-label="Bot settings">Settings</button>`;
 }
 
-export function threadsHtml(threads, cur) {
+export function threadsHtml(threads, cur, { single = false } = {}) {
+  // single (a webhook bot has one conversation): no close button and no "New thread"
   // the chip is its name and only the rename pencil (owner 2026-12-06: no token count on it)
-  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button><button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">${icon('pencil', 12)}</button><button class="bt-th-e" data-th-close="${esc(t.id)}" aria-label="Close thread ${esc(t.title)}" title="Close thread">${icon('x', 12)}</button></span>`).join('')
-    + `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`;
+  return (threads || []).map((t) => `<span class="bt-th${t.id === cur ? ' on' : ''}" data-thwrap="${esc(t.id)}"><button class="bt-th-t" data-thread="${esc(t.id)}" title="${esc(t.title)}">${esc(t.title)}</button><button class="bt-th-e" data-th-edit="${esc(t.id)}" aria-label="Rename thread ${esc(t.title)}" title="Rename thread">${icon('pencil', 12)}</button>${single ? '' : `<button class="bt-th-e" data-th-close="${esc(t.id)}" aria-label="Close thread ${esc(t.title)}" title="Close thread">${icon('x', 12)}</button>`}</span>`).join('')
+    + (single ? '' : `<button class="bt-th bt-th-new${cur ? '' : ' on'}" data-thread="">+ New thread</button>`);
 }
 
 // The stats row VPT's AI chat shows under each answer (owner 2026-12-06): one time chip, the tokens in / out, the cached
@@ -439,7 +440,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     const thBox = $('[data-threads]');
     const slot = asCard && b ? $('[data-thslot]') : null;
     if (slot && thBox.parentNode !== slot) slot.appendChild(thBox);       // same node: a rename input survives the head repaint
-    const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread) : '';
+    const thHtml = b && !b.disabled ? threadsHtml(v.threads, v.thread, { single: b.type === 'webhook' }) : '';
     if (!v.renaming || !thHtml) thBox.innerHTML = thHtml;                 // never repaint under the rename input
     const working = !!b && !!v.thread && (b.runningThreads || []).includes(v.thread);
     const progress = working && v.progress?.running && (!v.thread || v.progress.thread === v.thread) ? v.progress : null;
@@ -504,7 +505,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     if (!b || b.disabled) { v.threads = []; v.msgs = []; setUsage(null); return; }
     v.threads = (await api(`/api/bots/${b.id}/threads`)).threads;
     if (v.thread && !v.threads.some((t) => t.id === v.thread)) v.thread = null;
-    if (v.thread === undefined || (v.thread === null && v.autoPick)) v.thread = v.threads[0]?.id || null;
+    if (v.thread === undefined || (v.thread === null && (v.autoPick || b.type === 'webhook'))) v.thread = v.threads[0]?.id || null;
     v.autoPick = false;
     if (!v.thread) { v.msgs = []; v.queued = []; setUsage(null); return; }
     const j = await api(`/api/bots/${b.id}/thread?thread=${encodeURIComponent(v.thread)}`);

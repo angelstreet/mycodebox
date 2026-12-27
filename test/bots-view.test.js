@@ -31,6 +31,9 @@ test('done transitions, thread chips, messages, tools', () => {
   assert.match(th, /data-th-edit="a" aria-label="Rename thread Disk"[^>]*><svg class="ico"/); assert.match(th, /data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([], null), /bt-th bt-th-new on" data-thread="">\+ New thread/);
   assert.match(V.threadsHtml([{ id: 'a', title: 'A <b>' }], 'a'), /Rename thread A &lt;b&gt;/);
+  const one = V.threadsHtml([{ id: 'a', title: 'Disk' }], 'a', { single: true });   // a webhook bot: one conversation
+  assert.match(one, /data-th-edit="a"/);
+  assert.doesNotMatch(one, /data-th-close|New thread/);
   // the chip is the name and the rename pencil only: a thread's tokens are not shown on it (owner 2026-12-06)
   assert.doesNotMatch(V.threadsHtml([{ id: 'a', title: 'Disk', usage: { totalTokens: 1234567, windowDays: 14 } }], 'a'), /bt-th-tok|tokens in the last/);
   const m = V.messagesHtml([{ from: 'owner', text: '<script>', at: '2026-12-05T10:00:00Z' }, { id: 'b1', from: 'bot', text: '**ok**', at: '2026-12-05T10:00:02Z', ms: 2100 }, { from: 'system', text: 'Failed: timeout', error: 'timeout', at: 'x' }], { working: true });
