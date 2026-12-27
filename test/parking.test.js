@@ -720,3 +720,13 @@ test('opencode park: records agent + sessionId, /exit, kills tmux; resume runs `
   await h2.p.park('T', { ...facts, opencode: { ...facts.opencode, sessionId: 'x; rm -rf /' } }, { claudeAlive: h2.isAlive });
   await assert.rejects(h2.p.resume('T', { base: 'opencode', start: async () => {} }), (e) => e.status === 400 && /valid conversation id/.test(e.message));
 });
+
+test('concurrent writes of the parked list do not collide on the temp file (2026-12-27: swap failed with ENOENT rename)', async () => {
+  const file = join(tmp(), 'parked-sessions.json');
+  const names = Array.from({ length: 8 }, (_, i) => `s${i}`);
+  writeFileSync(file, JSON.stringify({ parked: Object.fromEntries(names.map((n) => [n, { name: n }])) }));
+  const parking = createParking({ file, tmux: {} });
+  await parking.list();
+  await Promise.all(names.map((n) => parking.forget(n)));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).parked, {});
+});
