@@ -354,3 +354,39 @@ test('a merged request refused on a bad checkout is deployed by the retry once t
   assert.equal(git(w.live, 'symbolic-ref', '--short', 'HEAD').trim(), 'main'); await until(() => launches.length);
   assert.equal(await lane.retryRefusedDeploys(), null, 'done once');
 });
+
+// Owner suggestion 2026-12-18: each release bumps package.json so the version the web shows changes.
+test('each self-deployed release bumps package.json and package-lock.json; a docs-only merge does not', async () => {
+  const pkg = JSON.stringify({ name: 'x', version: '0.1.0', type: 'module' }, null, 2) + '\n';
+  const lock = JSON.stringify({ name: 'x', version: '0.1.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '0.1.0' } } }, null, 2) + '\n';
+  const w = makeWorld({ name: 'self-repo', base: { ...BASE, 'package.json': pkg, 'package-lock.json': lock } });
+  w.live = join(w.root, 'live'); git(w.root, 'clone', '-q', w.remote, w.live);
+  w.branch('feat', { 'new.js': 'x\n' });
+  const a = mk(w);
+  const r = await a.lane.wait(a.lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deployed', JSON.stringify(r));
+  assert.deepEqual(r.release, { version: '0.1.1', sha: w.main() });
+  assert.equal(JSON.parse(w.show('main', 'package.json')).version, '0.1.1');
+  assert.equal(JSON.parse(w.show('main', 'package-lock.json')).version, '0.1.1');
+  assert.equal(JSON.parse(w.show('main', 'package-lock.json')).packages[''].version, '0.1.1');
+  assert.equal(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), 'release: web app 0.1.1');
+  assert.equal(git(w.remote, 'rev-parse', 'main^').trim(), r.mergeSha, 'the release commit sits on top of the merge commit');
+  assert.equal(git(w.live, 'rev-parse', 'HEAD').trim(), w.main(), 'live runs the release commit');
+  assert.equal(JSON.parse(readFileSync(join(w.live, 'package.json'), 'utf8')).version, '0.1.1');
+  assert.equal(r.steps.find((s) => s.name === 'release-version').tail, 'web app 0.1.1');
+  // the next release moves the number again
+  git(w.dev, 'fetch', '-q', 'origin');
+  w.branch('feat2', { 'new2.js': 'y\n' });
+  const r2 = await a.lane.wait(a.lane.enqueue({ repo: 'me', branch: 'feat2' }).id, 120000);
+  assert.equal(r2.state, 'deployed', JSON.stringify(r2));
+  assert.equal(JSON.parse(w.show('main', 'package.json')).version, '0.1.2');
+  // docs only: the live checkout is pulled, nothing restarts and the version stays
+  git(w.dev, 'fetch', '-q', 'origin');
+  w.branch('docs', { 'README.md': '# notes\n' });
+  const r3 = await a.lane.wait(a.lane.enqueue({ repo: 'me', branch: 'docs' }).id, 120000);
+  assert.equal(r3.state, 'deployed', JSON.stringify(r3));
+  assert.equal(r3.docsOnly, true);
+  assert.equal(JSON.parse(w.show('main', 'package.json')).version, '0.1.2');
+  assert.equal(r3.steps.find((s) => s.name === 'release-version').tail, 'not bumped: docs-only');
+  assert.equal(git(w.remote, 'log', '-1', '--format=%s', 'main').trim(), `Merge docs into main (integration ${r3.id})`);
+});
