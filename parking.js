@@ -393,11 +393,17 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
     loaded = true;
     try { const j = JSON.parse(await readFile(file, 'utf8')); if (j && typeof j.parked === 'object') data = { parked: j.parked }; } catch { /* first run */ }
   }
-  async function save() {
-    await mkdir(dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    await writeFile(tmp, JSON.stringify(data, null, 2) + '\n');
-    await rename(tmp, file);
+  // One write at a time: parks of several sessions at once (a shared usage limit) share the .tmp file, and the second rename failed ENOENT.
+  let saving = Promise.resolve();
+  function save() {
+    const run = saving.then(async () => {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.tmp`;
+      await writeFile(tmp, JSON.stringify(data, null, 2) + '\n');
+      await rename(tmp, file);
+    });
+    saving = run.catch(() => {});
+    return run;
   }
   const err = (status, message, reasons) => Object.assign(new Error(message), { status, reasons });
   const parking = {
