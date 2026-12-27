@@ -17,6 +17,7 @@ import { bareTurnOf, answersOnlyOf, plainAnswerTurnOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
+import { openListOf, sessionPagesOpen, openListFinding, openListMessage } from './open-list.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -328,7 +329,8 @@ export function createDoneCheck({
   goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', laneQueueOf = () => [], draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
-  finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
+  finalAccepted = () => false, handedOff = () => new Set(),
+  pagesOpen = null,   // (open-list.js) name -> the session's published pages that still list items as not done; default: read the state dir   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
   proofMode = () => 'off', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
@@ -779,8 +781,11 @@ export function createDoneCheck({
       for (const s of sessions) {
         const ao = await answersOnlyFor(s);   // a reply that only answers a question may attach a note after `none` (suggestion 3, 2026-12-06)
         if (!ruleOn('donecheck.openItems')) break;   // the owner turned this rule line off (2026-12-06: no manager to record accept_final)
-        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name), answerOnly: ao });
-        const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
+        // owner 2026-12-27: a "Not done yet" list in the reply or on a page this session published holds the done too (open-list.js)
+        const dw = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name), answerOnly: ao });
+        const ol = dw ? null : openListFinding(openListOf(s.text), String(s.name).startsWith(TESTER_PREFIX) ? [] : (pagesOpen || ((n) => sessionPagesOpen(stateDir, n)))(s.name));
+        const od = dw || ol;
+        const sig = createHash('sha1').update(lastStatusLine(s.text) + (ol ? JSON.stringify(ol.open) : '')).digest('hex').slice(0, 12);
         if (!od) {   // open only on its face: its bugs are claimed elsewhere. Remembered, so a claim that later expires never wakes this accepted line.
           if (doneWithOpenOf(s.text, { answerOnly: ao })) st.toldOpen[s.name] = { sig, handedOff: true };
           continue;
@@ -794,7 +799,7 @@ export function createDoneCheck({
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (noRoom(s.name)) continue;
-        try { await send(s.name, doneWithOpenMessage(od, { tester: String(s.name).startsWith(TESTER_PREFIX) })); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
+        try { await send(s.name, od.list ? openListMessage(od) : doneWithOpenMessage(od, { tester: String(s.name).startsWith(TESTER_PREFIX) })); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
         catch (e) { sendFailed('done-with-open', s.name, e); }
       }
       // (O) release note and bug record after a code fix: one push per done line (see evidenceGapOf); runs after (N), before the goal question.

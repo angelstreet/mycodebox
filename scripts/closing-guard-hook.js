@@ -28,6 +28,7 @@ import { TESTER_PREFIX } from '../tester-worker.js';
 import { checksSkip } from '../check-guard.js';
 import { lastPromptOf, prevStatusLineOf } from '../conversation.js';
 import { isEntry } from './is-entry.js';
+import { openListOf, sessionPagesOpen, openListFinding, openListMessage } from '../open-list.js';
 import { switchValue, ruleOnIn, RULE_SWITCHES } from '../public/rule-switches.js';
 
 // Same set as done-check.js SUMMARY_KINDS (test/closing-guard-hook.test.js checks it). done-check.js is imported for its parsers only:
@@ -95,12 +96,23 @@ export function managerConfigOf(read = (f) => readFileSync(f, 'utf8')) {
   try { return JSON.parse(read(join(dir, 'manager.json'))) || {}; } catch { return {}; }
 }
 
+// Owner 2026-12-27: done means every goal is reached. A done line, even a bare one or one that answers a question mid-task, is sent back
+// when the reply or a page this session published still lists items as not done (open-list.js). pageLists: sessionPagesOpen's answer.
+export function openListGap(text, st, session = null, on = ALL_ON, pageLists = []) {
+  if (!on.openItems || st?.kind !== 'done') return null;
+  if (String(session || '').startsWith(TESTER_PREFIX) || checksSkip(session)) return null;
+  const f = openListFinding(openListOf(text), pageLists || []);
+  return f ? asGate(openListMessage(f)) : null;
+}
+
 // Pure. -> the block reason, or null to let the turn end. `on`: gateSwitches(manager.json); default every check on.
-export function closingGap(text, entry = null, prompt = null, session = null, on = ALL_ON, prevStatus = '') {
+export function closingGap(text, entry = null, prompt = null, session = null, on = ALL_ON, prevStatus = '', pageLists = []) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const st = lastStatus(text);
   if (!st) return STATUS_REASON;
   if (isOwnerAskWait(st, text)) return WAIT_OWNER_REASON;   // before the bare-turn skip: a short reply to a lane notice asked too
+  const open = openListGap(text, st, session, on, pageLists);   // before the bare-turn skip: an answer mid-task is no done either
+  if (open) return open;
   // an answer-only turn (judged by this turn's own prompt) or a short reply to a lane / judge notice ends bare (owner 2026-12-06)
   if (bareTurnOf(text, entry, prompt, prevStatus)) return null;
   if (isIntegrationWait(st)) {
@@ -192,7 +204,10 @@ if (isEntry(import.meta.url, process.argv[1])) {
     const session = tmuxSession();
     if (applies(e, session)) {
       const t = transcriptFactsOfHook(e);
-      const reason = closingGap(lastAssistantText(e), storedEntryOf(session), t.prompt, session, gateSwitches(managerConfigOf()), t.prevStatus);
+      const text = lastAssistantText(e), on = gateSwitches(managerConfigOf());
+      const pages = on.openItems && lastStatus(text)?.kind === 'done'
+        ? sessionPagesOpen(process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty'), session) : [];
+      const reason = closingGap(text, storedEntryOf(session), t.prompt, session, on, t.prevStatus, pages);
       if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
     }
   } catch { /* fail open */ }
