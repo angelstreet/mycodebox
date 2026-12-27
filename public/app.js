@@ -54,7 +54,8 @@ import { displayModelName } from '/model-names.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows, providerOfModel, providerLabel, SUBSCRIPTION, OTHER_C, OTHERS, lastDays, modelAgent, byTok, tokLine, sumCost, groupRows, dimData, niceMax, sparkSvg, modelTrend } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, shownState, asksForHold } from '/ask-model.js';
+import { ownerHolds, storyOf, approveRequest, actionRequest } from '/integration-view.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
@@ -2011,7 +2012,8 @@ function parkedChip(parked, undelivered) {
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq], #attention .th')) { document.getElementById('askListPop')?.remove(); document.querySelector('#attention .th')?.setAttribute('aria-expanded', 'false'); } if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); if (!e.target.closest('#focusPop, [data-focus-chip]')) document.getElementById('focusPop')?.remove(); });
 function renderAttention() {
   // the same predicate as the answer popup and the red rows (ask-model.js)
-  const waiting = state.sessions.filter((s) => isOwnersTurn(state.status[s.name]))
+  const holds = state.laneHolds || [];   // integration requests waiting for the owner's approval
+  const waiting = state.sessions.filter((s) => isOwnersTurn(state.status[s.name]) && !asksForHold(state.status[s.name], holds))
     .sort((a, b) => byPriority(prioOf(a.name), prioOf(b.name)));
   // the manager's open questions (ledger), grouped by the session they are about
   const groups = new Map();
@@ -2024,7 +2026,7 @@ function renderAttention() {
   // manager's own questions about finished sessions, so the strip said "none" with 5 open.)
   const mgrAsks = unattachedAsks(state.ownerAsks, state.status, state.sessions);
   // the parked suggestions are never counted as "needs you" (owner 2026-11-27): they have their own tile (renderSuggBar)
-  const total = names.length + mgrAsks.length;
+  const total = names.length + mgrAsks.length + holds.length;
   const line = (n) => { if (state.status[n]?.ownerAsk) return state.status[n].ownerAsk; const a = state.status[n]?.triage?.ai; return a ? (a.proposed_reply ? `AI: \u201c${a.proposed_reply}\u201d` : 'AI: needs you') : ''; };
   const label = (k) => (k === 'owner-direct' || k === 'owner' ? 'for you' : displayName(k));
   // TTS text for the chip (Q94=2, every surface gets the audio chip). Reads aloud what the
@@ -2040,20 +2042,20 @@ function renderAttention() {
   };
   renderSuggBar();
   const nyProject = tileProject('ny');
-  const key = state.filter.join() + '#' + nyProject + '#' + [...waiting.map((s) => projectOf(s.name)), ...mgrAsks.map((q) => projectOf(q.session))].join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '');
+  const key = state.filter.join() + '#' + nyProject + '#' + [...waiting.map((s) => projectOf(s.name)), ...mgrAsks.map((q) => projectOf(q.session))].join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '') + '#' + holds.map((r) => r.id).join();
   const el = els.attention;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   // one tile (owner 2026-11-29): the count, the most urgent item on one line, every item in the dropdown
   const m = needsModel({
     waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : namedDevices(line(s.name)) })),
-    mgrAsks, project: nyProject, projectFor: projectOf,
+    mgrAsks, holds, holdProject: laneProject, project: nyProject, projectFor: projectOf,
   });
   el.className = `tile ny${m.idle ? ' idle' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
   el.dataset.count = String(total);
   el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
   // the click opens every question at once, answer buttons included (owner 2026-11-29: "on needs you i want to see directly the list")
-  state.needs = { mgrAsks: m.shownMgr, groups, projects: m.projects, waiting: m.shownWaiting.map((w) => ({ name: w.name, label: w.label, sub: namedDevices(line(w.name)) })) };
+  state.needs = { holds: m.shownHolds, mgrAsks: m.shownMgr, groups, projects: m.projects, waiting: m.shownWaiting.map((w) => ({ name: w.name, label: w.label, sub: namedDevices(line(w.name)) })) };
   setTilePop(el, null);
   const head = el.querySelector('.th');
   if (head && !m.idle) head.onclick = (e) => { e.stopPropagation(); closeTilePop(); if (document.getElementById('askListPop')?.dataset.needs) { document.getElementById('askListPop').remove(); head.setAttribute('aria-expanded', 'false'); } else { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); } };
@@ -2148,14 +2150,29 @@ function syncAlertRowVisibility() {
 const DASH_HDR = { 'x-ghosty-dashboard': '1' };
 // ---------- Integration tile: the lane's running and queued requests, plus open approval holds (not on the status websocket: a light poll while the page is seen) ----------
 async function fetchIntegration() {
-  if (document.hidden || isPhone()) return;   // a phone never shows the row
+  if (document.hidden) return;
   try {
     const get = async (st, limit = 50) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=${limit}`, { headers: DASH_HDR }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
     // limit 1 still returns every open hold: the list keeps them past the cutoff. The newest returned row that is not a hold is ignored by the tile.
-    const [run, queue, held] = await Promise.all([get('running'), get('queued'), get('returned', 1)]);
+    // a phone never shows the row: it only needs the approvals, for the answer popup
+    const [run, queue, held] = await Promise.all([...(isPhone() ? [[], []] : [get('running'), get('queued')]), get('returned', 1)]);
+    state.laneHolds = ownerHolds(held);   // kept as it is when a poll fails: a question must not blink away
     state.integ = { requests: [...run, ...queue, ...held], error: null };
   } catch (err) { state.integ = { requests: [], error: err.message }; }
-  renderIntegBar();
+  renderIntegBar(); renderAttention();
+  if (popupApi) popupApi.tick();
+}
+// The owner's decision on a held request, from the answer popup -> true once the lane took it. The approval counts for the commit shown.
+async function decideLane(r, approve) {
+  const req = approve ? approveRequest(r.id, r.branchSha) : actionRequest(r.id);
+  try {
+    if (!req) throw new Error('no commit to approve');
+    const res = await sendJson(req.url, req.body), j = await readJson(res);
+    if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    toast(approve ? `approved, queued as ${j.id}` : 'declined', 3000);
+    fetchIntegration();
+    return true;
+  } catch (e) { toast(`not ${approve ? 'approved' : 'declined'}: ${e.message}`, 8000); return false; }
 }
 function renderIntegBar() {
   const el = $('#integBar');
@@ -2226,9 +2243,10 @@ function showNeedsList(anchor) {
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop needslist'; pop.dataset.needs = '1';
   pop.innerHTML = projectBarHtml(n.projects, project)
-    + (secs.length ? `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>` : noneForHtml(project))
+    + (secs.length ? `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>` : n.holds?.length ? '' : noneForHtml(project))
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
       + (x.qs.length ? askRowsHtml(x.qs) : needsDetailHtml(needsDetail(state.status[x.sess], { name: displayName }).map((r) => ({ ...r, text: namedDevices(r.text) })), x.sub || 'Stopped: needs your answer in the session'))).join('')
+    + (n.holds || []).map((r) => `<div class="nlhead"><b>${escapeHtml(r.branch)}</b><span>integration</span><button class="nlopen" data-lane="${escapeHtml(r.id)}">Open</button></div>${needsDetailHtml([], storyOf(r))}`).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
   placeUnder(pop, anchor, 600);
   const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
@@ -2237,7 +2255,7 @@ function showNeedsList(anchor) {
     const head = els.attention.querySelector('.th');
     if (head) { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); }
   });
-  for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); openAtQuestion(b.dataset.session, secs.find((x) => x.sess === b.dataset.session)?.qs); };
+  for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); if (b.dataset.lane) return openIntegrationView(b.dataset.lane); openAtQuestion(b.dataset.session, secs.find((x) => x.sess === b.dataset.session)?.qs); };
   pop.querySelector('[data-needs-filter]').onclick = (e) => { e.stopPropagation(); done(); setFilter(toggleIn(state.filter, 'waiting')); };
   wireAskOptions(pop, all, { statuses: () => state.status, sent: askSent, send: (t, text) => postSend(t, { keys: sanitizeForAgent(text) }),
     onSent: (t, q) => { toast(`${q.id} sent \u2192 ${displayName(t)}`, 1500); setTimeout(pollOwnerAsks, 1500); } });
@@ -3326,7 +3344,7 @@ function ownerChoicePost({ name, id, kind, button, text, aiButtonId, aiConfidenc
   sendJson('/api/manager/choice', body).catch(() => {});
 }
 function mountPopup() {
-  popupApi = mountAskPopup({ state, openCard: (n, qs) => openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))), prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost });
+  popupApi = mountAskPopup({ state, openCard: (n, qs) => openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))), prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost, openLane: (id) => openIntegrationView(id), decideLane });
 }
 
 function syncCell(cell) {
@@ -5688,15 +5706,16 @@ async function openIntegrationView(focus = null) {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null, focus: typeof focus === 'string' ? focus : null };
+    const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null, needsOnly: false, focus: typeof focus === 'string' ? focus : null };
     // one project at a time, the Integration tile's choice, picked at the top; a single opened request is shown whatever it is
     const paint = () => {
       if (!v.data) { body.innerHTML = '<div class="sheet-empty">loading…</div>'; return; }
       const opts = { now: Date.now(), armed: v.armed, focus: v.focus, collapsed: ivFolded }, stats = v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats, { collapsed: ivFolded }) : '';
       if (v.focus || v.data.ok === false) { body.innerHTML = stats + iv.viewHtml(v.data, opts); return; }
       const project = tileProject('in'), all = iv.rowsOf(v.data), mine = all.filter((r) => inProject([laneProject(r)], project));
-      body.innerHTML = projectBarHtml(all.filter((r) => r.state === 'queued' || r.state === 'running').map((r) => [laneProject(r)]), project)
-        + stats + (project && !mine.length ? noneForHtml(project) : iv.viewHtml({ ...v.data, requests: mine }, opts));
+      const bar = `<button type="button" data-iv-needs aria-pressed="${v.needsOnly}">needs you <i>${ownerHolds(mine).length}</i></button>`;
+      body.innerHTML = projectBarHtml(all.filter((r) => r.state === 'queued' || r.state === 'running').map((r) => [laneProject(r)]), project).replace(/<\/div>$/, `${bar}</div>`)
+        + (v.needsOnly ? iv.viewHtml({ ...v.data, requests: mine }, { ...opts, needsOnly: true }) : stats + (project && !mine.length ? noneForHtml(project) : iv.viewHtml({ ...v.data, requests: mine }, opts)));
     };
     // integration time (owner 2026-11-29): fetched once a minute, not on every 4 s poll
     const loadStats = async () => {
@@ -5719,6 +5738,7 @@ async function openIntegrationView(focus = null) {
         paint();
         return;
       }
+      if (e.target.closest('[data-iv-needs]')) { v.needsOnly = !v.needsOnly; paint(); return; }
       const pf = e.target.closest('[data-pf]');
       if (pf) { setTileProject('in', pf.dataset.pf); renderIntegBar(); paint(); return; }
       const o = e.target.closest('[data-iv-open]');

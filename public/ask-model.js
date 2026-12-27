@@ -84,11 +84,20 @@ export function shownState(name, statuses, sessions, asks = []) {
 
 // The live queue: every session that needs the owner now, P0 first (the strip's order), then the
 // manager's unattached open questions (one item each; answered by telling the manager).
-export function buildQueue(statuses, prios, sessions, asks = []) {
+// A session that stopped only to ask for the approval of its own held request: the request itself is the question (it has the
+// approve button), so the popup and the tile show it once.
+export function asksForHold(st, holds = []) {
+  const text = [st?.ownerAsk, st?.stall?.question].filter(Boolean).join(' ');
+  return holds.some((r) => r.branch && text.includes(`approve ${r.branch} on the dashboard`));
+}
+
+// holds: the integration requests waiting for the owner's approval (integration-view.js ownerHolds), one item per commit
+export function buildQueue(statuses, prios, sessions, asks = [], holds = []) {
   const out = [];
   for (const s of sessions) {
     const st = statuses[s.name];
     if (!isOwnersTurn(st)) continue;
+    if (asksForHold(st, holds)) continue;
     if (st?.silent) continue;   // a token ask is quiet (owner 2026-12-04): the answer popup never slides up for it
     const real = stallId(st);
     const id = real || weakId(s.name, st);
@@ -98,6 +107,7 @@ export function buildQueue(statuses, prios, sessions, asks = []) {
     const id = String(a.id || a.question || '').slice(0, 80);
     out.push({ name: `ask:${id}`, id, weak: false, key: `ask:${id}\x1f${id}`, priority: 'P2', ask: a });
   }
+  for (const r of holds) out.push({ name: `lane:${r.id}`, id: r.id, weak: false, key: `lane:${r.id}\x1f${r.branchSha || ''}`, priority: 'P2', lane: r });
   return out.sort(byPrio);
 }
 
@@ -108,8 +118,8 @@ export const KEEP_MS = 8000;
 // waiting / done-needs-owner continuously for >= KEEP_MS, or (c) its stall id changed (that is a new item).
 // prev = { items, answered: Map<key, ts> }. Returns { items, answered, changed, added } where `added` are
 // items whose key was not in prev (the popup animates only for ids it has never shown).
-export function reconcileQueue(prev, statuses, sessions, now = Date.now(), asks = []) {
-  const live = buildQueue(statuses, {}, sessions, asks);
+export function reconcileQueue(prev, statuses, sessions, now = Date.now(), asks = [], holds = []) {
+  const live = buildQueue(statuses, {}, sessions, asks, holds);
   const answered = new Map(prev.answered || []);
   for (const [k, t] of answered) if (now - t > 10 * 60 * 1000) answered.delete(k);
   const liveByKey = new Map(live.map((it) => [it.key, it]));
@@ -120,7 +130,7 @@ export function reconcileQueue(prev, statuses, sessions, now = Date.now(), asks 
     const cur = liveByKey.get(it.key);
     const byName = liveByName.get(it.name);
     if (cur && !answered.has(cur.key)) {
-      next.push({ ...it, priority: cur.priority, nonEligibleSince: null }); kept.add(cur.key);
+      next.push({ ...it, priority: cur.priority, ...(cur.lane ? { lane: cur.lane } : {}), nonEligibleSince: null }); kept.add(cur.key);
     } else if (cur) {
       // answered: stays gone while the same stop is still on screen
     } else if (it.weak && byName && !byName.weak && !answered.has(byName.key)) {

@@ -44,17 +44,20 @@ const noneFor = (project, hidden) => ({ line: `Nothing for ${esc(project)}`, met
 // waiting: [{ name, label, sub }] sessions that need the owner (sub: the AI line or ''), already in priority order
 // mgrAsks: the manager's open questions no waiting session carries. The parked suggestions have their own tile (owner 2026-11-29)
 // project: the chosen one ('' = all); projectFor(session) -> its project, '' when unknown
-export function needsModel({ waiting = [], mgrAsks = [], project = '', projectFor = () => '' }) {
+// holds: the integration requests waiting for the owner's approval; holdProject(request) -> its project
+export function needsModel({ waiting = [], mgrAsks = [], holds = [], holdProject = (r) => r.repo, project = '', projectFor = () => '' }) {
   const mine = (session) => inProject([projectFor(session)], project);
-  const projects = [...mgrAsks.map((q) => [projectFor(q.session)]), ...waiting.map((w) => [projectFor(w.name)])];
+  const projects = [...mgrAsks.map((q) => [projectFor(q.session)]), ...waiting.map((w) => [projectFor(w.name)]), ...holds.map((r) => [holdProject(r)])];
   const shownWaiting = waiting.filter((w) => mine(w.name)), shownMgr = mgrAsks.filter((q) => mine(q.session));
+  const shownHolds = holds.filter((r) => inProject([holdProject(r)], project));
   const items = [
     ...(shownMgr.length ? [{ kind: 'mgr', name: 'manager', what: plural(shownMgr.length, 'question') }] : []),
     ...shownWaiting.map((w) => ({ kind: 'session', name: w.label, session: w.name, what: w.sub || 'needs your answer', hasq: !!w.hasq })),
+    ...shownHolds.map((r) => ({ kind: 'lane', name: r.branch, what: 'approve the integration' })),
   ];
-  const count = shownWaiting.length + shownMgr.length;
+  const count = shownWaiting.length + shownMgr.length + shownHolds.length;
   const first = items[0];
-  const base = { count, items, projects, shownWaiting, shownMgr, title: titled('Needs you', project), idle: !projects.length };
+  const base = { count, items, projects, shownWaiting, shownMgr, shownHolds, title: titled('Needs you', project), idle: !projects.length };
   if (!first && projects.length) return { ...base, ...noneFor(project, projects.length) };   // not idle: the choice must stay reachable
   const line = first ? `<b>${esc(first.name)}</b> · ${esc(first.what)}` : 'Nothing to answer';
   return { ...base, line, meta: more(items.length - 1) };
