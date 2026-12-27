@@ -59,6 +59,7 @@ test('relative media paths: terminal links and reader tiles go through /files-in
   assert.deepEqual(mediaPathsIn('the file is scripts/video/out/ep01.mp4. Done'), [], 'the reader keeps absolute-only without a session');
   assert.deepEqual(mediaPathsIn('the file is scripts/video/out/ep01.mp4. Done', { relative: true }), ['scripts/video/out/ep01.mp4']);
   assert.deepEqual(mediaPathsIn('raw/*.webm and footage/{a,b}.mp4 and ~/x/*.png', { relative: true }), [], 'globs are not files');
+  assert.deepEqual(mediaPathsIn('Send /tmp/….webp and out/…/shot.png', { relative: true }), [], 'a shortened placeholder is not a file');
   assert.equal(fileUrl('out/a.png'), '', 'a relative path needs its session');
   assert.match(mediaRowHtml(['out/a b.png'], new Set(), 's'), /<img src="\/files-in\/s\/out\/a%20b\.png"[^>]*onerror=/);
   assert.equal(mediaRowHtml(['out/a.png'], new Set()), '', 'no session: no tile');

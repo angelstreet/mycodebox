@@ -57,7 +57,7 @@ export function mediaSpansIn(text, { relative = false } = {}) {
     while ((m = re.exec(t))) {
       const start = m.index + m[0].length - m[1].length, end = start + m[1].length;
       re.lastIndex = Math.max(re.lastIndex, end);
-      if (/[*?{}[\]]/.test(m[1])) continue;   // a glob ("raw/*.webm", "{a,b}.mp4") names no one file
+      if (/[*?{}[\]…]/.test(m[1])) continue;   // a glob ("raw/*.webm", "{a,b}.mp4") or a shortened placeholder ("/tmp/….webp") names no one file
       if (re === BARE_RE && !bareIsCreated(t, end)) continue;
       if (!out.some((o) => start < o.end && end > o.start)) out.push({ path: m[1], start, end });
     }
