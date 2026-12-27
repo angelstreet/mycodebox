@@ -4341,6 +4341,8 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .bots-view.is-webhook .bt-gsync{ color:#f472b6; border-color:rgba(244,114,182,0.35); border-radius:999px; width:26px; height:26px; font-size:15px; }
 .bots-view.is-webhook .bt-gsync:hover{ background:rgba(216,27,117,0.18); color:#f9a8d4; }
 .bots-view.is-webhook .bt-gsync.spin{ animation:gb-spin .9s linear infinite; pointer-events:none; opacity:.8; }
+/* no card close on desktop (the session list and tabs leave the card); a phone has no other way out, so it keeps it */
+@media (min-width: 721px){ .bots-view.is-webhook .bt-ch .bt-x{ display:none; } }
 @keyframes gb-spin{ to{ transform:rotate(360deg); } }
 /* the desktop app's version, bottom right (desktop-version.js) */
 .dv-corner{ position:fixed; right:8px; bottom:6px; z-index:40; pointer-events:none; }
