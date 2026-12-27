@@ -256,7 +256,7 @@ import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
-import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
+import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT, hasLogin } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
 import { seatByModel } from './resume-seat.js';
@@ -327,6 +327,7 @@ import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDo
 import { createCrashResumer, findClaudeSessionId } from './crash-resume.js';
 import { createQuotaResumer } from './quota-resume.js';
 import { createClaudeRotation, finishClaudeResume } from './claude-rotation.js';
+import { createStrandedResume } from './resume-stranded.js';
 import { createIntegrationDeploys } from './integration-deploys.js';
 import { createDeployLive } from './deploy-live.js';
 import { createMockups } from './mockups.js';
@@ -4218,10 +4219,27 @@ const claudeRotation = createClaudeRotation({
   isPaused: (name) => sessionMeta.isPaused(name),
   notice: (e) => push.record(e), record: (e) => managerEvents.record(e),
 });
+const strandedResume = createStrandedResume({
+  parked: (name) => parking.get(name), isPaused: (name) => sessionMeta.isPaused(name),
+  screen: async (name) => (await exec(TMUX, ['capture-pane', '-t', tgt(name), '-p', '-J', '-S', '-200'])).stdout.split('\n'),
+  childless: async (name) => {
+    const pid = Number((await exec(TMUX, ['display-message', '-t', tgt(name), '-p', '#{pane_pid}'])).stdout.trim());
+    return pid > 0 && !(await processTable()).children.get(pid)?.length;
+  },
+  account: async () => {
+    await claudeAccountsRefresh();
+    const view = claudeAccounts.view(), free = view.accounts.filter((a) => !a.exhausted && hasLogin(a));
+    return view.autoSwapSessions ? (free.find((a) => a.id === view.active) || free[0])?.id : null;
+  },
+  // resume refuses an existing tmux session, so the dead shell goes first; the parked record keeps the conversation if it fails.
+  resume: (name, account) => withSessionGate(name, async () => { await exec(TMUX, ['kill-session', '-t', tgt(name)]); await resumeSession(name, { claudeAccount: account }); }),
+  sendContinue: async (name) => { await sendKeys(name, 'continue', true, { by: 'claude-accounts' }); logSend(name, 'claude-accounts', { keys: 'continue' }); },
+  record: (name, account) => managerEvents.record({ key: `health:stranded-resume:${name}`, kind: 'health', title: `session brought back from a bare shell: ${name}`, body: `resumed on ${claudeAccounts.byId(account)?.label || account}`, at: new Date().toISOString() }),
+});
 async function claudeLimitTick(status) {
   const managers = new Set(loadManagerSessions());
   for (const [name, v] of Object.entries(status)) {
-    if (v.agent !== 'claude') continue;
+    if (v.agent !== 'claude') { if (!managers.has(name)) await strandedResume.tick(name, v).catch((e) => console.error('[resume-stranded]', name, e.message)); continue; }
     const st = crashResumeStates.get(name);
     const limitStop = onLimitStop(name);
     if (managers.has(name)) { await managerRotation.tick(name, v, { limitStop, paused: sessionMeta.isPaused(name) }); continue; }
