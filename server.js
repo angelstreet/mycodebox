@@ -123,6 +123,7 @@ import { switchesView, rulesOffOf, ruleOnIn } from './public/rule-switches.js';
 const ruleOnLive = (id) => { try { return ruleOnIn(readManagerConfig() || {})(id); } catch { return true; } };
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
+import { settlePane, parseSized, SIZE_FORMAT } from './resize-settle.js';
 import { paneReusable } from './pane-reuse.js';
 import { BARE_FLAGS, bareShip } from './bare-mode.js';
 import http from 'node:http';
@@ -600,13 +601,17 @@ const SHELLS = new Set(['bash', 'zsh', 'sh', 'fish', 'dash']);
 
 // At most PANE_CAPTURES tmux captures run at once (each child process costs the server's one thread ~40 ms); the rest wait their turn.
 const paneLimit = createLimiter(Math.max(1, Number(process.env.PANE_CAPTURES) || 4));
-async function capturePane(session, lines = PANE_LINES) {
+const capturePane = async (session, lines = PANE_LINES) => (await capturePaneSized(session, lines)).pane;
+// -> { pane, cols, rows }: the size comes from the same tmux command as the text. Read apart, a resize in between paired new text with the old
+// width and every full-width line wrapped into a stub on the card (owner 2026-12-27).
+async function capturePaneSized(session, lines = PANE_LINES) {
   // Visible pane + scrollback. No -J: keep tmux's own line breaks so
   // the client can size xterm to the pane's cols. -e keeps colour escapes.
   const { stdout } = await paneLimit(() => exec(TMUX, [
+    'display-message', '-p', '-t', tgt(session), SIZE_FORMAT, ';',
     'capture-pane', '-t', tgt(session), '-p', '-e', '-S', `-${lines}`,
   ], { maxBuffer: 16 * 1024 * 1024 }));
-  return stdout;
+  return parseSized(stdout);
 }
 // What a click on a session asks for (its reply, a transcript fallback, a snapshot): ten clicks make one capture, and a send forgets it .
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
@@ -3189,7 +3194,7 @@ async function pollOnce() {
   const changedSessions = [];
   await turnMeter.refresh();
   await pool(sessions, CONCURRENCY, async (s) => {
-    const p = panes.get(s.name) || { pid: 0, cmd: '', cols: 0, rows: 0, dead: false };
+    let p = panes.get(s.name) || { pid: 0, cmd: '', cols: 0, rows: 0, dead: false };
     let pane = null;
     let failed = false;
     // Full scrollback only for sessions with an open card/cell (a WebSocket viewer); the rest
@@ -3199,8 +3204,10 @@ async function pollOnce() {
     if (!p.dead && paneUnchanged(s.name, prevSnap, { ...p, depth }, now)) pane = prevSnap.pane;
     else if (!p.dead) {
       const at = now;
-      try { pane = await capturePane(s.name, depth); } catch { failed = true; }
-      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct, depth });   // the depth of this copy, even when its text is the same
+      try { const c = await capturePaneSized(s.name, depth); pane = c.pane; p = { ...p, cols: c.cols, rows: c.rows }; } catch { failed = true; }
+      const shown = resizeHold.has(s.name) && lastSnapshots.get(s.name);   // mid-resize: keep the last whole screen, settleResize sends the new one
+      if (!failed && shown) { pane = shown.pane; p = { ...p, cols: shown.cols, rows: shown.rows, alt: shown.alt }; }
+      else if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct, depth });   // the depth of this copy, even when its text is the same
     }
     const offline = p.dead || failed;
     const prev = lastSnapshots.get(s.name);
@@ -3694,6 +3701,16 @@ const RESIZE_ALLOW = process.env.GHOSTY_RESIZE_ALLOW ? new RegExp(process.env.GH
 // window-size=manual; we immediately unset that per-window option so a later
 // real `tmux attach` resizes the window to the attaching terminal again (the
 // current size just stays until then).
+const resizeHold = new Map();   // session -> token of its latest resize, while the app redraws
+async function settleResize(name, token) {
+  try {
+    const c = await settlePane({ capture: () => capturePaneSized(name) });
+    const cur = lastSnapshots.get(name);
+    if (!c || !cur || resizeHold.get(name) !== token) return;   // a newer resize sends its own
+    lastSnapshots.set(name, { ...cur, ...c, act: activityText(c.pane), depth: PANE_LINES });
+    sendChanged([name]);
+  } finally { if (resizeHold.get(name) === token) resizeHold.delete(name); }
+}
 async function resizeSession(name, cols, rows) {
   if (RESIZE_ALLOW && !RESIZE_ALLOW.test(name)) throw Object.assign(httpError(403, 'resize not allowed for this session'), { reason: 'forbidden' });
   if (!(await sessionExists(name))) throw httpError(404, 'no such session');
@@ -3702,7 +3719,11 @@ async function resizeSession(name, cols, rows) {
   if (Number(stdout.trim()) > 0) throw Object.assign(httpError(409, 'session is attached'), { reason: 'attached' });
   cols = Math.max(60, cols);
   rows = Math.max(12, rows);
-  await exec(TMUX, ['resize-window', '-t', target, '-x', String(cols), '-y', String(rows)]);
+  const token = {};
+  resizeHold.set(name, token);
+  try { await exec(TMUX, ['resize-window', '-t', target, '-x', String(cols), '-y', String(rows)]); }
+  catch (err) { if (resizeHold.get(name) === token) resizeHold.delete(name); throw err; }
+  settleResize(name, token).catch((e) => console.error(`[resize] ${name}: ${e?.message}`));
   try { await exec(TMUX, ['set-option', '-w', '-u', '-t', target, 'window-size']); } catch {}
   return { ok: true, cols, rows };
 }
@@ -5315,7 +5336,10 @@ async function handleHttp(req, res) {
     const session = decodeURIComponent(p.slice('/api/pane/'.length));
     const lines = Number(url.searchParams.get('lines') || PANE_LINES);
     if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1-10000 required' });
-    try { return json(res, 200, { ok: true, pane: cloudRemote.owns(session) ? cloudRemote.paneText(session) : remote.owns(session) ? remote.paneText(session) : await capturePane(session, lines), lines }); }
+    try {
+      const c = cloudRemote.owns(session) ? { pane: cloudRemote.paneText(session) } : remote.owns(session) ? { pane: remote.paneText(session) } : await capturePaneSized(session, lines);
+      return json(res, 200, { ok: true, ...c, lines });
+    }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'POST' && p === '/api/sessions') {
@@ -6282,10 +6306,10 @@ server.on('upgrade', (req, socket, head) => {
       else if (cache) {
         // The cached capture is the short background one: paint it at once, then the full history.
         send(cache);
-        capturePane(session).then((pane) => send({ pane, cols: cache.cols, rows: cache.rows, alt: cache.alt }), () => {});
+        capturePaneSized(session).then((c) => { if (!resizeHold.has(session)) send({ ...c, alt: cache.alt }); }, () => {});   // mid-resize: settleResize sends it
       }
       else {
-        capturePane(session).then((pane) => send({ pane }), () => {});
+        capturePaneSized(session).then(send, () => {});
       }
       ws.on('close', () => {
         set.delete(ws);

@@ -48,3 +48,11 @@ test('isSettling: a card at the wrong width, or waiting for the repainted pane, 
   assert.equal(isSettling({ askable: true, cols: 190, target: 111, ageMs: 1800 }), false, 'never hidden longer than 1.8 s');
   assert.equal(isSettling({ askable: false, cols: 190, target: 111, ageMs: 100 }), false, 'a client that cannot resize shows what it has');
 });
+
+test('a card that changed width waits for its new grant before the text shrinks', () => {
+  const o = { askable: true, granted: { cols: 92, askedCols: 92 }, cols: 92 };
+  assert.equal(canShrinkFont({ ...o, fits: 92, widthAgeMs: 0 }), true);
+  assert.equal(canShrinkFont({ ...o, fits: 88, widthAgeMs: 100 }), false);
+  assert.equal(canShrinkFont({ ...o, fits: 88, widthAgeMs: 3000 }), true);
+  assert.equal(canShrinkFont({ ...o, askable: false, fits: 88, widthAgeMs: 0 }), true);
+});

@@ -58,3 +58,9 @@ test('fitSatisfied: the 60-column minimum: asked 53, granted 60, the pane is at 
   assert.equal(fitSatisfied({ cols: 53, rows: 30, curC: 188, curR: 30, granted }), false, 'the pane is no longer at what the server granted');
   assert.equal(fitSatisfied({ cols: 53, rows: 30, curC: 60, curR: 30, granted: null }), false, 'no grant to lean on');
 });
+
+test('a pane one column narrower than the card is good enough, one wider is not (111/112 flip, owner 2026-12-27)', () => {
+  assert.equal(fitSatisfied({ cols: 112, rows: 46, curC: 111, curR: 46 }), true);
+  assert.equal(fitSatisfied({ cols: 111, rows: 46, curC: 112, curR: 46 }), false);
+  assert.equal(fitSatisfied({ cols: 113, rows: 46, curC: 111, curR: 46 }), false);
+});

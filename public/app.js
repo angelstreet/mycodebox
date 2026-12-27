@@ -19,7 +19,7 @@ import { planPaint, holdRunningLine } from '/term-paint.js';
 import { stripResizeHint, stripDiffPanel, tintOwnerPrompts } from '/pane-hints.js';
 import { aiSenderOf, senderLabel, foldsPrompt } from '/prompt-sig.js';
 import { MEDIA_LINE, mediaPathsIn, mediaRowHtml } from '/media-links.js';
-import { fitAction, fitSatisfied } from '/fit-policy.js';
+import { fitAction, fitSatisfied, IDLE_MS } from '/fit-policy.js';
 import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks, registerTapLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
@@ -848,7 +848,14 @@ function layoutTerm(session) {
   // shrunk interim (8 px text, then a jump to 12 px) is exactly the ugly load. It also shrinks when this client cannot resize the window at all.
   const st0 = state.status?.[session];
   const askable = state.fit && !entry.noFit && !(st0 && st0.attached);
-  const canShrink = canShrinkFont({ askable, granted: entry.granted, cols });
+  const widthKey = `${w}|${state.font}`;
+  if (entry.widthKey !== widthKey) {   // the card changed width: what fits at the normal text size (the fontKey block below sets the final size)
+    entry.widthKey = widthKey; entry.widthAt = Date.now();
+    if (term.options.fontSize !== state.font) term.options.fontSize = state.font;
+    const q = propose(); entry.colsAtBase = q ? q.cols : 0;
+  }
+  const canShrink = canShrinkFont({ askable, granted: entry.granted, cols, fits: entry.colsAtBase, widthAgeMs: Date.now() - lastInputAt < IDLE_MS ? Date.now() - entry.widthAt : Infinity });   // an idle client will not ask: no wait
+  const awaitGrant = askable && !canShrink && entry.granted?.cols === cols;   // our new size is on its way: crop for that moment, no scrollbar
   const fontKey = `${cols}|${w}|${state.font}|${canShrink ? 1 : 0}`;
   if (entry.fontKey !== fontKey) {
     entry.fontKey = fontKey;
@@ -870,7 +877,7 @@ function layoutTerm(session) {
   const settling = isSettling({ askable, cols, target, awaitPane: entry.awaitPane, ageMs: Date.now() - entry.mountedAt });
   host.style.opacity = settling ? '0' : '';
   const cellEl = host.closest('.cell'); if (cellEl) cellEl.dataset.settling = settling ? '1' : '';   // a data attribute: syncCell rewrites the cell's classes
-  const scrollX = !!(p && cols > p.cols);
+  const scrollX = !!(p && cols > p.cols) && !awaitGrant;
   // a horizontal scrollbar eats one row of the host
   const rows = Math.max(2, ((p && p.rows) || term.rows) - (scrollX ? 1 : 0));
   entry.fitCols = entry.colsAtBase || (p ? p.cols : 0); entry.fitRows = p ? p.rows : 0;
@@ -920,19 +927,13 @@ async function sendFit(session) {
   try {
     const res = await sendJson(`/api/resize/${encodeURIComponent(session)}`, { cols, rows });
     if (res.ok) { const g = await readJson(res, null); if (g && g.ok) entry.granted = { cols: g.cols, rows: g.rows, askedCols: cols, askedRows: rows }; }
-    // The server's pane stream only reports the new width on its next tick (up to a second away): take the grant at its word and fetch the
-    // repainted pane ourselves once the agent has had a moment to redraw at the new size. The card stays hidden until then (entry.awaitPane).
+    // The server sends the pane at its new size once the app has redrawn (resize-settle.js). A card being opened stays hidden until then
+    // (entry.awaitPane, ended by writeToTerm); the timer is for a pane that never comes.
     const g = entry.granted;
-    if (g && !entry.noFit) {
+    if (g && !entry.noFit && (entry.paneCols !== g.cols || entry.paneRows !== g.rows)) {
       entry.awaitPane = true;
-      setTimeout(async () => {
-        try {
-          const pr = await fetch(`/api/pane/${encodeURIComponent(session)}?lines=${Math.max(1000, entry.historyLines || 1000)}`);
-          const d = pr.ok ? await pr.json() : null;
-          if (d && typeof d.pane === 'string') writeToTerm(session, d.pane, { cols: g.cols, rows: g.rows });
-        } catch { /* the pane stream will deliver it */ }
-        entry.awaitPane = false; relayoutTerm(session);
-      }, 220);
+      clearTimeout(entry.awaitTimer);
+      entry.awaitTimer = setTimeout(() => { entry.awaitPane = false; relayoutTerm(session); }, 1500);
     }
     relayoutTerm(session);   // the grant decides whether the text may shrink and whether the card may show
     if (res.status === 409) entry.noFit = true;
@@ -1282,9 +1283,11 @@ function paintTerm(session, force) {
     entry.deferTimer = setTimeout(() => paintTerm(session), 1300);
     return;
   }
+  const regrid = entry.painted?.grid !== grid;
   entry.painted = { grid, text, n: 0 };
   entry.keepFromBottom = 0;
-  term.write('\x1b[?25l\x1b[3J\x1b[2J\x1b[H' + text, () => {
+  const data = '\x1b[?25l\x1b[3J\x1b[2J\x1b[H' + text;
+  const restore = () => {
     const b = term.buffer.active;
     // Put the reader back at once: with smooth scrolling on, the restore glided from the top of the rewritten buffer (a 2 500 px sweep).
     const smooth = term.options.smoothScrollDuration;
@@ -1292,7 +1295,10 @@ function paintTerm(session, force) {
     if (atBottom) term.scrollToBottom();
     else term.scrollToLine(Math.max(0, b.baseY - fromBottom));
     if (smooth) term.options.smoothScrollDuration = smooth;
-  });
+  };
+  // The grid just changed size: write in this same task. term.write() parses later, and the browser drew the old text in the new grid first.
+  if (regrid && typeof term._core?.writeSync === 'function') { term._core.writeSync(data); restore(); }
+  else term.write(data, restore);
 }
 
 function writeToTerm(session, pane, dims) {
@@ -1300,10 +1306,12 @@ function writeToTerm(session, pane, dims) {
   const entry = state.terms.get(session);
   if (entry) {
     let relaid = false;
+    const arrived = entry.awaitPane && dims && entry.granted && dims.cols === entry.granted.cols && dims.rows === entry.granted.rows;
+    if (arrived) { entry.awaitPane = false; clearTimeout(entry.awaitTimer); }
     if (dims && dims.cols && (dims.cols !== entry.paneCols || dims.rows !== entry.paneRows)) {
       entry.paneCols = dims.cols; entry.paneRows = dims.rows;
       relaid = layoutTerm(session);
-    }
+    } else if (arrived) relaid = layoutTerm(session);   // same size as before: only show the card
     if (entry.lastPane === pane && !relaid) {
       // identical text and same grid: nothing to do
     } else {
@@ -1359,7 +1367,7 @@ function connectSession(session) {
         }   // alternate screen, no scrollback: the wheel goes to the app (altScroll)
         if (entry?.historyLines > 1000) {
           fetch(`/api/pane/${encodeURIComponent(msg.session)}?lines=${entry.historyLines}`)
-            .then(jsonOrNull).then((d) => { if (d) writeToTerm(msg.session, d.pane, { cols: msg.cols, rows: msg.rows }); }).catch(() => {});
+            .then(jsonOrNull).then((d) => { if (d) writeToTerm(msg.session, d.pane, { cols: d.cols || msg.cols, rows: d.rows || msg.rows }); }).catch(() => {});
         } else writeToTerm(msg.session, msg.pane, { cols: msg.cols, rows: msg.rows });
       } else if (msg.type === 'transcript') {   // the session file was just written: the reader follows it now (transcript-watch.js)
         if (visibleReader(msg.session)) liveReader.poke(msg.session);
@@ -3265,7 +3273,7 @@ async function loadOlder(name) {
     if (!r.ok) throw new Error('history unavailable');
     const d = await r.json();
     entry.historyLines = d.lines;
-    writeToTerm(name, d.pane, { cols: entry.paneCols, rows: entry.paneRows });
+    writeToTerm(name, d.pane, { cols: d.cols || entry.paneCols, rows: d.rows || entry.paneRows });
   } catch { toast('older output unavailable'); }
   entry.loadingOlder = false;
 }
