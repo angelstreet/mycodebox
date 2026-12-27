@@ -2938,7 +2938,12 @@ const unifiedMoves = createMoveTransaction({
     isBusy: unifiedBusy,
     identity: unifiedIdentity,
     collectRecovery: unifiedCollectRecovery,
-    stop: async (name) => { await parkSession(name, { ownerAsked: false, force: false, closeDialog: true }); },
+    // A usage-limit screen reads as "waiting", and it is when a seat switch is wanted: leave it first, as the account swap does.
+    stop: async (name) => {
+      const limitStop = onLimitStop(name);
+      if (limitStop) await dismissLimitMenu(name);
+      await parkSession(name, { limitStop, ownerAsked: false, force: false, closeDialog: true });
+    },
     start: unifiedStart,
     verify: unifiedVerify,
     snapshot: unifiedSnapshot,
@@ -4149,12 +4154,19 @@ async function claudeAccountsRefresh() {
   push.record({ title: `New Claude sessions now use ${to?.label || r.to}`, body: st?.exhausted ? `${from?.label || r.from}: ${st.why}` : `${from?.label || r.from} has headroom again`, url: '/', tag: 'claude-account' });
   return r;
 }
+function onLimitStop(name) {
+  const st = crashResumeStates.get(name);
+  return !!st && st.agent === 'claude' && !!scanClaudeLimit(st.lines, { resumedAt: st.resumedAt });
+}
+async function dismissLimitMenu(name) {
+  try { await sendKey(name, 'Escape'); await new Promise((r) => setTimeout(r, 1500)); } catch { /* the limit menu may be gone already */ }
+}
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
 async function swapClaudeAccountUnlocked(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
   const row = (latest || lastPolled)?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
-  if (limitStop) { try { await sendKey(name, 'Escape'); await new Promise((r) => setTimeout(r, 1500)); } catch { /* the limit menu may be gone already */ } }
+  if (limitStop) await dismissLimitMenu(name);
   const parkOut = await parkSession(name, { limitStop, force, ownerAsked });
   // a Fable session resumed on another account stops at the "Fable now runs on usage credits" prompt: come back on opus
   const parkedArgs = String((await parking.get(name))?.args || '');
@@ -4190,7 +4202,7 @@ async function claudeLimitTick(status) {
   for (const [name, v] of Object.entries(status)) {
     if (v.agent !== 'claude') continue;
     const st = crashResumeStates.get(name);
-    const limitStop = !!st && st.agent === 'claude' && scanClaudeLimit(st.lines, { resumedAt: st.resumedAt });
+    const limitStop = onLimitStop(name);
     if (managers.has(name)) { await managerRotation.tick(name, v, { limitStop, paused: sessionMeta.isPaused(name) }); continue; }
     await claudeRotation.tick(name, v, { limitStop, lines: st?.lines || [], paused: sessionMeta.isPaused(name) });
   }
