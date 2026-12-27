@@ -1,6 +1,7 @@
 /* Ghosty Sessions — dev cockpit. Dark, monospace, state-first. */
 
 :root{
+  color-scheme:dark;   /* native scrollbars and form controls follow the theme (Windows drew light ones) */
   /* reading column: the text measure shared by the reader, the terminal body and the
      task-document view (owner 2026-10-22, chat 1792667002291 - "restrain the width of
      the text content for readability ... they dont use the full area"). 820px is what
