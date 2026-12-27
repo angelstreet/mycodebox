@@ -70,6 +70,13 @@ export function ownerTurn(r) {
   return !!(r && (r.needsOwner || r.ownerEscalated || r.realert?.stop === 'expired to owner'));
 }
 
+// The requests only the owner can settle now: the filter, the answer popup and the Needs you tile all read this one rule.
+export const ownerHolds = (requests = []) => requests.filter((r) => awaitingAnswer(r) && ownerTurn(r) && !r.aiReading);
+// Why the AI did not pass it, one line per reviewer (its verdict, then what it read); else the lane's own reason
+export function holdWhy(r) {
+  return reviewsOf(r).map((x) => `${x.name || 'reviewer'}: ${[x.why, x.summary].filter(Boolean).join('. ')}`).join('\n') || firstLine(r.reason, 400);
+}
+
 export function groupByRepo(requests) {
   const repos = new Map();
   for (const raw of requests) {
@@ -153,17 +160,18 @@ export function heldRowHtml(r, { armed = null, collapsed = null } = {}) {
     + foldHtml(`${fk}:technical`, 'lv-sub iv-technical', '<h4 class="lv-h">Technical details</h4>', diagnostics, collapsed, true) + '</div>';
 }
 
-export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null } = {}) {
+export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null, collapsed = null, needsOnly = false } = {}) {
   if (data && data.ok === false) return `<div class="sheet-empty" role="alert">${esc(data.error || 'integration lane unavailable')}</div>`;
   const picked = focus ? rowsOf(data).find((r) => r?.id === focus) : null;
   if (picked) return focusHtml(picked, now, collapsed, armed);
-  const groups = groupByRepo(rowsOf(data));
+  const groups = groupByRepo(needsOnly ? ownerHolds(rowsOf(data)) : rowsOf(data));
+  if (needsOnly && !groups.length) return '<div class="sheet-empty">Nothing needs you</div>';
   if (!groups.length) return '<div class="sheet-empty">No integration requests yet. A session hands off with <code>integrate request &lt;branch&gt;</code>.</div>';
   return groups.map((g) => {
     const rk = `repo:${g.repo}`;
     const heldLabel = g.held.some(ownerTurn) ? 'needs you' : 'waiting for approval';
     const held = g.held.length ? foldHtml(`${rk}:held`, 'lv-sub', `<h4 class="lv-h">${icon('alert', 12)} ${heldLabel} (${g.held.length})</h4>`, g.held.map((r) => heldRowHtml(r, { armed, collapsed })).join(''), collapsed) : '';
-    const running = g.running.length ? foldHtml(`${rk}:running`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} running (${g.running.length})</h4>`, g.running.map((r) => runningRowHtml(r, now)).join(''), collapsed) : '<div class="sheet-empty">nothing running</div>';
+    const running = g.running.length ? foldHtml(`${rk}:running`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} running (${g.running.length})</h4>`, g.running.map((r) => runningRowHtml(r, now)).join(''), collapsed) : needsOnly ? '' : '<div class="sheet-empty">nothing running</div>';
     const queue = g.queue.length ? foldHtml(`${rk}:queue`, 'lv-sub', `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>`, g.queue.map((r) => queueRowHtml(r, { armed })).join(''), collapsed) : '';
     const results = g.results.length > g.held.length ? foldHtml(`${rk}:results`, 'lv-sub', '<h4 class="lv-h">recent results</h4>', g.results.filter((r) => !awaitingAnswer(r)).slice(0, limit).map((r) => resultRowHtml(r, now)).join(''), collapsed) : '';
     return foldHtml(rk, 'lv-env', `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`, held + running + queue + results, collapsed);

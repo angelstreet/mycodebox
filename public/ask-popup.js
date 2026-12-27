@@ -16,6 +16,7 @@ import { deriveButtons, lastQuestion, listQuestions, displayQuestion, reflowPane
 import { reconcileQueue, markAnswered, mapAiToButton, shouldHighlight, jevLine, whyModel, detailsText, multiFormModel, multiSendText, multiComplete, topicLabel, confirmText } from './ask-model.js';
 import { offerItems, offerQuestion, offerText, OFFER_HEAD } from './suggestion-offer.js';
 import { esc } from './escape.js';
+import { storyOf, holdWhy } from './integration-view.js';
 
 const MIN_KEY = 'ghosty.askPopup.minimized';
 const WHY_KEY = 'ghosty.askPopup.whyOpen';
@@ -28,7 +29,7 @@ const truncText = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0,
 // 'auto'  = mm-manager can do it itself, no owner action (green); 'fyi' = everything else (blue).
 const SEV_LABEL = { owner: 'you', money: 'money', auto: 'auto', fyi: 'fyi' };
 
-export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmThen, onAnswer }) {
+export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmThen, onAnswer, openLane, decideLane }) {
   const el = document.getElementById('askPopup');
   const pill = document.getElementById('askPopupPill');
   const body = el?.querySelector('.ap-body');
@@ -285,6 +286,47 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (!r.added.length) el.classList.remove('ap-anim');
   }
 
+  // An integration request waiting for the owner's approval: what it is, why the AI did not pass it, approve or decline.
+  function renderLane(item, r) {
+    ctx = null;
+    const n = item.lane;
+    const idx = q.items.findIndex((i) => i.key === item.key);
+    pill.querySelector('.ap-pill-n').textContent = String(q.items.length);
+    pill.classList.toggle('hidden', !minimised);
+    document.body.classList.toggle('has-ask-pill', minimised);
+    el.classList.toggle('hidden', minimised);
+    el.classList.toggle('ap-big', expanded);
+    const story = storyOf(n), why = holdWhy(n);
+    const fresh = r.added.filter((it) => !known.has(it.id));
+    for (const it of r.added) known.add(it.id);
+    const sig = JSON.stringify(['lane', item.key, idx, q.items.length, expanded, story, why]);
+    if (renderedKey === sig && body.firstChild) return;   // the 1 s tick must not disarm a button waiting for its second tap
+    renderedKey = sig;
+    body.innerHTML = `<div class="ap-head">
+        <span class="ap-prio P2">integration</span>
+        <button class="ap-name" data-act="lane-open" title="Open this request">${esc(n.branch)}</button>
+        ${q.items.length > 1 ? `<span class="ap-cnt">${idx + 1}/${q.items.length}</span>
+        <button class="ap-nav" data-act="prev" aria-label="Previous">\u2039</button>
+        <button class="ap-nav" data-act="next" aria-label="Next">\u203a</button>` : ''}
+        ${expanded ? '' : `<button class="ap-x" data-act="min" aria-label="Hide">${icon('chevron-down', 16)}</button>`}
+        <button class="ap-x" data-act="dismiss" aria-label="Dismiss">${icon('x', 16)}</button>
+      </div>
+      <div class="ap-q">${esc(story)}</div>
+      ${why ? `<div class="ap-tldr"><div class="ap-tldr-what">${esc(why)}</div></div>` : ''}
+      <div class="ap-btns yesno"><button type="button" class="ap-b yn" data-act="lane-approve">Approve</button><button type="button" class="ap-b yn" data-act="lane-decline">Decline</button></div>`;
+    if (fresh.length && !minimised) { el.classList.remove('ap-anim'); void el.offsetWidth; el.classList.add('ap-anim'); }
+    else if (!r.added.length) el.classList.remove('ap-anim');
+  }
+  // The second tap decides, for the commit shown. A refused call (the branch moved on) leaves the item in the popup.
+  function answerLane(btn, approve) {
+    const item = cur(); if (!item?.lane) return;
+    confirmThen(btn, true, async () => {
+      for (const b of body.querySelectorAll('.ap-btns button')) b.disabled = true;
+      if (await decideLane(item.lane, approve)) q = markAnswered(q, item.name);
+      render(true); renderedKey = ''; render();
+    }, approve ? 'Confirm approve?' : 'Confirm decline?');
+  }
+
   // A tap on a manager question's option: type the answer to the manager session, then drop the question from the popup.
   function answerManagerAsk(btn) {
     const item = cur(); const a = item?.ask; if (!a) return;
@@ -308,7 +350,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   }
 
   function render(force) {
-    const r = reconcileQueue(q, state.status || {}, state.sessions || [], Date.now(), state.ownerAsks || []);
+    const r = reconcileQueue(q, state.status || {}, state.sessions || [], Date.now(), state.ownerAsks || [], state.laneHolds || []);
     q = { items: r.items.filter((i) => !dismissed.has(i.key)), answered: r.answered };
     const hiddenN = r.items.length - q.items.length;   // still open but dismissed earlier: the strip counts them, so the pill must offer them back
     r.added = r.added.filter((i) => !dismissed.has(i.key));
@@ -326,6 +368,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     }
     const item = cur();
     if (item.ask) return renderManagerAsk(item, r);
+    if (item.lane) return renderLane(item, r);
     const v = view(item);
     if (!v) return;
     ctx = v;
@@ -482,6 +525,8 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (t.dataset.act === 'sug') { const sg = ctx?.suggestion; if (sg) pick({ id: 'sug', text: sg.text, confirm: sg.confirm }); return; }
     if (t.dataset.act === 'card') { const i = cur(); if (i) openCard(i.name); return; }
     if (t.dataset.act === 'ask-card') { const a = cur()?.ask; if (a) openCard(a.session && state.status[a.session] ? a.session : 'manager', [a]); return; }
+    if (t.dataset.act === 'lane-open') { const n = cur()?.lane; if (n) openLane(n.id); return; }
+    if (t.dataset.act === 'lane-approve' || t.dataset.act === 'lane-decline') return answerLane(t, t.dataset.act === 'lane-approve');
     if (t.dataset.act === 'prev') return move(-1);
     if (t.dataset.act === 'next') return move(+1);
     if (t.dataset.act === 'expand') return setExpanded(!expanded);
