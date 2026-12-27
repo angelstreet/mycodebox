@@ -56,12 +56,12 @@ test('coalescer: sweeps old entries once it holds maxEntries', async () => {
 
 test('server wiring: the reads a click makes are shared, every capture is capped, a send forgets them, the tick stays uncached', () => {
   const s = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(s, /paneLimit\(\(\) => exec\(TMUX, \[\s*'capture-pane'/);
+  assert.match(s, /paneLimit\(\(\) => exec\(TMUX, \[\s*'display-message', '-p', '-t', tgt\(session\), SIZE_FORMAT, ';',\s*'capture-pane'/);   // size and text in one tmux command
   assert.equal((s.match(/paneShared\.invalidate\(session\)/g) || []).length, 3);   // typed text, a named key, the send journal's Enter
   const reply = s.slice(s.indexOf("p.startsWith('/api/reply/')"), s.indexOf("p === '/api/vpt-locks'"));
   assert.match(reply, /capturePaneShared\(session\)/);
   assert.match(s, /transcriptShared\.get\(`\$\{session\}\|\$\{max \|\| 0\}`/);
-  assert.match(s, /pane = await capturePane\(s\.name, depth\)/);   // pollOnce keeps its own fresh capture
+  assert.match(s, /c = await capturePaneSized\(s\.name, depth\)/);   // pollOnce keeps its own fresh capture
 });
 
 test('file cache: one read while the file is the same, a new one at once when it changed, a failure is not kept', async () => {

@@ -11,8 +11,12 @@ export function fitFont({ cols, base, min = 8, step = 0.5, colsAt }) {
 // may the text shrink yet? Only once the server has had its say (our resize request is answered and the pane is at the width it granted), or
 // when this client cannot resize the window at all; while the request is on its way the pane is about to change width, and a shrunk interim
 // (8 px text, then a jump to 12 px) was the ugly load.
-export function canShrinkFont({ askable, granted, cols }) {
-  return !askable || !!(granted && granted.cols === cols);
+// `fits`: the columns the card holds now. A grant for another card width is out of date: a new request is about to go out, so the text waits for it
+// (at most graceMs after the card changed width: an idle client does not ask, and then has to shrink).
+export function canShrinkFont({ askable, granted, cols, fits = granted?.askedCols, widthAgeMs = Infinity, graceMs = 3000 }) {
+  if (!askable) return true;
+  if (!granted || granted.cols !== cols) return false;
+  return granted.askedCols === fits || widthAgeMs >= graceMs;
 }
 
 // Should a freshly opened card stay hidden for now? While the pane is not at the width we asked for (or the server granted), or the repainted
