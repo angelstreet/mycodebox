@@ -190,6 +190,11 @@ function approvalNext(n) {
   const ignored = n.approvalRefused ? 'Your --approved-by was ignored: an agent session cannot approve. ' : '';
   return `${ignored}The owner approves it on the dashboard (Integration); a hold nobody answers is sent to the owner by the lane. Do not request it again. This is a decision, not a fix, and it is the owner's: end the turn STATUS: needs-owner: approve ${one(n.branch) || 'the branch'} on the dashboard (Integration)? [1 approve / 2 decline], with one plain line above it on what the change does and why the reviewers refused; only needs-owner reaches the owner as a question (owner 2026-12-11), waiting does not. Do not go looking for another fix for this branch.`;
 }
+// owner 2026-12-27: a refusal by a reviewer that read the change is the session's to fix or explain; the owner is not asked yet
+export function clarifyNext(n) {
+  const q = n.aiClarify || {};
+  return `Nothing was merged and the owner was not asked: this is yours to settle with the reviewer.${q.summary ? ` It said: ${one(q.summary)}` : ''}${q.ask ? ` It asks: ${one(q.ask)}` : ''} For each point, check it against your diff, then either fix it (restore what should not have gone, or split unrelated work out), or, if the change is right, explain it: say why, and where the removed check now lives or why nothing needs it. Put the explanation in the commit message (no code to change: git commit --allow-empty), push, and run integrate request again; the reviewer reads the new commit, your messages and its earlier findings. Do not ask the owner: it goes to them by itself when the rounds are used up or nobody answers.`;
+}
 const liveSince = (n) => `live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted)`;
 // the lane's "restart scheduled / pending" note is stale once the restart is seen: the live time takes its place on the first line
 const selfNote = (n, sd) => (n.times?.liveAt && /^restart /.test(sd.note || '') ? liveSince(n) : sd.note);
@@ -241,7 +246,7 @@ function stateText(r) {
       return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned ${waitsOnOther(r) ? 'with other merges' : 'to you'}: ${reason.replace(waitsOnOther(r) ? /; fix forward on a new branch/ : /$^/, '').replace(/[.\s]+$/, '')}.${mainRedText(r) || redRunText(r) || ' The merge stays live: fix it on a new commit and run integrate request again.'}${waitsOnOther(r) ? '' : hint(r)}\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
-      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : n.outcome === 'main_red_stopped' ? 'Nothing to fix on your branch: request it again once main is green, no rebase or force-push needed.' : n.outcome === 'main_red' ? 'Nothing to fix on your branch and nothing to do: the lane queues it again by itself when main moves (you are woken with that result); do not rebase, force-push or request it again.' : 'Fix it on your branch and run integrate request again.';
+      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'ai_clarify' ? clarifyNext(n) : n.outcome === 'needs_approval' ? approvalNext(n) : n.outcome === 'main_red_stopped' ? 'Nothing to fix on your branch: request it again once main is green, no rebase or force-push needed.' : n.outcome === 'main_red' ? 'Nothing to fix on your branch and nothing to do: the lane queues it again by itself when main moves (you are woken with that result); do not rebase, force-push or request it again.' : 'Fix it on your branch and run integrate request again.';
       return `Integration ${id} (${one(n.branch) || '?'}) returned: ${reason.replace(/[.\s]+$/, '')}. ${next}${t ? `\n${t}` : ''}`;
     }
     case 'merged_ci_red': return `Integration ${id}: merged ${where(n)} but CI is red (${reason.replace(/[.\s]+$/, '')}). The merge stays on ${one(n.target) || 'the target'}; the manager decides, do not revert it yourself.`;
@@ -299,7 +304,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, hasHostW
       try {
         // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed
         // what the UI review sends back is the session's to fix: the owner is not woken for it
-        if (quiet(request.state) || request.outcome === 'ui_review') digest(item); else feed(item);
+        if (quiet(request.state) || request.outcome === 'ui_review' || request.outcome === 'ai_clarify') digest(item); else feed(item);
       } catch (e) { log({ type: 'integration_feed_failed', id: request.id, error: e.message }); }
       const cannot = reviewCannotEvent(request);
       if (cannot) await Promise.resolve(managerEvent(cannot)).catch((e) => log({ type: 'integration_event_failed', id: request.id, error: e.message }));

@@ -10,7 +10,7 @@ import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
-import { approvalNextText } from '../integration-notify.js';
+import { approvalNextText, integrationText } from '../integration-notify.js';
 
 const mk = (w, o = {}) => {
   const stateDir = o.stateDir || tmp('lane-state-');
@@ -1170,7 +1170,7 @@ test('AI review gate: a refusal on the approver\'s own code comes to the owner a
   const calls = [], owner = [];
   const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops a check' } };
   const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: () => {},
-    aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+    aiClarifyMax: 0, aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
   const before = w.main();
   const r = await go(lane, { branch: 'gate', session: 'agent1' });
   assert.equal(r.state, 'returned', JSON.stringify(r));
@@ -1205,7 +1205,7 @@ test('AI review gate: the first reviewer that runs and refuses -> owner item wit
   w.branch('mp', { 'merge-policy.js': '// weaken\n' });
   const calls = [], owner = [], journal = [];
   const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops a check' } };
-  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiClarifyMax: 0, aiApproverSteps: () => aiChain(answers, calls), log: () => {} } });
   const before = w.main();
   const r = await go(lane, { branch: 'mp', session: 'agent1' });
   assert.equal(r.state, 'returned', JSON.stringify(r));
@@ -1272,4 +1272,72 @@ test('AI review gate: a reviewer back on the retry passes it and it merges, no o
   const m = await lane.wait(next.id, 30000);
   assert.equal(m.state, 'merged', JSON.stringify(m));
   assert.equal(owner.length, 0, 'never escalated, so no item and no moot note');
+});
+
+// owner 2026-12-27: a refusal goes to the branch's session to fix or explain before it reaches the owner.
+const REFUSE = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-guard, unclear\nSUMMARY: deletes the node check with no reason\nASK: restore validate() in merge-policy.js or say where it now lives' } };
+const clarifyLane = (w, answers, extra = {}) => {
+  const calls = [], owner = [], journal = [];
+  const { lane, events } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {}, managerAvailable: () => false, ownerItem: (e) => owner.push(e), journal: (j) => journal.push(j), aiApproverSteps: () => aiChain(answers, calls), log: () => {}, ...extra } });
+  return { lane, events, calls, owner, journal };
+};
+
+test('AI clarify: a refusal goes to the session with the ask, the explained commit is read with the findings and merges, the owner is never asked', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('cl', { 'merge-policy.js': '// one\n' });
+  const answers = { ...REFUSE };
+  const { lane, calls, owner, journal } = clarifyLane(w, answers);
+  const before = w.main();
+  const r = await go(lane, { branch: 'cl', session: 'agent1' });
+  assert.equal(r.state, 'returned', JSON.stringify(r)); assert.equal(r.outcome, 'ai_clarify');
+  assert.equal(owner.length, 0); assert.equal(w.main(), before); assert.ok(!r.needsOwner && !r.ownerApprovable);
+  assert.equal(journal.find((x) => x.kind === 'ai_approval').chosen, 'clarify');
+  const text = integrationText(r);
+  assert.match(text, /round 1 of 2/); assert.match(text, /restore validate\(\) in merge-policy\.js/); assert.match(text, /run integrate request again/);
+  assert.doesNotMatch(text, /needs-owner/);
+  await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(calls.length, 1, 'the same commit is not read again'); assert.equal(owner.length, 0);
+  answers.opus = { ok: true, text: PASS };
+  w.branch('cl', { 'merge-policy.js': '// two\n' });
+  const m = await go(lane, { branch: 'cl', session: 'agent1', note: 'the check now lives in floor.js' });
+  assert.equal(m.state, 'merged', JSON.stringify(m)); assert.equal(m.approvedBy, 'ai-review:opus');
+  assert.match(calls[1].prompt, /round 1, commit [0-9a-f]{12}, opus: flags: weakens-guard, unclear/);
+  assert.match(calls[1].prompt, /<<<AUTHOR[\s\S]*the check now lives in floor\.js[\s\S]*AUTHOR>>>/);
+  assert.equal(owner.filter((o) => /needs you/.test(o.title)).length, 0);
+});
+
+test('AI clarify: after two rounds the third refusal is the owner\'s', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  const { lane, owner } = clarifyLane(w, REFUSE);
+  for (const [n, want] of [[1, 'ai_clarify'], [2, 'ai_clarify'], [3, 'needs_approval']]) {
+    w.branch('cl', { 'merge-policy.js': `// try ${n}\n` });
+    const r = await go(lane, { branch: 'cl', session: 'agent1' });
+    assert.equal(r.outcome, want, `try ${n}: ${JSON.stringify(r)}`);
+    assert.equal(owner.length, n === 3 ? 1 : 0);
+  }
+  assert.match(owner[0].body, /weakens-guard/);
+});
+
+test('AI clarify: the same commit again with no explanation, or a request with no session, goes to the owner', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('cl', { 'merge-policy.js': '// one\n' });
+  const a = clarifyLane(w, REFUSE);
+  assert.equal((await go(a.lane, { branch: 'cl', session: 'agent1' })).outcome, 'ai_clarify');
+  assert.equal((await go(a.lane, { branch: 'cl', session: 'agent1' })).outcome, 'needs_approval');
+  assert.equal(a.owner.length, 1);
+  const b = clarifyLane(w, REFUSE);
+  assert.equal((await go(b.lane, { branch: 'cl', external: CLOUD })).outcome, 'needs_approval');
+  assert.equal(b.owner.length, 1);
+});
+
+test('AI clarify: a session that never answers -> the owner gets it once and can approve it', async () => {
+  const w = makeWorld({ name: 'mycodebox' });
+  w.branch('cl', { 'merge-policy.js': '// one\n' });
+  const { lane, owner } = clarifyLane(w, REFUSE, { aiClarifyWaitMs: 0 });
+  const r = await go(lane, { branch: 'cl', session: 'agent1' });
+  assert.equal(r.outcome, 'ai_clarify');
+  await lane.realertApprovals(); await lane.aiIdle(); await lane.realertApprovals(); await lane.aiIdle();
+  assert.equal(owner.length, 1, JSON.stringify(owner)); assert.match(owner[0].title, /did not answer/);
+  const m = await lane.wait((await lane.ownerApprove(r.id, { sha: r.branchSha })).id, 30000);
+  assert.equal(m.state, 'merged', JSON.stringify(m));
 });

@@ -94,12 +94,20 @@ test('critical path: the chain reads the hold and a pass merges that commit; the
   assert.equal(owner.length, 0, 'no owner item on a pass');
 });
 
-test('critical path: the first reviewer that runs and refuses -> the owner gets it with their reasons; nothing is merged', async (t) => {
+test('critical path: the first reviewer that runs and refuses -> its session gets two rounds, then the owner gets it with their reasons; nothing is merged', async (t) => {
   const w = makeWorld(); w.moveMain({ 'scripts/review/critical_paths.txt': LIST }); w.branch('ff', { [FF]: 'ffmpeg -new\n' });
   const calls = [], owner = [];
   const answers = { opus: { ok: true, text: 'VERDICT: return\nFLAGS: weakens-gate\nSUMMARY: drops the log check' }, sonnet: { ok: true, text: 'VERDICT: return\nFLAGS: none\nSUMMARY: unclear' } };
   const { lane } = withChain(w, answers, calls, owner); t.after(() => lane.stop());
   const before = w.main();
+  for (const round of [1, 2]) {   // owner 2026-12-27: the session fixes or explains before the owner is asked
+    const q = await go(lane, { branch: 'ff', session: 'worker' });
+    await lane.realertApprovals(); await lane.aiIdle();
+    assert.equal(lane.get(q.id).outcome, 'ai_clarify'); assert.equal(lane.get(q.id).aiClarify.round, round);
+    assert.equal(owner.length, 0, 'the owner is not asked yet');
+    w.branch('ff', { [FF]: `ffmpeg -new ${round}\n` });
+  }
+  calls.length = 0;
   const h = await go(lane, { branch: 'ff', session: 'worker' });
   assert.equal(h.outcome, 'needs_approval');
   await lane.realertApprovals(); await lane.aiIdle();
