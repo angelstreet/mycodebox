@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createCloudFiles, downloadCloudFile, sharedCloudFiles, safeCloudPath } from '../cloud-files.js';
@@ -153,8 +153,11 @@ test('cloud remote imports shared files from later event pages, retries copies, 
 
 test('opening an unshared cloud file asks the session once to share it', async () => {
   const stateDir = tmp('cloud-files-ask-'), path = '/home/user/demo/report.md', sentTexts = [];
+  const home = tmp('cloud-files-home-');
+  mkdirSync(join(home, '.ghosty', 'uploads'), { recursive: true });
+  writeFileSync(join(home, '.ghosty', 'uploads', '1-ab-image.png'), 'png');
   const records = shared(path);
-  const cloud = createCloudRemote({ stateDir, accounts: () => [{ id: 'one', configDir: '/fake/one' }], token: () => 'fake-one', log: () => {},
+  const cloud = createCloudRemote({ stateDir, home, accounts: () => [{ id: 'one', configDir: '/fake/one' }], token: () => 'fake-one', log: () => {},
     send: async ({ text }) => { sentTexts.push(text); },
     fetchImpl: async (url) => {
       if (url.includes('/api/oauth/files/')) return new Response('# Shared\n');
@@ -172,5 +175,7 @@ test('opening an unshared cloud file asks the session once to share it', async (
   assert.match(sentTexts[0], /Send \/home\/user\/demo\/docs\/tasks\/HANDOVER\.md with SendUserFile/);
   assert.equal((await cloud.file(name, '/home/user/demo/.env.md')).status, 404);
   assert.equal((await cloud.file(name, path, { text: true })).text, '# Shared\n', 'a shared file sends nothing');
+  assert.equal(sentTexts.length, 1);
+  assert.equal((await cloud.file(name, '/tmp/1-ab-image.webp')).type, 'image/png', 'an attached picture is the original upload');
   assert.equal(sentTexts.length, 1);
 });

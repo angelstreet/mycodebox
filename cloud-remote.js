@@ -15,6 +15,7 @@ import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
 import { managerSilent, silentReason, statusOfText } from './manager-silent.js';
 import { messagesOf, chipUsageOf, totalsOf, withShares } from './session-usage.js';
+import { attachedPicture } from './cloud-attach.js';
 import { createCloudFiles, safeCloudPath } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
@@ -112,7 +113,7 @@ export function sendWithCli({ id, text, account, bin = process.env.CLAUDE_BIN ||
   });
 }
 
-export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {}, onDone = () => {} }) {
+export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {}, onDone = () => {}, home = undefined }) {
   const files = createCloudFiles({ stateDir });
   const fileAuth = (i) => ({ bearer: token(i.account.configDir, now()), fetchImpl });
   let items = new Map();         // name -> item (+ account)
@@ -333,7 +334,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       await c.copies;
       await files.sync(i.id, c.records || [], fileAuth(i));
       const r = text ? files.readText(i.id, path, base) : files.resolveFile(i.id, path, base);
-      return r.status === 404 ? askToShare(i, path, base) || r : r;
+      return r.status === 404 ? (!text && attachedPicture(path, { home })) || askToShare(i, path, base) || r : r;
     },
     names: () => [...items.keys()],
     // the usage line under the dock input, the shape session-usage.js gives a local session; null before the first reply

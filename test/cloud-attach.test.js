@@ -1,10 +1,10 @@
 // owner 2026-12-01: files go to a cloud session like to a local one. The send command takes text only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
-import { inlineAttachments, CLOUD_ATTACH_MAX, CLOUD_PICTURE_MAX, CODEX_PICTURE_MAX } from '../cloud-attach.js';
+import { attachedPicture, inlineAttachments, CLOUD_ATTACH_MAX, CLOUD_PICTURE_MAX, CODEX_PICTURE_MAX } from '../cloud-attach.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 function box(t) {
@@ -89,4 +89,14 @@ test('nothing outside the upload folders is read', (t) => {
     assert.equal(r.ok, false, text);
     assert.match(r.error, /only a file attached here/);
   }
+});
+
+test('the VM path of an attached picture serves the original upload', (t) => {
+  const b = box(t);
+  const file = b.put('1-ab-image.png', 'png-bytes');
+  assert.deepEqual(attachedPicture('/tmp/1-ab-image.webp', { home: b.home }), { file: realpathSync(file), path: '/tmp/1-ab-image.webp', type: 'image/png', size: 9 });
+  for (const p of ['/tmp/other.webp', '/tmp/x/1-ab-image.webp', '/home/1-ab-image.webp']) assert.equal(attachedPicture(p, { home: b.home }), null);
+  writeFileSync(join(b.dir, 'secret'), 's');
+  symlinkSync(join(b.dir, 'secret'), join(b.up, 'link.png'));
+  assert.equal(attachedPicture('/tmp/link.webp', { home: b.home }), null);
 });

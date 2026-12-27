@@ -4,15 +4,37 @@
 // never retypes the data (owner 2026-12-17: told to write 8 KB of base64 into a file itself, it skipped that and asked for the picture again).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
+import { FILE_TYPES } from './files-route.js';
 
 export const CLOUD_PICTURE_MAX = 24_000;  // base64 per picture: a 1600 px screenshot stays readable; it also costs the session's context, so not more
 export const CODEX_PICTURE_MAX = 8_000;   // Codex Cloud has no Claude transcript: it writes the block into a file itself (25 KB was refused, 2026-12-01)
 export const CLOUD_ATTACH_MAX = 60_000;   // bytes over all files: cloud-start passes the first message as one argument
 const MENTION = /(^|\s)(@?(\/(?!\/)[^\s@]*?\/\.ghosty\/(?:uploads|inputs)\/[^\s]+))/g;
 const PICTURE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
+const DECODED = /^\/tmp\/([A-Za-z0-9._-]+)\.webp$/;   // where the command in the message writes the picture on the VM
+const stemOf = (name) => name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.[^.]*$/, '');
+const uploadRoots = (home) => ['uploads', 'inputs'].map((d) => join(home, '.ghosty', d));
+
+// The reader shows that VM path as a picture, and the session never shared it: the original upload is here, so serve it
+// instead of asking the session to send it. -> { file, path, type, size } | null
+export function attachedPicture(path, { home = homedir() } = {}) {
+  const stem = DECODED.exec(String(path))?.[1];
+  if (!stem) return null;
+  for (const root of uploadRoots(home)) {
+    try {
+      for (const name of readdirSync(root)) {
+        const type = FILE_TYPES[extname(name).toLowerCase()];
+        if (!type || !PICTURE.test(name) || stemOf(name) !== stem) continue;
+        const file = realpathSync(join(root, name)), st = statSync(file);
+        if (dirname(file) === realpathSync(root) && st.isFile()) return { file, path, type, size: st.size };
+      }
+    } catch { /* no such folder */ }
+  }
+  return null;
+}
 
 const WEBP_STEPS = [[1600, 50], [1600, 35], [1280, 35], [1000, 35], [800, 30], [640, 30], [480, 30], [320, 30], [200, 30]];
 const JPEG_STEPS = [[800, 50], [640, 45], [480, 40], [400, 35], [320, 35], [260, 30], [200, 30]];
@@ -45,7 +67,7 @@ const retypeBlock = (name, stem, b64) => {
 // -> { ok: true, text, files } | { ok: false, error }
 export function inlineAttachments(text, { home = homedir(), transcript = true } = {}) {
   const pictureMax = transcript ? CLOUD_PICTURE_MAX : CODEX_PICTURE_MAX;
-  const roots = ['uploads', 'inputs'].map((d) => join(home, '.ghosty', d));
+  const roots = uploadRoots(home);
   const found = new Map();   // path -> name
   let left = CLOUD_ATTACH_MAX;
   const blocks = [], saves = [];
@@ -66,7 +88,7 @@ export function inlineAttachments(text, { home = homedir(), transcript = true } 
         if (!b64) return { ok: false, error: `${name}: too large for a cloud message even shrunk to ${pictureMax / 1000} KB (${CLOUD_ATTACH_MAX / 1000} KB over all files). Use a simpler picture or fewer files` };
         left -= b64.length + 600;
         found.set(path, name);
-        const stem = name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.[^.]*$/, '');
+        const stem = stemOf(name);
         if (transcript) { const p = transcriptBlock(name, stem, b64); saves.push(p); blocks.push(p.block); }
         else blocks.push(retypeBlock(name, stem, b64));
         continue;
