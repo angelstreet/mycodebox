@@ -1,7 +1,8 @@
 // Owner 2026-12-01: Codex reads "full" at 100 %, RunPod credit in the top bar, a fuller Needs you row for a stop with no filed question.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runpodChip, fullPlanChip } from '../public/quota-chips.js';
+import { runpodChip, fullPlanChip, quotaErrorChip } from '../public/quota-chips.js';
+import { isAuthExpiredError } from '../public/quota-level.js';
 import { needsDetail, needsDetailHtml } from '../public/needs-detail.js';
 import { normalizeRunpod, createRunpodCredit, readKey } from '../runpod-credit.js';
 import { tmp } from './helpers-tmp.js';
@@ -115,3 +116,27 @@ test('the Needs you detail says what became of the integration the session waits
   assert.equal(lane.text, 'int-1a23c373eefff0979: deployed at 14:03 UTC (feat/x)');
   assert.match(needsDetailHtml(rows), /Its integration<\/b> <span>int-1a23c373eefff0979: deployed at 14:03 UTC/);
 });
+
+test('expired-auth text in the top bar is red for every provider, never muted grey', () => {
+  const errors = [
+    'mcode login expired — open mcode once',            // MiniMax
+    'login expired',                                    // Claude / generic
+    'OpenCode Go key rejected — sign in again with `opencode /connect`',
+    'not signed in',                                    // Codex
+    'HTTP 401', 'HTTP 403', 'token expired',
+  ];
+  for (const e of errors) {
+    assert.equal(isAuthExpiredError(e), true, e);
+    assert.match(quotaErrorChip(e), /<span class="qi crit">login expired<\/span>/, e);
+    assert.doesNotMatch(quotaErrorChip(e), /qi na/, e);
+  }
+  assert.equal(isAuthExpiredError('minimax HTTP 500'), false);
+  assert.match(quotaErrorChip('minimax HTTP 500'), /<span class="qi na">\?<\/span>/);
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(isAuthExpiredError\(p\.error\)\) return group\(p\.error, quotaErrorChip\(p\.error\)\);/);
+  assert.doesNotMatch(app, /<span class="qi na">\$\{\/login\|expired\/i\.test\(p\.error/);
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.quota \.qi\.crit\{[^}]*color:var\(--waiting\)/);
+  assert.match(css, /\.quota \.qi\.warn\{[^}]*color:var\(--accent\)/);
+});
+

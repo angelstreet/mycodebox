@@ -5,7 +5,6 @@ Not urgent. Newest decisions first.
 ## Ops
 - [ ] **Tailscale cert renewal** — the Let's Encrypt cert in `certs/` expires **2027-01-01**. Add a monthly job that reruns
       `tailscale cert --cert-file certs/cert.pem --key-file certs/key.pem <host>.ts.net` and restarts `ghosty-sessions`.
-- [ ] **MiniMax quota** shows "login expired" until `mcode` refreshes its login (open a MiniMax session once). The quota reader never refreshes it on purpose.
 - [ ] **APK**: keep the signing keystore (`~/apk/android.keystore`) and its password file safe; a rebuild is only needed if the manifest / icon / package changes (the app loads the live site).
 
 ## Features offered, not built

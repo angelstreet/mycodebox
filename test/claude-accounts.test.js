@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile, readlink, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, copiedSharedFiles, windowsOf, rateFile, createClaudeAccounts, missingWindows, LIMIT_PCT } from '../claude-accounts.js';
+import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, copiedSharedFiles, windowsOf, rateFile, createClaudeAccounts, missingWindows, loginStatus, LIMIT_PCT } from '../claude-accounts.js';
 import { readClaude } from '../quota.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
@@ -89,6 +89,55 @@ test('scanClaudeLimit: a resumed pane replays the old stop, and that replay is n
     '    2. Wait here, then continue automatically at Nov 21, 2pm',
     '  Enter to confirm · Esc to cancel',
   ]));
+});
+
+test('loginStatus: a valid refresh token keeps a seat usable; missing or dead credentials read expired', async () => {
+  const dir = await makeTmpAsync('cacct-login-');
+  try {
+    const acct = { id: 'team1', configDir: join(dir, 'c1') };
+    await mkdir(join(dir, 'c1'), { recursive: true });
+    const f = join(dir, 'c1', '.credentials.json');
+    const writeOauth = (o) => writeFile(f, JSON.stringify({ claudeAiOauth: o }));
+    // access token expired, refresh token still valid: usable (Claude refreshes on its next run)
+    await writeOauth({ accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresAt: NOW - 1000, refreshTokenExpiresAt: NOW + 86400e3 });
+    assert.equal(loginStatus(acct, { home: dir, now: NOW }), 'ok');
+    // refresh token expired: genuinely expired, even with an access token that has not expired yet
+    await writeOauth({ accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresAt: NOW + 1000, refreshTokenExpiresAt: NOW - 1 });
+    assert.equal(loginStatus(acct, { home: dir, now: NOW }), 'expired');
+    // expired access and no refresh token: expired
+    await writeOauth({ accessToken: 'synthetic-access', expiresAt: NOW - 1 });
+    assert.equal(loginStatus(acct, { home: dir, now: NOW }), 'expired');
+    // valid access token: ok
+    await writeOauth({ accessToken: 'synthetic-access', expiresAt: NOW + 1000 });
+    assert.equal(loginStatus(acct, { home: dir, now: NOW }), 'ok');
+    // missing credentials file: expired
+    await rm(f);
+    assert.equal(loginStatus(acct, { home: dir, now: NOW }), 'expired');
+    // the default account reads ~/.claude/.credentials.json
+    await mkdir(join(dir, '.claude'), { recursive: true });
+    await writeFile(join(dir, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: {
+      accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresAt: NOW - 1, refreshTokenExpiresAt: NOW + 1000 } }));
+    assert.equal(loginStatus({ id: 'default', configDir: null }, { home: dir, now: NOW }), 'ok');
+    // corrupt file: expired
+    await writeFile(join(dir, '.claude', '.credentials.json'), 'not json');
+    assert.equal(loginStatus({ id: 'default', configDir: null }, { home: dir, now: NOW }), 'expired');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('view carries each seat login status from its credential metadata', async () => {
+  const dir = await makeTmpAsync('cacct-view-login-');
+  try {
+    const file = join(dir, 'claude-accounts.json');
+    await writeFile(file, JSON.stringify({ accounts: [{ id: 'default' }, { id: 'team1', configDir: join(dir, 'c1') }] }));
+    await mkdir(join(dir, 'c1'), { recursive: true });
+    await writeFile(join(dir, 'c1', '.credentials.json'), JSON.stringify({ claudeAiOauth: {
+      accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresAt: NOW - 1, refreshTokenExpiresAt: NOW + 86400e3 } }));
+    const ca = createClaudeAccounts({ file, stateDir: dir, home: dir, now: () => NOW });
+    await ca.refresh();
+    const byId = Object.fromEntries(ca.view().accounts.map((a) => [a.id, a.login]));
+    assert.equal(byId.team1, 'ok');
+    assert.equal(byId.default, 'expired');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('accountState: full window or a live mark = used up; expired window and no reading = usable', () => {

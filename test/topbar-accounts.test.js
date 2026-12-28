@@ -35,6 +35,35 @@ test('no reading shows ?, labels are escaped, no accounts shows nothing', () => 
   assert.equal(claudeAccountChips(null, { level }), '');
 });
 
+test('a genuinely expired Claude login shows red login expired instead of 0% windows', () => {
+  const acct = { id: 'team1', label: 'Team 1', active: false, login: 'expired', exhausted: false,
+    at: NOW - 60e3, windows: [{ name: '5h', usedPercent: 0 }, { name: 'week', usedPercent: 0 }] };
+  const html = claudeAccountChips([acct], { level, now: NOW });
+  assert.match(html, /<span class="qi crit">login expired<\/span>/);
+  assert.doesNotMatch(html, /0%|qi na/);
+  assert.match(html, /title="[^"]*login expired/);
+});
+
+test('rolled-over windows from a days-old standby snapshot read stale, not fresh 0% and not login expired', () => {
+  const old = { id: 'team1', label: 'Team 1', active: false, login: 'ok', exhausted: false, at: NOW - 9 * 86400000,
+    windows: [
+      { name: '5h', usedPercent: 0, resetsAt: null, expired: true, resetAt: NOW - 8 * 86400000 },
+      { name: 'week', usedPercent: 0, resetsAt: null, expired: true, resetAt: NOW - 5 * 86400000 },
+    ] };
+  const html = claudeAccountChips([old], { level, now: NOW });
+  assert.match(html, /<span class="qi warn" title="[^"]*stale reading[^"]*">stale<\/span>/);
+  assert.doesNotMatch(html, /0%|login expired|qi na/);
+  assert.match(html, /title="[^"]*stale reading \(last read/);
+});
+
+test('a rolled-over window from a current reading still reads 0%', () => {
+  const fresh = { id: 'team1', label: 'Team 1', active: false, login: 'ok', exhausted: false, at: NOW - 60e3,
+    windows: [{ name: '5h', usedPercent: 0, resetsAt: null, expired: true, resetAt: NOW - 2 * 60e3 }] };
+  const html = claudeAccountChips([fresh], { level, now: NOW });
+  assert.match(html, /<span class="qi ok">0%<small>5h<\/small><\/span>/);
+  assert.doesNotMatch(html, /stale|login expired/);
+});
+
 test('the top bar draws the account entries from app.js', () => {
   assert.match(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /p\.accounts\?\.length\) return claudeAccountChips\(p\.accounts/);
 });

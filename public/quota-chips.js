@@ -1,5 +1,5 @@
 // Top-bar quota chips (owner 2026-12-01): RunPod credit, and "full" for a plan with a used-up window. Pure strings; tested in node.
-import { RUNPOD_LOW_USD, qLevel } from './quota-level.js';
+import { RUNPOD_LOW_USD, qLevel, isAuthExpiredError } from './quota-level.js';
 import { escNumeric as esc } from './escape.js';
 import { signedUsd as usd } from './format.js';
 export { RUNPOD_LOW_USD };
@@ -34,4 +34,9 @@ export function grokbotChip(snap, now = Date.now()) {
   const tip = ['Grok Bot: share of the included weekly usage, not tokens', snap.sharedWithOtherApps ? 'shared with other apps' : '',
     old ? 'snapshot is from before the last reset' : ''].filter(Boolean).join(' · ');
   return `<span class="qg" title="${esc(tip)}"><b>grokbot</b><span class="qi ${qLevel(p)}${old ? ' old' : ''}">${Math.round(p)}%<small>wk</small></span></span>`;
+}
+
+// A plan with no usable reading: an auth failure is red "login expired", never the muted grey "?" of a missing value.
+export function quotaErrorChip(error) {
+  return isAuthExpiredError(error) ? '<span class="qi crit">login expired</span>' : '<span class="qi na">?</span>';
 }

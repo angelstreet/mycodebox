@@ -6,7 +6,8 @@
 // One account = one Claude config dir (CLAUDE_CONFIG_DIR), logged in once with /login. The default account is ~/.claude
 // (no CLAUDE_CONFIG_DIR). Extra dirs share the conversation data with ~/.claude through symlinks (projects, sessions,
 // settings.json, ...), so a conversation started on one account resumes on another and the board still finds its sessions.
-// Credentials (.credentials.json, .claude.json) are never shared, read or copied.
+// Credentials (.credentials.json, .claude.json) are never shared, copied or kept; only login expiry metadata is
+// checked (loginStatus), never the token values themselves.
 //
 // State: $GHOSTY_STATE_DIR/claude-accounts.json { auto, autoSwapSessions, active, accounts:[{id,label,configDir}], marks:{id:{until,reason}} }
 // Per-account limits: claude-rate-limits.json (default) / claude-rate-limits.<id>.json, written by the status-line script
@@ -182,6 +183,27 @@ export function launchPrefix(acct) {
 }
 
 export const hasLogin = (a) => !a?.configDir || existsSync(join(a.configDir, '.credentials.json'));   // presence only, never read
+
+export const credentialsFile = (a, { home = homedir() } = {}) => join(a?.configDir || join(home, '.claude'), '.credentials.json');
+
+// Is a Claude seat still usable for login? 'ok' | 'expired'. Reads only expiry metadata (.credentials.json):
+// a missing file, no tokens, an expired refresh token, or an expired access token with no valid refresh token
+// means the login is gone. The token strings themselves are never returned, kept or logged. A valid refresh
+// token with an expired access token is still 'ok': Claude refreshes the access token on its next run.
+export function loginStatus(a, { home = homedir(), now = Date.now(), read = readFileSync } = {}) {
+  let j;
+  try { j = JSON.parse(read(credentialsFile(a, { home }), 'utf8')); } catch { return 'expired'; }
+  const o = j?.claudeAiOauth;
+  if (!o || typeof o !== 'object') return 'expired';
+  const hasAccess = typeof o.accessToken === 'string' && o.accessToken.length > 0;
+  const hasRefresh = typeof o.refreshToken === 'string' && o.refreshToken.length > 0;
+  if (!hasAccess && !hasRefresh) return 'expired';
+  const accessExp = Number(o.expiresAt), refreshExp = Number(o.refreshTokenExpiresAt);
+  if (hasRefresh && Number.isFinite(refreshExp) && refreshExp <= now) return 'expired';
+  if (hasAccess && (!Number.isFinite(accessExp) || accessExp > now)) return 'ok';
+  if (hasRefresh && (!Number.isFinite(refreshExp) || refreshExp > now)) return 'ok';
+  return 'expired';
+}
 
 // Weekly room left over all logged-in accounts, in points of one account's week up to LIMIT_PCT. A 5 h block refills in hours,
 // so it does not count against the week; a weekly one (it ends more than 6 h from now, or has no known end) leaves 0.
@@ -381,7 +403,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
           windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
-          copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
+          login: loginStatus(a, { home, now: now() }), copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },
     async add({ id, label, configDir } = {}) {

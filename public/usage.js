@@ -3,6 +3,7 @@
 // spent; a total that was never priced (MiniMax) has cost null, never 0.
 import { escNumeric as attr } from './escape.js';
 import { utcDay as dayOf } from './format.js';
+import { isAuthExpiredError } from './quota-level.js';
 
 const DAY_MS = 86400000;
 const num = (x) => (Number.isFinite(x) ? x : 0);
@@ -311,17 +312,37 @@ export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs
 // Top bar (owner 2026-11-28): every Claude account, not only the one in use. A used-up account says when it is back instead of
 // its percentages. The default seat is called "claude", the others by their id. Windows are shown as read; a standby reading can be old.
 export const accountName = (a) => (a.id === 'default' ? 'claude' : a.id);
+export const READING_CURRENT_MS = 15 * 60e3;   // same freshness as claude-accounts.js: a current reading, not an old snapshot
 export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
   const at = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
   const short = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
   const chips = (accounts || []).map((a) => {
+    // A valid refresh token keeps the login usable (claude-accounts.loginStatus returns 'ok'); only a genuinely
+    // expired/missing login is red "login expired". Window.expired is a rolled-over quota window, not login expiry.
+    const badLogin = typeof a.login === 'string' && a.login !== 'ok';
+    const authText = (typeof a.authError === 'string' && a.authError) || (typeof a.loginError === 'string' && a.loginError) || '';
+    const authExpired = badLogin || a.loginExpired === true || a.authExpired === true
+      || !!a.authError || !!a.loginError || (!!authText && isAuthExpiredError(authText));
     const out = !!a.exhausted;
     const back = out && a.reset > now ? at(a.reset) : null;
-    const values = out ? `<span class="qi crit">full${back ? `<small class="qback">until ${attr(back)}</small>` : ''}</span>`
-      : (a.windows || []).length ? a.windows.map((w) => (w.usedPercent == null ? `<span class="qi na">?<small>${attr(short(w.name))}</small></span>`
-        : `<span class="qi ${level(w.usedPercent)}">${Math.round(w.usedPercent)}%<small>${attr(short(w.name))}</small></span>`)).join('')
-        : '<span class="qi na">?</span>';
-    const title = [a.label, a.active ? 'in use' : 'standby', out ? `full${back ? ` until ${back}` : ''}` : null].filter(Boolean).join(' · ');
+    const ws = a.windows || [];
+    const readingCurrent = Number.isFinite(a.at) && a.at <= now && now - a.at <= READING_CURRENT_MS;
+    const rolledOld = (w) => !!w.expired && !readingCurrent;
+    const allStaleRolled = ws.length > 0 && ws.every(rolledOld);
+    const lastRead = Number.isFinite(a.at) ? at(a.at) : null;
+    const staleTitle = `stale reading${lastRead ? ` (last read ${lastRead})` : ''}: windows reset since, no fresh reading`;
+    let values;
+    if (authExpired) values = '<span class="qi crit">login expired</span>';
+    else if (out) values = `<span class="qi crit">full${back ? `<small class="qback">until ${attr(back)}</small>` : ''}</span>`;
+    else if (ws.length) {
+      values = allStaleRolled ? `<span class="qi warn" title="${attr(staleTitle)}">stale</span>`
+        : ws.map((w) => (rolledOld(w) ? `<span class="qi warn" title="${attr(staleTitle)}">stale<small>${attr(short(w.name))}</small></span>`
+          : w.usedPercent == null ? `<span class="qi na">?<small>${attr(short(w.name))}</small></span>`
+          : `<span class="qi ${level(w.usedPercent)}">${Math.round(w.usedPercent)}%<small>${attr(short(w.name))}</small></span>`)).join('');
+    } else values = '<span class="qi na">?</span>';
+    const title = [a.label, a.active ? 'in use' : 'standby', authExpired ? 'login expired' : null,
+      out ? `full${back ? ` until ${back}` : ''}` : null,
+      allStaleRolled ? `stale reading${lastRead ? ` (last read ${lastRead})` : ''}` : null].filter(Boolean).join(' · ');
     return `<span class="qg qa${a.active ? ' on' : ''}${out ? ' out' : ''}" data-acct="${attr(a.id)}" title="${attr(title)}"><b>${attr(accountName(a))}</b>${values}</span>`;
   }).join('');
   return chips && `<span class="qa-row">${chips}</span>`;

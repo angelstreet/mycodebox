@@ -21,3 +21,7 @@ export const usdLevel = (v, low) => (v == null ? 'na' : v <= 0 ? 'crit' : v <= l
 export const isFull = (a) => !!a?.exhausted || (a?.windows || []).some((w) => w.usedPercent != null && w.usedPercent >= 100);
 // A plan with seats is full only when every seat is: one full seat leaves the others usable.
 export const planFull = (p) => (p?.accounts?.length ? p.accounts.every(isFull) : isFull(p));
+
+// A provider error that means its login is gone, rejected or expired (as opposed to a network/HTTP outage):
+// "not signed in", "key rejected — sign in again", "HTTP 401/403", "login expired". Shown red, never muted grey.
+export const isAuthExpiredError = (error) => /\b(?:login|logged[ -]?out|sign[ -]?in|signed[ -]?in|expired|unauthori[sz]ed|rejected)\b|HTTP\s+(?:401|403)\b/i.test(String(error || ''));

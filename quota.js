@@ -4,8 +4,9 @@
 //   claude   $GHOSTY_STATE_DIR/claude-rate-limits.json, written by scripts/claude-statusline-ratelimits.sh
 //            (Claude Code hands `rate_limits` to a status-line command; there is no limit file on disk)
 //   minimax  the HTTPS calls mcode's /usage makes, with mcode's stored login (read at request time, in
-//            memory only). Polled every 5 minutes. It never refreshes the login: an expired one is
-//            reported as stale until mcode is opened once.
+//            memory only). Polled every 5 minutes. When the stored access token has expired, mcode is
+//            asked once to refresh its own login (one tiny `mcode exec`, under mcode's lock) and the
+//            reading is retried; only a login mcode cannot refresh is reported as expired.
 //   opencode the OpenCode Go usage endpoint, with the personal key opencode stores on `/connect`
 //            (auth.json, entry `opencode-go`; read at request time, in memory only). One meter per
 //            limit: rolling (5 h), weekly, monthly. Polled every 5 minutes. A status-line file is a
@@ -220,18 +221,57 @@ const MM_QUOTA_URL = 'https://platform.minimax.io/v1/api/openplatform/coding_pla
 const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
 
 // Default token reader: mcode's login file, read now and never kept. { accessToken, expiresAtMs } | null.
+export const MM_AUTH_EXPIRED = 'mcode login expired — open mcode once';
+export const MM_REFRESH_FAILED = 'mcode auth refresh failed — open mcode once';
+const MCODE_REFRESH_TIMEOUT_MS = 90e3;
+
 export async function readMinimaxLogin(file) {
-  const j = JSON.parse(await fs.readFile(file, 'utf8'));
-  const rec = Object.entries(j?.records || {}).find(([k, v]) => k.startsWith('com.minimax.mcode.oauth.') && typeof v?.accessToken === 'string');
-  return rec ? { accessToken: rec[1].accessToken, expiresAtMs: Number(rec[1].expiresAtMs) || null } : null;
+  let j;
+  try { j = JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; }
+  const rec = Object.entries(j?.records || {}).find(([k, v]) => k.startsWith('com.minimax.mcode.oauth.')
+    && (typeof v?.accessToken === 'string' || typeof v?.refreshToken === 'string'));
+  if (!rec) return null;
+  const r = rec[1];
+  return {
+    accessToken: typeof r.accessToken === 'string' && r.accessToken ? r.accessToken : null,
+    expiresAtMs: Number(r.expiresAtMs) || null,
+    hasRefresh: typeof r.refreshToken === 'string' && r.refreshToken.length > 0,
+  };
 }
 
-async function httpJson(cfg, url, init, { label = 'minimax', authMsg = 'mcode login expired — open mcode once' } = {}) {
+// mcode refreshes its own access token when one of its commands reaches the backend (scripts/mcode-token.js uses the
+// same smallest call): a one-step prompt, output discarded, never the token. Resolves true only on exit 0.
+export function refreshMinimaxLogin({ mcode = process.env.MCODE_BIN || 'mcode', timeoutMs = MCODE_REFRESH_TIMEOUT_MS, spawnFn = spawn } = {}) {
+  return new Promise((resolve) => {
+    let done = false, child;
+    const finish = (ok) => {
+      if (done) return; done = true;
+      clearTimeout(timer);
+      try { child?.kill('SIGKILL'); } catch {}
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try {
+      child = spawnFn(mcode, ['exec', '--cwd', homedir(), '--model', process.env.MCODE_REFRESH_MODEL || 'minimax/DeepSeek-Flash',
+        '--permission', 'off', '--max-steps', '1', '--timeout', '60s', 'Reply with the single word ok.'],
+      { stdio: 'ignore', shell: false });
+    } catch { finish(false); return; }
+    child.on('error', () => finish(false));
+    child.on('exit', (code) => finish(code === 0));
+  });
+}
+
+async function httpJson(cfg, url, init, { label = 'minimax', authMsg = MM_AUTH_EXPIRED } = {}) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), HTTP_TIMEOUT_MS);
   try {
     const r = await cfg.fetch(url, { ...init, signal: ac.signal });
-    if (r.status === 401 || r.status === 403) throw new Error(authMsg);
+    if (r.status === 401 || r.status === 403) {
+      const err = new Error(authMsg);
+      err.status = r.status;
+      err.auth = true;
+      throw err;
+    }
     if (!r.ok) throw new Error(`${label} HTTP ${r.status}`);
     return await r.json();
   } finally { clearTimeout(t); }
@@ -285,10 +325,38 @@ async function writeMinimaxSnapshot(file, plan) {
 export async function readMinimax(cfg, now) {
   const base = { plan: 'minimax', label: USAGE_NAMES.minimax.account, price: '40 EUR/month (Token Plan)', windows: [], source: 'minimax coding_plan/remains', at: null, stale: true };
   return cachedRead(cfg, 'minimax', now, base, async () => {
-    const login = await (cfg.minimaxLogin ? cfg.minimaxLogin() : readMinimaxLogin(cfg.minimaxAuthFile));
-    if (!login?.accessToken) throw new Error('mcode login expired — open mcode once');
-    if (login.expiresAtMs && login.expiresAtMs <= now) throw new Error('mcode login expired — open mcode once');
-    const body = await httpJson(cfg, MM_QUOTA_URL, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${login.accessToken}` } });
+    const readLogin = () => (cfg.minimaxLogin ? cfg.minimaxLogin() : readMinimaxLogin(cfg.minimaxAuthFile));
+    let login = await readLogin();
+    // A stored token can be past its local expiry while the refresh token behind it is still valid (that is exactly
+    // when `mcode login` says "Already signed in"). Ask mcode to rotate it instead of calling the login expired.
+    const live = (l) => !!(l?.accessToken && (!l.expiresAtMs || l.expiresAtMs > now));
+    let refreshed = false;
+    const tryRefresh = async () => {
+      if (refreshed) return false;
+      refreshed = true;
+      if (!login?.hasRefresh) return false;
+      let ok = false;
+      try { ok = await (cfg.minimaxRefresh ? cfg.minimaxRefresh() : refreshMinimaxLogin()); } catch { ok = false; }
+      if (!ok) return false;
+      login = await readLogin();
+      return live(login);
+    };
+    if (!live(login)) {
+      if (login?.hasRefresh) {
+        if (!(await tryRefresh()) && !live(login)) throw new Error(login?.hasRefresh ? MM_REFRESH_FAILED : MM_AUTH_EXPIRED);
+      } else throw new Error(MM_AUTH_EXPIRED);
+    }
+    const headers = () => ({ method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${login.accessToken}` } });
+    let body;
+    try { body = await httpJson(cfg, MM_QUOTA_URL, headers()); }
+    catch (e) {
+      if (!e?.auth) throw e;
+      if (login.hasRefresh && !refreshed) {
+        if (!(await tryRefresh())) throw new Error(MM_REFRESH_FAILED);
+        try { body = await httpJson(cfg, MM_QUOTA_URL, headers()); }
+        catch (e2) { if (e2?.auth) throw new Error(MM_AUTH_EXPIRED); throw e2; }
+      } else throw new Error(MM_AUTH_EXPIRED);   // no refresh token, or a freshly rotated token was rejected too
+    }
     return { ...base, windows: parseMinimaxRemains(body), at: now, stale: false };
   }).then(async (out) => {
     const done = { ...out, windows: out.windows.map((w) => finishWindow(w, now)) };
