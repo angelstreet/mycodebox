@@ -273,5 +273,13 @@ test('readGoalFilesFor reads docs/GOALS.md and docs/goals/GOAL-*.md', () => {
   const files = readGoalFilesFor(root);
   assert.deepEqual(files.map((f) => f.file), ['docs/GOALS.md', 'docs/goals/GOAL-03-test-lifecycle.md']);
   assert.equal(checkLinkedGoal(proposal({ goal: { file: 'docs/goals/GOAL-03-test-lifecycle.md', bullet: 'GOAL-03', text: 'x' } }), files).ok, true);
+  // the bullet must be in the named goal file, not merely in another file
+  assert.equal(checkLinkedGoal(proposal({ goal: { file: 'docs/GOALS.md', bullet: 'GOAL-03', text: 'x' } }), files).ok, false);
+  // bot-controlled goal.file cannot escape the project root
+  fs.writeFileSync(path.join(root, '..', 'outside-goals.md'), '## G9. Outside\n');
+  const escaped = readGoalFilesFor(root, { extraFile: '../outside-goals.md' });
+  assert.equal(escaped.some((f) => f.file.includes('outside')), false);
+  const absEscaped = readGoalFilesFor(root, { extraFile: path.join(root, '..', 'outside-goals.md') });
+  assert.equal(absEscaped.some((f) => f.file.includes('outside')), false);
   assert.equal(checkNonGoals({ project: 'virtualpytest', title: 'Keep v1 API around', summary: '' }, files, CFG).ok, false);
 });

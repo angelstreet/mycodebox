@@ -7,7 +7,7 @@
 //   6 APPROVAL_THROTTLE   rolling approval rate (last 20, from 5 decisions) below the floor (default 60%)
 // Plus DAILY_CAP_REACHED when the Boss promotes more than dailyCap proposals in one Europe/Berlin day.
 import fs from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { checkBudget } from './discovery-budget.js';
 import { ACTIVE_DUPLICATE_STATUSES, DUPLICATE_WINDOW_MS, berlinDayKey, fingerprintOf } from './discovery.js';
 
@@ -116,9 +116,23 @@ export function readGoalFilesFor(root, { extraFile = null } = {}) {
     for (const n of names) add(`docs/goals/${n}`, join(dir, n));
   } catch { /* no docs/goals dir */ }
   if (extraFile) {
-    const rel = String(extraFile).replace(/^\.\//, '');
-    if (!files.some((f) => f.file === rel)) {
-      try { files.push({ file: rel, text: fs.readFileSync(join(root, rel), 'utf8') }); } catch { /* skip */ }
+    // Bot-controlled goal.file: keep it inside the project root (no traversal, absolute or symlink escape).
+    const raw = String(extraFile);
+    const rel = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    const rootAbs = resolve(root);
+    const abs = resolve(rootAbs, rel);
+    const inside = !raw.startsWith('/') && !/^(?:[A-Za-z]:)?[\\/]/.test(raw) && abs !== rootAbs && abs.startsWith(rootAbs + sep);
+    if (inside) {
+      let real = null;
+      try { real = fs.realpathSync(abs); } catch { real = null; }
+      let rootReal = rootAbs;
+      try { rootReal = fs.realpathSync(rootAbs); } catch { /* keep rootAbs */ }
+      if (real && real.startsWith(rootReal + sep)) {
+        const label = rel.replace(/^\/+/, '');
+        if (!files.some((f) => f.file === label)) {
+          try { files.push({ file: label, text: fs.readFileSync(real, 'utf8') }); } catch { /* skip */ }
+        }
+      }
     }
   }
   return files;
@@ -129,13 +143,17 @@ export function checkLinkedGoal(proposal, goalFiles = []) {
   const bullet = String(proposal?.goal?.bullet ?? '').trim();
   if (!bullet) return { ok: false, error: 'goal bullet is missing' };
   const wanted = bullet.toLowerCase();
-  for (const f of goalFiles) {
-    const map = parseGoalBullets(f.text);
-    if (map.has(wanted)) return { ok: true, file: f.file, line: map.get(wanted) };
+  const wantedFile = String(proposal?.goal?.file || 'docs/GOALS.md').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  const list = Array.isArray(goalFiles) ? goalFiles : [];
+  const where = list.length ? list.map((f) => f.file).join(', ') : '(no goal files found)';
+  // The bullet must exist in the goal file named by the proposal, not merely in some other project file.
+  const named = list.find((f) => String(f.file || '').replace(/\\/g, '/').replace(/^\.\//, '') === wantedFile);
+  if (!named) {
+    return { ok: false, error: `goal file ${wantedFile} not found in ${proposal?.project || 'project'} (looked in ${where})` };
   }
-  const where = goalFiles.length ? goalFiles.map((f) => f.file).join(', ') : '(no goal files found)';
-  const file = proposal?.goal?.file || 'docs/GOALS.md';
-  return { ok: false, error: `goal bullet ${bullet} not found in ${proposal?.project || 'project'} ${file} (looked in ${where})` };
+  const map = parseGoalBullets(named.text);
+  if (map.has(wanted)) return { ok: true, file: named.file, line: map.get(wanted) };
+  return { ok: false, error: `goal bullet ${bullet} not found in ${proposal?.project || 'project'} ${wantedFile} (looked in ${where})` };
 }
 
 function escapeRe(s) {

@@ -74,6 +74,18 @@ test('config: subscriptions-only defaults, metered fields dropped, capPct clampe
   assert.equal(DEFAULT_CONFIG.dailyCap, 2);
 });
 
+test('store: corrupt discovery-proposals.json is refused and never overwritten', async () => {
+  const dir = tmp('disc-store-');
+  const propFile = path.join(dir, 'discovery-proposals.json');
+  const corrupt = '{ not valid json ]';
+  fs.writeFileSync(propFile, corrupt);
+  const store = createDiscoveryStore({ stateDir: dir, now: () => NOW });
+  await assert.rejects(() => store.proposals(), (e) => e.code === 'STORE_CORRUPT');
+  await assert.rejects(() => store.createProposal(baseRecord({ idempotencyKey: 'corrupt-write' })), (e) => e.code === 'STORE_CORRUPT');
+  assert.equal(fs.readFileSync(propFile, 'utf8'), corrupt);
+  assert.equal(fs.existsSync(path.join(dir, 'discovery.json')), false);
+});
+
 test('fingerprint: stable across whitespace/case/punctuation, differs on project/goal/title/summary', () => {
   const a = { project: 'MyCodebox', title: 'Tidy the topbar!', summary: 'Small  layout polish.', goal: { bullet: 'G1' } };
   const b = { project: 'mycodebox', title: ' tidy the topbar ', summary: 'small layout polish', goal: { bullet: 'g1' } };

@@ -11,6 +11,9 @@ export const CAP_RANGE_PCT = Object.freeze([10, 15]);
 export const DEFAULT_OPENCODE_MONTH_LIMIT_PCT = 85;
 export const DEFAULT_CLAUDE_FRESH_MS = 15 * 60e3;
 export const POOL_BASIS = 'share of the eligible subscription pool window consumed by Discovery runs';
+// Approved/handed_off pool shares age out after this activity window so a reset quota window is not
+// permanently blocked by old runs; queued reservations always count until decided.
+export const POOL_ACTIVITY_WINDOW_MS = 7 * 86400e3;
 
 export const SEAT_LABELS = Object.freeze({
   minimax: 'MiniMax',
@@ -159,6 +162,10 @@ function opencodeSeatStatus(seat, opts) {
   }
   if (monthPct === null) return { ...base, why: 'no month reading' };
   if (monthPct >= limit) return { ...base, why: `month usage ${monthPct}% is at or above ${limit}%` };
+  // Shorter windows (5h/week/...) must also have headroom; an exhausted short window blocks the seat.
+  const other = ws.find((w) => w && !/^month(ly)?$/i.test(String(w.name || '')) && w.unlimited !== true
+    && Number.isFinite(w.usedPercent) && w.usedPercent >= LIMIT_PCT);
+  if (other) return { ...base, why: `window ${other.name || 'short'} usage ${Math.round(other.usedPercent)}% is exhausted` };
   return { ...base, eligible: true };
 }
 
@@ -179,10 +186,18 @@ export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, 
 }
 
 // Discovery pool usage counted from proposals that reserve or consumed budget: queued (held for the
-// owner's decision), approved and handed off. Boss-review/held/rejected proposals reserve nothing.
-export function consumedPoolPct(proposals) {
+// owner's decision, always counted until decided), approved and handed off (counted while inside the
+// activity window, so old runs do not block the cap forever after quota windows reset). Boss-review/
+// held/rejected proposals reserve nothing.
+export function consumedPoolPct(proposals, now = Date.now()) {
   const sum = (Array.isArray(proposals) ? proposals : [])
-    .filter((p) => p && (p.status === 'queued' || p.status === 'approved' || p.status === 'handed_off'))
+    .filter((p) => {
+      if (!p) return false;
+      if (p.status === 'queued') return true;
+      if (p.status !== 'approved' && p.status !== 'handed_off') return false;
+      const at = Date.parse(p.decision?.at || p.promotedAt || p.updatedAt || p.createdAt || '');
+      return !Number.isFinite(at) || (now - at) < POOL_ACTIVITY_WINDOW_MS;
+    })
     .reduce((acc, p) => acc + (Number.isFinite(p.poolPct) ? p.poolPct : (Number.isFinite(p.estimate?.poolPct) ? p.estimate.poolPct : 0)), 0);
   return round2(sum);
 }

@@ -294,8 +294,8 @@ export function createDiscoveryRoutes({
     const config = await dstore.config();
     const proposals = await dstore.proposals();
     const approval = await dstore.approval();
-    const usedPct = consumedPoolPct(proposals);
     const at = now();
+    const usedPct = consumedPoolPct(proposals, at);
     const atIso = new Date(at).toISOString();
     const fingerprint = fingerprintOf({ ...body, proposer });
     const files = await filesFor(body.project, body);
@@ -424,8 +424,9 @@ export function createDiscoveryRoutes({
         if (caller.type === 'invalid') throw httpError(401, 'UNAUTHORIZED', 'invalid bearer token');
         if (caller.type === 'bot' && !caller.isBoss) throw httpError(403, 'FORBIDDEN', 'the Discovery budget is for the dashboard and Boss; a bearer bot reads only its own proposals');
         const config = await dstore.config();
-        const usedPct = await dstore.usedPoolPct();
-        const view = budgetView({ config, quota: await readQuota(), claudeAccounts, stateDir, now: now(), usedPct, claudeSeatReader });
+        const usedAt = now();
+        const usedPct = await dstore.usedPoolPct(usedAt);
+        const view = budgetView({ config, quota: await readQuota(), claudeAccounts, stateDir, now: usedAt, usedPct, claudeSeatReader });
         return sendJson(res, 200, { ok: true, ...view });
       }
 
@@ -462,7 +463,7 @@ export function createDiscoveryRoutes({
             proposal: prop,
             config,
             proposals,
-            usedPct: consumedPoolPct(proposals),
+            usedPct: consumedPoolPct(proposals, at),
             quota: await readQuota(),
             claudeAccounts,
             stateDir,
@@ -471,7 +472,7 @@ export function createDiscoveryRoutes({
             claudeSeatReader,
           });
           if (!recheck.ok) throw httpError(422, recheck.code, recheck.error, { stage: recheck.stage });
-          const out = await dstore.promote(id, { note, gate: prop.gate, at });
+          const out = await dstore.promote(id, { note, gate: prop.gate, seat: recheck.seat, seatLabel: recheck.seatLabel, at });
           if (!out.ok) throw httpError(out.status || 400, out.code || 'CONFLICT', out.error, out.promotedToday !== undefined ? { promotedToday: out.promotedToday, cap: out.cap } : {});
           return sendJson(res, 200, { ok: true, proposal: proposalCard(out.proposal), queue: out.queue });
         }

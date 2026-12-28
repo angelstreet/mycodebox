@@ -38,7 +38,7 @@ function quotaFresh() {
   };
 }
 
-function writeEnv() {
+function writeEnv({ quota = () => quotaFresh() } = {}) {
   const root = tmp('disc-routes-');
   const stateDir = path.join(root, 'state');
   const goalRoot = path.join(root, 'repo');
@@ -69,7 +69,7 @@ function writeEnv() {
   const handoffs = [];
   const routes = createDiscoveryRoutes({
     stateDir,
-    quota: () => quotaFresh(),
+    quota,
     claudeAccounts: () => ({ accounts: [] }),
     botScoring: scoring,
     secrets,
@@ -513,6 +513,36 @@ test('approval throttle: below 60% after 5 decisions blocks propose and Boss pro
     const promStillBlocked = await call(base, 'POST', '/api/discovery/proposals/dsc-held01/boss-review', { token: TOKENS.boss, body: { action: 'promote' } });
     assert.equal(promStillBlocked.status, 422);
     assert.equal(promStillBlocked.body.code, 'APPROVAL_THROTTLE');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Boss promote rechecks budget and updates the seat when the original seat became exhausted', async () => {
+  const q = quotaFresh();
+  const env = writeEnv({ quota: () => q });
+  const srv = await startRoutes(env.routes);
+  try {
+    const { base } = srv;
+    const prop = {
+      id: 'dsc-seatchg', fingerprint: fingerprintOf({ project: 'mycodebox', title: 'Seat change', summary: 'Seat moved', goal: { bullet: 'G1' } }),
+      project: 'mycodebox', kind: 'frontend', title: 'Seat change', summary: 'Seat moved',
+      proposer: { kind: 'grokbot', id: 'codegrok', label: 'CodeGrok' }, goal: { file: 'docs/GOALS.md', bullet: 'G1', text: 'Autonomy' },
+      artifact: { type: 'mockup', mockup: { page: '/p/seat-change/', standalone: true } },
+      estimate: { poolPct: 1.5, seat: 'minimax', usd: 0 }, status: 'boss_review', seat: 'minimax', seatLabel: 'MiniMax',
+      poolPct: 1.5, usd: 0, gate: [], rejection: null, bossReview: null, decision: null, promotedAt: null, taskId: null,
+      idempotencyKey: 'seat-change', createdAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW).toISOString(), history: [],
+    };
+    await env.routes.store.createProposal(prop);
+    // minimax becomes stale before Boss promotes: Codex is next in fill order
+    q.plans[0] = { plan: 'minimax', at: NOW, stale: true, windows: [{ name: '5h', usedPercent: 5 }] };
+    const res = await call(base, 'POST', '/api/discovery/proposals/dsc-seatchg/boss-review', { token: TOKENS.boss, body: { action: 'promote' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.proposal.status, 'queued');
+    assert.equal(res.body.proposal.cost.seat, 'codex');
+    assert.equal(res.body.proposal.cost.label, 'Codex');
+    const detail = await call(base, 'GET', '/api/discovery/proposals/dsc-seatchg');
+    assert.equal(detail.body.proposal.cost.seat, 'codex');
   } finally {
     await srv.close();
   }
