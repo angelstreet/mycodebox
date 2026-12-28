@@ -26,6 +26,7 @@ function forcedExits(source) {
 const SMALL = {
   'scripts/agent/rtsp_tiles.mjs': [1, 'the one "skipped" record; the full report ends without exit()'],
   'scripts/ask-opus.js': [1, 'one verdict record, its text cut at 2000 characters'],
+  'scripts/bash-output-cap.js': [1, 'the off switch: nothing has been printed yet'],
   'scripts/bug-drain-tick.js': [1, 'error path: nothing printed yet'],
   'scripts/cgroup-placer.js': [1, '--dry-run: one line per tmux scope'],
   'scripts/docs-check.js': [1, 'bad option, before the findings'],

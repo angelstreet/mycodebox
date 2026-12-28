@@ -5,6 +5,7 @@
 //   core     (CGROUP_CORE, default manager,mycodebox-v2,mm-manager)  codebox-core.slice      no cap, CPU first
 //   sessions (every other tmux session, one scope each)               codebox-sessions.slice  6144 tasks
 //   tests    (npm test/ci, node --test, pytest, vitest, jest, ...)   codebox-tests.slice     2048 tasks, CPU last, 400% cap
+//            and any job of one agent command that burns 2+ cores for 3 passes (findHogs), until it is quiet for a minute
 //   renders  (blender -b, remotion render: cb-heavy.scope)           codebox-tests.slice     weight 10, its own 200% cap
 // A process whose parent died (ppid 1) goes to cb-orphans.scope in the sessions slice: it still counts, and
 // `systemd-cgtop` names it. Scopes are created by systemd (StartTransientUnit), later pids join through cgroup.procs.
@@ -75,11 +76,53 @@ export function isBatchRender(cmd = '') {
   const i = t.findIndex((a, k) => base(a) === 'remotion' && (k === 0 || ['npx', 'node', 'pnpm', 'yarn'].includes(base(t[0])) || /\/remotion\/|\.bin\/remotion$/.test(a)));
   return i >= 0 && t[i + 1] === 'render';
 }
+// CPU hogs by behaviour (2026-12-28: a python script with one Pool worker per core held 3 of 6 cores from a session scope; its name says nothing and its
+// tesseract children end before a pass sees them). A job is everything one agent command started; one that burns HOG_CORES for HOG_PASSES passes in a row
+// goes to cb-tests.scope and comes back after HOG_QUIET_PASSES passes under HOG_IDLE_CORES.
+export const HOG_CORES = 2, HOG_PASSES = 3, HOG_IDLE_CORES = 0.5, HOG_QUIET_PASSES = 30;
+const AGENT_RE = /^(?:claude|codex|opencode|mcode|minimax|gemini|grok)(?:$|[-_.])/;
+const isAgent = (cmd = '') => {   // the program, or the script an interpreter runs: by its name or its npm package, never by a folder such as /tmp/claude-1000/
+  const t = cmd.trim().split(/\s+/); if (AGENT_RE.test(base(t[0]))) return true;
+  if (!/^(?:node|bun|python3?(?:\.\d+)?)$/.test(base(t[0]))) return false;
+  const script = t.slice(1).find((a) => !a.startsWith('-')) || '';
+  return AGENT_RE.test(base(script)) || /\/node_modules\/(?:@[^/]+\/)?(?:claude|codex|opencode|mcode|minimax)[^/]*\//.test(script);
+};
+// The topmost process of pid's job, or null when pid is an agent, a pane, or what a pane runs directly (that may be an agent under any name).
+export function jobRoot(pid, procs, panes, tmuxPids = new Set()) {
+  const edge = (p) => { const e = procs.get(p); return !e || e.outside || e.lane || tmuxPids.has(p) || panes.has(p) || panes.has(e.ppid) || isAgent(e.cmd); };
+  if (edge(pid)) return null;
+  let p = pid;
+  for (let i = 0; i < 64 && !edge(procs.get(p).ppid); i++) p = procs.get(p).ppid;
+  return p;
+}
+// state: Map root -> { start, ticks, at, hot, quiet, hog }, kept between passes. Returns the Set of pids whose job is a hog now.
+// ticks (/proc stat, 100 per second) counts reaped children too, so a stream of short runs is measured on its parent.
+export function findHogs(procs, panes, tmuxPids, state, now = Date.now()) {
+  const jobs = new Map();
+  for (const pid of procs.keys()) {
+    const root = jobRoot(pid, procs, panes, tmuxPids); if (root == null) continue;
+    const j = jobs.get(root) || { pids: [], ticks: 0 }; j.pids.push(pid); j.ticks += procs.get(pid).ticks || 0; jobs.set(root, j);
+  }
+  for (const root of state.keys()) if (!jobs.has(root)) state.delete(root);
+  const out = new Set();
+  for (const [root, j] of jobs) {
+    const start = procs.get(root).start; let s = state.get(root);
+    if (!s || s.start !== start) { state.set(root, { start, ticks: j.ticks, at: now, hot: 0, quiet: 0, hog: false }); continue; }
+    if (now > s.at) {
+      const cores = Math.max(0, j.ticks - s.ticks) / 100 / ((now - s.at) / 1000);
+      s.hot = cores >= HOG_CORES ? s.hot + 1 : 0; s.quiet = cores < HOG_IDLE_CORES ? s.quiet + 1 : 0;
+      s.ticks = j.ticks; s.at = now;
+      if (!s.hog && s.hot >= HOG_PASSES) { s.hog = true; s.cores = cores; s.isNew = true; } else if (s.hog && s.quiet >= HOG_QUIET_PASSES) s.hog = false;
+    }
+    if (s.hog) for (const pid of j.pids) out.add(pid);
+  }
+  return out;
+}
 export const scopeName = (session) => `cb-${String(session).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 60)}.scope`;
 
 // procs: Map pid -> { ppid, cmd, cg }. panes: Map panePid -> session name. tmuxPids: the tmux server(s), never moved.
 // Returns [{ pid, slice, scope }] for every process not already where it belongs.
-export function plan(procs, panes, tmuxPids = new Set()) {
+export function plan(procs, panes, tmuxPids = new Set(), hogs = new Set()) {
   const out = [];
   const owner = (pid) => {
     for (let p = pid, i = 0; p && i < 64; i++) {
@@ -123,7 +166,7 @@ export function plan(procs, panes, tmuxPids = new Set()) {
       if (!testRoot(pid) && !isLaneHeavy(e.cmd) && !laneRoot(pid)) continue;
       slice = SLICES.tests; scope = LANE_SCOPE;
     } else if (renderRoot(pid)) { slice = SLICES.tests; scope = HEAVY_SCOPE; }
-    else if (testRoot(pid)) { slice = SLICES.tests; scope = 'cb-tests.scope'; }
+    else if (testRoot(pid) || hogs.has(pid)) { slice = SLICES.tests; scope = 'cb-tests.scope'; }
     else {
       const s = owner(pid);
       if (s == null) { slice = SLICES.sessions; scope = 'cb-orphans.scope'; }
@@ -139,7 +182,7 @@ function stat(pid) {
   try {
     const s = readFileSync(`/proc/${pid}/stat`, 'utf8'); const r = s.slice(s.lastIndexOf(')') + 2).split(' ');
     const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim();
-    return { ppid: Number(r[1]), cmd };
+    return { ppid: Number(r[1]), cmd, start: r[19], ticks: Number(r[11]) + Number(r[12]) + Number(r[13]) + Number(r[14]) };
   } catch { return null; }
 }
 // Every process in the source unit and in our three slices (a session's test runs start inside its scope).
@@ -195,11 +238,14 @@ function move(scope, slice, pids) {
 // True when tmux has panes but none of their processes sits in the source cgroup or a placed scope: the placer is looking at the wrong unit.
 export function blind(paneMap, procs) { if (!paneMap.size) return false; for (const pid of paneMap.keys()) if (procs.has(pid)) return false; return true; }
 let blindWarnedAt = 0;
+const hogState = new Map();
 export function pass(dry = false) {
   const tm = tmuxServers(); const source = sourceOf(tm);
   const procs = collect(source); const pn = panes();
   if (blind(pn, procs) && Date.now() - blindWarnedAt > 600000) { blindWarnedAt = Date.now(); console.error(`[placer] WARNING: tmux has ${pn.size} panes but none of their processes is in ${source}: nothing can be placed (set CGROUP_SOURCE)`); }
-  const moves = plan(procs, pn, tm);
+  const hogs = findHogs(procs, pn, tm, hogState);
+  for (const [root, s] of hogState) if (s.isNew) { s.isNew = false; console.log(`[placer] cpu hog: job ${root} at ${s.cores.toFixed(1)} cores -> cb-tests.scope: ${procs.get(root).cmd.slice(0, 80)}`); }
+  const moves = plan(procs, pn, tm, hogs);
   const byScope = new Map();
   for (const m of moves) { const k = `${m.slice} ${m.scope}`; byScope.set(k, [...(byScope.get(k) || []), m.pid]); }
   for (const [k, pids] of byScope) {

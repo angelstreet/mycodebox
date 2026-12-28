@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTest, isLaneHeavy, isBatchRender, scopeProps, HEAVY_SCOPE, isStaleScopeError, plan, scopeName, SLICES, sourceOf, blind, LANE_SCOPE, DEFAULT_SOURCE } from '../scripts/cgroup-placer.js';
+import { isTest, isLaneHeavy, isBatchRender, scopeProps, HEAVY_SCOPE, isStaleScopeError, plan, scopeName, SLICES, sourceOf, blind, LANE_SCOPE, DEFAULT_SOURCE, jobRoot, findHogs, HOG_PASSES, HOG_QUIET_PASSES } from '../scripts/cgroup-placer.js';
 
 test('isTest judges argv shape, not prompt text', () => {
   for (const c of ['npm test', '/usr/bin/node /usr/local/bin/npm test', 'npm ci --no-audit', 'npm run test',
@@ -132,4 +132,36 @@ test('batch renders (blender -b, remotion render) and their children go to cb-he
   assert.deepEqual(plan(procs, new Map([[20, 'w']]), new Set([10])).filter((m) => m.scope === HEAVY_SCOPE), [], 'placed once');
   assert.deepEqual(scopeProps(HEAVY_SCOPE), ['CPUWeight', 't', '10', 'CPUQuotaPerSecUSec', 't', '2000000']);
   assert.deepEqual(scopeProps('cb-tests.scope'), []);
+});
+
+test('findHogs: a script that fans out over the cores is capped, its agent is not, and it returns once quiet', () => {
+  const sess = `/${SLICES.sessions}/${scopeName('w')}`;
+  const mk = (pid, ppid, cmd) => [pid, { ppid, cmd, cg: sess, start: String(pid), ticks: 0 }];
+  const procs = new Map([mk(20, 10, '-bash'), mk(21, 20, 'claude --model opus'), mk(30, 21, '/bin/bash -c python3 run.py'), mk(31, 30, 'python3 run.py'),
+    mk(32, 31, 'python3 run.py'), mk(33, 31, 'python3 run.py'), mk(40, 21, '/bin/bash -c sleep 9'), mk(50, 30, 'claude -p review')]);
+  const panes = new Map([[20, 'w']]); const tm = new Set([10]); const state = new Map(); let now = 1000;
+  assert.equal(jobRoot(33, procs, panes, tm), 30); assert.equal(jobRoot(21, procs, panes, tm), null); assert.equal(jobRoot(50, procs, panes, tm), null, 'a nested agent is never part of a job');
+  // the work is short children: it only shows up in the workers' reaped-children time. The agents burn as much and must stay.
+  const step = (t) => { now += 2000; for (const p of [32, 33]) procs.get(p).ticks += t; for (const p of [21, 50]) procs.get(p).ticks += 800; return findHogs(procs, panes, tm, state, now); };
+  step(0);
+  for (let i = 1; i < HOG_PASSES; i++) assert.equal(step(300).size, 0, 'a short burst is left alone');
+  const hogs = step(300);
+  assert.deepEqual([...hogs].sort(), [30, 31, 32, 33]);
+  assert.deepEqual(plan(procs, panes, tm, hogs).map((m) => `${m.pid} ${m.scope}`), [30, 31, 32, 33].map((p) => `${p} cb-tests.scope`));
+  for (let i = 1; i < HOG_QUIET_PASSES; i++) assert.equal(step(0).size, 4);
+  assert.equal(step(0).size, 0, 'quiet for a minute: back to its session');
+});
+
+test('findHogs: a reused pid starts from zero', () => {
+  const state = new Map(); const panes = new Map([[20, 'w']]);
+  const at = (start, ticks) => new Map([[20, { ppid: 10, cmd: 'bash', cg: '' }], [21, { ppid: 20, cmd: 'claude', cg: '' }], [30, { ppid: 21, cmd: 'python3 a.py', cg: '', start, ticks }]]);
+  for (let i = 0; i <= HOG_PASSES; i++) findHogs(at('1', i * 600), panes, new Set(), state, i * 2000);
+  assert.equal(state.get(30).hog, true);
+  assert.equal(findHogs(at('2', 9e6), panes, new Set(), state, 60000).size, 0);
+});
+
+test('jobRoot: an agent is known by its program or package, not by a folder in the path', () => {
+  const root = (cmd) => jobRoot(31, new Map([[20, { ppid: 10, cmd: 'bash' }], [21, { ppid: 20, cmd: 'claude' }], [30, { ppid: 21, cmd: 'bash -c x' }], [31, { ppid: 30, cmd }]]), new Map([[20, 'w']]));
+  for (const c of ['python3 /tmp/claude-1000/scratch/run.py', 'python3 /home/x/.claude/skills/a/run.py', 'xargs -P 6 tesseract']) assert.equal(root(c), 30, c);
+  for (const c of ['node /usr/lib/node_modules/@openai/codex/bin/run.js', 'node /usr/bin/mcode exec', '/home/x/.local/bin/claude -p hi']) assert.equal(root(c), null, c);
 });
