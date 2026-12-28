@@ -151,7 +151,7 @@
   /* Quota strip */
   .quotas {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 10px;
   }
   .quota {
@@ -367,7 +367,7 @@
   }
 
   @media (max-width: 980px) {
-    .kpis, .quotas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .detail { grid-template-columns: 1fr; }
     .detail-head { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 8px; }
   }

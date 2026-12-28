@@ -21,7 +21,10 @@ export const BOT_IDS = BOTS.map((b) => b.id);
 const BOT_BY_KEY = new Map([...BOTS.map((b) => [b.id.toLowerCase(), b.id]), ...BOTS.map((b) => [b.name.toLowerCase(), b.id])]);
 
 export const PULSES = ['ok', 'watch', 'alert'];
-export const PROVIDERS = ['minimax', 'claude', 'codex', 'weekly'];
+export const PROVIDERS = ['minimax', 'claude', 'codex', 'weekly', 'opencode', 'grokbot'];
+// One Claude account beyond the default seat (claude-accounts.js ids: team1, team2, ...) is its own provider key `claude:<id>`.
+const CLAUDE_ACCOUNT_PROVIDER_RE = /^claude:[a-z0-9][a-z0-9_-]{0,23}$/;
+export const isProvider = (v) => PROVIDERS.includes(v) || (typeof v === 'string' && CLAUDE_ACCOUNT_PROVIDER_RE.test(v));
 export const DECISIONS = ['approved', 'refused'];
 export const MAX_EVENTS = 2000;
 
@@ -180,7 +183,7 @@ export function validatePausable(body, { now = Date.now() } = {}) {
   const bot = botOf(body.bot, 'pausable event');
   const at = isoAt(body.at, 'at', now);
   const event = { bot, at };
-  if (body.provider !== undefined) { if (!PROVIDERS.includes(body.provider)) fail(`provider must be one of: ${PROVIDERS.join(', ')}`); event.provider = body.provider; }
+  if (body.provider !== undefined) { if (!isProvider(body.provider)) fail(`provider must be one of: ${PROVIDERS.join(', ')} or claude:<account>`); event.provider = body.provider; }
   if (body.note !== undefined) event.note = textVal(body.note, 'note', 200);
   return event;
 }
@@ -335,45 +338,82 @@ const fmtWeek = (resetMs, now) => {
   const rem = Math.max(0, resetMs - now);
   return `d${Math.min(7, Math.ceil(rem / 86400000))}/7`;
 };
+const fmtMonth = (resetMs, now) => {
+  const rem = Math.max(0, resetMs - now);
+  return `d${Math.min(30, Math.ceil(rem / 86400000))}/30`;
+};
+const fmtReset = (winName, resetMs, now) => (winName === 'week' ? fmtWeek(resetMs, now) : winName === 'month' ? fmtMonth(resetMs, now) : fmt5h(resetMs, now));
 
-function quotaCards(quota, pausable, now) {
+// Display name of a plan: its own label, else a readable name for the plans the quota poll reads, else the plan id.
+const KNOWN_PLAN_NAMES = { minimax: 'MiniMax', claude: 'Claude Max', codex: 'Codex', opencode: 'OpenCode', grokbot: 'Grok Bot' };
+const planBase = (p) => {
+  if (typeof p.label === 'string' && p.label.trim()) return p.label.trim();
+  return KNOWN_PLAN_NAMES[p.plan] || `${p.plan.slice(0, 1).toUpperCase()}${p.plan.slice(1)}`;
+};
+const accountBase = (a, p) => {
+  const label = typeof a.label === 'string' ? a.label.trim() : '';
+  if (label && !/^default\b/i.test(label)) return label;
+  const plan = planBase({ ...p, label: '' });
+  const planLabel = typeof a.planLabel === 'string' ? a.planLabel.trim() : '';
+  if (planLabel) return p.plan === 'claude' ? `Claude ${planLabel}` : `${plan} ${planLabel}`;
+  if (a.id === 'default') return plan;
+  return `${p.plan === 'claude' ? 'Claude' : plan} ${a.id}`;
+};
+
+// QUOTA FILL is the unweighted mean of every usable refreshing window below: each 5h / week / month window of each
+// subscription counts once. Pay-as-you-go balance-only plans (OpenRouter, RunPod, API credit) have no usage window and
+// are skipped; unlimited windows, expired or unavailable readings (expired: true, a reset time already passed, or no
+// numeric usedPercent) are skipped too, so they never enter or break the mean. Nothing usable -> null.
+function quotaCards(quota, grokbot, pausable, now) {
   const plans = Array.isArray(quota?.plans) ? quota.plans : [];
   const weekStart = startOfWeek(now);
-  const windowOf = (planName, winName) => {
-    const p = plans.find((x) => isObj(x) && x.plan === planName);
-    return p && Array.isArray(p.windows) ? p.windows.find((w) => isObj(w) && w.name === winName) || null : null;
-  };
   const cardBg = (key) => pausable.filter((e) => isObj(e) && e.provider === key && (finiteAt(e.at) ?? -Infinity) >= weekStart).length;
-  const make = (key, name, w) => {
-    const pct = w ? finiteNum(w.usedPercent) : null;
-    const p = pct == null ? null : Math.max(0, Math.min(100, pct));
-    const resetsAt = w && typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) ? w.resetsAt * 1000 : null;
-    const resetsIn = resetsAt == null ? '' : (w.name === 'week' ? fmtWeek(resetsAt, now) : fmt5h(resetsAt, now));
-    const cls = p == null ? '' : p >= 80 ? '' : p >= 65 ? 'ok' : 'low';
-    return { key, name, pct: p, resetsAt: resetsAt == null ? null : new Date(resetsAt).toISOString(), resetsIn, bg: cardBg(key), cls };
+  const cards = [];
+  const push = (key, base, winName, pctRaw, resetsAtMs) => {
+    const pct = finiteNum(pctRaw);
+    if (pct == null) return;
+    if (resetsAtMs != null && resetsAtMs <= now) return;   // the reading is past its reset (expired / stale)
+    const p = Math.max(0, Math.min(100, pct));
+    const resetsIn = resetsAtMs == null ? '' : fmtReset(winName, resetsAtMs, now);
+    const cls = p >= 80 ? '' : p >= 65 ? 'ok' : 'low';
+    cards.push({ key, window: winName, name: `${base} ${winName}`, pct: p, resetsAt: resetsAtMs == null ? null : new Date(resetsAtMs).toISOString(), resetsIn, bg: cardBg(key), cls });
   };
-  let weeklyWin = null;
-  for (const p of plans) for (const w of Array.isArray(p?.windows) ? p.windows : []) {
-    if (!isObj(w) || w.name !== 'week') continue;
-    const pct = finiteNum(w.usedPercent);
-    if (pct == null) continue;
-    if (!weeklyWin || pct > finiteNum(weeklyWin.usedPercent)) weeklyWin = w;
+  const addWindow = (key, base, w) => {
+    if (!isObj(w) || w.unlimited === true || w.expired === true) return;
+    const resetsAtMs = typeof w.resetsAt === 'number' && Number.isFinite(w.resetsAt) && w.resetsAt > 0 ? w.resetsAt * 1000 : null;
+    const winName = typeof w.name === 'string' && w.name.trim() ? w.name.trim() : 'window';
+    push(key, base, winName, w.usedPercent, resetsAtMs);
+  };
+  for (const p of plans) {
+    if (!isObj(p) || typeof p.plan !== 'string' || !p.plan) continue;
+    const accounts = Array.isArray(p.accounts) ? p.accounts.filter(isObj) : [];
+    const windowsOf = (x) => (Array.isArray(x?.windows) ? x.windows : []);
+    if (accounts.length) {
+      // Every account is its own subscription: the default seat keeps the plain plan key ('claude'), the others get '<plan>:<id>'.
+      for (const a of accounts) {
+        const key = a.id === 'default' ? p.plan : `${p.plan}:${a.id}`;
+        for (const w of windowsOf(a)) addWindow(key, accountBase(a, p), w);
+      }
+      continue;
+    }
+    const base = planBase(p);
+    for (const w of windowsOf(p)) addWindow(p.plan, base, w);
   }
-  return [
-    make('minimax', 'MiniMax 5h', windowOf('minimax', '5h')),
-    make('claude', 'Claude 5h', windowOf('claude', '5h')),
-    make('codex', 'Codex 5h', windowOf('codex', '5h')),
-    make('weekly', 'Weekly', weeklyWin),
-  ];
+  // Grok Bot: one weekly share of its included usage, pushed as its own snapshot (grokbot-usage.js).
+  if (isObj(grokbot)) {
+    const t = finiteAt(grokbot.resetsAt);
+    push('grokbot', 'Grok Bot', 'week', grokbot.weeklyLimitUsedPct, t == null ? null : t);
+  }
+  return cards;
 }
 
 const inWindow = (iso, from) => { const t = finiteAt(iso); return t != null && t >= from; };
 
-export function buildScoringView({ stored, quota, liveStatus, instances, now = Date.now() } = {}) {
+export function buildScoringView({ stored, quota, grokbot, liveStatus, instances, now = Date.now() } = {}) {
   const state = normalizeState(stored);
   const periods = { day: dayKey(now), week: weekKey(now), month: monthKey(now) };
   const todayStart = startOfDay(now), weekStart = startOfWeek(now), monthStart = startOfMonth(now);
-  const quotas = quotaCards(quota, state.pausable, now);
+  const quotas = quotaCards(quota, grokbot, state.pausable, now);
   const real = realStats(instances, liveStatus, now);
   const pcts = quotas.map((q) => q.pct).filter((v) => v != null);
   const meanQuota = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;

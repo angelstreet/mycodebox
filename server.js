@@ -5709,7 +5709,7 @@ async function handleHttp(req, res) {
   if (p === '/api/bot-scoring' || p.startsWith('/api/bot-scoring/')) {
     if (req.method === 'GET' && p === '/api/bot-scoring') {
       try {
-        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() });
+        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() });
         return json(res, 200, { ok: true, ...view });
       } catch (err) { return json(res, 500, { ok: false, error: err.message }); }
     }
