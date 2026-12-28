@@ -524,3 +524,9 @@ test('a tester is told its suggestions went to the manager and to build nothing;
   assert.match(r.sent[0].text, /Build nothing/);
   assert.doesNotMatch(r.sent[0].text, /build now/i);
 });
+
+test('a fingerprint algorithm change is never approved on Opus alone; a test or doc near it is not flagged (2026-12-28)', () => {
+  assert.equal(floorOf('In VirtualPyTest, use tesserocr with German + English for line reads, and RapidOCR only when a read is uncertain. Stored fingerprints would need rechecking, because the text they contain will change.'), 'fingerprint algorithm');
+  assert.equal(floorOf('raise the fingerprint matching threshold to 16'), 'fingerprint algorithm');
+  assert.equal(floorOf('add a unit test for the fingerprint page'), null);
+});

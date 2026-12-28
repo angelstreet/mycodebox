@@ -50,7 +50,7 @@ const ACCEPT_ASK = /^\W*(?:please\s+)?(?:record\s+(?:the\s+|my\s+)?(?:accepted\s
 export function handOverOpen({ open = [], fresh, taken = 0 } = {}) {
   const items = (open || []).map((o) => String(o).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, Math.max(0, 5 - taken));
   if (!items.length || !fresh) return null;
-  return { lines: items.map((o) => `Verified or done (left open by the original session): ${o.slice(0, 300)}`),
+  return { lines: items.map((o) => `${o.slice(0, 300).replace(/:(?=\s)/g, ' -')} (left open by the original session, verify or finish it)`),
     note: `open items handed to ${fresh} with its approved suggestions: ${items.join(' · ')}`.slice(0, 400) };
 }
 // Pure. The open items of a turn that ended on STATUS: done (the suggestions ledger's context of the listing turn): the triage can start the

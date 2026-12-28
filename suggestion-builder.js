@@ -65,3 +65,17 @@ export function claimItems({ ledger, session, items, by, live = null }) {
   }
   return { taken, busy };
 }
+
+// The brief of a fresh builder. The dashboard shows the goal and, for each Done-when line, only the words before a colon in its first 60
+// characters (goal-check.js labelOf), so the goal names the work and no line opens with shared words and a colon: cpu-usage-diagnosis-sug3503
+// showed "Built, tested, merged (integrate request)" and twice "Verified or done", never the OCR change it was building (2026-12-28).
+const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim().replace(/:(?=\s)/g, ' -');
+const short = (t, max) => { const s = flat(t); return s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, '')} …`; };
+export function builderBrief({ name, items = [], openLines = [] }) {
+  const each = Math.max(60, Math.floor(200 / Math.max(1, items.length)));
+  const done = [...items.map((d) => `${short(d.text, 300)} (built, tested, merged by integrate request)`), ...openLines];
+  return [`Goal: ${items.map((d) => short(d.text, each)).join(' / ')} (Opus-approved suggestions of ${name})`,
+    'Done when:', ...done.map((l, i) => `${i + 1}. ${l}`), 'Time box: 2 h',
+    `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`,
+    'Progress: the owner reads this session. After each finished Done-when line and each failed gate or retest, write one plain line: what changed, what is still open, what you do next.'].join('\n');
+}
