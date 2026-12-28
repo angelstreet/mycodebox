@@ -39,10 +39,14 @@ test('store: validates, upserts and persists the five feeds', async () => {
   assert.equal(m.month, monthKey(NOW));
   assert.deepEqual(m.weeks, [74, 76, null, 81]);
 
-  // pausable completion and alignment logs append
+  // pausable completion and alignment logs append; every subscription key is accepted
   const p = await store.addPausable({ bot: 'voicebox', provider: 'claude', note: 're-run later' });
   assert.equal(p.event.at, new Date(NOW).toISOString());
   assert.equal(p.count, 1);
+  for (const provider of ['opencode', 'grokbot', 'claude:team1', 'claude:team2', 'weekly']) {
+    const ev = await store.addPausable({ bot: 'voicebox', provider });
+    assert.equal(ev.event.provider, provider);
+  }
   const r = await store.addAlignment({ bot: 'kozy', decision: 'refused', reason: 'scope-hold' });
   assert.deepEqual(r.counts, { approved: 0, refused: 1 });
   const a = await store.addAlignment({ bot: 'kozy', decision: 'approved' });
@@ -57,7 +61,7 @@ test('store: validates, upserts and persists the five feeds', async () => {
   assert.deepEqual(state.daily[dayKey(NOW)].boss, { goals: 3, pulse: 'ok', quota: 72, userBugs: 1 });
   assert.equal(state.weekly[weekKey(NOW)].virtualpytest.delivery, 30);
   assert.deepEqual(state.monthly[monthKey(NOW)].konto, { weeks: [74, 76, null, 81] });
-  assert.equal(state.pausable.length, 1);
+  assert.equal(state.pausable.length, 6);
   assert.equal(state.alignment.length, 2);
 });
 
@@ -80,6 +84,8 @@ test('store: bad input is refused with 400 and nothing is written', async () => 
   await bad(store.putMonthly({ bot: 'boss', weeks: [1, 2, 3, 101] }));
   await bad(store.putMonthly({ bot: 'boss', weeks: [null, null, null, null] }));
   await bad(store.addPausable({ bot: 'boss', provider: 'other' }));
+  await bad(store.addPausable({ bot: 'boss', provider: 'claude:Bad' }));
+  await bad(store.addPausable({ bot: 'boss', provider: 'claude:' }));
   await bad(store.addPausable({ bot: 'boss', at: 'yesterday' }));
   await bad(store.addAlignment({ bot: 'boss', decision: 'refused' }));
   await bad(store.addAlignment({ bot: 'boss', decision: 'refused', reason: '   ' }));
@@ -94,11 +100,46 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   const quota = {
     at: now,
     plans: [
-      { plan: 'minimax', windows: [{ name: '5h', usedPercent: 84, resetsAt: sec + 72 * 60 }, { name: 'week', usedPercent: 40, resetsAt: sec + 5 * 86400 }] },
-      { plan: 'claude', windows: [{ name: '5h', usedPercent: 78, resetsAt: sec + 125 * 60 }, { name: 'week', usedPercent: 71, resetsAt: sec + 3 * 86400 }] },
-      { plan: 'codex', windows: [{ name: '5h', usedPercent: 62, resetsAt: sec + 220 * 60 }] },
+      { plan: 'minimax', label: 'MiniMax', windows: [
+        { name: '5h', usedPercent: 84, resetsAt: sec + 72 * 60 },
+        { name: 'week', usedPercent: null, resetsAt: sec + 5 * 86400, unlimited: true },   // skipped: unlimited
+        { name: 'month', usedPercent: 10, resetsAt: sec + 10 * 86400, expired: true },     // skipped: expired
+      ] },
+      { plan: 'claude', label: 'Claude (Claude Max)', windows: [{ name: '5h', usedPercent: 1, resetsAt: sec + 3600 }],
+        accounts: [
+          { id: 'default', label: 'Claude Max', active: true, windows: [
+            { name: '5h', usedPercent: 78, resetsAt: sec + 125 * 60 },
+            { name: 'week', usedPercent: 71, resetsAt: sec + 3 * 86400 },
+          ] },
+          { id: 'team1', label: 'Claude Team1', windows: [
+            { name: '5h', usedPercent: 55, resetsAt: sec + 180 * 60 },
+            { name: 'week', usedPercent: 30, resetsAt: sec + 2 * 86400 },
+          ] },
+          { id: 'team2', label: 'Claude Team2', windows: [
+            { name: '5h', usedPercent: 90, resetsAt: sec + 60 * 60 },
+            { name: 'week', usedPercent: 88, resetsAt: sec + 4 * 86400 },
+          ] },
+        ] },
+      { plan: 'codex', label: 'Codex', windows: [
+        { name: '5h', usedPercent: 62, resetsAt: sec + 220 * 60 },
+        { name: 'week', usedPercent: 40, resetsAt: sec + 5 * 86400 },
+      ] },
+      { plan: 'opencode', label: 'OpenCode', windows: [
+        { name: '5h', usedPercent: 45, resetsAt: sec + 90 * 60 },
+        { name: 'week', usedPercent: 50, resetsAt: sec + 6 * 86400 },
+        { name: 'month', usedPercent: 20, resetsAt: sec + 20 * 86400 },
+      ] },
+      // a subscription added to quota state later shows up without a code change; its expired window is skipped
+      { plan: 'zai', label: 'Z.ai', windows: [
+        { name: '5h', usedPercent: 25, resetsAt: sec + 2 * 3600 },
+        { name: 'week', usedPercent: 60, resetsAt: sec - 600 },   // reset time already passed: skipped
+      ] },
+      // pay-as-you-go balance-only items: no usable usage window, skipped
+      { plan: 'openrouter', label: 'OpenRouter', balanceUsd: 12.5 },
+      { plan: 'runpod', label: 'RunPod', balanceUsd: 3, windows: [{ name: 'credit', usedPercent: null }] },
     ],
   };
+  const grokbot = { plan: 'Grok Bot', weeklyLimitUsedPct: 66, resetsAt: new Date(now + 4 * 86400e3).toISOString(), updatedAt: new Date(now - 3600e3).toISOString() };
   const iso = (offsetH) => new Date(now + offsetH * 3600e3).toISOString();
   const stored = {
     daily: { [dayKey(now)]: { mycodebox: { goals: 5, pulse: 'ok', quota: 80, userBugs: 2 } } },
@@ -113,6 +154,9 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
       { bot: 'voicebox', at: iso(-1), provider: 'claude', note: 'wait for night' },
       { bot: 'kozy', at: iso(-2), provider: 'minimax' },
       { bot: 'kozy', at: new Date('2026-12-01T00:00:00Z').toISOString(), provider: 'claude' },
+      { bot: 'konto', at: iso(-3), provider: 'opencode' },
+      { bot: 'konto', at: iso(-4), provider: 'grokbot' },
+      { bot: 'boss', at: iso(-5), provider: 'claude:team1' },
     ],
     alignment: [
       { bot: 'virtualpytest', decision: 'approved', at: iso(-2) },
@@ -138,17 +182,36 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   ];
   const liveStatus = { 'vpt-open-done': { state: 'done' }, 'konto-b': { state: 'done' }, 'vpt-auto-bug-note': { state: 'done' }, 'virtualpytest-fix-bug-123': { state: 'working' } };
 
-  const view = buildScoringView({ stored, quota, liveStatus, instances, now });
+  const view = buildScoringView({ stored, quota, grokbot, liveStatus, instances, now });
   assert.equal(view.bots.length, 8);
   assert.deepEqual(view.bots.map((b) => b.id), BOTS.map((b) => b.id));
 
-  // live quota windows, reset times and bg counts for the week
-  assert.deepEqual(view.quotas.map((q) => [q.key, q.name, q.pct, q.resetsIn, q.bg, q.cls]), [
-    ['minimax', 'MiniMax 5h', 84, '1h12m', 1, ''],
-    ['claude', 'Claude 5h', 78, '2h05m', 1, 'ok'],
-    ['codex', 'Codex 5h', 62, '3h40m', 0, 'low'],
-    ['weekly', 'Weekly', 71, 'd3/7', 0, 'ok'],
+  // dynamic quota strip: every usable refreshing window, skips unlimited / expired / balance-only entries
+  assert.deepEqual(view.quotas.map((q) => [q.key, q.window, q.name, q.pct, q.resetsIn, q.bg, q.cls]), [
+    ['minimax', '5h', 'MiniMax 5h', 84, '1h12m', 1, ''],
+    ['claude', '5h', 'Claude Max 5h', 78, '2h05m', 1, 'ok'],
+    ['claude', 'week', 'Claude Max week', 71, 'd3/7', 1, 'ok'],
+    ['claude:team1', '5h', 'Claude Team1 5h', 55, '3h00m', 1, 'low'],
+    ['claude:team1', 'week', 'Claude Team1 week', 30, 'd2/7', 1, 'low'],
+    ['claude:team2', '5h', 'Claude Team2 5h', 90, '1h00m', 0, ''],
+    ['claude:team2', 'week', 'Claude Team2 week', 88, 'd4/7', 0, ''],
+    ['codex', '5h', 'Codex 5h', 62, '3h40m', 0, 'low'],
+    ['codex', 'week', 'Codex week', 40, 'd5/7', 0, 'low'],
+    ['opencode', '5h', 'OpenCode 5h', 45, '1h30m', 1, 'low'],
+    ['opencode', 'week', 'OpenCode week', 50, 'd6/7', 1, 'low'],
+    ['opencode', 'month', 'OpenCode month', 20, 'd20/30', 1, 'low'],
+    ['zai', '5h', 'Z.ai 5h', 25, '2h00m', 0, 'low'],
+    ['grokbot', 'week', 'Grok Bot week', 66, 'd4/7', 1, 'ok'],
   ]);
+  for (const q of view.quotas) assert.ok(Number.isFinite(q.pct), `${q.name} has a numeric pct`);
+  assert.ok(view.quotas.every((q) => q.name !== 'MiniMax week'), 'unlimited MiniMax week is skipped');
+  assert.ok(!view.quotas.some((q) => /OpenRouter|RunPod|credit/i.test(q.name)), 'balance-only items are skipped');
+  assert.equal(view.quotas.filter((q) => q.key === 'opencode').length, 3);
+  assert.ok(view.quotas.some((q) => q.key === 'grokbot' && q.pct === 66));
+  // QUOTA FILL = mean of all 14 usable windows above: 804 / 14 = 57.43 -> 57
+  const pcts = [84, 78, 71, 55, 30, 90, 88, 62, 40, 45, 50, 20, 25, 66];
+  assert.equal(view.kpis.quotaFillPct, Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length));
+  assert.equal(view.kpis.quotaFillPct, 57);
 
   const mc = view.bots.find((b) => b.id === 'mycodebox');
   assert.equal(mc.weekly.score, 84);
@@ -158,7 +221,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   assert.equal(mc.weekly.detail.postBugs, 1);
   assert.equal(mc.weekly.detail.userBugs, 0);
   assert.equal(mc.weekly.detail.perTask, 0.6);
-  assert.equal(mc.weekly.detail.quota, 74);              // stored quota 80 absent -> mean of live quota cards (84+78+62+71)/4 = 73.75 -> 74
+  assert.equal(mc.weekly.detail.quota, 57);              // stored quota 80 absent -> mean of live quota cards
   assert.equal(mc.weekly.detail.bg, 0);
   assert.equal(mc.weekly.detail.overrides, 1);
   assert.equal(mc.weekly.detail.cloudFirst, true);
@@ -178,7 +241,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   assert.equal(vp.weekly.detail.refused, 1);
   assert.equal(vp.weekly.detail.refusalReason, 'defer-refactor');
   assert.equal(vp.weekly.detail.bg, 0);
-  assert.equal(vp.weekly.detail.quota, 74);
+  assert.equal(vp.weekly.detail.quota, 57);
   assert.equal(vp.daily.goals, 4);                       // no daily snapshot goals -> real session starts today
   assert.equal(vp.daily.userBugs, 1);                    // only the dashboard-opened bug session
   assert.equal(vp.daily.archivedPct, 33);                // 1 archived / (1 archived + 2 open done)
@@ -197,12 +260,12 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
 
   // KPIs from real + stored data
   assert.equal(view.kpis.fleetAvg, 83);                  // mean of 84 and 82
-  assert.equal(view.kpis.quotaFillPct, 74);
-  assert.equal(view.kpis.bgPausable, 2);                 // kozy's and voicebox's week events
+  assert.equal(view.kpis.quotaFillPct, 57);
+  assert.equal(view.kpis.bgPausable, 5);                 // voicebox, kozy, konto x2 and boss in this week
   assert.equal(view.kpis.userBugsWeek, 1);               // virtualpytest's real user-opened bug session this week
   assert.deepEqual(view.kpis.alignment, { approved: 2, refused: 1, pct: 67 });
 
-  // missing data: never invented
+  // missing or unusable quota data: no cards invented, the mean stays null
   const empty = buildScoringView({ now });
   assert.equal(empty.bots.length, 8);
   const boss = empty.bots[0];
@@ -218,13 +281,35 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   assert.equal(boss.daily.pulse, null);
   assert.equal(boss.daily.archivedPct, null);
   assert.deepEqual(boss.monthly, { weeks: [null, null, null, null], delta: null });
-  assert.deepEqual(empty.quotas.map((q) => [q.name, q.pct, q.resetsIn, q.cls]), [
-    ['MiniMax 5h', null, '', ''], ['Claude 5h', null, '', ''], ['Codex 5h', null, '', ''], ['Weekly', null, '', ''],
-  ]);
+  assert.deepEqual(empty.quotas, []);
+  assert.equal(empty.kpis.quotaFillPct, null);
   assert.deepEqual(empty.kpis, {
     fleetAvg: null, quotaFillPct: null, bgPausable: 0, userBugsWeek: 0,
     alignment: { approved: 0, refused: 0, pct: null },
   });
+
+  // only unusable entries: unlimited, expired, past reset, missing usedPercent, balance-only, expired Grok snapshot -> null mean
+  const unusable = buildScoringView({ now, quota: { at: now, plans: [
+    { plan: 'minimax', label: 'MiniMax', windows: [{ name: 'week', usedPercent: null, unlimited: true }] },
+    { plan: 'claude', label: 'Claude Max', windows: [{ name: '5h', usedPercent: 12, expired: true }, { name: 'week', resetsAt: sec - 10 }] },
+    { plan: 'openrouter', label: 'OpenRouter', balanceUsd: 9 },
+  ] }, grokbot: { weeklyLimitUsedPct: 44, resetsAt: new Date(now - 3600e3).toISOString() } });
+  assert.deepEqual(unusable.quotas, []);
+  assert.equal(unusable.kpis.quotaFillPct, null);
+
+  // partial unusable data: skips never enter or break the mean
+  const partial = buildScoringView({ now, quota: { at: now, plans: [
+    { plan: 'opencode', label: 'OpenCode', windows: [
+      { name: '5h', usedPercent: 70, resetsAt: sec + 3600 },
+      { name: 'week', usedPercent: null, unlimited: true },
+      { name: 'month', usedPercent: 10, expired: true },
+    ] },
+  ] }, grokbot: { weeklyLimitUsedPct: 50, resetsAt: new Date(now + 86400e3).toISOString() } });
+  assert.deepEqual(partial.quotas.map((q) => [q.key, q.name, q.pct]), [
+    ['opencode', 'OpenCode 5h', 70],
+    ['grokbot', 'Grok Bot week', 50],
+  ]);
+  assert.equal(partial.kpis.quotaFillPct, 60);
 });
 
 test('page: mockup structure, view labels, missing data and escaping', () => {
@@ -239,6 +324,9 @@ test('page: mockup structure, view labels, missing data and escaping', () => {
   assert.match(html, /--accent: #f59e0b/);
   assert.match(html, /id="cadenceTabs"[\s\S]*data-mode="daily"[\s\S]*data-mode="weekly" class="active"[\s\S]*data-mode="monthly"/);
   for (const id of ['kpis', 'quotas', 'scoreTable', 'detail']) assert.match(html, new RegExp(`id="${id}"`));
+  // quota strip auto-fits the dynamic number of cards on desktop and mobile (no fixed 4 columns)
+  assert.match(html, /\.quotas\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(150px, 1fr\)\)/);
+  assert.doesNotMatch(html, /\.quotas\s*\{[^}]*repeat\(4,/);
   assert.match(html, /mycodebox[\s\S]*\/[\s\S]*Bot scoring/);
   // no sample numbers or handover paths shipped
   for (const bad of ['mockup-first', 'defer-refactor', 'theme-defer', 'early-rewrite', 'bot-scoring-mockup']) {
@@ -370,8 +458,9 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   const empty = await (await fetch(`${base}/api/bot-scoring`)).json();
   assert.equal(empty.ok, true);
   assert.equal(empty.bots.length, 8);
-  assert.equal(empty.quotas.length, 4);
+  assert.deepEqual(empty.quotas, []);     // no live quota reading yet: no hardcoded cards
   assert.equal(empty.kpis.fleetAvg, null);
+  assert.equal(empty.kpis.quotaFillPct, null);
 
   const post = (kind, body) => fetch(`${base}/api/bot-scoring/${kind}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -379,6 +468,17 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   assert.equal((await post('weekly', { bot: 'mycodebox', delivery: 30, usage: 19, autonomy: 17, alignment: 17, delta: 2 })).status, 200);
   assert.equal((await post('monthly', { bot: 'mycodebox', weeks: [70, 74, 79, 83] })).status, 200);
   assert.equal((await post('pausable', { bot: 'mycodebox', provider: 'codex', note: 'paused run' })).status, 200);
+  assert.equal((await post('pausable', { bot: 'boss', provider: 'opencode' })).status, 200);
+  assert.equal((await post('pausable', { bot: 'konto', provider: 'grokbot' })).status, 200);
+  assert.equal((await post('pausable', { bot: 'kozy', provider: 'claude:team1' })).status, 200);
+  assert.equal((await post('pausable', { bot: 'kozy', provider: 'other' })).status, 400);
+  // a Grok Bot snapshot passed to the view shows up as a quota card (server.js wiring)
+  const grokPost = await fetch(`${base}/api/grokbot-usage`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    updatedAt: new Date().toISOString(), plan: 'Grok Bot', weeklyLimitUsedPct: 44, sharedWithOtherApps: false,
+    resetsAt: new Date(Date.now() + 4 * 86400e3).toISOString(), additionalCreditsUsd: 0, onDemandNote: '', pageUrl: 'https://example.test/usage',
+    windows: { thisWeek: [], last7Days: [], last30Days: [] }, byDayLast30Days: [],
+  }) });
+  assert.equal(grokPost.status, 200);
   assert.equal((await post('alignment', { bot: 'mycodebox', decision: 'approved' })).status, 200);
   const refusedBad = await post('alignment', { bot: 'mycodebox', decision: 'refused' });
   assert.equal(refusedBad.status, 400);
@@ -403,10 +503,16 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   assert.equal(mc.weekly.detail.refusalReason, 'scope-hold');
   assert.equal(view.kpis.fleetAvg, 83);
   assert.deepEqual(view.kpis.alignment, { approved: 1, refused: 1, pct: 50 });
+  const grokCard = view.quotas.find((q) => q.key === 'grokbot');
+  assert.ok(grokCard, 'Grok Bot snapshot becomes a quota card');
+  assert.equal(grokCard.name, 'Grok Bot week');
+  assert.equal(grokCard.pct, 44);
+  assert.equal(grokCard.bg, 1);
+  assert.equal(view.kpis.quotaFillPct, 44);
 
   const persisted = JSON.parse(fs.readFileSync(path.join(state, 'bot-scoring.json'), 'utf8'));
   assert.equal(persisted.weekly[view.periods.week].mycodebox.delivery, 30);
-  assert.equal(persisted.pausable.length, 1);
+  assert.equal(persisted.pausable.length, 4);
   assert.equal(persisted.alignment.length, 2);
   const raw = await (await fetch(`${base}/api/bot-scoring/state`)).json();
   assert.equal(raw.ok, true);
