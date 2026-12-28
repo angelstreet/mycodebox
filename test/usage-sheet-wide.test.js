@@ -11,6 +11,11 @@ test('uv-sheet is wide and centered', () => {
   assert.match(rule, /1180px/);
   assert.match(rule, /margin-left:auto/);
 });
+test('the in-pane manager sheet fills the pane width', () => {
+  const rule = css.split('\n').find((l) => l.includes('.sheet-back.in-pane .sheet.manager-sheet'));
+  assert.ok(rule);
+  assert.match(rule, /width:100%/);
+});
 test('the plan label inside the name cell shrinks with an ellipsis', () => {
   const rule = css.split('\n').find((l) => l.startsWith('.uv-name .dim'));
   assert.match(rule, /text-overflow:ellipsis/);
