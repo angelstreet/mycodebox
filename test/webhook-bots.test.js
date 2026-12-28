@@ -23,7 +23,7 @@ const BOTS = [
   { id: 'grokbot-mycodebox', label: 'mycodebox (Grok Bot)', type: 'webhook', project: 'mycodebox', model: 'Grok Bot', secretRef: 'grokbot-webhooks:grokbot-mycodebox' },
 ];
 
-function setup({ url = URL1, fetchImpl, now, bots = BOTS } = {}) {
+function setup({ url = URL1, fetchImpl, now, bots = BOTS, scoring, projectRoot } = {}) {
   const state = tmp('webhook-bots-');
   fs.writeFileSync(path.join(state, 'bots.json'), JSON.stringify({ version: 1, bots }));
   const secrets = createSecretsStore(state);
@@ -31,7 +31,7 @@ function setup({ url = URL1, fetchImpl, now, bots = BOTS } = {}) {
   const posts = [], changes = [], notes = [];
   const fake = fetchImpl || (async (u, opts) => { posts.push({ url: u, ...opts }); return { status: 200 }; });
   const svc = createBotsService({ stateDir: state, run: async () => ({ stdout: '', stderr: '', sshCode: 0 }), notify: (n) => notes.push(n), secrets, fetchImpl: fake,
-    publicUrl: 'https://dashboard.example.test', onChange: (e) => changes.push(e), ...(now ? { now } : {}) });
+    publicUrl: 'https://dashboard.example.test', onChange: (e) => changes.push(e), ...(now ? { now } : {}), ...(scoring ? { scoring } : {}), ...(projectRoot ? { projectRoot } : {}) });
   return { state, secrets, svc, posts, changes, notes };
 }
 const settle = (svc, id) => svc.inflight.get(id);
@@ -152,10 +152,11 @@ test('stop ends the wait; no reply past the deadline fails the turn; a webhook b
 });
 
 // ---- the routes ----
-function routes() {
-  const s = setup();
+function routes(opts = {}) {
+  const s = setup(opts);
   const r = createBoardsBotsRoutes({ stateDir: s.state, publicUrl: 'https://dashboard.example.test', json: (res, status, body) => { res.status = status; res.body = body; },
-    readJsonBody: async (req) => req.body, notify: () => {}, fetchImpl: async () => ({ status: 200 }), onBotsChange: () => {} });
+    readJsonBody: async (req) => req.body, notify: () => {}, fetchImpl: async () => ({ status: 200 }), onBotsChange: () => {},
+    ...(opts.scoring ? { scoring: opts.scoring } : {}), ...(opts.projectRoot ? { projectRoot: opts.projectRoot } : {}) });
   const call = async (method, url, { headers = {}, body } = {}) => {
     const res = { setHeader() {} };
     await r.handle({ method, url, headers: { host: 'dashboard.example.test', ...headers }, body }, res, url.split('?')[0]);
@@ -376,6 +377,147 @@ test('a bot card whose list has not loaded says Loading, not "This bot is gone";
   assert.match(view, /v\.loaded = true;/);
   assert.match(view, /if \(v\.syncPending && bot\(\)\) \{ v\.syncPending = false; if \(bot\(\)\.type === 'webhook'\) requestSync\(false\); \}/);
   assert.equal((view.match(/else if \((v\.sel && )?!\w*\.?loaded\) v\.syncPending = true;/g) || []).length, 2);
+});
+
+// ---- Grok Bot right panel: GET/POST /api/bots/:id/panel and the panel fields of /sync ----
+test('panel GET: project goals from the repo on disk + bot goals, mapped bot-scoring row, routines and needsYou', async () => {
+  const repo = tmp('panel-repo-');
+  fs.mkdirSync(path.join(repo, 'docs', 'goals'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'docs', 'GOALS.md'), '# Goals\n\n## G0. First goal\nStatus: active\n\n## G1. Second goal\nStatus: done\n');
+  fs.writeFileSync(path.join(repo, 'docs', 'goals', 'GOAL-1.md'), '---\nstatus: open\n---\n# GOAL-1: From the goal file\n');
+  const scoreRow = { id: 'mycodebox', name: 'mycodebox', weekly: { score: 80, pillars: { delivery: 20, usage: 20, autonomy: 20, alignment: 20 }, delta: 1 } };
+  const view = { bots: [scoreRow, { id: 'boss', name: 'boss', weekly: { score: 50 } }] };
+  let called = 0;
+  const { svc } = setup({ scoring: async () => { called++; return view; }, projectRoot: async (p) => (p === 'mycodebox' ? repo : null) });
+  const auth = `Bearer ${TOKEN}`;
+  await assert.rejects(() => svc.webhookPanel('hermes'), (e) => e.status === 404);
+  await assert.rejects(() => svc.webhookPanel('ghost'), (e) => e.status === 404);
+  svc.webhookPanelSet('grokbot-mycodebox', auth, { goals: [{ title: 'Bot goal', status: 'open' }], routines: [{ name: 'Daily', schedule: '0 9 * * *' }], needsYou: [{ title: 'Approve deploy', kind: 'approval', detail: 'v1' }] });
+  const p = await svc.webhookPanel('grokbot-mycodebox');
+  assert.equal(p.botId, 'grokbot-mycodebox');
+  assert.deepEqual(p.goals.projectGoals, [{ id: 'G0', title: 'First goal', status: 'active' }, { id: 'G1', title: 'Second goal', status: 'done' }, { id: 'GOAL-1', title: 'From the goal file', status: 'open' }]);
+  assert.deepEqual(p.goals.botGoals, [{ title: 'Bot goal', status: 'open', done: false, note: null }]);
+  assert.deepEqual(p.score, scoreRow);
+  assert.deepEqual(p.routines, [{ name: 'Daily', schedule: '0 9 * * *', trigger: null, enabled: true, note: null, nextRun: null }]);
+  assert.deepEqual(p.needsYou, [{ title: 'Approve deploy', kind: 'approval', detail: 'v1', since: null }]);
+  assert.ok(p.updatedAt);
+  assert.equal(called, 1);
+  // a bot with no project: no project goals, the mapped row still comes from its id
+  const boss = await svc.webhookPanel('grokbot-boss');
+  assert.deepEqual(boss.goals.projectGoals, []);
+  assert.equal(boss.score.id, 'boss');
+  // scoring or repo read failing leaves the rest working (score null, no goals)
+  const { svc: broken } = setup({ scoring: async () => { throw new Error('down'); }, projectRoot: async () => { throw new Error('no home'); } });
+  const b = await broken.webhookPanel('grokbot-mycodebox');
+  assert.equal(b.score, null); assert.deepEqual(b.goals.projectGoals, []);
+});
+
+test('panel POST: bearer auth, validation before any write, atomic panel.json, partial update and clear', async () => {
+  let clock = Date.parse('2026-12-20T10:00:00Z');
+  const { svc, state, changes } = setup({ now: () => clock });
+  const auth = `Bearer ${TOKEN}`;
+  const file = path.join(state, 'bots', 'grokbot-mycodebox', 'panel.json');
+  assert.equal((() => { try { svc.webhookPanelSet('hermes', auth, {}); } catch (e) { return e.status; } })(), 404);
+  assert.equal((() => { try { svc.webhookPanelSet('grokbot-mycodebox', '', {}); } catch (e) { return e.status; } })(), 401);
+  assert.equal((() => { try { svc.webhookPanelSet('grokbot-mycodebox', 'Bearer nope-token-000', {}); } catch (e) { return e.status; } })(), 401);
+  assert.equal((() => { try { svc.webhookPanelSet('grokbot-mycodebox', auth, {}); } catch (e) { return e.status; } })(), 400);
+  assert.equal((() => { try { svc.webhookPanelSet('grokbot-mycodebox', auth, { routines: [{ name: '' }] }); } catch (e) { return e.status; } })(), 400);
+  assert.equal(fs.existsSync(file), false);
+  const n = changes.length;
+  const r1 = svc.webhookPanelSet('grokbot-mycodebox', auth, { routines: [{ name: 'Morning', trigger: 'cron', enabled: false }], needsYou: [{ prompt: 'Question?', kind: 'question' }] });
+  assert.deepEqual(r1, { updatedAt: '2026-12-20T10:00:00.000Z', routines: [{ name: 'Morning', schedule: null, trigger: 'cron', enabled: false, note: null, nextRun: null }], needsYou: [{ title: 'Question?', kind: 'question', detail: null, since: null }], goals: [] });
+  assert.equal(changes.length, n + 1);
+  const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(onDisk, { version: 1, routines: r1.routines, needsYou: r1.needsYou, goals: [], updatedAt: r1.updatedAt });
+  assert.equal(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.tmp')).length, 0);   // atomic: no tmp left
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /fake-hook-1|test-signing|test-callback/);
+  // partial update keeps the fields left out, and a new time
+  clock += 60000;
+  const r2 = svc.webhookPanelSet('grokbot-mycodebox', auth, { goals: [{ title: 'Ship it', done: false }] });
+  assert.equal(r2.updatedAt, '2026-12-20T10:01:00.000Z');
+  assert.deepEqual(r2.routines, r1.routines); assert.deepEqual(r2.needsYou, r1.needsYou);
+  assert.deepEqual(r2.goals, [{ title: 'Ship it', status: null, done: false, note: null }]);
+  // an empty array clears just that field
+  const r3 = svc.webhookPanelSet('grokbot-mycodebox', auth, { needsYou: [] });
+  assert.deepEqual(r3.needsYou, []); assert.deepEqual(r3.routines, r1.routines); assert.deepEqual(r3.goals, r2.goals);
+  // a bad update is refused and leaves the stored panel untouched
+  const before = fs.readFileSync(file, 'utf8');
+  assert.equal((() => { try { svc.webhookPanelSet('grokbot-mycodebox', auth, { routines: [{ name: 'x', unknown: 1 }] }); } catch (e) { return e.status; } })(), 400);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('sync with panel fields saves both the thread and panel.json; sync without them is unchanged; bad panel writes nothing', async () => {
+  let clock = Date.parse('2026-12-21T08:00:00Z');
+  const { svc, state, changes } = setup({ now: () => clock });
+  const auth = `Bearer ${TOKEN}`;
+  const panelFile = path.join(state, 'bots', 'grokbot-mycodebox', 'panel.json');
+  const msgs = [{ id: 'gb-1', role: 'user', text: 'hello', ts: 1765450000000 }];
+  const body = { messages: msgs, routines: [{ name: 'Hourly', schedule: 'hourly' }], needsYou: [{ title: 'Review PR', kind: 'review' }], goals: ['Bot goal'] };
+  const r = svc.webhookSync('grokbot-mycodebox', auth, body);
+  assert.equal(r.threadId, 'grokbot-mirror'); assert.equal(r.added, 1);
+  assert.deepEqual(r.panel.routines, [{ name: 'Hourly', schedule: 'hourly', trigger: null, enabled: true, note: null, nextRun: null }]);
+  assert.deepEqual(r.panel.needsYou, [{ title: 'Review PR', kind: 'review', detail: null, since: null }]);
+  assert.deepEqual(r.panel.goals, [{ title: 'Bot goal', status: null, done: false, note: null }]);
+  assert.equal(r.panel.updatedAt, '2026-12-21T08:00:00.000Z');
+  assert.equal(JSON.parse(fs.readFileSync(panelFile, 'utf8')).updatedAt, r.panel.updatedAt);
+  const changesAfterFirst = changes.length;
+  // the same sync again, even later: idempotent for the panel too (same updatedAt, same file, no broadcast)
+  const before = fs.readFileSync(panelFile, 'utf8');
+  clock += 60000;
+  const again = svc.webhookSync('grokbot-mycodebox', auth, body);
+  assert.deepEqual(again, { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 1, panel: r.panel });
+  assert.equal(fs.readFileSync(panelFile, 'utf8'), before);
+  assert.equal(changes.length, changesAfterFirst);
+  // messages only: exact old response shape, panel.json untouched
+  const r2 = svc.webhookSync('grokbot-mycodebox', auth, { messages: [...msgs, { id: 'gb-2', role: 'assistant', text: 'hi', ts: 1765450001000 }] });
+  assert.deepEqual(r2, { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 2 });
+  assert.equal(fs.readFileSync(panelFile, 'utf8'), before);
+  // messages unchanged but panel fields new: the panel saves and broadcasts without touching the thread
+  clock += 60000;
+  const only = svc.webhookSync('grokbot-mycodebox', auth, { messages: msgs, goals: ['New goal'] });
+  assert.deepEqual(only, { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 2, panel: { version: 1, routines: r.panel.routines, needsYou: r.panel.needsYou, goals: [{ title: 'New goal', status: null, done: false, note: null }], updatedAt: '2026-12-21T08:02:00.000Z' } });
+  // a bad panel field rejects the whole sync: no message, no panel change
+  const beforeBad = fs.readFileSync(panelFile, 'utf8');
+  const st = (fn) => { try { fn(); return 200; } catch (e) { return e.status; } };
+  assert.equal(st(() => svc.webhookSync('grokbot-mycodebox', auth, { messages: [{ id: 'gb-3', role: 'user', text: 'nope', ts: 1765450002000 }], routines: 'bad' })), 400);
+  assert.equal(fs.readFileSync(panelFile, 'utf8'), beforeBad);
+  assert.deepEqual(svc.thread('grokbot-mycodebox', 'grokbot-mirror').map((m) => m.id), ['gb-1', 'gb-2']);
+});
+
+test('route GET/POST /api/bots/:id/panel: dashboard read, bearer write, 404 on Hermes and unknown', async () => {
+  const repo = tmp('panel-route-repo-');
+  fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'docs', 'GOALS.md'), '## G0. Route goal\nStatus: active\n');
+  const { call } = routes({ scoring: async () => ({ bots: [{ id: 'mycodebox', name: 'mycodebox', weekly: { score: 90, pillars: { delivery: 22, usage: 22, autonomy: 23, alignment: 23 }, delta: 3 } }] }), projectRoot: async () => repo });
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const empty = await call('GET', '/api/bots/grokbot-mycodebox/panel');
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.ok, true); assert.equal(empty.body.botId, 'grokbot-mycodebox');
+  assert.deepEqual(empty.body.goals.projectGoals, [{ id: 'G0', title: 'Route goal', status: 'active' }]);
+  assert.equal(empty.body.score.id, 'mycodebox');
+  assert.deepEqual(empty.body.routines, []); assert.deepEqual(empty.body.needsYou, []); assert.equal(empty.body.updatedAt, null);
+  assert.equal((await call('GET', '/api/bots/hermes/panel')).status, 404);
+  assert.equal((await call('GET', '/api/bots/nobody/panel')).status, 404);
+  // the bot writes with its bearer token; no browser Origin needed, wrong/missing token 401, Hermes 404
+  const body = { routines: [{ name: 'Nightly', trigger: 'nightly' }], needsYou: [{ title: 'Pick a branch', kind: 'input' }], goals: [{ title: 'Route goal 2' }] };
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/panel', { body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/panel', { headers: { authorization: 'Bearer wrong-token-000' }, body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/hermes/panel', { headers: auth, body })).status, 404);
+  assert.equal((await call('POST', '/api/bots/nobody/panel', { headers: auth, body })).status, 404);
+  assert.equal((await call('POST', '/api/bots/grokbot-mycodebox/panel', { headers: auth, body: { routines: [{ name: 5 }] } })).status, 400);
+  const put = await call('POST', '/api/bots/grokbot-mycodebox/panel', { headers: auth, body });
+  assert.equal(put.status, 200); assert.equal(put.body.ok, true);
+  assert.deepEqual(put.body.routines, [{ name: 'Nightly', schedule: null, trigger: 'nightly', enabled: true, note: null, nextRun: null }]);
+  const after = await call('GET', '/api/bots/grokbot-mycodebox/panel');
+  assert.deepEqual(after.body.routines, put.body.routines);
+  assert.deepEqual(after.body.needsYou, [{ title: 'Pick a branch', kind: 'input', detail: null, since: null }]);
+  assert.deepEqual(after.body.goals.botGoals, [{ title: 'Route goal 2', status: null, done: false, note: null }]);
+  // /sync through the route still returns the old body without panel fields, and adds panel when sent
+  const syncPlain = await call('POST', '/api/bots/grokbot-mycodebox/sync', { headers: auth, body: { messages: [{ id: 'r-1', role: 'user', text: 'hi', ts: 1765450000000 }] } });
+  assert.equal(syncPlain.status, 200); assert.deepEqual(syncPlain.body, { ok: true, threadId: 'grokbot-mirror', added: 1, updated: 0, total: 1 });
+  const syncPanel = await call('POST', '/api/bots/grokbot-mycodebox/sync', { headers: auth, body: { messages: [{ id: 'r-2', role: 'assistant', text: 'yo', ts: 1765450001000 }], routines: [] } });
+  assert.equal(syncPanel.status, 200); assert.equal(syncPanel.body.added, 1); assert.deepEqual(syncPanel.body.panel.routines, []);
+  assert.equal((await call('GET', '/api/bots/grokbot-mycodebox/panel')).body.routines.length, 0);
 });
 
 test('attachments: the payload carries download URLs, and only this bot\'s own attached files are served, with the token', async () => {

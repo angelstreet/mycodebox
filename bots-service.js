@@ -22,6 +22,7 @@ import { leaseAgent } from './bot-guard.js';
 import { gateConfig, gateLane, laneRegistered } from './scripts/bot-gate.js';
 import { viewNameError, MAX_BYTES } from './file-view.js';
 import * as W from './webhook-bots.js';
+import * as BP from './bot-panel.js';
 
 const SSH_HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -77,7 +78,9 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   maxTurnS = Number(process.env.GHOSTY_HERMES_MAX_TURN_S) || M.MAX_TURN_S,
   scriptsDir = SCRIPTS_DIR, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retryMs = 5000,
   // webhook bots (webhook-bots.js): the secrets store, the HTTP client, the public base of the reply URL, the push to open dashboards
-  secrets = null, fetchImpl = (...a) => globalThis.fetch(...a), publicUrl = process.env.GHOSTY_PUBLIC_URL || process.env.PUBLIC_URL || '', onChange = () => {} } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
+  secrets = null, fetchImpl = (...a) => globalThis.fetch(...a), publicUrl = process.env.GHOSTY_PUBLIC_URL || process.env.PUBLIC_URL || '', onChange = () => {},
+  // Grok Bot right panel: bot-scoring view builder and the checkout folder of a project (server.js passes both)
+  scoring = null, projectRoot = null } = {}) {   // sleep, retryMs: the wait between two tries on an unreachable host
   const botsFile = path.join(stateDir, 'bots.json');
   const sharedFile = path.join(stateDir, 'bots-shared.json');
   const gateFile = path.join(stateDir, 'bots-gate.json');
@@ -954,9 +957,62 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return soul(id);
   }
 
-  // POST /api/bots/:id/sync for a webhook bot: mirror the Grok Bot conversation into the thread (default grokbot-mirror).
-  // Same bearer auth as /reply. Upserts by message id, never removes a message, never posts to the webhook, and orders the
-  // thread's messages by time (insertion order on ties). Idempotent: a repeated sync changes nothing.
+  // ---- Grok Bot right panel (bot-panel.js): <state>/bots/<id>/panel.json ----
+  const panelFile = (id) => path.join(dirOf(id), 'panel.json');
+  const readPanel = (id) => BP.normalizeStoredPanel(readJson(panelFile(id), null));
+  function savePanel(id, fields) {
+    const cur = readPanel(id);
+    const next = { version: 1, routines: fields.routines !== undefined ? fields.routines : cur.routines, needsYou: fields.needsYou !== undefined ? fields.needsYou : cur.needsYou,
+      goals: fields.goals !== undefined ? fields.goals : cur.goals, updatedAt: iso() };
+    writeJson(panelFile(id), next);
+    return next;
+  }
+  async function readProjectGoals(root) {
+    if (!root) return [];
+    const out = [];
+    try { out.push(...BP.parseGoalsMarkdown(await fs.promises.readFile(path.join(root, 'docs', 'GOALS.md'), 'utf8'))); } catch { /* no GOALS.md */ }
+    try {
+      const dir = path.join(root, 'docs', 'goals');
+      const names = (await fs.promises.readdir(dir)).filter((n) => /^GOAL-.*\.md$/i.test(n)).sort();
+      for (const n of names.slice(0, BP.MAX_PANEL_ITEMS)) {
+        try { out.push(BP.parseGoalFile(n.replace(/\.md$/i, ''), await fs.promises.readFile(path.join(dir, n), 'utf8'))); } catch { /* unreadable goal file */ }
+      }
+    } catch { /* no docs/goals folder */ }
+    const seen = new Set();
+    return out.filter((g) => { const k = `${g.id || ''}|${g.title}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 100);
+  }
+  // GET /api/bots/:id/panel (dashboard): repo project goals + pushed bot goals, mapped scoring row, routines, needsYou.
+  async function webhookPanel(id) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
+    const stored = readPanel(id);
+    let root = null;
+    if (b.project) {
+      try { root = projectRoot ? await projectRoot(b.project, b) : path.join(os.homedir(), String(b.project)); } catch { root = null; }
+    }
+    const projectGoals = await readProjectGoals(root);
+    let score = null;
+    try { score = scoring ? BP.scoreRowOf(await scoring(), b) : null; } catch { score = null; }
+    return { botId: id, goals: { projectGoals, botGoals: stored.goals }, score, routines: stored.routines, needsYou: stored.needsYou, updatedAt: stored.updatedAt };
+  }
+  // POST /api/bots/:id/panel: same bearer auth as /reply. Validates every field before writing panel.json.
+  function webhookPanelSet(id, authHeader, body) {
+    const b = config().bots.find((x) => x.id === id);
+    if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    const sec = W.webhookSecrets(secrets, b);
+    if (!W.bearerOk(authHeader, sec.callbackToken)) throw httpErr(401, 'missing or wrong callback token');
+    const v = BP.validatePanelPayload(body, { requireAny: true });
+    if (!v.ok) throw httpErr(400, v.error);
+    const stored = savePanel(id, v.fields);
+    safe(() => onChange({ bot: id }));
+    return { updatedAt: stored.updatedAt, routines: stored.routines, needsYou: stored.needsYou, goals: stored.goals };
+  }
+
+  // POST /api/bots/:id/sync for a webhook bot: mirror the Grok Bot conversation into the thread (default grokbot-mirror), and
+  // optionally update the right panel data (routines, needsYou, goals) in the same call. Same bearer auth as /reply. Upserts by
+  // message id, never removes a message, never posts to the webhook, and orders the thread's messages by time (insertion order on
+  // ties). Idempotent: a repeated sync changes nothing (the panel fields, when given, replace those fields).
   function webhookSync(id, authHeader, body) {
     const b = config().bots.find((x) => x.id === id);
     if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
@@ -965,6 +1021,10 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     if (!W.bearerOk(authHeader, sec.callbackToken)) throw httpErr(401, 'missing or wrong callback token');
     const r = W.syncBody(body, now());
     if (!r.ok) throw httpErr(400, r.error);
+    const pv = BP.validatePanelPayload(body);
+    if (!pv.ok) throw httpErr(400, pv.error);   // validate the panel fields before touching the thread store
+    const panelFields = pv.fields;
+    const wantPanel = Object.keys(panelFields).length > 0;
     const tid = r.threadId;
     let store = threadsOf(id);
     const th = M.findThread(store, tid);
@@ -1010,8 +1070,17 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const cur = M.findThread(store, tid);
     if (last && cur && String(cur.lastAt || '') < last) { store = { threads: store.threads.map((t) => (t.id === tid ? { ...t, lastAt: last } : t)) }; changed = true; }
     setThreads(id, store);
+    // The panel fields go in after the thread writes succeed (a thread failure never leaves a half-applied panel), and an
+    // identical repeat sync changes nothing: same panel.json, same updatedAt, no broadcast.
+    let panel = null, panelChanged = false;
+    if (wantPanel) {
+      const cur = readPanel(id);
+      const same = Object.keys(panelFields).every((k) => JSON.stringify(cur[k]) === JSON.stringify(panelFields[k]));
+      if (same) panel = cur; else { panel = savePanel(id, panelFields); panelChanged = true; }
+    }
     if (changed) safe(() => onChange({ bot: id, thread: tid }));
-    return { threadId: tid, added, updated, total: messagesOf(id, tid).length };
+    else if (panelChanged) safe(() => onChange({ bot: id }));
+    return { threadId: tid, added, updated, total: messagesOf(id, tid).length, ...(panel ? { panel } : {}) };
   }
   const botType = (id) => { try { return config().bots.find((x) => x.id === id)?.type || null; } catch { return null; } };
   const isWebhookBot = (id) => botType(id) === 'webhook';
@@ -1038,7 +1107,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return { status: 'requested', threadId: tid };
   }
 
-  return { webhookSyncRequest, webhookUpload, webhookReply, webhookSync, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { webhookSyncRequest, webhookUpload, webhookReply, webhookSync, webhookPanel, webhookPanelSet, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

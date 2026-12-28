@@ -3680,6 +3680,8 @@ async function readJsonBody(req) {
 const botsLf = { langfuseUrl: (process.env.LANGFUSE_URL || 'http://127.0.0.1:3100').replace(/\/+$/, ''), publicKey: process.env.LANGFUSE_PUBLIC_KEY || '', secretKey: process.env.LANGFUSE_SECRET_KEY || '' };
 const boardsBotsRoutes = createBoardsBotsRoutes({ quota: () => quota.get(), stateDir: STATE_DIR, publicUrl: PUBLIC_URL,
   json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
+  scoring: async () => buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() }),
+  projectRoot: (project) => projectRootFor(project),
   onBotsChange: (ev) => broadcastStatus({ type: 'bots', ...ev }),   // a webhook bot's reply: open dashboards repaint at once
   notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
   trace: botsLf.publicKey && botsLf.secretKey ? (events) => lfPostBatch(botsLf, events, { timeoutMs: 15000 }).then((errs) => { if (errs.length) console.error('[bots] langfuse rejected:', JSON.stringify(errs.slice(0, 2))); }) : null });
@@ -4575,6 +4577,31 @@ async function projectRoots() {
     }
   } catch { /* no home folder to read */ }
   return out;
+}
+
+// The checkout folder of one project, for the Grok Bot panel's project goals: cached a minute, never the full projectRoots
+// walk on every poll.
+let panelRootCache = { at: 0, map: new Map() };
+async function projectRootFor(project) {
+  const want = projectName(project);
+  if (!want) return null;
+  if (want === OWN_PROJECT) return dirname(fileURLToPath(import.meta.url));
+  const direct = join(HOME, want);
+  try { if (existsSync(join(direct, '.git'))) return direct; } catch { /* not a checkout */ }
+  if (Date.now() - panelRootCache.at > 60000) {
+    const map = new Map();
+    try {
+      for (const name of readdirSync(HOME)) {
+        if (name.startsWith('.')) continue;
+        const dir = join(HOME, name);
+        if (!existsSync(join(dir, '.git'))) continue;
+        const p = projectName(await checkoutProjectName(dir));
+        if (p && !map.has(p)) map.set(p, dir);
+      }
+    } catch { /* no home folder to read */ }
+    panelRootCache = { at: Date.now(), map };
+  }
+  return panelRootCache.map.get(want) || null;
 }
 
 // The map of a project, with the sessions that run in it folded in (the live layer).

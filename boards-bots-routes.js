@@ -32,6 +32,10 @@
 //   POST   /api/bots/:id/reply            {threadId?, replyTo?, text, error?} -> {ok, thread, message}   the bot's answer. Called by the
 //          bot, not a browser: no Origin check; `Authorization: Bearer <callbackToken>` instead (401 bad/missing, 404 not a webhook bot).
 //   GET    /api/bots/:id/upload/:name     the file the owner attached to a message of a webhook bot (same bearer token as /reply)
+//   Grok Bot right panel (type "webhook"); writes use the same bearer token as /reply, never the Origin check:
+//   GET    /api/bots/:id/panel            -> {ok, botId, goals:{projectGoals, botGoals}, score, routines, needsYou, updatedAt}
+//   POST   /api/bots/:id/panel            {routines?, needsYou?, goals?} (at least one) -> {ok, updatedAt, routines, needsYou, goals}
+//   POST   /api/bots/:id/sync accepts optional routines/needsYou/goals alongside messages; -> adds panel:{...} when given
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
 import { readFile } from 'node:fs/promises';
 import { createAuth } from './auth.js';
@@ -49,10 +53,10 @@ function originOf(req) {
   try { const u = new URL(req.headers.origin || ''); return /^https?:$/.test(u.protocol) ? u.origin : ''; } catch { return ''; }
 }
 
-export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota, onBotsChange = () => {}, fetchImpl, uploadsDir }) {
+export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody, notify, trace, botsRun, quota, onBotsChange = () => {}, fetchImpl, uploadsDir, scoring, projectRoot }) {
   const secrets = createSecretsStore(stateDir);
   const auth = createAuth();
-  const bots = createBotsService({ stateDir, notify, trace, secrets, publicUrl: publicUrl || process.env.GHOSTY_PUBLIC_URL || '', onChange: onBotsChange, ...(fetchImpl ? { fetchImpl } : {}), ...(uploadsDir ? { uploadsDir } : {}), ...(quota ? { quota } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
+  const bots = createBotsService({ stateDir, notify, trace, secrets, publicUrl: publicUrl || process.env.GHOSTY_PUBLIC_URL || '', onChange: onBotsChange, ...(fetchImpl ? { fetchImpl } : {}), ...(uploadsDir ? { uploadsDir } : {}), ...(quota ? { quota } : {}), ...(scoring ? { scoring } : {}), ...(projectRoot ? { projectRoot } : {}), redact: (t) => secrets.redact(t), ...(botsRun ? { run: botsRun } : {}) });
   try { bots.recover(); } catch (e) { console.error('[bots] recover:', e.message); }
 
   function send(res, status, body) {
@@ -75,6 +79,12 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     if (sm && req.method === 'POST' && (bots.isWebhookBot(sm[1]) || (!bots.knownBot(sm[1]) && req.headers.authorization && !req.headers.origin))) {
       const b = await readJsonBody(req).catch(() => null);
       return send(res, 200, { ok: true, ...bots.webhookSync(sm[1], req.headers.authorization || '', b) });
+    }
+    // POST /api/bots/:id/panel: a Grok Bot updating its own panel data (same bearer auth as /reply; GET stays on the dashboard gate).
+    const pm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/panel$/.exec(p);
+    if (pm && req.method === 'POST') {
+      const b = await readJsonBody(req).catch(() => null);
+      return send(res, 200, { ok: true, ...bots.webhookPanelSet(pm[1], req.headers.authorization || '', b) });
     }
     const rm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/reply$/.exec(p);
     if (rm) {
@@ -154,6 +164,7 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     if (sub === 'health' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.health(id)) });
     if (sub === 'soul' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.soul(id)) });
     if (sub === 'soul' && m === 'PUT') { const b = await body(); return send(res, 200, { ok: true, ...(await bots.setSoul(id, b.soul)) }); }
+    if (sub === 'panel' && m === 'GET') return send(res, 200, { ok: true, ...(await bots.webhookPanel(id)) });
     return send(res, 404, { ok: false, error: 'not found' });
   }
 
