@@ -101,7 +101,8 @@ every 2 s) moves them into three slices: `codebox-core.slice` (the sessions in `
 and `codebox-tests.slice` (npm test/ci, node --test, pytest, tsc, tesseract, and the integration lane's runs and whole UI review (a program or script under
 `integration/wt/`, `integration/ui-review/` or a `ui-review-gate` folder, with what it starts) in `cb-lane.scope`;
 2048 tasks, CPU weight 25, `CPUQuota=400%`; batch renders such as `blender -b` and `remotion render` go to its `cb-heavy.scope`,
-weight 10 and capped at 2 cores). The placer reads the tmux server's own cgroup, so it needs no source setting. A deployed
+weight 10 and capped at 2 cores). Any other job (all that one agent command started) that burns 2 or more cores for 3 passes in a row also goes to
+`cb-tests.scope`, whatever its name, and returns to its session after a quiet minute; agents themselves are never moved. The placer reads the tmux server's own cgroup, so it needs no source setting. A deployed
 change of the script loads only after `sudo systemctl restart ghosty-cgroup-placer` (a root service never loads checkout code by itself). Processes whose session died
 land in `cb-orphans.scope`. Install it by copying `systemd/codebox*.slice` and an edited
 `systemd/ghosty-cgroup-placer.service`, then `sudo systemctl daemon-reload && sudo systemctl enable --now
