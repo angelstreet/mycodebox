@@ -90,12 +90,17 @@ export function normalize(raw, home = homedir()) {
   const marks = {};
   for (const [id, m] of Object.entries(cfg.marks || {})) if (seen.has(id) || id === DEFAULT_ID) if (Number.isFinite(m?.until)) marks[id] = { until: m.until, reason: String(m.reason || '').slice(0, 200), ...(Number.isFinite(m.at) ? { at: m.at } : {}), ...(m.window === '5h' || m.window === 'week' ? { window: m.window } : {}) };
   const ids = new Set(accounts.map((a) => a.id));
+  // Accounts the owner keeps for their own sessions: non-owner callers skip them (absent key = none reserved).
+  const reserveForOwner = Array.isArray(cfg.reserveForOwner)
+    ? [...new Set(cfg.reserveForOwner.map((x) => String(x || '').toLowerCase()).filter((id) => ids.has(id)))]
+    : [];
   return {
     auto: cfg.auto !== false,
     autoSwapSessions: cfg.autoSwapSessions !== false,
     active: ids.has(cfg.active) ? cfg.active : accounts[0].id,
     accounts, marks,
     earlyAlerted: cfg.earlyAlerted === true,   // the "all accounts nearly used up" alert went out and has not re-armed
+    reserveForOwner,
   };
 }
 
@@ -165,15 +170,24 @@ export function accountState({ windows = [], mark = null, now }) {
 }
 
 // Which account new sessions use. auto off: the chosen one. Auto: the first usable one in list order; none usable: the one
-// that frees up first (unknown reset last), so a session started anyway waits the least.
-export function pickAccount(cfg, states, { exclude = [] } = {}) {
-  if (!cfg.auto) return cfg.active;
-  const list = cfg.accounts.filter((a) => !exclude.includes(a.id));
+// that frees up first (unknown reset last), so a session started anyway waits the least. A non-owner caller never gets
+// an account listed in cfg.reserveForOwner (and never falls back to one).
+export function pickAccount(cfg, states, { exclude = [], owner = true } = {}) {
+  const reserved = owner ? [] : (cfg.reserveForOwner || []);
+  const blocked = (id) => exclude.includes(id) || reserved.includes(id);
+  if (!cfg.auto) {
+    if (!blocked(cfg.active)) return cfg.active;
+    if (owner) return cfg.active;
+    const list = cfg.accounts.filter((a) => !blocked(a.id));
+    return list.find((a) => !states[a.id]?.exhausted)?.id ?? null;
+  }
+  const list = cfg.accounts.filter((a) => !blocked(a.id));
   const free = list.find((a) => !states[a.id]?.exhausted);
   if (free) return free.id;
   if (exclude.length) return null;   // a swap needs another usable account, not the least bad one
+  if (!owner && !list.length) return null;   // nothing allowed: never fall back to a reserved account
   const byReset = [...list].sort((x, y) => (states[x.id]?.reset ?? Infinity) - (states[y.id]?.reset ?? Infinity));
-  return byReset[0]?.id ?? cfg.active;
+  return byReset[0]?.id ?? (owner ? cfg.active : null);
 }
 
 // What goes in front of the claude command to run it on this account.
@@ -221,24 +235,37 @@ export function nextReset(accounts, now) {
 
 // The account a launch outside the server starts on (the manager, scripts/manager-command.js): the ACTIVE one, the rule
 // scripts/cbsession follows. null = the default account (also for an account without a login: only the file's presence is checked).
-export function activeAccount(stateDir, { home = homedir(), id = null } = {}) {
+// Non-owner callers (the default here: the manager is background work) skip reserveForOwner accounts; throws when none is left.
+export function activeAccount(stateDir, { home = homedir(), id = null, owner = false } = {}) {
   let cfg;
-  try { cfg = normalize(JSON.parse(readFileSync(join(stateDir, 'claude-accounts.json'), 'utf8')), home); } catch { return null; }
-  const a = cfg.accounts.find((x) => x.id === (id || cfg.active));
-  return a?.configDir && hasLogin(a) ? a : null;
+  try { cfg = normalize(JSON.parse(readFileSync(join(stateDir, 'claude-accounts.json'), 'utf8')), home); } catch { cfg = normalize({}, home); }
+  if (owner) {
+    const a = cfg.accounts.find((x) => x.id === (id || cfg.active));
+    return a?.configDir && hasLogin(a) ? a : null;
+  }
+  const allowed = cfg.accounts.filter((a) => !cfg.reserveForOwner.includes(a.id));
+  const want = id || cfg.active;
+  const order = [...allowed.filter((a) => a.id === want), ...allowed.filter((a) => a.id !== want)];
+  for (const a of order) {
+    if (a.id === DEFAULT_ID) return null;   // the default account: no config dir
+    if (a.configDir && hasLogin(a)) return a;
+  }
+  throw Object.assign(new Error('no non-reserved Claude account available'), { code: 'E_NO_ACCOUNT' });
 }
 
 // The accounts a one-shot `claude -p` (suggestion triage, ask-opus) may run on, best first, read from disk so a script outside the server
 // sees the same choice: the active account first, then the others in list order; an account marked used up, over its limit in its own
-// rate file, or without a login is skipped. None usable: [] (the caller then runs on the active one anyway). -> [{ id, configDir|null }]
+// rate file, or without a login is skipped. Background work by default: accounts in reserveForOwner are skipped unless { owner: true }.
+// None usable: [] (the caller then runs on the active one anyway). -> [{ id, configDir|null }]
 export function usableAccounts(stateDir, opts = {}) { return accountsHealth(stateDir, opts).usable; }
 // { total, usable: [{ id, configDir|null }], allUsedUp } for /api/health: allUsedUp is true only when accounts are configured and none has headroom,
 // so "every Claude account is used up" shows as one state, not as repeated triage errors (2026-11-28). No account file: total 0, allUsedUp false.
-export function accountsHealth(stateDir, { home = homedir(), now = Date.now, exclude = [] } = {}) {
+export function accountsHealth(stateDir, { home = homedir(), now = Date.now, exclude = [], owner = false } = {}) {
   let cfg;
   try { cfg = normalize(JSON.parse(readFileSync(join(stateDir, 'claude-accounts.json'), 'utf8')), home); } catch { return { total: 0, usable: [], allUsedUp: false }; }
   const t = now();
-  const ok = cfg.accounts.filter((a) => !exclude.includes(a.id) && hasLogin(a)).filter((a) => {
+  const reserved = owner ? [] : cfg.reserveForOwner;
+  const ok = cfg.accounts.filter((a) => !exclude.includes(a.id) && !reserved.includes(a.id) && hasLogin(a)).filter((a) => {
     let reading = { windows: [], at: null };
     try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null, expected: SEAT_WINDOWS }; } catch { /* no reading yet: usable */ }
     const mark = cfg.marks[a.id];
@@ -396,11 +423,11 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       await save();
       return due ? { left, accounts: list, nextReset: nextReset(list, now()) } : null;
     },
-    nextFor(id) { return pickAccount({ ...load(), auto: true }, states, { exclude: [id] }); },
+    nextFor(id, { owner = true } = {}) { return pickAccount({ ...load(), auto: true }, states, { exclude: [id], owner }); },
     view() {
       const c = load();
       return {
-        auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
+        auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active, reserveForOwner: [...c.reserveForOwner],
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
           windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
           login: loginStatus(a, { home, now: now() }), copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
@@ -426,18 +453,30 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       if (id === DEFAULT_ID) throw httpErr(400, 'the default account cannot be removed');
       if (!byId(id)) throw httpErr(404, 'no such account');
       c.accounts = c.accounts.filter((a) => a.id !== id);
+      c.reserveForOwner = c.reserveForOwner.filter((x) => x !== id);
       delete c.marks[id];
       if (c.active === id) c.active = c.accounts[0].id;
       await save();   // the config dir (and its login) stays on disk: deleting a login is the owner's call
       await refresh();
       return { ok: true };
     },
-    // Owner settings: { active } (turns auto off unless auto is given too), { auto }, { autoSwapSessions }, { order:[ids] }, { clearMark: id }.
+    // Owner settings: { active } (turns auto off unless auto is given too), { auto }, { autoSwapSessions }, { order:[ids] }, { clearMark: id },
+    // { reserveForOwner: [ids] }.
     async set(body = {}) {
       const c = load();
       if (Array.isArray(body.order)) {
         const pos = new Map(body.order.map((id, i) => [id, i]));
         c.accounts.sort((x, y) => (pos.get(x.id) ?? 1e9) - (pos.get(y.id) ?? 1e9));
+      }
+      if (body.reserveForOwner !== undefined) {
+        if (!Array.isArray(body.reserveForOwner)) throw httpErr(400, 'reserveForOwner must be an array of account ids');
+        const list = [];
+        for (const raw of body.reserveForOwner) {
+          const id = typeof raw === 'string' ? raw.toLowerCase() : '';
+          if (!id || !byId(id)) throw httpErr(404, `no such account: ${String(raw)}`);
+          if (!list.includes(id)) list.push(id);
+        }
+        c.reserveForOwner = list;
       }
       if (typeof body.autoSwapSessions === 'boolean') c.autoSwapSessions = body.autoSwapSessions;
       if (typeof body.clearMark === 'string') delete c.marks[body.clearMark];

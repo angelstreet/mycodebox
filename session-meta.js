@@ -50,6 +50,14 @@ export function createSessionMeta({ file, now = Date.now } = {}) {
       const e = entry(name);
       if (e.startedBy !== v) { e.startedBy = v; save(); }
     },
+    // A session created through the API without the owner's dashboard screen (createSession { owner: false }): it keeps
+    // owner-started bookkeeping for existing rules, but reserveForOwner accounts stay closed to it.
+    nonOwnerStart: (name) => data[name]?.nonOwnerStart === true,
+    setNonOwnerStart(name, v) {
+      const e = entry(name);
+      if (v === true) { if (e.nonOwnerStart !== true) { e.nonOwnerStart = true; save(); } }
+      else if (e.nonOwnerStart !== undefined) { delete e.nonOwnerStart; save(); }
+    },
     // Who asked for this session (owner 2026-11-29): 'owner' only when the owner explicitly asked an agent to start it (cbsession -O).
     // The requester closes it: an owner-requested session is never closed by the agent that started it. null = not recorded:
     // today's behaviour (startedBy) applies and nothing is closed on a guess.

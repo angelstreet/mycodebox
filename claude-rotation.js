@@ -40,7 +40,7 @@ export async function finishClaudeResume({ screen, keys, wait = () => new Promis
   throw new Error('Claude did not reach its prompt on resume; check the pane before continuing');
 }
 
-export function createClaudeRotation({ file = null, accounts, swap, sendContinue, isPaused = () => false, notice = () => {}, record = async () => {}, refresh = () => accounts.refresh(), now = Date.now,
+export function createClaudeRotation({ file = null, accounts, swap, sendContinue, isPaused = () => false, isOwner = () => false, notice = () => {}, record = async () => {}, refresh = () => accounts.refresh(), now = Date.now,
   schedule = (fn, ms) => setTimeout(fn, ms).unref(), log = console.error }) {
   const stops = new Map(), running = new Set(), scheduled = new Set();
   // A service restart must not turn the old stop into a new mark and postpone its reset.
@@ -102,10 +102,13 @@ export function createClaudeRotation({ file = null, accounts, swap, sendContinue
         save();
       }
       const view = accounts.view(), label = (id) => accounts.byId(id)?.label || id;
+      // Owner sessions keep the full list; a bot/background session never moves onto a reserved account.
+      const reserved = isOwner(name) ? [] : (accounts.config?.()?.reserveForOwner || []);
+      const allowed = (a) => hasLogin(a) && !reserved.includes(a.id);
       // Prefer another account; if its own window reset first, restart the stopped conversation on that account.
-      const free = view.accounts.filter((a) => !a.exhausted && hasLogin(a));
+      const free = view.accounts.filter((a) => !a.exhausted && allowed(a));
       const to = (free.find((a) => a.id !== from) || free.find((a) => a.id === from))?.id;
-      const reset = nextReset(view.accounts.filter(hasLogin), now());
+      const reset = nextReset(view.accounts.filter(allowed), now());
       if (reset != null && stop.reset !== reset) { stop.reset = reset; stop.cleared = false; save(); }
       const off = paused ? 'paused' : !view.autoSwapSessions ? 'automatic switch is off' : null;
       if (!to || off) {

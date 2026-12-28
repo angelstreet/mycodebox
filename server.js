@@ -27,7 +27,7 @@
 //   (auto) a Claude session archived in the Claude app (Claude sessions API status archived, polled every 60 s, or Remote Control code 4090 in its transcript) is parked every 30 s when done and lease-free; manager.json autoParkArchived:false turns it off; an archived `mac:` row is removed (archiveSync:false turns the API poll off)
 //   GET  /api/claude-accounts   → Claude account rotation: {auto, autoSwapSessions, active, accounts:[{id,label,configDir,active,exhausted,reset,why,windows,mark}]}
 //   POST /api/claude-accounts   → {id, label, configDir?} add an account (creates its config dir, links ~/.claude's shared parts)
-//   POST /api/claude-accounts/settings → {active?, auto?, autoSwapSessions?, order?, clearMark?}
+//   POST /api/claude-accounts/settings → {active?, auto?, autoSwapSessions?, order?, clearMark?, reserveForOwner?}
 //   DELETE /api/claude-accounts/:id → forget an account (its config dir and login stay on disk)
 //   POST /api/claude-accounts/:id/login → start a tmux session `login-<id>` running claude on that account and type /login
 //   POST /api/sessions/:name/claude-account → {account} park the Claude session and resume the same conversation on that account
@@ -1715,7 +1715,7 @@ const ciWatch = createCiWatch({
   },
   startSession: async ({ name, cwd, provider, model, promptFile }) => {
     if (await sessionExists(name)) await exec(TMUX, ['kill-session', '-t', `=${name}`]);   // only reached with no live agent in it
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'ci-watch' } });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   record: (e) => managerEvents.record(e),
@@ -1769,7 +1769,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'tester-worker' } });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
@@ -2011,7 +2011,7 @@ async function startFreshForSuggestions(name, items) {
   let builder, tried;
   try {
     ({ builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
-      run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs() }), log: (m) => console.error(m) }));
+      run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'suggestion-builder' } }), log: (m) => console.error(m) }));
   } catch (e) {
     for (const it of taken) suggestions.releaseItem(name, Number(it.n));   // no builder started: the items are free again
     throw e;
@@ -2756,6 +2756,8 @@ const botScoring = createBotScoring({ file: join(STATE_DIR, 'bot-scoring.json') 
 const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', alert, onChange: (c) => broadcastStatus({ type: 'credits', credits: c }) });
 const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ type: 'runpod', runpod: c }) });
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
+// Owner-started sessions may use every account (including reserveForOwner); bot/background sessions never use a reserved one.
+const isOwnerStarted = (name) => { const sb = sessionMeta.startedBy(name); return (sb === 'owner' || sb === 'cbsession') && !sessionMeta.nonOwnerStart(name); };
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
 // Unified Claude Code seats and moves (docs/tasks/TASK-284-unified-claude-code-plan.md): off by default; the registry is read-only
@@ -3754,7 +3756,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }) {
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }, { owner = false } = {}) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
@@ -3772,6 +3774,9 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     if (claudeAccount != null) throw httpError(400, 'a seat start takes no claude account');
   }
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
+  const accountCfg = claudeAccounts.config();
+  const reservedForOwner = Array.isArray(accountCfg.reserveForOwner) ? accountCfg.reserveForOwner : [];
+  if (!owner && claudeAccount != null && reservedForOwner.includes(claudeAccount)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   // The harness tick (owner 2026-12-06): unticked = Claude Code in the light mode of bare-mode.js (--safe-mode, Bash only, short prompt),
   // and no automatic check types into it. Codex, MiniMax, OpenCode and OpenRouter start as Claude Code on their seat, so they can drop it
@@ -3780,7 +3785,13 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const bare = harness === false;
   if (bare && agent !== 'claude') throw httpError(400, 'a start without the harness is Claude Code only (a seat start is; a provider CLI is not)');
   if (!seat) launchArgs(agent, { model });   // refuses an invalid model before anything starts
-  const acct = agent === 'claude' && !seat ? (claudeAccount || claudeAccounts.config().active) : null;
+  let acct = agent === 'claude' && !seat ? (claudeAccount || accountCfg.active) : null;
+  if (!owner && acct && reservedForOwner.includes(acct) && claudeAccount == null) {
+    // Not from the owner's screen and the active account is owner-reserved: the first non-reserved usable one, else refuse.
+    const alt = usableAccounts(STATE_DIR).find((a) => !reservedForOwner.includes(a.id));
+    if (!alt) throw httpError(409, `Claude account "${acct}" is reserved for the owner and no other account is available`);
+    acct = alt.id;
+  }
   const given = await sessionDirectory(cwd || HOME, HOME);
   // tmux silently rewrites '.' and ':' in session names to '_'.
   const real = name.replace(/[.:]/g, '_');
@@ -3859,7 +3870,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   if (ship.note) sessionNotes.put(real, 'bare-ship', ship.note);   // no first message yet: it rides the first real one
   if (priority) sessionMeta.set(real, { priority });
   // The dashboard create path is always owner-started: the owner clicked the button.
-  try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
+  try { sessionMeta.setStartedBy(real, 'owner'); sessionMeta.setNonOwnerStart(real, !owner); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
   latest = null;
   } finally { historyStarting.delete(real); }
   return { ok: true, name: real, agent, ...(seat ? { seat: seat.id, model: chosen } : {}), ...(bare ? { harness: false } : {}), cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
@@ -4058,7 +4069,7 @@ async function rotateSession(name, { by = 'owner', ownerAsked = false } = {}) {
   await writeFile(handover, `${text}\n`, { mode: 0o600 });
   try {
     const out = await createSession({ name: successor, agent: provider, cwd: facts.cwd || parked.cwd || undefined,
-      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && (provider === 'claude' || seatAgent) ? { harness: false } : {}) });
+      priority: facts.priority || undefined, model, prompt: text, handover, keepDir: true, ...(harnessless && (provider === 'claude' || seatAgent) ? { harness: false } : {}) }, { owner: isOwnerStarted(name) });
     logEvent({ type: 'session-rotate', session: name, successor: out.name || successor, by });
     return { ...out, ok: true, name: out.name || successor, rotatedFrom: name, parked: { sessionId: parked.sessionId || null, cwd: parked.cwd || null }, handover };
   } catch (err) {
@@ -4114,13 +4125,22 @@ async function autoParkTick() {
 }
 
 // claudeAccount: the Claude account to resume on (default: the active one, so a session parked on a used-up account comes back on one with headroom).
-async function resumeSession(name, { claudeAccount, model, effort } = {}) {
+// Non-owner sessions (bot/background) skip reserveForOwner accounts and fail rather than fall back to one.
+async function resumeSession(name, { claudeAccount, model, effort, owner = isOwnerStarted(name) } = {}) {
   const rec = await parking.get(name);
   if (!rec) throw httpError(404, 'not parked');
   // Claude entries have no `agent` field (legacy); MiniMax entries store agent:'minimax', Codex agent:'codex'. Dispatch on that.
   const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
-  const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
+  const accountCfg = claudeAccounts.config();
+  const reservedForOwner = Array.isArray(accountCfg.reserveForOwner) ? accountCfg.reserveForOwner : [];
+  if (!owner && claudeAccount != null && reservedForOwner.includes(claudeAccount)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
+  let acct = agent === 'claude' ? (claudeAccount || accountCfg.active) : null;
+  if (!owner && acct && reservedForOwner.includes(acct) && claudeAccount == null) {
+    const alt = usableAccounts(STATE_DIR).find((a) => !reservedForOwner.includes(a.id));
+    if (!alt) throw httpError(409, `Claude account "${acct}" is reserved for the owner and no other account is available`);
+    acct = alt.id;
+  }
   const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
   const trustAgent = agent;
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
@@ -4200,15 +4220,17 @@ async function dismissLimitMenu(name) {
   try { await sendKey(name, 'Escape'); await new Promise((r) => setTimeout(r, 1500)); } catch { /* the limit menu may be gone already */ }
 }
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
-async function swapClaudeAccountUnlocked(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
+async function swapClaudeAccountUnlocked(name, account, by, { limitStop = false, force = false, ownerAsked = false, owner = isOwnerStarted(name) } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
+  const reserved = claudeAccounts.config().reserveForOwner || [];
+  if (!owner && reserved.includes(account)) throw httpError(403, `Claude account "${account}" is reserved for the owner`);
   const row = (latest || lastPolled)?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
   if (limitStop) await dismissLimitMenu(name);
   const parkOut = await parkSession(name, { limitStop, force, ownerAsked });
   // a Fable session resumed on another account stops at the "Fable now runs on usage credits" prompt: come back on opus
   const parkedArgs = String((await parking.get(name))?.args || '');
-  const out = await resumeSession(name, { claudeAccount: account, ...(/--model[= ]fable/i.test(parkedArgs) ? { model: 'opus' } : {}) });
+  const out = await resumeSession(name, { claudeAccount: account, owner, ...(/--model[= ]fable/i.test(parkedArgs) ? { model: 'opus' } : {}) });
   logEvent({ type: 'claude-account-swap', session: name, by, account, ...(force ? { killed: parkOut.killed, leases: parkOut.leases } : {}) });
   return { ok: true, session: name, claudeAccount: account, resumed: out.resumed, ...(force ? { killed: parkOut.killed, leases: parkOut.leases } : {}) };
 }
@@ -4229,7 +4251,7 @@ const managerRotation = createManagerRotation({
   }),
 });
 const claudeRotation = createClaudeRotation({
-  file: join(STATE_DIR, 'claude-limit-stops.json'), accounts: claudeAccounts, refresh: () => claudeAccountsRefresh(),
+  file: join(STATE_DIR, 'claude-limit-stops.json'), accounts: claudeAccounts, refresh: () => claudeAccountsRefresh(), isOwner: isOwnerStarted,
   swap: (name, account, opts) => swapClaudeAccount(name, account, 'claude-accounts', opts),
   sendContinue: async (name) => { await sendKeys(name, 'continue', true, { by: 'claude-accounts' }); logSend(name, 'claude-accounts', { keys: 'continue' }); },
   isPaused: (name) => sessionMeta.isPaused(name),
@@ -4242,9 +4264,11 @@ const strandedResume = createStrandedResume({
     const pid = Number((await exec(TMUX, ['display-message', '-t', tgt(name), '-p', '#{pane_pid}'])).stdout.trim());
     return pid > 0 && !(await processTable()).children.get(pid)?.length;
   },
-  account: async () => {
+  account: async (name) => {
     await claudeAccountsRefresh();
-    const view = claudeAccounts.view(), free = view.accounts.filter((a) => !a.exhausted && hasLogin(a));
+    const view = claudeAccounts.view();
+    const reserved = isOwnerStarted(name) ? [] : (view.reserveForOwner || []);
+    const free = view.accounts.filter((a) => !a.exhausted && hasLogin(a) && !reserved.includes(a.id));
     return view.autoSwapSessions ? (free.find((a) => a.id === view.active) || free[0])?.id : null;
   },
   // resume refuses an existing tmux session, so the dead shell goes first; the parked record keeps the conversation if it fails.
@@ -5405,7 +5429,7 @@ async function handleHttp(req, res) {
     try {
       // Disk low: refuse to start new work (409 `disk_low`). Running sessions are not affected.
       await diskGuard.assertStart('Starting a new session');
-      return json(res, 200, await createSession(await readJsonBody(req)));
+      return json(res, 200, await createSession(await readJsonBody(req), { owner: fromOwnerScreen(req) }));
     }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, ...(err.reason ? { reason: err.reason } : {}) }); }
   }

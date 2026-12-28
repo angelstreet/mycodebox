@@ -31,6 +31,9 @@
 #   -A  automation start (lane, bug-drain, nightly): accept a prompt without Done-when lines, with an auto line
 #   -O  the owner explicitly asked for this session ("start a session for X"; not "focus on X"): the owner closes or archives it; its
 #       starter may close it too, at any time (owner 2026-11-29, 2026-11-30); no other agent may. Without -O the starter closes what it started on its own initiative.
+#   --owner  this launch is the owner's own (not a bot/background one): it may use Claude accounts held in claude-accounts.json
+#       reserveForOwner. Bot/background launches skip those accounts and fail instead of falling back to one. -O does not grant
+#       this (an owner-requested session can still be started by a bot); GHOSTY_STARTED_BY=owner / CBSESSION_OWNER=1 do the same.
 #   -K  workers allowed (owner 2026-11-13): the brief says this session may start workers; without it the prompt says "no workers" and
 #       the session cannot start one (cbsession called from a session started without -K is refused, exit 2; -A automation and
 #       callers outside cbsession sessions, i.e. the manager and the dashboard, are exempt)
@@ -52,7 +55,10 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
+NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 OWNER_FLAG=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
+_OWNER_ARGS=()
+for _a in "$@"; do if [ "$_a" = "--owner" ]; then OWNER_FLAG=1; else _OWNER_ARGS+=("$_a"); fi; done
+set -- ${_OWNER_ARGS[@]+"${_OWNER_ARGS[@]}"}
 while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOFxWhB" o; do case $o in
   R) REOPENS=$OPTARG;; S) SEAT=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
   f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; B) BATCH=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
@@ -103,23 +109,55 @@ if [ "$BILL" != sub ]; then
     echo "cbsession: refused: -b $BILL would start an INTERACTIVE Claude Code session on an API key, and the API refuses that (\"Credit balance too low\" on the first turn); only headless claude -p works on the key. Run the job with claude -p instead, use the subscription (-b sub), or set CBSESSION_API_INTERACTIVE=1 if this key is known to allow interactive Claude Code." >&2; exit 2
   fi
 fi
+# Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
+# name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
+# session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
+STARTED_BY="${CBSESSION_BY:-}"
+if [ -z "$STARTED_BY" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null; then
+  STARTED_BY=$(tmux display -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)
+fi
+[ -n "$STARTED_BY" ] || STARTED_BY=cbsession
+export STARTED_BY
+# Owner-started launches may use reserveForOwner accounts; bot/background/agent-spawned launches never do.
+OWNER_START=0
+case "$STARTED_BY" in cbsession|owner|dashboard) OWNER_START=1;; esac
+if [ "$OWNER_FLAG" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ]; then OWNER_START=1; fi
 # Claude account rotation (claude-accounts.js, owner 2026-11-06): a new Claude session starts on the ACTIVE account, like the
 # dashboard's create path does (CLAUDE_CONFIG_DIR + GHOSTY_CLAUDE_ACCOUNT). Without it every session started here ran on the
 # default account and burned its quota while the other seats sat idle (bug-6434d8a9).
 # Only the subscription billing takes an account (an API key is its own billing), and only an account that has a login.
-ACC_ID= ACC_DIR= ACC_EXPORT=
+# Non-owner launches skip reserveForOwner accounts; no allowed account at all refuses the start instead of using a reserved one.
+ACC_ID= ACC_DIR= ACC_EXPORT= ACC_RC=0
 if [ "$PROV" = claude ] && [ "$BILL" = sub ] && [ -z "$SEAT" ] && command -v node >/dev/null 2>&1; then
-  ACC="$(node -e '
+  ACC="$(OWNER_START="$OWNER_START" node -e '
     const fs = require("fs"), os = require("os"), path = require("path");
     const dir = process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), ".local", "state", "ghosty");
-    try {
-      const j = JSON.parse(fs.readFileSync(path.join(dir, "claude-accounts.json"), "utf8"));
-      const a = (j.accounts || []).find((x) => x && x.id === j.active);
-      if (!a || a.id === "default" || !a.configDir) process.exit(0);
-      if (!fs.existsSync(path.join(a.configDir, ".credentials.json"))) process.exit(0);   // no login here: keep the default
-      process.stdout.write(a.id + "\n" + a.configDir);
-    } catch (e) { /* no state file: the default account */ }
-  ' 2>/dev/null || true)"
+    const owner = process.env.OWNER_START === "1";
+    let j;
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, "claude-accounts.json"), "utf8")); }
+    catch (e) { process.exit(0); }   // no state file: the default account
+    const accounts = Array.isArray(j.accounts) ? j.accounts : [];
+    const reserved = !owner && Array.isArray(j.reserveForOwner) ? j.reserveForOwner.map(String) : [];
+    const logged = (a) => a && a.id !== "default" && a.configDir && fs.existsSync(path.join(a.configDir, ".credentials.json"));
+    const allowed = (a) => a && typeof a.id === "string" && !reserved.includes(a.id);
+    const emit = (a) => process.stdout.write(a.id + "\n" + a.configDir);
+    const active = accounts.find((a) => a && a.id === j.active);
+    if (allowed(active)) {
+      if (active.id === "default") process.exit(0);   // default: keep it (no export)
+      if (active.configDir && logged(active)) { emit(active); process.exit(0); }
+      if (owner) process.exit(0);   // owner: an account without a login keeps the default, as before
+    }
+    if (!owner && !reserved.includes("default")) process.exit(0);   // the default account may be used
+    if (accounts.some((a) => allowed(a) && a.id === "default")) process.exit(0);
+    const alt = accounts.find((a) => allowed(a) && logged(a));
+    if (alt) { emit(alt); process.exit(0); }
+    process.exit(3);   // non-owner, no allowed account: refuse rather than fall back to a reserved one
+  ' 2>/dev/null)" || ACC_RC=$?
+  if [ "$ACC_RC" = 3 ]; then
+    echo "cbsession: refused: no non-reserved Claude account is available for this session (claude-accounts.json reserveForOwner)" >&2
+    exit 2
+  fi
+  [ "$ACC_RC" = 0 ] || ACC=
   if [ -n "$ACC" ]; then
     ACC_ID="$(printf '%s\n' "$ACC" | sed -n 1p)"
     ACC_DIR="$(printf '%s\n' "$ACC" | sed -n 2p)"
@@ -405,15 +443,6 @@ if command -v node >/dev/null; then
   BW=$(node "$(dirname "$(readlink -f "$0")")/done-when-warning.js" "$P" 2>/dev/null) || BW=
   if [ -n "$BW" ]; then echo "cbsession: $BW" >&2; printf '\n%s\n' "$BW" >> "$P"; fi
 fi
-# Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
-# name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
-# session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
-STARTED_BY="${CBSESSION_BY:-}"
-if [ -z "$STARTED_BY" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null; then
-  STARTED_BY=$(tmux display -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)
-fi
-[ -n "$STARTED_BY" ] || STARTED_BY=cbsession
-export STARTED_BY
 # Who answers its questions (manager-owned.js): the manager for its own spawns (owner 2026-11-26); the spawning agent session for a session another
 # session started, which ends needs-starter (owner 2026-11-30).
 if command -v node >/dev/null; then
