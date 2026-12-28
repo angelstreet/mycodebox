@@ -19,7 +19,7 @@ export function createStrandedResume({ parked, screen, childless, account, resum
     const s = seen.get(name) || { since: now(), retryAt: 0 };
     seen.set(name, s);
     if (now() - s.since < SETTLE_MS || now() < s.retryAt) return 'wait';
-    const to = await account();
+    const to = await account(name);
     if (!to) return 'no-account';
     s.retryAt = now() + RETRY_MS;
     try {

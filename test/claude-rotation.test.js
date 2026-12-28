@@ -10,7 +10,7 @@ import { createParking } from '../parking.js';
 
 const NOW = Date.parse('2026-11-28T13:30:00Z');
 const STOP = ["  ⎿  You've hit your weekly limit · resets 2pm (UTC)", '❯ '];
-async function rig({ rates = {}, marks = {}, ids = ['default', 'team1', 'team2'], noLogin = [], settings = {} } = {}) {
+async function rig({ rates = {}, marks = {}, ids = ['default', 'team1', 'team2'], noLogin = [], settings = {}, owner = () => false } = {}) {
   const dir = tmp('claude-rotation-');
   const clock = { t: NOW }, log = [], timers = [], notices = [], records = [];
   const accounts = ids.map((id) => ({ id, ...(id === 'default' ? {} : { configDir: join(dir, id) }) }));
@@ -32,7 +32,7 @@ async function rig({ rates = {}, marks = {}, ids = ['default', 'team1', 'team2']
     sendText: async (_name, text) => log.push(text), sendEnter: async () => { alive = false; log.push('Enter'); },
   } });
   const makeRotation = () => createClaudeRotation({ file: join(dir, 'claude-limit-stops.json'), accounts: m, now: () => clock.t, notice: (e) => notices.push(e), record: (e) => records.push(e),
-    isPaused: () => paused, schedule: (fn, ms) => timers.push({ fn, ms }), sendContinue: async (name) => log.push(`${name}: continue+Enter`),
+    isPaused: () => paused, isOwner: owner, schedule: (fn, ms) => timers.push({ fn, ms }), sendContinue: async (name) => log.push(`${name}: continue+Enter`),
     swap: async (name, account, opts) => {
       assert.equal(opts.limitStop, true);
       if (fail) throw new Error('synthetic park refusal');
@@ -215,4 +215,22 @@ test('a stop whose reset passed drops a stale mark once so the session resumes',
   e.m.config().marks.default.until = NOW + 86400e3;   // a mark that outlives the stop's own reset
   assert.equal(await e.m.clearMark('default'), true);
   assert.equal(await e.m.clearMark('default'), false);
+});
+
+test('reserveForOwner: a non-owner session never swaps onto a reserved account; an owner session still does', async () => {
+  const settings = { reserveForOwner: ['default'] };
+  const nonOwner = await rig({ settings, owner: () => false });
+  assert.deepEqual(await nonOwner.tick({}, { claudeAccount: 'team1' }), { action: 'swap', to: 'team2' });
+  assert.match(nonOwner.log.find((l) => l.includes('--resume')), /GHOSTY_CLAUDE_ACCOUNT=team2 claude/);
+  const owner = await rig({ settings, owner: () => true });
+  assert.deepEqual(await owner.tick({}, { claudeAccount: 'team1' }), { action: 'swap', to: 'default' });
+  assert.ok(!owner.log.some((l) => l.includes('CLAUDE_CONFIG_DIR=')), 'the owner session resumes on the default account');
+});
+
+test('reserveForOwner: only the reserved account is free, so a non-owner waits instead of using it', async () => {
+  const nonOwner = await rig({ ids: ['default', 'team1', 'team2'], noLogin: ['team2'], settings: { reserveForOwner: ['default'] }, owner: () => false });
+  assert.deepEqual(await nonOwner.tick({}, { claudeAccount: 'team1' }), { action: 'no-account', reset: NOW + 3600e3 });
+  assert.equal(nonOwner.log.length, 0);
+  const owner = await rig({ ids: ['default', 'team1', 'team2'], noLogin: ['team2'], settings: { reserveForOwner: ['default'] }, owner: () => true });
+  assert.deepEqual(await owner.tick({}, { claudeAccount: 'team1' }), { action: 'swap', to: 'default' });
 });

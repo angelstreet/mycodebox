@@ -130,3 +130,12 @@ test('early alert: once, while a spare account is still free, persisted, and re-
   e.usage('team1', 100); await e.m.refresh();
   assert.equal((await e.m.earlyAlert()).left, 100);
 });
+
+test('reserveForOwner: the manager (background) switches to an allowed account, or waits when only reserved ones are free', async (t) => {
+  const e = await setup(t, { set: { reserveForOwner: ['default'] } });
+  assert.equal((await e.tick({ claudeAccount: 'team1' }, { limitStop: true })).to, 'team2', 'default is reserved, so team2 is chosen');
+  const stuck = await setup(t, { logins: [], set: { reserveForOwner: ['default'] } });
+  const r = await stuck.tick({ claudeAccount: 'team1' }, { limitStop: true });
+  assert.equal(r.action, 'no-account');
+  assert.equal(stuck.restarts.length, 0, 'never restarts the manager on the reserved default');
+});

@@ -183,6 +183,80 @@ test('a claude session starts on the active Claude account (the rotation reaches
   fs.rmSync(accountsFile, { force: true });
 });
 
+test('a bot/background cbsession skips reserveForOwner accounts; owner starts keep the active account', () => {
+  const home2 = tmp('cbs-res-');
+  const work2 = path.join(home2, 'work'); fs.mkdirSync(work2);
+  const state = path.join(home2, 'state'); fs.mkdirSync(state, { recursive: true });
+  const accounts = [{ id: 'default', label: 'Claude Max' }];
+  for (const id of ['team1', 'team2']) {
+    const d = path.join(home2, '.claude-accounts', id);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, '.credentials.json'), '{}');
+    accounts.push({ id, label: id, configDir: d });
+  }
+  const file = path.join(state, 'claude-accounts.json');
+  fs.writeFileSync(file, JSON.stringify({ auto: true, autoSwapSessions: true, active: 'default', accounts, marks: {}, earlyAlerted: false, reserveForOwner: ['default'] }));
+  const go = (extra, ...args) => spawnSync('bash', [SCRIPT, '-x', '-d', work2, '-t', 'x', ...args], { encoding: 'utf8',
+    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home2, GHOSTY_STATE_DIR: state, ...extra } });
+  const launchText = (name) => fs.readFileSync(path.join(home2, 'handovers', `${name}.launch.sh`), 'utf8');
+  const t1 = path.join(home2, '.claude-accounts', 'team1');
+
+  // non-owner (bot/background marker): reserved default skipped, falls through to team1
+  let r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-bot');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launchText('res-bot'), new RegExp(`export CLAUDE_CONFIG_DIR=${t1}\n`));
+  assert.match(launchText('res-bot'), /export GHOSTY_CLAUDE_ACCOUNT=team1\n/);
+
+  // owner starts (manual terminal default, -O, --owner, CBSESSION_OWNER, GHOSTY_STARTED_BY) keep the reserved default active account
+  for (const [name, env, args] of [
+    ['res-manual', {}, []],
+    ['res-by-owner', { CBSESSION_BY: 'owner' }, []],
+    ['res-owner-env', { CBSESSION_OWNER: '1' }, []],
+    ['res-started-env', { GHOSTY_STARTED_BY: 'owner' }, []],
+    ['res-long', { CBSESSION_BY: 'bot:discovery' }, ['--owner']],
+  ]) {
+    r = go(env, '-n', name, ...args);
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.ok(!launchText(name).includes('CLAUDE_CONFIG_DIR'), `${name} uses the default account`);
+    assert.ok(!launchText(name).includes('GHOSTY_CLAUDE_ACCOUNT'), `${name} sets no account env`);
+  }
+
+  // -O only marks the request as the owner's: a bot-started owner-requested session still skips the reserved default
+  r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-O', '-O');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launchText('res-O'), /export GHOSTY_CLAUDE_ACCOUNT=team1\n/);
+
+  // the active team1 account is not reserved, so a background start uses it
+  fs.writeFileSync(file, JSON.stringify({ auto: true, active: 'team1', accounts, marks: {}, reserveForOwner: ['default'] }));
+  r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-active-team1');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launchText('res-active-team1'), /export GHOSTY_CLAUDE_ACCOUNT=team1\n/);
+
+  // team1 has no login: the background lookup falls through to team2
+  const noLogin = path.join(home2, '.claude-accounts', 'nologin'); fs.mkdirSync(noLogin, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ auto: true, active: 'default', accounts: [accounts[0], { id: 'team1', label: 'team1', configDir: noLogin }, accounts[2]], marks: {}, reserveForOwner: ['default'] }));
+  r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-team2');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launchText('res-team2'), /export GHOSTY_CLAUDE_ACCOUNT=team2\n/);
+  // config without reserveForOwner keeps the active account for a background start too
+  fs.writeFileSync(file, JSON.stringify({ auto: true, active: 'default', accounts, marks: {} }));
+  r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-nokey');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!launchText('res-nokey').includes('CLAUDE_CONFIG_DIR'));
+  fs.writeFileSync(file, JSON.stringify({ auto: true, active: 'default', accounts, marks: {}, reserveForOwner: ['default'] }));
+
+  // no allowed account with a login: a background start is refused instead of using the reserved default
+  fs.writeFileSync(file, JSON.stringify({ auto: true, active: 'default', accounts: [{ id: 'default' }, { id: 'team1', configDir: path.join(home2, '.claude-accounts', 'nologin') }], reserveForOwner: ['default'] }));
+  r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-refused');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /refused: no non-reserved Claude account is available/);
+  assert.ok(!fs.existsSync(path.join(home2, 'handovers', 'res-refused.launch.sh')));
+  // an owner start with the same config still uses the default account
+  r = go({ CBSESSION_BY: 'owner' }, '-n', 'res-owner-ok');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!launchText('res-owner-ok').includes('CLAUDE_CONFIG_DIR'));
+});
+
 // The start report comes only once the agent is up: a startup prompt in those seconds was queued for the owner (2026-11-26).
 test('a manager start is on record before the tmux session exists; an owner start writes nothing', () => {
   const bin = path.join(home, 'shim'); fs.mkdirSync(bin, { recursive: true });

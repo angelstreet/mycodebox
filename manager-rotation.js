@@ -38,10 +38,12 @@ export function createManagerRotation({ accounts, restart, alert, record = async
     if (!limitStop && !of(from)?.exhausted) { told.delete(session); toldHeld.delete(session); return { action: 'none' }; }
     if (!limitStop && !(IDLE.includes(row.state) && !row.stall?.draft)) return { action: 'busy' };
     const label = (id) => of(id)?.label || id;
-    const to = view.accounts.find((a) => !a.exhausted && loggedIn(a))?.id || null;   // the stopped one counts again once its window reset
+    const reserved = view.reserveForOwner || [];
+    const allowed = (a) => !reserved.includes(a.id);
+    const to = view.accounts.find((a) => allowed(a) && !a.exhausted && loggedIn(a))?.id || null;   // the stopped one counts again once its window reset
     const off = paused ? 'the manager is paused' : !view.autoSwapSessions ? 'automatic switch is off' : null;
     if (!to || off) {
-      const reset = nextReset(view.accounts, now());
+      const reset = nextReset(view.accounts.filter(allowed), now());
       const key = off || `none:${reset}`;
       if (told.get(session) !== key) {
         told.set(session, key);
