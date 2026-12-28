@@ -55,13 +55,16 @@ const dataDeletionWords = (t) => {
   return null;
 };
 
-// The five owner floors of a suggestion, in plain words. A hit is never approved, whatever Opus says.
+// The six owner floors of a suggestion, in plain words. A hit is never approved, whatever Opus says.
 const FLOORS = [
   // spending, not a word about prices: "describe the price (0)" or "that is what cost the A57 its run" are not money decisions (2026-11-27, coc-daily)
   ['money', /\b(?:buy(?:ing)?|purchas\w*|pay(?:ing)? for|paid (?:plan|tier|account|subscription|service|version|api|key|seat)s?|subscri(?:be|ption)|billing|invoices?|budget|upgrade (?:the |our |a |to a )?(?:plan|tier|subscription)|credit card|spends? (?:money|\$|€)|spending money|costs? (?:money|\$|€)|on the owner'?s (?:anthropic |openai |api )?(?:key|account|card))\b|[€$]\s?\d/i],
   ['customers', /\b(?:customers?|clients?(?! side| ?-side| cert| library| code| lib)|client install|end ?users?|tell (?:the )?users|e-?mail (?:the )?users|notify (?:the )?users)\b/i],
   ['publishing', /\b(?:publish\w*|public(?:ly)? (?:post|release|announce)|announce\w*|post (?:it |this )?(?:on|to) (?:youtube|linkedin|twitter|x|reddit|the blog|social)|youtube|linkedin|tweet|blog post|press release|open[- ]source it|make (?:the )?repo public|app store|play store)\b/i],
   ['credentials', /\b(?:credentials?|passwords?|secrets?|api[- ]?keys?|tokens? (?:rotat|renew|revok|new)|rotat\w* (?:the |a )?(?:key|token|secret)|private keys?|ssh keys?|logins? for|2fa|oauth (?:app|client))\b/i],
+  // VirtualPyTest's own rule (owner 2026-11-22, FINGERPRINT_RETEST.md step 0): an algorithm change starts only after the owner says "agreed". Opus approved an
+  // OCR swap that changes every stored fingerprint and a builder spent an hour on it (2026-12-28, cpu-usage-diagnosis-sug3503).
+  ['fingerprint algorithm', /\b(?:stored fingerprints?|fingerprint (?:algorithm|matcher|matching|thresholds?|weights?)|re-?fingerprint\w*)\b/i],
   ['deleting data', { exec: (t) => { const w = dataDeletionWords(t); return w ? [w] : null; } }],   // a destruction word with data after it, see DATA_AFTER_RE (2026-11-28)
 ];
 // Pure. text: one suggestion -> the floor it hits ('money' | ... ) or null. ownerOnly (doubt.js) adds the hard floor of asks (sudoers, force-push ...).
@@ -107,7 +110,8 @@ The owner's rule: you decide everything technical yourself; only three kinds of 
 - NO: not worth it (low value, speculative, duplicate, cosmetic churn, already covered, or too big for its value).
 - OWNER: only when (a) feature: it is a NEW FEATURE, a new capability a user of the product would see or use; or (b) frontend: it ADDS or REMOVES
   something visible in a frontend (a page, panel, button, field, card, menu entry); or (c) floor: spending money, acting toward real customers,
-  publishing something to the public, the owner's own accounts, credentials or devices, deleting real data, or a physical action by a person.
+  publishing something to the public, the owner's own accounts, credentials or devices, deleting real data, a physical action by a person,
+  or a change to how VirtualPyTest computes or matches screen fingerprints, its OCR included (the owner agrees to it before it starts).
 A fix, a test, a refactor, a log line, a check, a doc, a script, a CI job, a new wording or style of an existing screen, a secret the harness creates
 for its own internal tool, or a test on a lab device or a test account is NOT for the owner: decide it YES or NO.
 Never answer doubt: on a technical item you are unsure about, pick NO when its value is unclear, YES when it is cheap and clearly useful.
