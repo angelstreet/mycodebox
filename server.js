@@ -101,6 +101,8 @@
 //   GET  /api/quota             → plan windows (codex / claude / minimax); also pushed on /ws/status
 //   GET  /api/grokbot-usage     → {ok, snapshot}: the latest Grok Bot usage snapshot (grokbot-usage.js); 404 {ok:false, error:'no snapshot yet'} until one is pushed
 //   POST /api/grokbot-usage     → store ONE snapshot (% shares of the Grok Bot included usage, not tokens); {ok, receivedAt}; 400 on a bad snapshot; nothing polls; the snapshot is also pushed to every dashboard as grokbot on /ws/status
+//   GET  /api/bot-scoring       → fleet scoring view for the Bot scoring page (bot-scoring.js): stored feeds merged with live quota, sessions and history
+//   POST /api/bot-scoring/{daily,weekly,monthly,pausable,alignment} → bot feeds (validated, stored in <stateDir>/bot-scoring.json); GET /api/bot-scoring/state returns the raw store
 //   GET  /api/api-credit        → {at, month, orgs:[{org,label,budgetUsd,spentUsd,leftUsd,usedPercent,source,stale?,error?}]} Anthropic API spend this month per org (Admin API cost report, 15 min cache; ?force=1 pulls now, at most once a minute); pushed as apiCredit on /ws/status
 //   GET  /api/usage             → usage-summary.json (API-equivalent cost / tokens) + `sessions` {name:{todayCost, totalTokens, days[14]}} for live sessions; 404 when absent
 //                                 (each session also gets `usage` on /ws/status: today's split + the window's token total, for the session list's token chip)
@@ -267,6 +269,7 @@ import { createRunpodCredit } from './runpod-credit.js';
 import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
 import { createGrokbotUsage } from './grokbot-usage.js';
+import { createBotScoring, buildScoringView } from './bot-scoring.js';
 import { createUsage, usageFile, fingerprint } from './usage-view.js';
 import { createBehindCheck } from './usage/code-version.js';
 import { createTurnMeter, statusMeterLine } from './turn-meter.js';
@@ -2749,6 +2752,7 @@ const anthropicSpend = createAnthropicSpend({ stateDir: STATE_DIR, onChange: (a)
 const apiCredit = createApiCredit({ stateDir: STATE_DIR, onChange: (c) => broadcastStatus({ type: 'apiCredit', apiCredit: c }) });
 // Grok Bot usage (grokbot-usage.js): ONE snapshot pushed on demand by its coordinator bot; never polled.
 const grokbotUsage = createGrokbotUsage({ file: join(STATE_DIR, 'grokbot-usage.json') });
+const botScoring = createBotScoring({ file: join(STATE_DIR, 'bot-scoring.json') });
 const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', alert, onChange: (c) => broadcastStatus({ type: 'credits', credits: c }) });
 const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ type: 'runpod', runpod: c }) });
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
@@ -5701,6 +5705,32 @@ async function handleHttp(req, res) {
       return json(res, 200, { ok: true, receivedAt });
     }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
+  if (p === '/api/bot-scoring' || p.startsWith('/api/bot-scoring/')) {
+    if (req.method === 'GET' && p === '/api/bot-scoring') {
+      try {
+        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() });
+        return json(res, 200, { ok: true, ...view });
+      } catch (err) { return json(res, 500, { ok: false, error: err.message }); }
+    }
+    if (req.method === 'GET' && p === '/api/bot-scoring/state') {
+      return json(res, 200, { ok: true, state: await botScoring.get() });
+    }
+    if (req.method === 'POST' && p.startsWith('/api/bot-scoring/')) {
+      const kind = p.slice('/api/bot-scoring/'.length);
+      try {
+        const body = await readJsonBody(req);
+        let result;
+        if (kind === 'daily') result = await botScoring.putDaily(body);
+        else if (kind === 'weekly') result = await botScoring.putWeekly(body);
+        else if (kind === 'monthly') result = await botScoring.putMonthly(body);
+        else if (kind === 'pausable') result = await botScoring.addPausable(body);
+        else if (kind === 'alignment') result = await botScoring.addAlignment(body);
+        else return json(res, 404, { ok: false, error: 'unknown bot-scoring feed' });
+        return json(res, 200, { ok: true, ...result });
+      } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+    }
+    return json(res, 404, { ok: false, error: 'not found' });
   }
   // Accepted final: GET lists; POST /:session {by, note?} records (no message typed, so it also covers a mac: session); DELETE /:session?by= reopens.
   if (req.method === 'GET' && p === '/api/manager/accept-final') return json(res, 200, { ok: true, accepted: finalAccept.list() });
