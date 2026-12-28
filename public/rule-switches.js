@@ -40,6 +40,7 @@ export const RULE_LINES = {
   'donecheck.uncommitted': 'Done check: changed files not committed',
   'donecheck.closingReview': 'Done check: the closing review',
   'donecheck.bugRecord': 'Done check: the bugs line after a fix',
+  'donecheck.openChildren': 'Done check: close the sessions you opened',
   'donecheck.releaseNote': 'Done check: the release note (VirtualPyTest)',
   'donecheck.openItems': 'Done check: a done that lists open or unverified items goes back',
 };

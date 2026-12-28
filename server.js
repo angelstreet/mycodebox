@@ -2545,6 +2545,19 @@ const doneCheck = createDoneCheck({
   lanePendingOf: async () => integrationLane.list({ state: 'queued,running', limit: 500 }),   // any branch in the lane now is on its way to main: no "git disagrees" for it
   pendingLiveOf: async (name) => deployLive.pendingOf(integrationLane.list({ state: 'deployed', limit: 100 }).filter((r) => (r.session === name || r.forSession === name) && Date.now() - (Date.parse(r.endedAt || '') || 0) < 12 * 3600e3)),   // (P) "deployed" claimed for an integration that is not live yet
   proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },   // (P) proof by risk: off by default (owner 2026-12-05: a headless check is the agent's choice, never asked for)
+  // (C2) the live sessions with their opener (@ghosty_parent, else the recorded one): open-children.js
+  childRows: async () => {
+    const list = await listSessions(), mgrs = new Set(loadManagerSessions()), status = (latest || lastPolled)?.status || {};
+    if (!listOk) throw new Error('tmux list-sessions failed');
+    const onWay = new Set(integrationLane.list({ state: 'queued,running', limit: 500 }).map((r) => r.session));
+    return list.map(({ name, parent, attached }) => {
+      const st = status[name], act = reporter.activityOf(name);
+      return { name, opener: parent || sessionMeta.startedBy(name), requestedBy: sessionMeta.requestedBy(name), attached,
+        state: st?.state, draft: !!st?.stall?.draft, busy: !!act?.working || act?.backgroundWork > 0 || onWay.has(name),
+        skip: mgrs.has(name) || sessionMeta.isPaused(name), text: closingTextOf(st?.stall) };
+    });
+  },
+  port: PORT,
   send: (name, text) => harnessSend(name, text),
   pollMs: testPaceMs() ?? undefined,
   pressure: hostPressure,

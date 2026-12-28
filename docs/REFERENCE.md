@@ -3372,6 +3372,15 @@ sessions are not seen (docs/MAC-HOOK.md "Ship rule for Mac sessions"). The rule 
 `AGENTS.md` and of every `cbsession` prompt, because Claude Code's built-in "commit only when asked" default beats a rule
 that is deep in a long file.
 
+(C2) **Close what you opened** (owner 2026-12-28, `open-children.js`): an agent closes each session it opened as soon as
+its result is accepted and merged or handed over. A `STATUS: done` line while such a session is finished and still open
+is sent back once per child, with the names and the park call. Finished = idle, no job or lane request, and its own last
+line is `done`, `failed`, `blocked` or `needs-starter`. Not judged: a child still working or waiting, one asking the
+owner or the manager, `-O`, attached, paused or manager sessions, and sessions of another opener (the owner and the
+dashboard included). An already accepted done is woken only when none of its children still works. If the session list
+cannot be read, nothing is said. It never closes anything itself (owner 2026-10-30). Switch: rule line
+`donecheck.openChildren`; `doneCheck` `dry` only journals `openChildren`.
+
 ## Accepted final result (2026-11-26)
 
 When the manager accepts a session's partial, failed or blocked result as final, it **records** the acceptance. The harness never
