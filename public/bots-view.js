@@ -66,6 +66,91 @@ export function routinesHtml(h) {
   return checks + (rows || '<div class="bt-dim">No routine yet.</div>');
 }
 
+// ---- Grok Bot right panel (type "webhook" only): Goals, Score, Routines, Needs you --------------------------------
+// The same visual grammar as the session side panel (.sp-*): open 320px beside the chat, folded to a 46px icon rail with
+// count badges; shown on a computer window (>= 1200px), one section at a time. Hermes bots keep their settings panel.
+export const GROK_PANEL_TABS = [['goals', 'Goals', 'list'], ['score', 'Score', 'scale'], ['routines', 'Routines', 'timer'], ['needs', 'Needs you', 'bell']];
+export const hasGrokPanel = (b) => !!b && !b.disabled && b.type === 'webhook';
+export function grokPanelPrefs() {
+  let s = {};
+  try { if (typeof localStorage !== 'undefined') s = JSON.parse(localStorage.getItem('ghosty.grokPanel') || '{}') || {}; } catch { /* fresh browser */ }
+  return { open: s.open !== false, tab: GROK_PANEL_TABS.some(([k]) => k === s.tab) ? s.tab : 'goals', wide: false };
+}
+const gnone = (t) => `<div class="sp-none">${esc(t)}</div>`;
+const gtitle = (g) => (typeof g === 'string' ? { title: g } : (g || {}));
+
+export function grokGoalsHtml(goals) {
+  const pg = (goals?.projectGoals || []).map(gtitle).filter((g) => g.title);
+  const bg = (goals?.botGoals || []).map(gtitle).filter((g) => g.title);
+  if (!pg.length && !bg.length) return gnone('No goals yet.');
+  const row = (g) => `<div class="sp-it sp-goal${g.done ? ' done' : ''}"><b>${esc(g.title)}</b>${g.status ? ` <span class="sp-tag">${esc(g.status)}</span>` : ''}${g.id ? `<small>${esc(g.id)}${g.note ? ` · ${esc(g.note)}` : ''}</small>` : g.note ? `<small>${esc(g.note)}</small>` : ''}</div>`;
+  return `${pg.length ? `<div class="sp-group">Project goals</div>${pg.map(row).join('')}` : ''}${bg.length ? `<div class="sp-group">This bot</div>${bg.map(row).join('')}` : ''}`;
+}
+
+export function grokScoreHtml(score) {
+  if (!score) return gnone('No score yet.');
+  const w = score.weekly || {}, p = w.pillars || {};
+  const val = (v) => (v == null ? '—' : String(v));
+  const d = w.delta;
+  const delta = d == null ? '' : `<span class="sp-delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '+' : ''}${esc(String(d))}</span>`;
+  const pillars = [['Delivery', 'delivery'], ['Usage', 'usage'], ['Autonomy', 'autonomy'], ['Alignment', 'alignment']]
+    .map(([label, k]) => `<div class="sp-pillar"><span>${label}</span><b>${esc(val(p[k]))}</b></div>`).join('');
+  return `<div class="sp-score-head"><b class="sp-score-val">${esc(val(w.score))}</b>${delta}<span class="sp-score-name">${esc(score.name || score.id || '')} · weekly</span></div>
+    <div class="sp-pillars">${pillars}</div>
+    <a class="sp-it sp-link" href="/bot-scoring.html" target="_blank" rel="noopener noreferrer"><span>Open bot scoring</span></a>`;
+}
+
+export function grokRoutinesHtml(routines) {
+  const list = Array.isArray(routines) ? routines : [];
+  if (!list.length) return gnone('No routines synced yet.');
+  return list.map((r) => {
+    const whenText = r.schedule || r.trigger || '';
+    const state = r.enabled === false ? '<i class="sp-tag paused">paused</i>' : '<i class="sp-tag enabled">enabled</i>';
+    const facts = [r.nextRun ? `next ${r.nextRun}` : '', r.note || ''].filter(Boolean).join(' · ');
+    return `<div class="sp-it sp-routine"><b>${esc(r.name)}</b>${state}${whenText ? `<small>${esc(whenText)}</small>` : ''}${facts ? `<small>${esc(facts)}</small>` : ''}</div>`;
+  }).join('');
+}
+
+export function grokNeedsHtml(needsYou) {
+  const list = Array.isArray(needsYou) ? needsYou : [];
+  if (!list.length) return gnone('Nothing waiting on you.');
+  return list.map((n) => {
+    const kind = n.kind || 'input';
+    return `<div class="sp-it sp-need"><b>${esc(n.title)}</b><i class="sp-tag kind-${esc(kind)}">${esc(kind)}</i>${n.detail ? `<small>${esc(n.detail)}</small>` : ''}${n.since ? `<small>since ${esc(n.since)}</small>` : ''}</div>`;
+  }).join('');
+}
+
+export function grokPanelCounts(panel) {
+  if (!panel) return { goals: '', score: '', routines: '', needs: '' };
+  const goals = (panel.goals?.projectGoals?.length || 0) + (panel.goals?.botGoals?.length || 0);
+  return { goals, score: '', routines: Array.isArray(panel.routines) ? panel.routines.length : 0, needs: Array.isArray(panel.needsYou) ? panel.needsYou.length : 0 };
+}
+
+export function grokPanelBodyHtml(panel, tab) {
+  if (!panel) return gnone('Loading…');
+  if (tab === 'goals') return grokGoalsHtml(panel.goals);
+  if (tab === 'score') return grokScoreHtml(panel.score);
+  if (tab === 'routines') return grokRoutinesHtml(panel.routines);
+  return grokNeedsHtml(panel.needsYou);
+}
+
+export function grokRailHtml(tab, wide = false, counts = {}) {
+  const tog = `<button type="button" class="sp-ri sp-rtog" data-gact="names" title="${wide ? 'Collapse' : 'Show names'}" aria-label="${wide ? 'Collapse' : 'Show names'}" aria-expanded="${wide}">${icon('chevron-left', 17)}<span>Collapse</span></button>`;
+  const items = GROK_PANEL_TABS.map(([k, title, ico]) => {
+    const c = counts[k];
+    const hot = k === 'needs' && Number(c) > 0 ? ' class="hot"' : '';
+    return `<button type="button" class="sp-ri${tab === k ? ' on' : ''}" data-ggo="${k}" title="${title}" aria-label="${title}"${tab === k ? ' aria-current="page"' : ''}>${icon(ico, 17)}<span>${title}</span><small${hot}>${c === '' || c == null ? '' : esc(String(c))}</small></button>`;
+  }).join('');
+  return tog + items;
+}
+
+export function grokPanelShellHtml() {
+  return `<div class="sp-full"><div class="sp-head"><span class="sp-title"></span><b class="sp-count"></b><button type="button" class="sp-btn" data-gact="close" title="Collapse the panel" aria-label="Collapse the panel">${icon('chevron-right', 15)}</button></div>
+    <div class="sp-scroll">${GROK_PANEL_TABS.map(([k]) => `<section data-gsec="${k}" hidden><div class="sp-body"></div></section>`).join('')}</div></div>
+    <button type="button" class="sp-rshade" data-gact="names" tabindex="-1" aria-hidden="true"></button>
+    <nav class="sp-rail" data-grail aria-label="Grok Bot panel sections"></nav>`;
+}
+
 export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) {
   if (!b) return '';
   // a bot opened from the session list is a card (TASK-280): bot icon, status dot, chips, a gear for the panel and a close
@@ -391,6 +476,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   root.className = asCard ? 'bots-view as-card' : 'bots-view';
   const SHELL = `<aside class="bt-side" data-side></aside>
     <section class="bt-chat"><div class="bt-ch" data-head></div><div class="bt-threads" data-threads></div><div class="bt-msgs" data-msgs></div></section>
+    <aside class="sp-panel" data-gpanel hidden aria-label="Grok Bot panel"></aside>
     <aside class="bt-panel" data-panel><div class="bt-pmain"><div class="bt-phead" data-phead></div><div class="bt-pb" data-pb></div></div><button class="bt-rshade" data-rail-toggle tabindex="-1" aria-hidden="true"></button><nav class="bt-rail" data-ptabs aria-label="Bot settings sections"></nav></aside>`;
   root.innerHTML = SHELL;
   (parent || document.body).appendChild(root);
@@ -398,7 +484,12 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
     health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false,
-    progress: null, progressAt: 0, loaded: false, syncPending: false };
+    progress: null, progressAt: 0, loaded: false, syncPending: false,
+    gpanel: null, gpanelId: null, gpanelAt: 0, gwide: false, gprefs: grokPanelPrefs() };
+  const mqWide = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 1200px)') : { matches: false });
+  const mq = mqWide();
+  const keepGrok = () => { try { localStorage.setItem('ghosty.grokPanel', JSON.stringify(v.gprefs)); } catch { /* private mode */ } };
+  const grokOpen = (b) => hasGrokPanel(b) && !!mq.matches;
 
   async function api(path, { method = 'GET', body } = {}) {
     const r = await fetch(path, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -479,7 +570,51 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     pb.innerHTML = html;
     for (const k of open) pb.querySelector(`details[data-k="${k}"]`)?.setAttribute('open', '');
   }
-  const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); };
+  // The Grok Bot right panel: open beside the chat or folded to its 46px rail, one section at a time; on a desktop-width
+  // window only. Hermes bots keep their own settings panel (hasPanel above) and never get this one.
+  function paintGrok() {
+    const b = bot(), el = $('[data-gpanel]');
+    const show = !isShared() && grokOpen(b);
+    root.classList.toggle('gpanel-open', show && v.gprefs.open);
+    root.classList.toggle('gpanel-closed', show && !v.gprefs.open);
+    el.hidden = !show;
+    if (!show) return;
+    const open = !!v.gprefs.open, wide = !!v.gprefs.wide;
+    el.classList.toggle('closed', !open);
+    el.classList.toggle('rail-wide', wide);
+    if (!el.querySelector('.sp-full')) el.innerHTML = grokPanelShellHtml();
+    const counts = grokPanelCounts(v.gpanel);
+    const rail = el.querySelector('[data-grail]');
+    const railHtml = grokRailHtml(v.gprefs.tab, wide, counts);
+    if (rail._h !== railHtml) { rail._h = railHtml; rail.innerHTML = railHtml; }
+    const title = (GROK_PANEL_TABS.find(([k]) => k === v.gprefs.tab) || GROK_PANEL_TABS[0])[1];
+    el.querySelector('.sp-title').textContent = title;
+    el.querySelector('.sp-count').textContent = counts[v.gprefs.tab] === '' || counts[v.gprefs.tab] == null ? '' : String(counts[v.gprefs.tab]);
+    for (const [k] of GROK_PANEL_TABS) {
+      const sec = el.querySelector(`section[data-gsec="${k}"]`);
+      sec.hidden = k !== v.gprefs.tab;
+      if (k !== v.gprefs.tab) continue;
+      const body = sec.querySelector('.sp-body');
+      const html = grokPanelBodyHtml(v.gpanel, k);
+      const key = `${v.sel}|${html}`;
+      if (body._k !== key) { body._k = key; body.innerHTML = html; }
+    }
+  }
+  async function loadGrok(force = false) {
+    const b = bot();
+    if (!grokOpen(b)) return;
+    if (!force && v.gpanelId === b.id && Date.now() - v.gpanelAt < 7000) return;
+    v.gpanelAt = Date.now();
+    try {
+      const j = await api(`/api/bots/${b.id}/panel`);
+      if (v.dead || v.sel !== b.id) return;
+      v.gpanelId = b.id; v.gpanel = j; paintGrok();
+    } catch {
+      if (v.dead || v.sel !== b.id) return;
+      if (v.gpanelId !== b.id) { v.gpanelId = b.id; v.gpanel = { goals: { projectGoals: [], botGoals: [] }, score: null, routines: [], needsYou: [] }; paintGrok(); }
+    }
+  }
+  const paint = () => { if (v.dead) return; paintList(); paintChat(); paintPanel(); paintGrok(); };
 
   async function loadBots() {
     const j = await api('/api/bots');
@@ -571,13 +706,14 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     } catch { /* the bubble keeps "Working…" */ }
   }
   async function refresh() {
-    try { await loadBots(); await loadThreads(); await markSeen(); paint(); loadHealth(); loadProgress(); }
+    try { await loadBots(); await loadThreads(); await markSeen(); paint(); loadHealth(); loadGrok(); loadProgress(); }
     catch (e) { toast(e.message, 3000); }
   }
   async function select(id, { panel: openPanel = false } = {}) {
     if (id === v.sel && v.bots.length) { if (openPanel) { v.panelOpen = true; paintPanel(); } return; }
     v.sel = id; v.thread = undefined; v.autoPick = true; v.mem = null; v.skills = null; v.soul = undefined; v.eff = null; v.health = null; v.healthAt = 0; v.sh = null; v.sskills = null; v.sync = null; v.pbHtml = null; v.panelOpen = !!openPanel; v.renaming = false;
     v.progress = null; v.progressAt = 0; v.wantNew = false;
+    v.gpanel = null; v.gpanelId = null; v.gpanelAt = 0;
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
@@ -712,6 +848,21 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
       });
       const add = box.querySelector('[data-goal-add]'); if (add) add.disabled = rows().length >= MAX_GOALS;
       return;
+    }
+    if (t.dataset.gact) {
+      const a = t.dataset.gact;
+      if (a === 'close') { v.gprefs.open = false; v.gprefs.wide = false; }
+      else if (a === 'names') { v.gprefs.wide = !v.gprefs.wide; }
+      else if (a === 'open') { v.gprefs.open = true; }
+      keepGrok();
+      return paintGrok();
+    }
+    if (t.dataset.ggo) {
+      const k = t.dataset.ggo, same = k === v.gprefs.tab;
+      v.gprefs.tab = k; v.gprefs.wide = false; v.gprefs.open = true;
+      keepGrok();
+      if (!same) { const sc = $('[data-gpanel] .sp-scroll'); if (sc) sc.scrollTop = 0; }
+      return paintGrok();
     }
     if (t.dataset.bot !== undefined) return select(t.dataset.bot);
     if ('close' in t.dataset) return handle.close();
@@ -865,9 +1016,11 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   function stop() { clearTimeout(v.timer); }
   const onVis = () => { if (!document.hidden) refresh(); };
   document.addEventListener('visibilitychange', onVis);
+  const onMq = () => { paintGrok(); loadGrok(true); };
+  if (mq.addEventListener) mq.addEventListener('change', onMq);
   const handle = {
     el: root,
-    close() { v.dead = true; stop(); document.removeEventListener('visibilitychange', onVis); root.remove(); if (/[?&]bots=1/.test(location.search)) history.replaceState(null, '', '/'); onClose(); },
+    close() { v.dead = true; stop(); document.removeEventListener('visibilitychange', onVis); if (mq.removeEventListener) mq.removeEventListener('change', onMq); root.remove(); if (/[?&]bots=1/.test(location.search)) history.replaceState(null, '', '/'); onClose(); },
     select,
     selected: () => v.sel,
     usage: () => v.usage,

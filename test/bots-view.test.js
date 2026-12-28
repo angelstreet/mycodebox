@@ -243,3 +243,100 @@ test('working bubble: the last tool calls are listed, numbered, with time taken,
   // a turn with no call yet keeps the plain line: no empty, collapsible list
   assert.match(progressHtml({ running: true, started: true }), /^(?!.*bt-steps-wrap).*bt-prog/);
 });
+
+// ---- Grok Bot right panel (public/bots-view.js pure builders + UI hooks) ----
+test('Grok panel: webhook bots only, four sections in order, Hermes panel rule unchanged', () => {
+  assert.equal(V.hasGrokPanel({ id: 'grokbot-mycodebox', type: 'webhook' }), true);
+  assert.equal(V.hasGrokPanel({ id: 'grokbot-mycodebox', type: 'webhook', disabled: true }), false);
+  assert.equal(V.hasGrokPanel({ id: 'ops', type: 'hermes' }), false);
+  assert.equal(V.hasGrokPanel(null), false);
+  assert.equal(V.hasPanel({ id: 'ops', type: 'hermes' }), true);
+  assert.equal(V.hasPanel({ id: 'grokbot-mycodebox', type: 'webhook' }), false);
+  assert.deepEqual(V.GROK_PANEL_TABS.map(([k, title]) => [k, title]), [['goals', 'Goals'], ['score', 'Score'], ['routines', 'Routines'], ['needs', 'Needs you']]);
+  const shell = V.grokPanelShellHtml();
+  const secs = [...shell.matchAll(/data-gsec="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(secs, ['goals', 'score', 'routines', 'needs']);
+  assert.match(shell, /class="sp-full"/); assert.match(shell, /class="sp-head"/); assert.match(shell, /class="sp-rail" data-grail/);
+  assert.match(shell, /data-gact="close"/); assert.match(shell, /data-gact="names"/);
+  const rail = V.grokRailHtml('needs', false, { goals: 2, score: '', routines: 1, needs: 3 });
+  assert.match(rail, /^<button type="button" class="sp-ri sp-rtog" data-gact="names" title="Show names"/);
+  for (const [k, title] of V.GROK_PANEL_TABS) assert.match(rail, new RegExp(`data-ggo="${k}" title="${title}"`));
+  assert.match(rail, /class="sp-ri on" data-ggo="needs"[^>]*aria-current="page"/);
+  assert.match(rail, /data-ggo="goals"[^>]*>.*?<\/svg><span>Goals<\/span><small>2<\/small>/s);
+  assert.match(rail, /data-ggo="routines"[^>]*>.*?<\/svg><span>Routines<\/span><small>1<\/small>/s);
+  assert.match(rail, /data-ggo="needs"[^>]*>.*?<\/svg><span>Needs you<\/span><small class="hot">3<\/small>/s);
+  assert.doesNotMatch(rail, /small class="hot">0</);
+  assert.match(V.grokRailHtml('goals', false, { goals: 0, score: '', routines: 0, needs: 0 }), /data-ggo="needs"[^>]*>.*?<span>Needs you<\/span><small>0<\/small>/s);
+  assert.doesNotMatch(V.grokRailHtml('goals', false, { goals: 0, score: '', routines: 0, needs: 0 }), /class="hot"/);
+  assert.match(V.grokRailHtml('goals', true, {}), /data-gact="names" title="Collapse"[^>]*aria-expanded="true"/);
+});
+
+test('Grok panel Goals: project goals and bot goals grouped, status/done, clean empty state, escaped', () => {
+  const h = V.grokGoalsHtml({ projectGoals: [{ id: 'G0', title: 'Ship <panel>', status: 'active' }, { title: 'Second', status: null }], botGoals: [{ title: 'Bot goal', status: 'open', done: true, note: 'later' }] });
+  assert.match(h, /class="sp-group">Project goals<\/div>/); assert.match(h, /class="sp-group">This bot<\/div>/);
+  assert.match(h, /Ship &lt;panel&gt;/); assert.doesNotMatch(h, /Ship <panel>/);
+  assert.match(h, /<span class="sp-tag">active<\/span>/); assert.match(h, /<small>G0<\/small>/); assert.match(h, /<small>later<\/small>/);
+  assert.match(h, /class="sp-it sp-goal done"/); assert.match(h, /<span class="sp-tag">open<\/span>/);
+  assert.equal(V.grokGoalsHtml({ projectGoals: [], botGoals: [] }), '<div class="sp-none">No goals yet.</div>');
+  assert.equal(V.grokGoalsHtml(undefined), '<div class="sp-none">No goals yet.</div>');
+  const onlyBot = V.grokGoalsHtml({ botGoals: ['Simple goal'] });
+  assert.doesNotMatch(onlyBot, /Project goals/); assert.match(onlyBot, /This bot/); assert.match(onlyBot, /Simple goal/);
+});
+
+test('Grok panel Score: weekly score, delta, four pillars, link to bot-scoring, empty state', () => {
+  const h = V.grokScoreHtml({ id: 'mycodebox', name: 'mycodebox', weekly: { score: 84, delta: 3, pillars: { delivery: 21, usage: 22, autonomy: 20, alignment: 21 } } });
+  assert.match(h, /class="sp-score-val">84</); assert.match(h, /class="sp-delta up">\+3</); assert.match(h, /mycodebox · weekly/);
+  for (const label of ['Delivery', 'Usage', 'Autonomy', 'Alignment']) assert.match(h, new RegExp(`<span>${label}</span>`));
+  assert.match(h, /<div class="sp-pillar"><span>Delivery<\/span><b>21<\/b><\/div>/);
+  assert.match(h, /href="\/bot-scoring\.html"/);
+  assert.match(V.grokScoreHtml({ name: 'x', weekly: { score: 40, delta: -2 } }), /class="sp-delta down">-2</);
+  assert.match(V.grokScoreHtml({ name: 'x', weekly: { score: 40 } }), /<span>Usage<\/span><b>—<\/b>/);
+  assert.equal(V.grokScoreHtml(null), '<div class="sp-none">No score yet.</div>');
+});
+
+test('Grok panel Routines: name, schedule/trigger, enabled/paused, note/nextRun, clean empty state', () => {
+  const h = V.grokRoutinesHtml([{ name: 'Morning brief', schedule: '0 9 * * *', enabled: true, nextRun: '09:00', note: 'Paris time' }, { name: 'Cleanup <x>', trigger: 'on new thread', enabled: false }]);
+  assert.match(h, /<b>Morning brief<\/b><i class="sp-tag enabled">enabled<\/i>/);
+  assert.match(h, /<small>0 9 \* \* \*<\/small>/); assert.match(h, /<small>next 09:00 · Paris time<\/small>/);
+  assert.match(h, /<b>Cleanup &lt;x&gt;<\/b><i class="sp-tag paused">paused<\/i>/); assert.match(h, /<small>on new thread<\/small>/);
+  assert.equal(V.grokRoutinesHtml([]), '<div class="sp-none">No routines synced yet.</div>');
+  assert.equal(V.grokRoutinesHtml(undefined), '<div class="sp-none">No routines synced yet.</div>');
+});
+
+test('Grok panel Needs you: title, kind tag, detail/since, empty state, count badge highlighted', () => {
+  const h = V.grokNeedsHtml([{ title: 'Approve the deploy', kind: 'approval', detail: 'v1.2 to production', since: '2h' }, { title: 'Which branch?', kind: 'question' }, { title: 'No kind' }]);
+  assert.match(h, /<b>Approve the deploy<\/b><i class="sp-tag kind-approval">approval<\/i>/);
+  assert.match(h, /<small>v1\.2 to production<\/small><small>since 2h<\/small>/);
+  assert.match(h, /<i class="sp-tag kind-question">question<\/i>/); assert.match(h, /<i class="sp-tag kind-input">input<\/i>/);
+  assert.equal(V.grokNeedsHtml([]), '<div class="sp-none">Nothing waiting on you.</div>');
+  const counts = V.grokPanelCounts({ goals: { projectGoals: [{ title: 'a' }], botGoals: [{ title: 'b' }, { title: 'c' }] }, score: { id: 'mycodebox' }, routines: [{ name: 'r' }], needsYou: [{ title: 'n1' }, { title: 'n2' }] });
+  assert.deepEqual(counts, { goals: 3, score: '', routines: 1, needs: 2 });
+  assert.deepEqual(V.grokPanelCounts(null), { goals: '', score: '', routines: '', needs: '' });
+  const panel = { goals: { projectGoals: [{ title: 'g' }], botGoals: [] }, score: null, routines: [], needsYou: [{ title: 'n' }] };
+  assert.match(V.grokPanelBodyHtml(panel, 'goals'), /Project goals/);
+  assert.match(V.grokPanelBodyHtml(panel, 'score'), /No score yet/);
+  assert.match(V.grokPanelBodyHtml(panel, 'routines'), /No routines synced yet/);
+  assert.match(V.grokPanelBodyHtml(panel, 'needs'), /<b>n<\/b>/);
+  assert.match(V.grokPanelBodyHtml(null, 'goals'), /Loading…/);
+});
+
+test('Grok panel UI wiring and CSS hooks: /panel fetch on computer width, rail collapse, 46px strip, Hermes panel untouched', () => {
+  const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
+  assert.match(view, /api\(`\/api\/bots\/\$\{b\.id\}\/panel`\)/);
+  assert.match(view, /matchMedia\('\(min-width: 1200px\)'\)/);
+  assert.match(view, /const grokOpen = \(b\) => hasGrokPanel\(b\) && !!mq\.matches;/);
+  assert.match(view, /data-gpanel/); assert.match(view, /data-gact/); assert.match(view, /data-ggo/);
+  assert.match(view, /'ghosty\.grokPanel'/);
+  assert.match(view, /el\.classList\.toggle\('rail-wide', wide\);/);   // names show from the closed rail too
+  assert.doesNotMatch(view, /v\.gprefs\.wide && open/);
+  assert.match(view, /const hasPanel = /);
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sp-panel\{ --sp-fs:12px; position:absolute;[^}]*width:var\(--sp-w\)/);
+  assert.match(css, /\.sp-panel\.closed\{ width:var\(--sp-strip-w\)/);
+  assert.match(css, /\.sp-panel \.sp-rail\{[^}]*flex:0 0 var\(--sp-strip-w\); width:var\(--sp-strip-w\)/);
+  assert.match(css, /#sidePanel\{[^}]*z-index:5/);   // the session panel is still there
+  assert.match(css, /@media \(min-width: 1200px\)\{\s*\.bots-view\.gpanel-open \.bt-chat\{ margin-right:var\(--sp-w\); \}/);
+  assert.match(css, /body:has\(\.bots-view\.as-card\.gpanel-open\) #dock\{ margin-right:var\(--sp-w\); \}/);
+  assert.match(css, /@media \(max-width: 1199px\)\{ \.sp-panel\{ display:none !important; \} \}/);
+  assert.match(css, /\.sp-panel\.rail-wide:not\(\.closed\) \.sp-rshade\{/);
+});

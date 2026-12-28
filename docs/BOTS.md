@@ -178,6 +178,25 @@ a send fail at once with "the webhook URL is not set", never a stuck turn.
   (`ts` = unix ms or ISO date). Creates the thread, upserts each message by `id`, never removes one (messages sent from
   mycodebox stay), orders the thread by time, never posts to the webhook, pushes `{type:"bots"}` when something changed.
   -> `200 {ok, threadId, added, updated, total}`. On a Hermes bot, `POST /api/bots/<id>/sync` stays the profile sync.
+- **Panel** (Grok Bot right panel, `type: "webhook"` only, never Hermes): the four sections Goals (project goals from
+  `docs/GOALS.md` or `docs/goals/GOAL-*.md` in the bot's repo on disk, plus bot-pushed goals), Score (the bot's row in
+  `/api/bot-scoring`, mapped by `grokbot-<name>` -> `<name>` or `bot.project`), Routines and Needs you (bot-pushed).
+  Persisted atomically in `<state>/bots/<id>/panel.json` (no secret in it).
+  - `GET /api/bots/<id>/panel` (dashboard auth): `{ok, botId, goals: {projectGoals: [{id, title, status}], botGoals:
+    [{title, status, done, note}]}, score: <bot-scoring row or null>, routines, needsYou, updatedAt}`. 404 for a non-webhook bot.
+  - `POST /api/bots/<id>/panel`, `Authorization: Bearer <callbackToken>` (same auth as `/sync`, no Origin check), body: any of
+    `routines`, `needsYou`, `goals` (an unknown top-level field or no field is 400; a bad item is 400 and nothing is written).
+    A field left out keeps its stored value; an empty array clears it. -> `200 {ok, updatedAt, routines, needsYou, goals}`.
+  - `POST /api/bots/<id>/sync` also accepts optional `routines`, `needsYou`, `goals` next to `messages` in the same request;
+    the panel fields are saved after the thread writes succeed (an invalid field rejects the whole call with 400 and writes
+    nothing; an identical repeat sync rewrites nothing and keeps `updatedAt`). Without panel fields the body and response are unchanged.
+  - Payload schemas (limits: 50 items per list, text fields trimmed and length-checked; an unknown item field is 400):
+    - `routines`: `[{name: string (required, 1..120), schedule?: string (<=120), trigger?: string (<=120), enabled?: boolean
+      (default true), note?: string (<=500), nextRun?: string (<=80)}]`.
+    - `needsYou`: `[{title: string (required, 1..200; `prompt` is accepted as an alias), kind?: "approval"|"question"|"review"|"input"
+      (default "input"), detail?: string (<=1000), since?: string (<=80)}]`.
+    - `goals`: `[{title: string (required, 1..200), status?: string (<=60), done?: boolean (default false), note?: string (<=300)}]`
+      or a bare string (`"title"` -> `{title, status: null, done: false, note: null}`).
 - **No reply** in `GHOSTY_WEBHOOK_REPLY_TIMEOUT_S` (default 1800 s): the turn fails so the thread is free again.
 
 ## Checks
