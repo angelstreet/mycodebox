@@ -271,12 +271,20 @@ test('Grok panel: webhook bots only, four sections in order, Hermes panel rule u
   assert.match(V.grokRailHtml('goals', true, {}), /data-gact="names" title="Collapse"[^>]*aria-expanded="true"/);
 });
 
-test('Grok panel Goals: project goals and bot goals grouped, status/done, clean empty state, escaped', () => {
-  const h = V.grokGoalsHtml({ projectGoals: [{ id: 'G0', title: 'Ship <panel>', status: 'active' }, { title: 'Second', status: null }], botGoals: [{ title: 'Bot goal', status: 'open', done: true, note: 'later' }] });
+test('Grok panel Goals: grouped, no status badge, green tick when achieved, expandable description, escaped', () => {
+  const h = V.grokGoalsHtml({ projectGoals: [{ id: 'G0', title: 'Ship <panel>', status: 'active', description: 'What it says: <go>' }, { title: 'Second', status: null }, { title: 'Finished', status: 'done' }], botGoals: [{ title: 'Bot goal', status: 'open', done: true, note: 'later' }] });
   assert.match(h, /class="sp-group">Project goals<\/div>/); assert.match(h, /class="sp-group">This bot<\/div>/);
   assert.match(h, /Ship &lt;panel&gt;/); assert.doesNotMatch(h, /Ship <panel>/);
-  assert.match(h, /<span class="sp-tag">active<\/span>/); assert.match(h, /<small>G0<\/small>/); assert.match(h, /<small>later<\/small>/);
-  assert.match(h, /class="sp-it sp-goal done"/); assert.match(h, /<span class="sp-tag">open<\/span>/);
+  assert.doesNotMatch(h, /class="sp-tag"/); assert.doesNotMatch(h, />active</); assert.doesNotMatch(h, />open</);
+  assert.match(h, /<small>G0<\/small>/); assert.match(h, /<small>later<\/small>/);
+  // description: tooltip on the summary + inline details body, escaped; no description -> no expander
+  assert.match(h, /<details class="sp-it sp-goal sp-goal-exp">/);
+  assert.match(h, /<summary class="sp-goal-sum" title="What it says: &lt;go&gt;">/);
+  assert.match(h, /<div class="sp-goal-desc">What it says: &lt;go&gt;<\/div>/);
+  assert.match(h, /class="sp-goal-ok"[^>]*>✓</);
+  assert.equal((h.match(/class="sp-goal-ok"/g) || []).length, 2);       // status done + bot goal done=true
+  assert.doesNotMatch(h, /title="Achieved"[^>]*>✓<\/span> <span class="sp-goal-caret"[^>]*><\/span><small>later/);
+  assert.match(V.grokGoalsHtml({ projectGoals: [{ title: 'Plain' }] }), /<div class="sp-it sp-goal"><b>Plain<\/b><\/div>/);
   assert.equal(V.grokGoalsHtml({ projectGoals: [], botGoals: [] }), '<div class="sp-none">No goals yet.</div>');
   assert.equal(V.grokGoalsHtml(undefined), '<div class="sp-none">No goals yet.</div>');
   const onlyBot = V.grokGoalsHtml({ botGoals: ['Simple goal'] });

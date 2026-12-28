@@ -121,12 +121,30 @@ export function normalizeStoredPanel(raw) {
 // ---- project goals on disk ----
 
 const SKIP_GOAL_HEADINGS = /^(product goals|the owner'?s words|existing goals|checks|how to read|status|goals|notes?)$/i;
+const cleanMd = (s) => String(s || '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
 const statusOfLine = (line) => {
-  const s = /^\s*(?:\*\*)?Status(?:\*\*)?:\s*(.+?)\s*$/i.exec(line);
-  if (s) return clip(s[1].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1'), 80);
+  const s = /^\s*(?:\*\*)?Status(?:\*\*)?:?\s*(.+?)\s*$/i.exec(line);
+  if (s) return clip(cleanMd(s[1]), 80) || null;
   const t = /^\|\s*\d*\s*\|?\s*[^|]*\|\s*Status\s*\|\s*(.+?)\s*\|?$/i.exec(line);
-  return t ? clip(t[1], 80) : null;
+  return t ? clip(cleanMd(t[1]), 80) || null : null;
 };
+const META_LINE = /^(?:\*\*)?(?:status|arbitrator|owner|date|updated)(?:\*\*)?\s*:/i;
+// The first prose paragraph of a goal (tooltip / expandable detail): markdown headings, tables, status/arbitrator metadata
+// and the rest of the file are skipped; a blank line ends the paragraph. Quotes (>) are read as their text.
+function firstParagraph(lines) {
+  const para = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { if (para.length) break; continue; }
+    if (META_LINE.test(line) || /^#{1,6}\s/.test(line) || /^\|/.test(line) || /^---+$/.test(line)) {
+      if (para.length) break;
+      continue;
+    }
+    const text = cleanMd(line.replace(/^\s*>\s?/, ''));
+    if (text) para.push(text);
+  }
+  return para.length ? clip(para.join(' '), 400) : null;
+}
 
 // docs/GOALS.md: markdown level-2 headings (`## G0. ...`, `## Goal ...`, `## ...`). When some headings carry an id
 // (G0, G1, GOAL-3, Goal 2), only those are goals; otherwise every level-2 heading except generic section names.
@@ -135,6 +153,7 @@ export function parseGoalsMarkdown(text, { limit = MAX_PANEL_ITEMS } = {}) {
   const lines = String(text || '').split(/\r?\n/);
   const heads = [];
   let cur = null;
+  let preamble = false;
   for (const line of lines) {
     const h = /^(#{2,3})\s+(.+?)\s*#*\s*$/.exec(line);
     if (h) {
@@ -142,11 +161,16 @@ export function parseGoalsMarkdown(text, { limit = MAX_PANEL_ITEMS } = {}) {
         if (cur) heads.push(cur);
         const raw = h[2].trim();
         const m = /^(?:GOAL[- ]?)?([A-Za-z]?\d+)[.):\-]?\s+(.+)$/i.exec(raw);
-        cur = { id: m ? m[1] : null, title: raw, status: null, raw };
+        cur = { id: m ? m[1] : null, title: raw, status: null, raw, lines: [] };
+        preamble = true;
+      } else {
+        preamble = false;
       }
       continue;
     }
-    if (cur && !cur.status) { const st = statusOfLine(line); if (st) cur.status = st; }
+    if (!cur) continue;
+    if (!cur.status) { const st = statusOfLine(line); if (st) cur.status = st; }
+    if (preamble) cur.lines.push(line);
   }
   if (cur) heads.push(cur);
   const identified = heads.filter((g) => g.id);
@@ -162,39 +186,52 @@ export function parseGoalsMarkdown(text, { limit = MAX_PANEL_ITEMS } = {}) {
     const key = `${(g.id || '').toLowerCase()}|${title.toLowerCase()}`;
     if (!title || seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: g.id ? `G${g.id}`.replace(/^GG/i, 'G') : null, title: clip(title, 200), status: g.status || null });
+    out.push({ id: g.id ? `G${g.id}`.replace(/^GG/i, 'G') : null, title: clip(title, 200), status: g.status || null, description: firstParagraph(g.lines) });
     if (out.length >= limit) break;
   }
   return out;
 }
 
-// docs/goals/GOAL-*.md: the first `# ` heading is the title; an optional `Status:` line or frontmatter `status:` is kept.
+// docs/goals/GOAL-*.md: the first `# ` heading is the title; a frontmatter `status:` or `**Status:**` line is kept; the
+// first prose paragraph before the first subheading is the description.
 export function parseGoalFile(id, text) {
   const lines = String(text || '').split(/\r?\n/);
   let title = '';
   let status = null;
   let front = false;
+  let body = false;
+  const pre = [];
+  const rawId = String(id || '');
+  const code = (/(?:^|[-_])(GOAL[-_ ]?\d+[A-Za-z]?)/i.exec(rawId) || [])[1];
+  const prefixes = [rawId, code].filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (i === 0 && line.trim() === '---') { front = true; continue; }
     if (front) {
       if (line.trim() === '---') { front = false; continue; }
       const s = /^\s*status:\s*(.+?)\s*$/i.exec(line);
-      if (s) status = clip(s[1].replace(/^["']|["']$/g, ''), 80);
+      if (s) status = clip(cleanMd(s[1].replace(/^["']|["']$/g, '')), 80) || null;
       continue;
     }
     if (!title) {
       const h = /^#\s+(.+?)\s*#*\s*$/.exec(line);
       if (h) {
         const raw = h[1].trim();
-        const m = new RegExp(`^${String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s:–—-]+(.+)$`, 'i').exec(raw);
-        title = m ? m[1].trim() : raw;
+        let t = raw;
+        for (const p of prefixes) {
+          const m = new RegExp(`^${p}[\\s:–—-]+(.+)$`, 'i').exec(raw);
+          if (m) { t = m[1].trim(); break; }
+        }
+        title = t;
         continue;
       }
     }
     if (!status) { const st = statusOfLine(line); if (st) status = st; }
+    if (!title) continue;
+    if (body || /^#{1,6}\s/.test(line.trim())) { body = true; continue; }
+    pre.push(line);
   }
-  return { id: String(id), title: clip(title || id, 200), status };
+  return { id: rawId, title: clip(title || rawId, 200), status, description: firstParagraph(pre) };
 }
 
 // A bot's mapped row in GET /api/bot-scoring: grokbot-<project> -> that project's bot row, else its `project`.

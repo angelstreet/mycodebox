@@ -975,7 +975,11 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
       const dir = path.join(root, 'docs', 'goals');
       const names = (await fs.promises.readdir(dir)).filter((n) => /^GOAL-.*\.md$/i.test(n)).sort();
       for (const n of names.slice(0, BP.MAX_PANEL_ITEMS)) {
-        try { out.push(BP.parseGoalFile(n.replace(/\.md$/i, ''), await fs.promises.readFile(path.join(dir, n), 'utf8'))); } catch { /* unreadable goal file */ }
+        try {
+          const stem = n.replace(/\.md$/i, '');
+          const id = (/^GOAL-\d+[A-Za-z]?/i.exec(stem) || [stem])[0];
+          out.push(BP.parseGoalFile(id, await fs.promises.readFile(path.join(dir, n), 'utf8')));
+        } catch { /* unreadable goal file */ }
       }
     } catch { /* no docs/goals folder */ }
     const seen = new Set();

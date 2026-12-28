@@ -52,26 +52,31 @@ test('parseGoalsMarkdown: level-2 goals with ids, status line or table, generic 
     '## G0. Ship the Grok panel', '',
   ].join('\n');
   assert.deepEqual(BP.parseGoalsMarkdown(md), [
-    { id: 'G0', title: 'Ship the Grok panel', status: 'active' },
-    { id: 'G1', title: 'Speed up the bot', status: 'done' },
-    { id: 'G2', title: 'Keep the rail', status: 'paused' },
+    { id: 'G0', title: 'Ship the Grok panel', status: 'active', description: 'some text' },
+    { id: 'G1', title: 'Speed up the bot', status: 'done', description: null },
+    { id: 'G2', title: 'Keep the rail', status: 'paused', description: null },
   ]);
-  // no ids at all: every ## heading except the generic ones
-  const plain = '## Notes\n## Alpha goal\nStatus: open\n## Beta goal\n## Checks\n';
+  // no ids at all: every ## heading except the generic ones; a quote/paragraph before the first subheading is the description
+  const plain = '## Notes\n## Alpha goal\nStatus: open\n## Beta goal\n> Quoted line\n> continues here\n\n## Gamma goal\n**Status:** done\n## Checks\n';
   assert.deepEqual(BP.parseGoalsMarkdown(plain), [
-    { id: null, title: 'Alpha goal', status: 'open' },
-    { id: null, title: 'Beta goal', status: null },
+    { id: null, title: 'Alpha goal', status: 'open', description: null },
+    { id: null, title: 'Beta goal', status: null, description: 'Quoted line continues here' },
+    { id: null, title: 'Gamma goal', status: 'done', description: null },
   ]);
   assert.deepEqual(BP.parseGoalsMarkdown(''), []);
   assert.equal(BP.parseGoalsMarkdown(md, { limit: 2 }).length, 2);
 });
 
-test('parseGoalFile: frontmatter status, first # heading stripping the id, Status line fallback', () => {
+test('parseGoalFile: frontmatter/bold status, first # heading stripping the id, preamble description', () => {
   const fm = '---\nstatus: "in progress"\n---\n# GOAL-7: Write the docs\nbody\n';
-  assert.deepEqual(BP.parseGoalFile('GOAL-7', fm), { id: 'GOAL-7', title: 'Write the docs', status: 'in progress' });
+  assert.deepEqual(BP.parseGoalFile('GOAL-7', fm), { id: 'GOAL-7', title: 'Write the docs', status: 'in progress', description: 'body' });
   const line = '# Something else\nStatus: done\n';
-  assert.deepEqual(BP.parseGoalFile('GOAL-8', line), { id: 'GOAL-8', title: 'Something else', status: 'done' });
-  assert.deepEqual(BP.parseGoalFile('GOAL-9', 'no heading\n'), { id: 'GOAL-9', title: 'GOAL-9', status: null });
+  assert.deepEqual(BP.parseGoalFile('GOAL-8', line), { id: 'GOAL-8', title: 'Something else', status: 'done', description: null });
+  assert.deepEqual(BP.parseGoalFile('GOAL-9', 'no heading\n'), { id: 'GOAL-9', title: 'GOAL-9', status: null, description: null });
+  // real goal-file shape: **Status:** active, **Arbitrator:** line, then the paragraph before the first subheading
+  const real = '# GOAL-01 — Autonomous ops VM\n\n**Status:** active\n**Arbitrator:** the owner\n\nThe goal text.\ncontinues here.\n\n## End state\n- x\n';
+  assert.deepEqual(BP.parseGoalFile('GOAL-01', real), { id: 'GOAL-01', title: 'Autonomous ops VM', status: 'active', description: 'The goal text. continues here.' });
+  assert.deepEqual(BP.parseGoalFile('GOAL-01-ops-vm', real), { id: 'GOAL-01-ops-vm', title: 'Autonomous ops VM', status: 'active', description: 'The goal text. continues here.' });
 });
 
 test('scoreRowOf: grokbot-<name>/project maps to the bot-scoring row, aliases included, else null', () => {
