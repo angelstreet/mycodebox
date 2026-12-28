@@ -1,6 +1,6 @@
 // Sessions a session opened and did not close (owner 2026-12-28: "all agent have that rule that when done in the harness they close, or
 // progressively they close, tmux session that they opened"; swarm-test-coverage-review said done with 13 finished agents still open).
-// done-check.js (P2) sends a `STATUS: done` parent back once per child, with the park call. It only asks: ghosty still closes nothing
+// done-check.js (C2) sends a `STATUS: done` parent back once per child, with the park call. It only asks: ghosty still closes nothing
 // by itself (owner 2026-10-30, bug-9e811bf0). Pure.
 import { lastStatus } from './status-honesty.js';
 
