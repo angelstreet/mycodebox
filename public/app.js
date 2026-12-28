@@ -3378,7 +3378,7 @@ function ownerChoicePost({ name, id, kind, button, text, aiButtonId, aiConfidenc
   sendJson('/api/manager/choice', body).catch(() => {});
 }
 function mountPopup() {
-  popupApi = mountAskPopup({ state, openCard: (n, qs) => openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))), prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost, openLane: (id) => openIntegrationView(id), decideLane });
+  popupApi = mountAskPopup({ state, openCard: (n, qs) => { closeSide(); openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))); }, prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost, openLane: (id) => { closeSide(); openIntegrationView(id); }, decideLane });
 }
 
 function syncCell(cell) {

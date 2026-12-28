@@ -523,9 +523,9 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (t.dataset.fq) { const k = `${curKey}|${t.dataset.fq}`; if (fqOpen.has(k)) fqOpen.delete(k); else fqOpen.add(k); return render(true); }
     if (t.dataset.act === 'msend') return sendForm(t);
     if (t.dataset.act === 'sug') { const sg = ctx?.suggestion; if (sg) pick({ id: 'sug', text: sg.text, confirm: sg.confirm }); return; }
-    if (t.dataset.act === 'card') { const i = cur(); if (i) openCard(i.name); return; }
-    if (t.dataset.act === 'ask-card') { const a = cur()?.ask; if (a) openCard(a.session && state.status[a.session] ? a.session : 'manager', [a]); return; }
-    if (t.dataset.act === 'lane-open') { const n = cur()?.lane; if (n) openLane(n.id); return; }
+    if (t.dataset.act === 'card') { const i = cur(); if (i) { openCard(i.name); setMin(true); } return; }
+    if (t.dataset.act === 'ask-card') { const a = cur()?.ask; if (a) { openCard(a.session && state.status[a.session] ? a.session : 'manager', [a]); setMin(true); } return; }
+    if (t.dataset.act === 'lane-open') { const n = cur()?.lane; if (n) { openLane(n.id); setMin(true); } return; }
     if (t.dataset.act === 'lane-approve' || t.dataset.act === 'lane-decline') return answerLane(t, t.dataset.act === 'lane-approve');
     if (t.dataset.act === 'prev') return move(-1);
     if (t.dataset.act === 'next') return move(+1);
