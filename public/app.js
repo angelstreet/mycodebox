@@ -5847,6 +5847,12 @@ function openSheet(title, build) {
   else { document.body.appendChild(back); sheetEl = back; }
   const api = { close: inPane ? closePage : closeSheet, body: back.querySelector('.sheet-body'), foot: back.querySelector('.sheet-foot'), title: back.querySelector('.sheet-title') };
   build(api);
+  // the pane bar already carries the page's close button (owner 2026-12-28): drop the footer duplicate,
+  // and hide the footer when no other action is left in it.
+  if (inPane) {
+    api.foot.querySelectorAll('[data-a="close"]').forEach((b) => b.remove());
+    if (!api.foot.querySelector('button, a, input, select, textarea')) api.foot.classList.add('hidden');
+  }
   // house rule: every popup has a visible frame (CSS) and a bordered close button; a sheet that already
   // carries a close button of its own (api.noFootClose) keeps its footer hidden.
   if (!inPane && !api.noFootClose && api.foot.classList.contains('hidden') && !api.foot.children.length) {
