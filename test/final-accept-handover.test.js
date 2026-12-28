@@ -20,7 +20,7 @@ test('nothing open: a clean done, a turn that is not done, no text', () => {
 
 test('the open items become Done-when lines of the builder and the note names it', () => {
   const h = handOverOpen({ open: ['unverified: whether a live Hermes bot uses the block'], fresh: 'x-sug1471', taken: 1 });
-  assert.deepEqual(h.lines, ['Verified or done (left open by the original session): unverified: whether a live Hermes bot uses the block']);
+  assert.deepEqual(h.lines, ['unverified - whether a live Hermes bot uses the block (left open by the original session, verify or finish it)']);
   assert.match(h.note, /handed to x-sug1471/);
 });
 

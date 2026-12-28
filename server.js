@@ -181,7 +181,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
-import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems } from './suggestion-builder.js';
+import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems, builderBrief } from './suggestion-builder.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1997,13 +1997,10 @@ async function startFreshForSuggestions(name, items) {
     if (busy.length) return { name: busy[0].claimedBy, assigned: true, busy };
     return null;   // nothing to build: the items go back to the backlog
   }
-  const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
   // the source stopped on a done with open items and no manager can accept it (final-accept.js handOverOpen, owner 2026-12-08): the builder takes them over
   const handOver = !finalAccept.has(name) && !(await managerAvailableNow().catch(() => true))
     ? handOverOpen({ open: stallOf(name)?.doneWithOpen || openOfDoneTurn(suggestions.get(name)?.context), fresh, taken: taken.length }) : null;
-  const done = [...taken.map((d) => `Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), ...(handOver?.lines || [])];
-  const text = [`Goal: ${goal}`, `Done when:`, ...done.map((l, i) => `${i + 1}. ${l}`), 'Time box: 2 h',
-    `Context: ${name} did the original task; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
+  const text = builderBrief({ name, items: taken, openLines: handOver?.lines });
   const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
   writeFileSync(promptFile, text + '\n');
   // OpenCode DeepSeek first, then MiniMax, Sonnet only as the last resort (suggestion-builder.js, owner 2026-12-05)
