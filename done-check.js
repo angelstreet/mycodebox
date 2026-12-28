@@ -17,6 +17,7 @@ import { bareTurnOf, answersOnlyOf, plainAnswerTurnOf } from './goal-check.js';
 import { summaryOf } from './public/reader-summary.js';
 import { isBareStatus } from './public/status-line.js';
 import { withChecklist } from './closing-checklist.js';
+import { openChildrenOf, openChildrenMessage } from './open-children.js';
 import { openListOf, sessionPagesOpen, openListFinding, openListMessage } from './open-list.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -341,6 +342,8 @@ export function createDoneCheck({
   promptTextOf = async () => '',   // the message that started the session's last turn, '' when unknown (the stored goal decides then)
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   prevStatusOf = async () => '',   // the STATUS line of the closing before the last prompt, '' when unknown (goal-check.js noticeShortReplyOf)
+  childRows = async () => [],   // (C2) open-children.js rows: the live sessions with their opener
+  port = 7777,
   lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
   // s.plainAnswer (set at the start of a tick): the turn answered a question, so "not started" is the answer, not a missed goal
@@ -521,6 +524,7 @@ export function createDoneCheck({
       const st = await load();
       // (2) a done the goal gate already accepted is closed: never poll it again (approved suggestion 2, 2026-12-06; 58% of the
       // "Status check:" wakes restated a done line nobody disputed). A later done turn reopens it through a new doneAt / text.
+      const everyDone = sessions;   // (C2) also reads accepted dones: a child can finish after its opener's done was accepted
       sessions = (await Promise.all(sessions.map(async (s) => [s, await closedDoneOf(s)]))).filter(([, c]) => !c).map(([s]) => s);
       for (const s of sessions) { let p = ''; try { p = await promptTextOf(s.name); } catch { p = ''; } s.plainAnswer = plainAnswerTurnOf(s.text, p); }
       const live = new Set(sessions.map((s) => s.name));
@@ -713,6 +717,29 @@ export function createDoneCheck({
           if (s.working || s.draft || touched.has(s.name) || noRoom(s.name)) continue;
           try { await send(s.name, doneWhileMessage(c)); st.toldState[s.name] = { sig }; nudged++; await note({ session: s.name, doneWhile: c.computed, reasons: c.reasons }); }
           catch (e) { sendFailed('done-while', s.name, e); }
+        }
+      }
+      // (C2) close what you opened (owner 2026-12-28, open-children.js): a done line while a session this one opened is finished and still
+      // open is sent back ONCE per child, with the park call. Until it was told, the goal question (stateWait) is not asked. An accepted done
+      // is woken only when none of its children still works, so a batch costs one message. A failed read says nothing: it never blocks a turn.
+      st.toldChildren ||= {};
+      if (ruleOn('donecheck.openChildren')) {
+        let rows = [], alive = null;
+        try { rows = await childRows(); alive = new Set(rows.map((r) => r.name)); } catch (e) { log.error?.('[done-check] open children', e.message); }
+        if (alive) for (const n of Object.keys(st.toldChildren)) {
+          if (!alive.has(n)) delete st.toldChildren[n];
+          else st.toldChildren[n] = st.toldChildren[n].filter((c) => alive.has(c));   // a closed child's name may be used again
+        }
+        for (const s of everyDone) {
+          if (lastStatusOf(s.text)?.kind !== 'done' || (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS)) continue;
+          const { finished, working } = openChildrenOf(s.name, rows);
+          const fresh = finished.filter((c) => !(st.toldChildren[s.name] || []).includes(c));
+          if (!fresh.length || (!sessions.includes(s) && working.length)) continue;
+          if (m === 'dry') { await note({ dry: true, session: s.name, openChildren: finished }); continue; }
+          stateWait.add(s.name);
+          if (s.working || s.draft || touched.has(s.name) || noRoom(s.name)) continue;
+          try { await send(s.name, openChildrenMessage(finished, port)); st.toldChildren[s.name] = finished; nudged++; await note({ session: s.name, openChildren: finished }); }
+          catch (e) { sendFailed('open children', s.name, e); }
         }
       }
       // (K) goal first, verification last (owner 2026-11-11, docs/GOAL-RULE.md): a done line needs a `Verification:` block with one row per stored Done-when line,
