@@ -383,8 +383,8 @@ test('a bot card whose list has not loaded says Loading, not "This bot is gone";
 test('panel GET: project goals from the repo on disk + bot goals, mapped bot-scoring row, routines and needsYou', async () => {
   const repo = tmp('panel-repo-');
   fs.mkdirSync(path.join(repo, 'docs', 'goals'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'docs', 'GOALS.md'), '# Goals\n\n## G0. First goal\nStatus: active\n\n## G1. Second goal\nStatus: done\n');
-  fs.writeFileSync(path.join(repo, 'docs', 'goals', 'GOAL-1.md'), '---\nstatus: open\n---\n# GOAL-1: From the goal file\n');
+  fs.writeFileSync(path.join(repo, 'docs', 'GOALS.md'), '# Goals\n\n## G0. First goal\nStatus: active\n\nFirst goal does things.\n\n## G1. Second goal\nStatus: done\n');
+  fs.writeFileSync(path.join(repo, 'docs', 'goals', 'GOAL-1.md'), '---\nstatus: open\n---\n# GOAL-1: From the goal file\n\nGoal file paragraph.\n');
   const scoreRow = { id: 'mycodebox', name: 'mycodebox', weekly: { score: 80, pillars: { delivery: 20, usage: 20, autonomy: 20, alignment: 20 }, delta: 1 } };
   const view = { bots: [scoreRow, { id: 'boss', name: 'boss', weekly: { score: 50 } }] };
   let called = 0;
@@ -395,7 +395,7 @@ test('panel GET: project goals from the repo on disk + bot goals, mapped bot-sco
   svc.webhookPanelSet('grokbot-mycodebox', auth, { goals: [{ title: 'Bot goal', status: 'open' }], routines: [{ name: 'Daily', schedule: '0 9 * * *' }], needsYou: [{ title: 'Approve deploy', kind: 'approval', detail: 'v1' }] });
   const p = await svc.webhookPanel('grokbot-mycodebox');
   assert.equal(p.botId, 'grokbot-mycodebox');
-  assert.deepEqual(p.goals.projectGoals, [{ id: 'G0', title: 'First goal', status: 'active' }, { id: 'G1', title: 'Second goal', status: 'done' }, { id: 'GOAL-1', title: 'From the goal file', status: 'open' }]);
+  assert.deepEqual(p.goals.projectGoals, [{ id: 'G0', title: 'First goal', status: 'active', description: 'First goal does things.' }, { id: 'G1', title: 'Second goal', status: 'done', description: null }, { id: 'GOAL-1', title: 'From the goal file', status: 'open', description: 'Goal file paragraph.' }]);
   assert.deepEqual(p.goals.botGoals, [{ title: 'Bot goal', status: 'open', done: false, note: null }]);
   assert.deepEqual(p.score, scoreRow);
   assert.deepEqual(p.routines, [{ name: 'Daily', schedule: '0 9 * * *', trigger: null, enabled: true, note: null, nextRun: null }]);
@@ -493,7 +493,7 @@ test('route GET/POST /api/bots/:id/panel: dashboard read, bearer write, 404 on H
   const empty = await call('GET', '/api/bots/grokbot-mycodebox/panel');
   assert.equal(empty.status, 200);
   assert.equal(empty.body.ok, true); assert.equal(empty.body.botId, 'grokbot-mycodebox');
-  assert.deepEqual(empty.body.goals.projectGoals, [{ id: 'G0', title: 'Route goal', status: 'active' }]);
+  assert.deepEqual(empty.body.goals.projectGoals, [{ id: 'G0', title: 'Route goal', status: 'active', description: null }]);
   assert.equal(empty.body.score.id, 'mycodebox');
   assert.deepEqual(empty.body.routines, []); assert.deepEqual(empty.body.needsYou, []); assert.equal(empty.body.updatedAt, null);
   assert.equal((await call('GET', '/api/bots/hermes/panel')).status, 404);

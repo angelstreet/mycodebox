@@ -181,8 +181,10 @@ a send fail at once with "the webhook URL is not set", never a stuck turn.
 - **Panel** (Grok Bot right panel, `type: "webhook"` only, never Hermes): the four sections Goals (project goals from
   `docs/GOALS.md` or `docs/goals/GOAL-*.md` in the bot's repo on disk, plus bot-pushed goals), Score (the bot's row in
   `/api/bot-scoring`, mapped by `grokbot-<name>` -> `<name>` or `bot.project`), Routines and Needs you (bot-pushed).
-  Persisted atomically in `<state>/bots/<id>/panel.json` (no secret in it).
-  - `GET /api/bots/<id>/panel` (dashboard auth): `{ok, botId, goals: {projectGoals: [{id, title, status}], botGoals:
+  Persisted atomically in `<state>/bots/<id>/panel.json` (no secret in it). Project goals show no status badge, a green
+  tick when the status says done/achieved/completed or `done: true`; a goal with a description (the first paragraph of
+  its file before the first subheading) shows it as a tooltip and expands on click.
+  - `GET /api/bots/<id>/panel` (dashboard auth): `{ok, botId, goals: {projectGoals: [{id, title, status, description}], botGoals:
     [{title, status, done, note}]}, score: <bot-scoring row or null>, routines, needsYou, updatedAt}`. 404 for a non-webhook bot.
   - `POST /api/bots/<id>/panel`, `Authorization: Bearer <callbackToken>` (same auth as `/sync`, no Origin check), body: any of
     `routines`, `needsYou`, `goals` (an unknown top-level field or no field is 400; a bad item is 400 and nothing is written).

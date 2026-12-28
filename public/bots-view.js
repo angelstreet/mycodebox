@@ -79,11 +79,23 @@ export function grokPanelPrefs() {
 const gnone = (t) => `<div class="sp-none">${esc(t)}</div>`;
 const gtitle = (g) => (typeof g === 'string' ? { title: g } : (g || {}));
 
+const GOAL_DONE_STATUS = /^(?:done|achieved|complete|completed|shipped)$/i;
+const goalAchieved = (g) => !!g && (g.done === true || GOAL_DONE_STATUS.test(String(g.status || '').trim()));
+
 export function grokGoalsHtml(goals) {
   const pg = (goals?.projectGoals || []).map(gtitle).filter((g) => g.title);
   const bg = (goals?.botGoals || []).map(gtitle).filter((g) => g.title);
   if (!pg.length && !bg.length) return gnone('No goals yet.');
-  const row = (g) => `<div class="sp-it sp-goal${g.done ? ' done' : ''}"><b>${esc(g.title)}</b>${g.status ? ` <span class="sp-tag">${esc(g.status)}</span>` : ''}${g.id ? `<small>${esc(g.id)}${g.note ? ` · ${esc(g.note)}` : ''}</small>` : g.note ? `<small>${esc(g.note)}</small>` : ''}</div>`;
+  // A goal is a goal: no status badge; an achieved goal gets a green tick. When the goal has a description, hovering
+  // shows it as a tooltip and a click expands the detail inline; no description, no expander.
+  const row = (g) => {
+    const done = goalAchieved(g);
+    const desc = typeof g.description === 'string' ? g.description.trim() : '';
+    const tick = done ? ' <span class="sp-goal-ok" title="Achieved" aria-label="Achieved">✓</span>' : '';
+    const note = g.id || g.note ? `<small>${g.id ? esc(g.id) : ''}${g.id && g.note ? ' · ' : ''}${g.note ? esc(g.note) : ''}</small>` : '';
+    if (!desc) return `<div class="sp-it sp-goal${done ? ' done' : ''}"><b>${esc(g.title)}</b>${tick}${note}</div>`;
+    return `<details class="sp-it sp-goal sp-goal-exp${done ? ' done' : ''}"><summary class="sp-goal-sum" title="${esc(desc)}"><b>${esc(g.title)}</b>${tick} <span class="sp-goal-caret" aria-hidden="true">▸</span>${note}</summary><div class="sp-goal-desc">${esc(desc)}</div></details>`;
+  };
   return `${pg.length ? `<div class="sp-group">Project goals</div>${pg.map(row).join('')}` : ''}${bg.length ? `<div class="sp-group">This bot</div>${bg.map(row).join('')}` : ''}`;
 }
 

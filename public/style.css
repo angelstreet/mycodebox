@@ -3817,7 +3817,15 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .sp-panel .sp-it small{ display:block; color:var(--ink-3); font-size:var(--sp-fs); }
 .sp-panel .sp-it b{ font-weight:600; }
 .sp-panel .sp-tag{ font-style:normal; font-size:var(--sp-fs); border:1px solid var(--line); border-radius:5px; padding:0 6px; color:var(--ink-3); margin-left:4px; }
+.sp-panel .sp-goal b{ line-height:1.35; }
 .sp-panel .sp-goal.done b{ color:var(--ink-3); text-decoration:line-through; }
+.sp-panel .sp-goal-ok{ color:#3fcf7a; font-weight:700; }
+.sp-panel .sp-goal-sum{ list-style:none; cursor:pointer; }
+.sp-panel .sp-goal-sum::-webkit-details-marker{ display:none; }
+.sp-panel .sp-goal-sum:hover b{ color:var(--ink); }
+.sp-panel .sp-goal-caret{ display:inline-block; margin-left:4px; color:var(--ink-3); font-size:10px; transition:transform .12s; }
+.sp-panel details[open] .sp-goal-caret{ transform:rotate(90deg); }
+.sp-panel .sp-goal-desc{ margin-top:5px; padding-top:5px; border-top:1px dashed var(--line); color:var(--ink-2); line-height:1.4; overflow-wrap:anywhere; }
 .sp-panel .sp-tag.enabled{ color:#3fcf7a; border-color:#3fcf7a; }
 .sp-panel .sp-tag.paused{ color:var(--ink-3); }
 .sp-panel .sp-tag.kind-approval{ color:var(--accent); border-color:var(--accent); }
