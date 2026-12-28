@@ -260,8 +260,8 @@ test('area colours are stable and the bucket falls back to the folder', () => {
   assert.equal(areaColor('Leases'), areaColor('Leases'));
   assert.notEqual(areaColor('Leases'), areaColor('Usage'));
   assert.equal(bucketOf({ area: 'Leases', path: 'x.js' }), 'Leases');
-  assert.match(bucketOf({ area: '', path: 'orchestration/goal-loop.js' }), /orchestration .* not in MAP\.md/);
-  assert.match(bucketOf({ area: '', path: 'server.js' }), /\(root\).* not in MAP\.md/);
+  assert.equal(bucketOf({ area: '', path: 'orchestration/goal-loop.js' }), 'orchestration');
+  assert.equal(bucketOf({ area: '', path: 'server.js' }), '(root)');
 });
 
 test('the view escapes what it prints', () => {

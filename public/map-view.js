@@ -38,8 +38,7 @@ export function areaColor(area) {
 export function bucketOf(node) {
   if (node.area) return node.area;
   const p = node.path || node.id;
-  const dir = p.includes('/') ? p.slice(0, p.indexOf('/')) : '(root)';
-  return `${dir} · not in MAP.md`;
+  return p.includes('/') ? p.slice(0, p.indexOf('/')) : '(root)';
 }
 
 // What a search matches: the name, the path or the id of a node. The picture uses the same rule, so the
