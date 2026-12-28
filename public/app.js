@@ -27,9 +27,9 @@ import { mapIsStale } from '/map-view.js';
 import { mountMapGraph } from '/map-graph.js';
 import { projectName } from '/project-names.js';
 import { apiCreditChips } from '/anthropic-chips.js';
-import { runpodChip, fullPlanChip, grokbotChip } from '/quota-chips.js';
+import { runpodChip, fullPlanChip, grokbotChip, quotaErrorChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
-import { qLevel, OPENROUTER_LOW_USD } from '/quota-level.js';
+import { qLevel, OPENROUTER_LOW_USD, isAuthExpiredError } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
 import { askedItems } from '/suggestion-offer.js';
 import { createRefusal } from '/new-session-error.js';
@@ -4614,7 +4614,9 @@ function onQuota(q) {
   const parts = plans.map((p) => {
     if (p.plan === 'claude' && p.accounts?.length) return claudeAccountChips(p.accounts, { level: qLevel });
     const group = (title, html) => `<span class="qg"${title ? ` title="${escapeHtml(title)}"` : ''}><b>${p.plan}</b>${html}</span>`;
-    if (!p.windows.length) return group(p.error || 'no reading yet', `<span class="qi na">${/login|expired/i.test(p.error || '') ? 'login expired' : '?'}</span>`);
+    // A failed poll keeps the last good windows as stale; an auth error still wins over those old percentages.
+    if (isAuthExpiredError(p.error)) return group(p.error, quotaErrorChip(p.error));
+    if (!p.windows.length) return group(p.error || 'no reading yet', quotaErrorChip(p.error));
     // an unlimited window never changes: left out unless it is all the plan has (the popup lists it)
     const fullChip = fullPlanChip(p.windows, p.plan);
     if (fullChip) return group('', fullChip);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createQuota, readCodex, readMinimax, parseMinimaxRemains, askCodex, readOpenCode, parseOpencodeUsage, POLL_MS } from '../quota.js';
+import { createQuota, readCodex, readMinimax, readMinimaxLogin, parseMinimaxRemains, askCodex, readOpenCode, parseOpencodeUsage, POLL_MS } from '../quota.js';
 import { tmp } from './helpers-tmp.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex-app-server.mjs', import.meta.url));
@@ -122,6 +122,83 @@ test('minimax: an expired login is reported without any request', async () => {
   assert.equal(f.calls.length, 0);
   const none = await readMinimax(mmCfg(f, async () => null), MM_NOW);
   assert.equal(none.error, 'mcode login expired — open mcode once');
+});
+
+test('minimax: an expired access token with a valid refresh token refreshes through mcode and loads windows', async () => {
+  let reads = 0, refreshCalls = 0;
+  const login = async () => {
+    reads++;
+    return reads === 1
+      ? { accessToken: 'synthetic-old-token', expiresAtMs: MM_NOW - 1, hasRefresh: true }
+      : { accessToken: 'synthetic-new-token', expiresAtMs: MM_NOW + 3600e3, hasRefresh: true };
+  };
+  const cfg = { fetch: mockFetch(), minimaxLogin: login, minimaxRefresh: async () => { refreshCalls++; return true; } };
+  const m = await readMinimax(cfg, MM_NOW);
+  assert.equal(m.stale, false);
+  assert.equal(m.error, undefined);
+  assert.equal(m.windows[0].usedPercent, 2);
+  assert.equal(refreshCalls, 1);
+  assert.equal(reads, 2);
+});
+
+test('minimax: HTTP 401 with a refresh token rotates once and retries instead of reporting login expired', async () => {
+  let rotated = false, refreshCalls = 0, calls = 0;
+  const login = async () => ({ accessToken: rotated ? 'synthetic-new-token' : 'synthetic-old-token', expiresAtMs: MM_NOW + 3600e3, hasRefresh: true });
+  const fetchFn = async (url, init) => {
+    calls++;
+    if (!String(url).includes('/coding_plan/remains')) throw new Error(`unexpected ${url}`);
+    if (!rotated) return jres({}, 401);
+    assert.equal(init.headers.Authorization, 'Bearer synthetic-new-token');
+    return jres(body());
+  };
+  const cfg = { fetch: fetchFn, minimaxLogin: login, minimaxRefresh: async () => { refreshCalls++; rotated = true; return true; } };
+  const m = await readMinimax(cfg, MM_NOW);
+  assert.equal(m.stale, false);
+  assert.equal(m.error, undefined);
+  assert.equal(m.windows[0].usedPercent, 2);
+  assert.equal(refreshCalls, 1);
+  assert.equal(calls, 2);
+});
+
+test('minimax: a missing or unreadable auth file reads as login expired, not ENOENT', async () => {
+  const f = mockFetch();
+  const missing = await readMinimax({ fetch: f, minimaxAuthFile: path.join(tmp('mm-missing-'), 'auth.json') }, MM_NOW);
+  assert.equal(missing.stale, true);
+  assert.equal(missing.error, 'mcode login expired — open mcode once');
+  assert.equal(f.calls.length, 0);
+});
+
+test('minimax: a failed refresh with a stored refresh token is not labelled login expired', async () => {
+  const f = mockFetch();
+  const cfg = { fetch: f, minimaxLogin: async () => ({ accessToken: TOKEN, expiresAtMs: MM_NOW - 1, hasRefresh: true }), minimaxRefresh: async () => false };
+  const m = await readMinimax(cfg, MM_NOW);
+  assert.equal(m.stale, true);
+  assert.equal(m.error, 'mcode auth refresh failed — open mcode once');
+  assert.doesNotMatch(m.error, /login expired/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('minimax: a fresh token rejected with 401 after rotation is reported expired', async () => {
+  let rotated = false, calls = 0;
+  const fetchFn = async (url) => { calls++; if (!String(url).includes('/coding_plan/remains')) throw new Error(`unexpected ${url}`); return jres({}, 401); };
+  const cfg = { fetch: fetchFn, minimaxLogin: async () => ({ accessToken: rotated ? 'synthetic-new-token' : 'synthetic-old-token', expiresAtMs: MM_NOW + 3600e3, hasRefresh: true }), minimaxRefresh: async () => { rotated = true; return true; } };
+  const m = await readMinimax(cfg, MM_NOW);
+  assert.equal(m.stale, true);
+  assert.equal(m.error, 'mcode login expired — open mcode once');
+  assert.equal(calls, 2);
+});
+
+test('minimax login reader exposes refresh presence but never the refresh token value', async () => {
+  const dir = tmp('mm-login-');
+  const file = path.join(dir, 'auth.json');
+  fs.writeFileSync(file, JSON.stringify({ records: { 'com.minimax.mcode.oauth.prod.en.abc': {
+    accessToken: 'synthetic-token-for-tests', refreshToken: 'synthetic-refresh-for-tests', expiresAtMs: 123 } } }));
+  const l = await readMinimaxLogin(file);
+  assert.equal(l.accessToken, 'synthetic-token-for-tests');
+  assert.equal(l.expiresAtMs, 123);
+  assert.equal(l.hasRefresh, true);
+  assert.equal('refreshToken' in l, false);
+  assert.ok(!JSON.stringify(l).includes('synthetic-refresh-for-tests'));
 });
 
 test('minimax: HTTP 401 and network errors keep the last good value as stale', async () => {
