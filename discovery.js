@@ -249,9 +249,18 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
   }
 
   async function loadProposals() {
-    const raw = await readJson(propFile, null);
-    const list = Array.isArray(raw?.proposals) ? raw.proposals.filter((p) => p && typeof p === 'object' && typeof p.id === 'string') : [];
-    return list;
+    // Missing file = empty store; corrupt file must never be treated as empty, or the next write
+    // would silently destroy prior proposals and decisions.
+    let text;
+    try { text = await fs.readFile(propFile, 'utf8'); } catch (err) { if (err.code === 'ENOENT') return []; throw err; }
+    let raw;
+    try { raw = JSON.parse(text); } catch {
+      const e = new Error('discovery-proposals.json is corrupt JSON; refusing to overwrite it'); e.status = 500; e.code = 'STORE_CORRUPT'; throw e;
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.proposals)) {
+      const e = new Error('discovery-proposals.json is corrupt (missing proposals list); refusing to overwrite it'); e.status = 500; e.code = 'STORE_CORRUPT'; throw e;
+    }
+    return raw.proposals.filter((p) => p && typeof p === 'object' && typeof p.id === 'string');
   }
 
   async function writeConfig(cfg) {
@@ -340,8 +349,8 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
       return approvalStatsFrom(list, cfg);
     },
 
-    async usedPoolPct() {
-      return consumedPoolPct(await loadProposals());
+    async usedPoolPct(atMs = now()) {
+      return consumedPoolPct(await loadProposals(), atMs);
     },
 
     async promotedToday(atMs = now()) {
@@ -351,7 +360,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
 
     // Boss promotes a boss_review/held proposal: atomic status + daily cap check. Gate stages 5-6 are
     // re-checked by the caller before this call; `gate` replaces the stored gate on pass.
-    async promote(id, { note = null, actor = 'boss', gate = null, at = now() } = {}) {
+    async promote(id, { note = null, actor = 'boss', gate = null, seat = null, seatLabel = null, at = now() } = {}) {
       return locked(async () => {
         const list = await loadProposals();
         const cfg = normalizeConfig(await readJson(cfgFile, null));
@@ -371,7 +380,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
         if (!(poolPct > 0)) {
           return { ok: false, status: 422, code: 'BUDGET_EXCEEDED', error: 'proposal has no positive pool estimate' };
         }
-        const usedNow = consumedPoolPct(list);
+        const usedNow = consumedPoolPct(list, at);
         if (Math.round((usedNow + poolPct) * 100) / 100 > cfg.capPct) {
           return { ok: false, status: 422, code: 'BUDGET_EXCEEDED', error: `proposal would push Discovery over its ${cfg.capPct}% pool cap (${usedNow}% reserved + ${poolPct}% > ${cfg.capPct}%)` };
         }
@@ -384,6 +393,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
           promotedAt: atIso,
           updatedAt: atIso,
           ...(gate ? { gate } : {}),
+          ...(seat ? { seat, seatLabel: seatLabel || seatLabel(seat) } : {}),
           history: [...(Array.isArray(p.history) ? p.history : []), historyEntry(from, 'queued', actor, note, atIso)],
         };
         list[i] = next;
@@ -513,7 +523,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
         },
         recentDecisions,
         config: cfg,
-        usedPct: consumedPoolPct(list),
+        usedPct: consumedPoolPct(list, atMs),
       };
     },
   };

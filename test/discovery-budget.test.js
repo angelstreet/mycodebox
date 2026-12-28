@@ -76,6 +76,12 @@ test('budget view shape: no meteredSpendGuard, fresh Claude only, nextSeat by fi
   assert.equal(bySeat['opencode-go'].monthPct, 63);
   assert.equal(bySeat['opencode-go'].monthLimitPct, 85);
   assert.equal(view.fillOrder.some((s) => /anthropic|openrouter/.test(s.seat)), false);
+  // a shorter exhausted OpenCode window blocks the seat even when month usage is below 85%
+  const qShort = quotaAt();
+  qShort.plans[3] = { plan: 'opencode', at: NOW, stale: false, windows: [{ name: 'month', usedPercent: 40 }, { name: '5h', usedPercent: 99 }] };
+  const shortSeats = Object.fromEntries(refreshingSeats({ config: CFG, quota: qShort, claudeAccounts: null, stateDir: null, now: NOW }).map((s) => [s.seat, s]));
+  assert.equal(shortSeats['opencode-go'].eligible, false);
+  assert.match(shortSeats['opencode-go'].why, /exhausted/);
 });
 
 test('Claude team1/team2 fall back to fresh rate files, never default, and respect marks', () => {
@@ -180,4 +186,13 @@ test('consumedPoolPct counts queued reservations and approved/handed_off runs', 
     { status: 'gated_out', poolPct: 4 },
   ];
   assert.equal(consumedPoolPct(ps), 9.3);
+  // approved/handed_off shares age out after the activity window; queued reservations stay counted
+  const old = new Date(NOW - 8 * 86400e3).toISOString();
+  const aged = [
+    { status: 'handed_off', poolPct: 5, decision: { at: old } },
+    { status: 'approved', poolPct: 4, decision: { at: old } },
+    { status: 'queued', poolPct: 3, promotedAt: old },
+    { status: 'handed_off', poolPct: 2, decision: { at: new Date(NOW - 86400e3).toISOString() } },
+  ];
+  assert.equal(consumedPoolPct(aged, NOW), 5);
 });
