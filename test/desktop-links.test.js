@@ -23,8 +23,9 @@ let loads = 0;
 const noop = () => {};
 const windows = [];
 let made = 0;
+let winOpts;
 class BrowserWindow {
-  constructor() { this.webContents = wc; this.n = made++; }
+  constructor(opts) { winOpts = opts; this.webContents = wc; this.n = made++; }
   on(ev, fn) { if (this.n === 0) winEvents[ev] = fn; } maximize() {} loadFile() {} isDestroyed() { return false; }
   loadURL(url) { if (this.n > 0) windows.push(url); else loads++; }   // window 0 is the dashboard itself
   static getAllWindows() { return []; }
@@ -39,6 +40,7 @@ const electron = {
   ipcMain: { handle: noop },
   session: { defaultSession: { setPermissionRequestHandler: noop, setPermissionCheckHandler: noop } },
   dialog: {},
+  nativeTheme: { themeSource: 'system' },
 };
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === 'electron' ? electron : load.call(this, request, ...rest); };
@@ -107,6 +109,11 @@ test('other schemes are never handed to the system', () => {
     assert.deepEqual(newWindow(url), { action: 'deny', opened: [], windows: [] }, url);
     if (!url.startsWith('file:')) assert.deepEqual(navigate(url), { stayed: false, opened: [], windows: [] }, url);
   }
+});
+
+test('the window hides the menu bar and uses the dark native theme', () => {
+  assert.equal(winOpts.autoHideMenuBar, true);
+  assert.equal(electron.nativeTheme.themeSource, 'dark');
 });
 
 test('leaving window fullscreen ends page fullscreen; a page that went away is reloaded and logged', async () => {
