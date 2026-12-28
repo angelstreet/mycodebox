@@ -50,6 +50,7 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
 
 ## Behaviour
 
+- **Menu bar and theme:** the Edit/View/Window menu bar is auto-hidden on Windows and Linux (press Alt to show it), and the app forces the dark native theme so the title bar, menu and dialogs match the dark dashboard.
 - **Certificates:** a self-signed or tailnet certificate is accepted only for the stored server's origin (scheme, host, port). Any other host with a bad certificate is refused.
 - **Links (since 0.1.3, owner 2026-12-03):** every link the app opens goes to your Mac's default browser, as a new
   page — a link printed in a terminal card, a shared page (`/p/<slug>/`), the Pages list, a file or a picture, "open

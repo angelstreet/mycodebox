@@ -1,6 +1,6 @@
 'use strict';
 // Electron wrapper for the mycodebox dashboard. The server address is never in the repo: it is asked for on first run.
-const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog, crashReporter } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog, crashReporter, nativeTheme } = require('electron');
 const path = require('node:path');
 const { parseServerUrl, sameOrigin, loadConfig, saveConfig, sanitizeBounds } = require('./lib/config.cjs');
 const { newWindowRoute, navigationRoute } = require('./lib/links.cjs');
@@ -56,6 +56,7 @@ function createWindow() {
   win = new BrowserWindow({
     ...sanitizeBounds(cfg.bounds),
     backgroundColor: '#0f1014',
+    autoHideMenuBar: true,   // the Edit/View/Window bar stays hidden, Alt shows it
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   if (cfg.maximized) win.maximize();
@@ -143,6 +144,7 @@ function buildMenu() {
 app.whenReady().then(() => {
   cfgFile = path.join(app.getPath('userData'), 'config.json');
   cfg = loadConfig(cfgFile);
+  nativeTheme.themeSource = 'dark';   // the dashboard is dark: menu bar, title bar and dialogs follow
   wirePermissions();
   buildMenu();
   createWindow();
