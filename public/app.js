@@ -1957,16 +1957,30 @@ function onHealth(h) {
 
 // The popup of the strip: what uses the CPU, the RAM and the disk. Read every 5 s while it is open.
 function openResources() {
+  const open = { cpu: false, ram: false, folders: false };
   openSheet('Codebox resources', ({ body }) => {
     body.closest('.sheet-back').classList.add('center');
     body.closest('.sheet').classList.add('resources-sheet');
     body.innerHTML = '<div class="sheet-empty">reading…</div>';
+    let last = null;
+    const draw = (d) => {
+      const y = body.scrollTop;
+      body.innerHTML = resourcesHtml(d, Date.now(), open);
+      body.scrollTop = y;
+    };
+    body.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rs-more]');
+      const key = btn?.dataset.rsMore;
+      if (!last || !(key in open)) return;
+      open[key] = !open[key];
+      draw(last);
+    });
     const load = async () => {
       try {
         const r = await fetch('/api/resources');
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json();
-        if (body.isConnected) body.innerHTML = resourcesHtml(d);
+        last = await r.json();
+        if (body.isConnected) draw(last);
       } catch (err) {
         if (body.isConnected) body.innerHTML = `<div class="sheet-empty">no reading: ${escapeHtml(err.message)}</div>`;
       }
