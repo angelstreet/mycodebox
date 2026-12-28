@@ -4270,6 +4270,8 @@ body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; 
 .rs-row b{ text-align:right; white-space:nowrap; }
 .rs-bar{ grid-column:1 / -1; height:3px; }
 .rs-bar span{ display:block; height:100%; background:var(--accent); border-radius:2px; }
+.rs-more{ margin-top:6px; width:100%; padding:6px 0; background:transparent; color:var(--ink-2); border:1px dashed var(--line-2); border-radius:8px; font:inherit; font-size:12px; cursor:pointer; }
+.rs-more:hover{ color:var(--ink); border-color:var(--ink-3); }
 @media (max-width: 720px){ .rs-cols{ grid-template-columns:minmax(0, 1fr); } }
 
 /* Tokens tab: usage and speed per provider and model in one table (owner 2026-12-07) */
