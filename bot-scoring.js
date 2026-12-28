@@ -16,6 +16,7 @@ export const BOTS = [
   { id: 'kozy', name: 'kozy' },
   { id: 'qualiai', name: 'qualiai' },
   { id: 'losingqueue', name: 'losingqueue' },
+  { id: 'hermes', name: 'Hermes' },
 ];
 export const BOT_IDS = BOTS.map((b) => b.id);
 const BOT_BY_KEY = new Map([...BOTS.map((b) => [b.id.toLowerCase(), b.id]), ...BOTS.map((b) => [b.name.toLowerCase(), b.id])]);
@@ -281,6 +282,7 @@ const ALIASES = {
   kozy: ['kozy'],
   qualiai: ['qualiai'],
   losingqueue: ['losingqueue'],
+  hermes: ['hermes'],
 };
 const aliasRe = (alias) => new RegExp(`(^|[^a-z0-9])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`);
 const ALIAS_RES = BOT_IDS.flatMap((id) => ALIASES[id].map((alias) => ({ id, re: aliasRe(alias) })));

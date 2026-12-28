@@ -347,6 +347,7 @@ import { createLedgerTailReader } from './usage-window.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts, isAutoShipRequest } from './stop-state.js';
 import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
+import { createDiscoveryRoutes } from './discovery-routes.js';
 import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
 import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
@@ -3704,6 +3705,19 @@ if (V2_ON) {
   v2.start().catch((e) => console.error(`[v2] start failed: ${e?.code || e?.message}`));
 }
 
+// Discovery Harness routes: subscriptions-only store, gate, budget and V2 hand-off (discovery-routes.js).
+const discoveryRoutes = createDiscoveryRoutes({
+  stateDir: STATE_DIR,
+  quota: () => quota.get(),
+  claudeAccounts: () => claudeAccounts.view(),
+  botScoring,
+  secrets: boardsBotsRoutes.secrets,
+  projectRoot: (project) => projectRootFor(project),
+  repoRoot: dirname(fileURLToPath(import.meta.url)),
+  taskStore: () => (v2 ? v2.store : null),
+  readBody: (r) => readJsonBody(r),
+});
+
 // ---------------------------------------------------------------------------
 // Session lifecycle + directory picker
 // ---------------------------------------------------------------------------
@@ -4693,6 +4707,9 @@ async function handleHttp(req, res) {
 
   // --- Boards, Bots and Pages: no login, strict same-origin check on writes (boards-bots-routes.js, auth.js) ---
   if (isGatedPath(p)) return boardsBotsRoutes.handle(req, res, p);
+
+  // --- Discovery Harness (discovery-routes.js): bearer bots / dashboard owner ---
+  if (p === '/api/discovery' || p.startsWith('/api/discovery/')) return discoveryRoutes.handle(req, res, p);
 
   // --- V2 task routes (behind the Origin + JSON content-type checks above) ---
   if (p.startsWith('/api/v2/')) {

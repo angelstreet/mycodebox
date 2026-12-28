@@ -51,6 +51,9 @@ test('store: validates, upserts and persists the five feeds', async () => {
   assert.deepEqual(r.counts, { approved: 0, refused: 1 });
   const a = await store.addAlignment({ bot: 'kozy', decision: 'approved' });
   assert.deepEqual(a.counts, { approved: 1, refused: 1 });
+  const h = await store.addAlignment({ bot: 'hermes', decision: 'approved', task: 'discovery:dsc-test01' });
+  assert.equal(h.event.bot, 'hermes');
+  assert.equal(h.counts.approved, 1);
 
   // persisted file and a fresh store instance read it back
   const raw = JSON.parse(await fs.promises.readFile(file, 'utf8'));
@@ -62,7 +65,7 @@ test('store: validates, upserts and persists the five feeds', async () => {
   assert.equal(state.weekly[weekKey(NOW)].virtualpytest.delivery, 30);
   assert.deepEqual(state.monthly[monthKey(NOW)].konto, { weeks: [74, 76, null, 81] });
   assert.equal(state.pausable.length, 6);
-  assert.equal(state.alignment.length, 2);
+  assert.equal(state.alignment.length, 3);
 });
 
 test('store: bad input is refused with 400 and nothing is written', async () => {
@@ -183,7 +186,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   const liveStatus = { 'vpt-open-done': { state: 'done' }, 'konto-b': { state: 'done' }, 'vpt-auto-bug-note': { state: 'done' }, 'virtualpytest-fix-bug-123': { state: 'working' } };
 
   const view = buildScoringView({ stored, quota, grokbot, liveStatus, instances, now });
-  assert.equal(view.bots.length, 8);
+  assert.equal(view.bots.length, 9);
   assert.deepEqual(view.bots.map((b) => b.id), BOTS.map((b) => b.id));
 
   // dynamic quota strip: every usable refreshing window, skips unlimited / expired / balance-only entries
@@ -267,7 +270,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
 
   // missing or unusable quota data: no cards invented, the mean stays null
   const empty = buildScoringView({ now });
-  assert.equal(empty.bots.length, 8);
+  assert.equal(empty.bots.length, 9);
   const boss = empty.bots[0];
   assert.equal(boss.weekly.score, null);
   assert.deepEqual(boss.weekly.pillars, { delivery: null, usage: null, autonomy: null, alignment: null });
@@ -457,7 +460,7 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
 
   const empty = await (await fetch(`${base}/api/bot-scoring`)).json();
   assert.equal(empty.ok, true);
-  assert.equal(empty.bots.length, 8);
+  assert.equal(empty.bots.length, 9);
   assert.deepEqual(empty.quotas, []);     // no live quota reading yet: no hardcoded cards
   assert.equal(empty.kpis.fleetAvg, null);
   assert.equal(empty.kpis.quotaFillPct, null);
