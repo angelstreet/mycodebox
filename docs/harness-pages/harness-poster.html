@@ -7,6 +7,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:14px 20px;max-width:1300px;margin:auto}
 h1{font-size:24px;margin:0 0 16px}
 h2{font-size:18px;margin:18px 0 8px}
+h2 .sub{font-weight:400;font-size:15px;color:var(--mute)}
 .sub{color:var(--mute);margin:0 0 12px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
@@ -16,6 +17,8 @@ h2{font-size:18px;margin:18px 0 8px}
 .card li{margin:4px 0}
 code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:0 4px;border-radius:4px;overflow-wrap:anywhere}
 </style><style id="pnav-css">.pnav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 14px}.pnav select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.pnav a{color:inherit;font-weight:600}.pnav a[aria-current=page]{text-decoration:none;border-bottom:3px solid currentColor}</style></head><body>
+
+
 
 
 
@@ -58,8 +61,7 @@ code{font-size:13px;background:color-mix(in srgb,var(--ink) 9%,transparent);padd
   <li>Who opened the session closes it.</li></ul></div>
 </div>
 
-<h2>Approval</h2>
-<p class="sub">Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek</p>
+<h2>Approval <span class="sub">- Opus, Sonnet, Codex, MiniMax, OpenCode DeepSeek</span></h2>
 <div class="grid">
  <div class="card" style="--c:#c62828"><h3>Secrets</h3><ul>
   <li>When: database migrations.</li>
