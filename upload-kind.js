@@ -3,6 +3,7 @@
 // be saved as .md and a .txt was refused. The file keeps its own name after a unique prefix, so the agent sees
 // "…-ai_bot_story_ep01_final_script.md", not a number.
 export const UPLOAD_IMAGE = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+export const UPLOAD_PDF = 'application/pdf';
 export const UPLOAD_TEXT_EXT = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'html', 'htm']);
 export const UPLOAD_TEXT_TYPES = new Set(['text/markdown', 'text/x-markdown', 'text/plain', 'text/csv', 'text/html']);
 
@@ -15,6 +16,7 @@ export function uploadTarget(contentType, name = '') {
   const nameExt = m ? m[2].toLowerCase() : '';
   const stem = (m ? m[1] : base).normalize('NFKD').replace(/[^\w.-]+/g, '_').replace(/^[._]+|_+$/g, '').slice(0, 80);
   if (UPLOAD_IMAGE[ct]) return { ext: UPLOAD_IMAGE[ct], stem };
+  if (ct === UPLOAD_PDF) return { ext: 'pdf', stem };
   if (!UPLOAD_TEXT_TYPES.has(ct)) return null;
   if (UPLOAD_TEXT_EXT.has(nameExt)) return { ext: nameExt, stem };
   return { ext: ct === 'text/plain' && !nameExt ? 'md' : ct === 'text/csv' ? 'csv' : ct === 'text/html' ? 'html' : ct === 'text/plain' ? 'txt' : 'md', stem };   // no name: the old behaviour (.md)

@@ -7548,7 +7548,7 @@ els.sendInput.oninput = (e) => {
   autoGrow();
 };
 
-// ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
+// ----- image / PDF / text file attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
 const dockRefusesMedia = () => { const bb = barBot(); return bb ? !botReadsFiles(bb) : allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model])); };   // a text-only model reads no picture; a bot needs its Vision / Files tools
@@ -7584,7 +7584,7 @@ els.attachBtn.onclick = () => $('#attachFile').click();
 $('#attachFile').onchange = (e) => { attachImages(e.target.files); e.target.value = ''; };
 els.sendInput.addEventListener('paste', (e) => {
   if (dockRefusesMedia()) return;
-  const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+  const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf');
   if (fs.length) { e.preventDefault(); attachImages(fs); }
 });
 for (const t of ['dragover', 'drop']) document.addEventListener(t, (e) => {
