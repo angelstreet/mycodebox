@@ -4,7 +4,7 @@
 // secrets go to <state>/secrets/ (secrets-store.js) and are referenced by name (`secretRef`).
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateHermesBot } from './bots-model.js';
+import { validateHermesBot, RESERVED_IDS } from './bots-model.js';
 import { validateOwn } from './bots-shared.js';
 
 export const CANONICAL = ['Backlog', 'To do', 'In progress', 'In review', 'Done'];
@@ -83,7 +83,8 @@ export function validateBots(cfg) {
     const at = (k) => `bots.${i}${k ? '.' + k : ''}`;
     if (!b || typeof b !== 'object') { errs.push(`${at()}: must be an object`); return; }
     if (!ID_RE.test(b.id || '')) errs.push(`${at('id')}: must be a lowercase slug (a-z, 0-9, -)`);
-    else if (seen.has(b.id)) errs.push(`${at('id')}: duplicate id "${b.id}"`); else seen.add(b.id);
+    else if (seen.has(b.id)) errs.push(`${at('id')}: duplicate id "${b.id}"`);
+    else { seen.add(b.id); if (RESERVED_IDS.includes(b.id) && b.type !== 'hermes') errs.push(`${at('id')}: "${b.id}" is reserved`); }   // Hermes bots check it in validateHermesBot
     if (typeof b.label !== 'string' || !b.label.trim()) errs.push(`${at('label')}: required`);
     if (!BOT_TYPES.includes(b.type)) { errs.push(`${at('type')}: must be one of ${BOT_TYPES.join(', ')}`); return; }
     if ((b.type === 'native' || b.type === 'local') && !(typeof b.agent === 'string' && /^[a-z0-9-]+$/.test(b.agent))) errs.push(`${at('agent')}: required (the agent CLI: claude, codex, minimax, opencode)`);

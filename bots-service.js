@@ -297,6 +297,8 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   const setState = (id, ev) => { const s = M.nextState(stateOf(id), ev); writeJson(path.join(dirOf(id), 'state.json'), s); return s; };
   const threadsOf = (id) => readJson(path.join(dirOf(id), 'threads.json'), { threads: [] });
   const setThreads = (id, v) => writeJson(path.join(dirOf(id), 'threads.json'), v);
+  // The Grok Bot watcher's last heartbeat (<state>/bots/watcher-heartbeat.json): written atomically on each POST, read for the UI.
+  const heartbeatFile = path.join(stateDir, 'bots', 'watcher-heartbeat.json');
   function appendMsg(id, m) {
     fs.mkdirSync(dirOf(id), { recursive: true });
     const msg = { id: randomUUID(), at: iso(), ...m, text: redact(String(m.text || '')) };
@@ -393,14 +395,14 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     catch { return b.model || M.DEFAULT_MODEL; }
   }
 
-  function publicBot(b) {
+  function publicBot(b, { watcherStale = false } = {}) {
     if (isWebhook(b)) expireWebhook(b);
     const s = stateOf(b.id);
     const base = { id: b.id, label: b.label, type: b.type, project: b.project || null, goals: b.goals || [], color: M.colorOf(b), unread: s.unread || 0 };
     if (isWebhook(b)) {
       const badge = badgeOf(b);
       return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: badge, activeModel: badge, badge, usage: usageIndex(b).bot,
-        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, accent: b.color || null, share: W.usageShareOf(grokSnapshot(), b), usage: estimatedUsage(b), ...webhookReady(b) };
+        lastReplyAt: s.lastReplyAt || null, runningThreads: M.runsOf(s).map((r) => r.thread), maxTurns: W.WEBHOOK_MAX_TURNS, accent: b.color || null, share: W.usageShareOf(grokSnapshot(), b), usage: estimatedUsage(b), ...webhookReady(b), watcherStale: !!watcherStale };
     }
     if (b.type !== 'hermes') return { ...base, status: 'idle', disabled: true, reason: `${b.type} bots are not built in the Bots tab yet` };
     return { ...base, status: M.statusOf(s), error: M.statusOf(s) === 'failed' ? s.lastError : null, model: b.model || M.DEFAULT_MODEL, activeModel: activeModel(b, s),
@@ -411,7 +413,9 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
   function safeToolsets(b) { try { return S.toolsetView(sharedCfg(), b).filter((t) => t.on).map((t) => t.id); } catch { return M.allowedToolsets(b.toolsets); } }
 
   function list() {
-    return { bots: config().bots.map(publicBot), colors: M.BOT_COLORS, models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS };
+    const watcher = watcherHeartbeat();
+    const stale = !watcher || watcher.stale;
+    return { bots: config().bots.map((b) => publicBot(b, { watcherStale: stale })), colors: M.BOT_COLORS, models: M.MODELS, toolsets: M.TOOLSETS, defaultToolsets: M.DEFAULT_TOOLSETS, watcher };
   }
 
   function threads(id) {
@@ -904,7 +908,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return { thread: threadId, message: msg?.id || null };
   }
 
-  function seen(id) { chatBot(id); setState(id, { type: 'seen', at: iso() }); return publicBot(chatBot(id)); }
+  function seen(id) { chatBot(id); setState(id, { type: 'seen', at: iso() }); const w = watcherHeartbeat(); return publicBot(chatBot(id), { watcherStale: !w || w.stale }); }
 
   async function remote(id, cmdOf, opts = {}) {
     const b = hermesBot(id);
@@ -1013,10 +1017,31 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return { updatedAt: stored.updatedAt, routines: stored.routines, needsYou: stored.needsYou, goals: stored.goals };
   }
 
+  // POST /api/bots/watcher/heartbeat: the external Grok Bot watcher's liveness. Same bearer auth as /sync (any webhook bot's
+  // callback token, no Origin check); stores {at, lastSeq?, bots?, receivedAt} atomically. -> stored record.
+  function webhookHeartbeat(authHeader, body) {
+    if (!secrets) throw httpErr(503, 'no secrets store');
+    let ok = false;
+    for (const b of config().bots) {
+      if (!isWebhook(b)) continue;
+      let sec; try { sec = W.webhookSecrets(secrets, b); } catch { continue; }
+      if (W.bearerOk(authHeader, sec.callbackToken)) { ok = true; break; }
+    }
+    if (!ok) throw httpErr(401, 'missing or wrong callback token');
+    const r = W.heartbeatBody(body);
+    if (!r.ok) throw httpErr(400, r.error);
+    const stored = { at: r.at, ...(r.lastSeq !== undefined ? { lastSeq: r.lastSeq } : {}), ...(r.bots !== undefined ? { bots: r.bots } : {}), receivedAt: iso() };
+    writeJson(heartbeatFile, stored);
+    return stored;
+  }
+  // GET /api/bots/watcher/heartbeat (and the `watcher` field of GET /api/bots): the stored heartbeat with ageMs and stale, or null.
+  function watcherHeartbeat() { return W.heartbeatView(readJson(heartbeatFile, null), now()); }
+
   // POST /api/bots/:id/sync for a webhook bot: mirror the Grok Bot conversation into the thread (default grokbot-mirror), and
   // optionally update the right panel data (routines, needsYou, goals) in the same call. Same bearer auth as /reply. Upserts by
   // message id, never removes a message, never posts to the webhook, and orders the thread's messages by time (insertion order on
-  // ties). Idempotent: a repeated sync changes nothing (the panel fields, when given, replace those fields).
+  // ties). The same message under another id (same role, same normalized text, within SYNC_DUPE_WINDOW_MS) is already present.
+  // Idempotent: a repeated sync changes nothing (the panel fields, when given, replace those fields).
   function webhookSync(id, authHeader, body) {
     const b = config().bots.find((x) => x.id === id);
     if (!b || !isWebhook(b)) throw httpErr(404, 'no such webhook bot');
@@ -1045,24 +1070,57 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const all = messagesOf(id);
     const idx = new Map();   // id -> index in `all`, this thread only
     all.forEach((m, i) => { if (m.thread === tid && !idx.has(m.id)) idx.set(m.id, i); });
-    // Unread: new bot messages no older than what the thread already held. A first import or older history is no news, and
-    // the copy of a reply that already came through /reply was counted then.
+    // Unread: new bot messages after the last seen mark, not older history. A first import is no news, a message older than
+    // what the thread already held is history, and the copy of a reply that already came through /reply was counted then.
     const before = all.filter((m) => m.thread === tid);
     const newest = before.map((m) => m.at).filter(Boolean).sort().at(-1) || null;
-    const known = new Set(before.filter((m) => m.from === 'bot').map((m) => String(m.text).trim()));
+    const lastSeenAt = stateOf(id).lastSeenAt || null;
+    const known = new Set(before.filter((m) => m.from === 'bot').map((m) => W.normalizeSyncText(m.text)));
+    // Cross-id duplicates: the same message (same role, same normalized text, time within SYNC_DUPE_WINDOW_MS) already in
+    // the thread under another id (gb-<project>-<pos> vs gbx-<entry_id>, in either arrival order). Identical short texts
+    // far apart in time (e.g. "Status") stay separate messages.
+    const keyOf = (from, text) => `${from}\u0000${W.normalizeSyncText(text)}`;
+    const seenByKey = new Map();   // key -> [{ms, id}]
+    const indexInto = (from, text, ms, mid) => {
+      if (!Number.isFinite(ms)) return;
+      const k = keyOf(from, text);
+      if (!seenByKey.has(k)) seenByKey.set(k, []);
+      seenByKey.get(k).push({ ms, id: mid });
+    };
+    const indexOut = (from, text, ms, mid) => {
+      if (!Number.isFinite(ms)) return;
+      const k = keyOf(from, text);
+      const list = seenByKey.get(k);
+      if (list) seenByKey.set(k, list.filter((e) => e.id !== mid));
+    };
+    const isDupe = (from, text, ms) => {
+      if (!Number.isFinite(ms)) return false;
+      const list = seenByKey.get(keyOf(from, text));
+      return !!list && list.some((e) => Math.abs(e.ms - ms) <= W.SYNC_DUPE_WINDOW_MS);
+    };
+    for (const x of before) indexInto(x.from, x.text, Date.parse(x.at), x.id);
     const fresh = [];
     let added = 0, updated = 0;
     for (const m of r.messages) {
       const text = redact(String(m.text));
+      const ms = Date.parse(m.at);
       if (idx.has(m.id)) {
         const cur = all[idx.get(m.id)];
-        if (cur.text !== text || cur.at !== m.at) { all[idx.get(m.id)] = { ...cur, text, at: m.at }; updated++; }
-      } else {
-        all.push({ id: m.id, at: m.at, thread: tid, from: m.from, text, mirror: true });
-        idx.set(m.id, all.length - 1);
-        added++;
-        if (m.from === 'bot' && newest && m.at >= newest && !known.has(text.trim())) fresh.push(m.at);
+        if (cur.text !== text || cur.at !== m.at) {
+          indexOut(cur.from, cur.text, Date.parse(cur.at), cur.id);
+          all[idx.get(m.id)] = { ...cur, text, at: m.at };
+          indexInto(cur.from, text, ms, cur.id);
+          updated++;
+        }
+        continue;
       }
+      if (isDupe(m.from, text, ms)) continue;   // same message under another id: already present
+      all.push({ id: m.id, at: m.at, thread: tid, from: m.from, text, mirror: true });
+      idx.set(m.id, all.length - 1);
+      indexInto(m.from, text, ms, m.id);
+      added++;
+      const alreadySeen = !!lastSeenAt && m.at <= lastSeenAt;
+      if (m.from === 'bot' && newest && m.at >= newest && !alreadySeen && !known.has(W.normalizeSyncText(text))) fresh.push(m.at);
     }
     if (added || updated) {
       // this thread's messages, by time; ties keep their place. Other threads' lines keep their slots.
@@ -1122,7 +1180,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     return { status: 'requested', threadId: tid };
   }
 
-  return { webhookSyncRequest, webhookUpload, webhookReply, webhookSync, webhookPanel, webhookPanelSet, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
+  return { webhookSyncRequest, webhookUpload, webhookReply, webhookSync, webhookHeartbeat, watcherHeartbeat, webhookPanel, webhookPanelSet, isWebhookBot, knownBot, readFile, list, threads, thread, threadUsage, renameThread, closeThread, create, remove, updateSettings, send, stop, unqueue, queued, seen, progress, memory, clearMemory, skills, health, soul, setSoul, recover, inflight,
     getShared, putShared, syncAll, sharedSkills, syncBot: (id) => syncBot(hermesBot(id)), effective };
 }
 

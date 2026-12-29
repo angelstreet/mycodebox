@@ -56,8 +56,8 @@ export const MODELS = [
   { id: 'MiniMax-M3', label: 'MiniMax M3', provider: 'minimax', context: 1_000_000 },   // M3.1-Flash removed (owner 2026-12-17)
   { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 highspeed', provider: 'minimax', context: 204_800 },
 ];
-// Ids a bot can never take: `shared` is the Shared row (/api/bots/shared).
-export const RESERVED_IDS = ['shared'];
+// Ids a bot can never take: `shared` is the Shared row (/api/bots/shared), `watcher` is the heartbeat route (/api/bots/watcher/heartbeat).
+export const RESERVED_IDS = ['shared', 'watcher'];
 const CONNECTOR_RE = /^[a-z][a-z0-9]{0,19}$/;
 export const DEFAULT_MODEL = MODELS[0].id;
 export const contextWindowOf = (model) => MODELS.find((m) => m.id === model)?.context || null;

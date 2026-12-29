@@ -309,7 +309,7 @@ state.fBots = 'all';
 const listBots = () => state.bots.filter((b) => !b.disabled).map((b) => ({ ...b, project: projectName(b.project || '') }));
 function setBotsBadge(n) { for (const el of [$('#sideBotsBadge')]) { if (!el) continue; el.textContent = n > 99 ? '99+' : String(n); el.classList.toggle('hidden', !n); } }
 function onBots(bots) {
-  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.activeModel, b.usage?.totalTokens, b.usage?.todayTokens]));
+  const sig = (l) => JSON.stringify((l || []).map((b) => [b.id, b.label, b.project, b.status, b.unread, b.disabled, b.activeModel, b.usage?.totalTokens, b.usage?.todayTokens, b.watcherStale]));
   const changed = sig(bots) !== sig(state.bots);
   state.bots = bots || [];
   state.botProjects = listBots().map((b) => b.project).filter(Boolean);
@@ -350,7 +350,7 @@ function buildBotRow(id) {
   const li = document.createElement('li');
   li.className = 'bot-row';
   li.dataset.botRow = id;
-  li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"><span class="bt-badge hidden"></span></span><span class="tok"></span></div></div>
+  li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"><span class="bwatch" role="img" aria-label="Chat watcher stale" title="Chat watcher: no heartbeat for 5+ minutes" hidden></span><span class="bt-badge hidden"></span></span><span class="tok"></span></div></div>
     <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button><button class="edit bset" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
@@ -399,6 +399,8 @@ function paintBotRow(li, b) {
   const badge = li.querySelector('.bt-badge');
   badge.textContent = b.unread > 99 ? '99+' : String(b.unread || '');
   badge.classList.toggle('hidden', !b.unread);
+  const watch = li.querySelector('.bwatch');
+  if (watch) watch.hidden = !(grok && b.watcherStale);   // subtle amber dot near a Grok Bot row when the watcher is stale (or silent)
   const pinned = state.layout.botPins.includes(b.id);
   li.classList.toggle('pinned', pinned);
   li.querySelector('.bpin').title = pinned ? 'Unpin this bot' : 'Pin this bot on top';

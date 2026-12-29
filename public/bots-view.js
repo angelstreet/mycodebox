@@ -31,10 +31,15 @@ export function newlyFinished(prev, next) {
   });
 }
 
+// Subtle watcher health mark near a Grok Bot row: a small amber dot when the watcher's heartbeat is stale (or never sent).
+export function watcherDotHtml(b) {
+  if (!b || b.type !== 'webhook' || !b.watcherStale) return '';
+  return '<span class="bt-watch stale" role="img" aria-label="Chat watcher stale" title="Chat watcher: no heartbeat for 5+ minutes"></span>';
+}
 export function listHtml(bots, sel, { creating = false, newOpen = false } = {}) {
   const rows = (g) => bots.filter((b) => groupOf(b) === g).map((b) => `<button class="bt-row${b.id === sel ? ' on' : ''}${b.disabled ? ' off' : ''}" data-bot="${esc(b.id)}"
       title="${esc(b.disabled ? b.reason : `${b.label}: ${b.status}${b.error ? ` (${b.error})` : ''}`)}" aria-label="${esc(`${b.label}, ${b.status}${b.unread ? `, ${b.unread} unread` : ''}`)}">
-      <span class="dot ${esc(b.status)}"></span><span class="bt-name">${esc(b.label)}</span><span class="bt-proj">${esc(b.project || '—')}</span>${b.unread ? `<span class="bt-badge">${b.unread}</span>` : ''}</button>`).join('');
+      <span class="dot ${esc(b.status)}"></span><span class="bt-name">${esc(b.label)}</span><span class="bt-proj">${esc(b.project || '—')}</span>${watcherDotHtml(b)}${b.unread ? `<span class="bt-badge">${b.unread}</span>` : ''}</button>`).join('');
   const groups = GROUPS.map(([g, label]) => { const r = rows(g); return r || g === 'hermes' ? `<div class="bt-grp">${label}</div>${r || '<div class="bt-none">No Hermes bot yet.</div>'}` : ''; }).join('');
   const form = newOpen ? `<form class="bt-newform" data-new-form>
       <input name="label" maxlength="60" placeholder="Bot name" required ${creating ? 'disabled' : ''}>
@@ -171,7 +176,7 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   // no bot name (owner 2026-12-07): the selected bot row in the session list already names it
   // a webhook bot (a Grok Bot agent) has no Hermes setup: its badge instead of the health and settings buttons
   if (asCard && b.type === 'webhook') return `<span class="dot ${esc(b.status)}"></span>
-    <span class="bt-thslot" data-thslot></span><span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico bt-gsync" data-gb-sync aria-label="Refresh the Grok Bot conversation" title="Refresh the Grok Bot conversation">↻</button><button class="bt-ico bt-x" data-close aria-label="Close the bot card" title="Close">×</button>`;
+    <span class="bt-thslot" data-thslot></span>${watcherDotHtml(b)}<span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico bt-gsync" data-gb-sync aria-label="Refresh the Grok Bot conversation" title="Refresh the Grok Bot conversation">↻</button><button class="bt-ico bt-x" data-close aria-label="Close the bot card" title="Close">×</button>`;
   if (asCard) return `<span class="dot ${esc(b.status)}"></span>
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>
@@ -496,7 +501,7 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   const v = { bots: [], models: [], toolsets: [], sel: initialBot, threads: [], thread: undefined, msgs: [], usage: null, tab: 'settings', mem: null, skills: null, soul: undefined,
     eff: null, sh: null, stab: 'settings', sskills: null, sync: null, shSig: '',
     health: null, healthAt: 0, creating: false, newOpen: false, panelOpen: !!panel, railWide: false, timer: null, sig: '', dead: false, renaming: false,
-    progress: null, progressAt: 0, loaded: false, syncPending: false,
+    progress: null, progressAt: 0, loaded: false,
     gpanel: null, gpanelId: null, gpanelAt: 0, gwide: false, gprefs: grokPanelPrefs() };
   const mqWide = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 1200px)') : { matches: false });
   const mq = mqWide();
@@ -634,7 +639,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     v.bots = j.bots; v.models = j.models; v.colors = j.colors || null; v.toolsets = j.toolsets;
     v.loaded = true;
     onBots(v.bots);
-    if (v.syncPending && bot()) { v.syncPending = false; if (bot().type === 'webhook') requestSync(false); }   // the open-sync that could not run before the list arrived
     for (const b of newlyFinished(prev, v.bots)) if (b.id !== v.sel || document.hidden) toast(b.status === 'done' ? `${b.label} bot replied` : `${b.label} bot failed`, 4000);
     onUnread(totalUnread(v.bots));
     if (v.sel && !bot() && !isShared()) v.sel = null;
@@ -729,10 +733,9 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
     onSelect(id);
     history.replaceState(null, '', `/?bots=1${id ? `&bot=${encodeURIComponent(id)}` : ''}`);
     paint(); await refresh(); loadPanel();
-    if (bot()?.type === 'webhook') requestSync(false);
-    else if (!v.loaded) v.syncPending = true;   // opening a Grok Bot asks it to mirror its conversation (debounced on the server)
   }
-  // Ask the webhook bot to push its history (POST /api/bots/:id/sync-request). Silent when throttled or failing on open.
+  // The manual refresh button asks the webhook bot to push its history (POST /api/bots/:id/sync-request). Nothing asks
+  // automatically on open or select: the watcher feeds the mirror on its own (zero tokens), the button is the only request.
   async function requestSync(force) {
     const b = bot();
     if (!b || b.type !== 'webhook') return;
@@ -1045,8 +1048,6 @@ export function mountBots({ toast = () => {}, onClose = () => {}, onUnread = () 
   };
   (async () => {
     paint(); await tick(); loadPanel();
-    if (bot()?.type === 'webhook') requestSync(false);   // a Grok Bot opened directly (/?bots=1&bot=...)
-    else if (v.sel && !v.loaded) v.syncPending = true;   // the list is not in yet: sync once it arrives
   })();
   return handle;
 }

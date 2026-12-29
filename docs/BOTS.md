@@ -177,9 +177,25 @@ a send fail at once with "the webhook URL is not set", never a stuck turn.
   body `{threadId?: "grokbot-mirror", title?: "Grok Bot chat", messages:[{id, role: "user"|"assistant", text, ts?}]}`
   (`ts` = unix ms or ISO date). Creates the thread, upserts each message by `id`, never removes one (messages sent from
   mycodebox stay), orders the thread by time, never posts to the webhook, pushes `{type:"bots"}` when something changed.
-  New assistant messages count in the bot's unread badge (not a first import, older history, a message the owner already
-  answered, or the copy of a `/reply`).
+  A partial batch appends to what the thread already holds. The same message may arrive under two ids
+  (`gb-<project>-<pos>` from a manual refresh, `gbx-<entry_id>` from the watcher): an incoming message is treated as
+  already present when the thread holds the same role (user/assistant) and the same normalized text (trimmed, whitespace
+  collapsed) within 10 minutes (`SYNC_DUPE_WINDOW_MS`), in either arrival order; identical short texts far apart stay
+  separate messages. New assistant messages raise the bot's unread badge, with the same grammar as a Hermes reply, unless
+  the sync is a first import, older history (older than what the thread already held or at/before the bot's `lastSeenAt`),
+  a message the owner already answered, or the copy of a `/reply`. Opening the thread (`POST /api/bots/<id>/seen`) clears it.
   -> `200 {ok, threadId, added, updated, total}`. On a Hermes bot, `POST /api/bots/<id>/sync` stays the profile sync.
+- **No sync on open** (zero-token unread): selecting or opening a Grok Bot row, and refreshing the bot list, never send a
+  sync-request to the bot and never wake it. The manual refresh button in the Grok Bot chat head is the only caller of
+  `POST /api/bots/<id>/sync-request`.
+- **Watcher heartbeat** (the external watcher's liveness): `POST /api/bots/watcher/heartbeat`, same
+  `Authorization: Bearer <callbackToken>` as `/sync` (no Origin check; 401 missing/wrong token), body
+  `{at: ISO date|unix ms, lastSeq?: number, bots?: object|array}` (a bad body is 400 and writes nothing). Stored
+  atomically in `<state>/bots/watcher-heartbeat.json` with the server-side `receivedAt`. `GET /api/bots/watcher/heartbeat`
+  returns `{ok, watcher: <stored + ageMs + stale> | null, stale}`, and `GET /api/bots` carries the same `watcher` field plus
+  `watcherStale` on each webhook bot. Stale = no heartbeat for 5 minutes (`WATCHER_STALE_MS`, measured from `receivedAt`)
+  or never received; the Bots UI then shows a small amber dot near the Grok Bot rows (no text). `watcher` (like `shared`)
+  is a reserved bot id and cannot be used in `bots.json`.
 - **Panel** (Grok Bot right panel, `type: "webhook"` only, never Hermes): the four sections Goals (project goals from
   `docs/GOALS.md` or `docs/goals/GOAL-*.md` in the bot's repo on disk, plus bot-pushed goals), Score (the bot's row in
   `/api/bot-scoring`, mapped by `grokbot-<name>` -> `<name>` or `bot.project`), Routines and Needs you (bot-pushed).

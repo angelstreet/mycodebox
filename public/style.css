@@ -4405,6 +4405,10 @@ body.side-docked .session-list li.bot-row .bset[hidden]{ display:none !important
 .session-list li.bot-row.webhook .sub .tok b{ color:#f472b6; }
 .session-list li.bot-row.webhook .dot{ box-shadow:0 0 0 2px color-mix(in srgb, var(--gb-accent) 35%, transparent); }
 .session-list li.bot-row.webhook.on{ box-shadow:inset 0 0 0 1px var(--gb-accent); }
+/* subtle watcher health dot near a Grok Bot row (stale heartbeat) */
+.session-list li.bot-row.webhook .bwatch{ display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--waiting); opacity:.85; margin-right:4px; vertical-align:middle; flex-shrink:0; }
+.session-list li.bot-row .bwatch[hidden]{ display:none; }
+.bt-watch{ display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--waiting); opacity:.85; flex-shrink:0; }
 
 .bots-view.is-webhook{ --gb-accent:#d81b75; --gb-accent-hi:#ec4899; --gb-bg:#0f0f10; --gb-card:#1c1c1f; }
 .bots-view.is-webhook .bt-chat{ background:var(--gb-bg); }

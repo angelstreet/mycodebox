@@ -36,6 +36,9 @@
 //   GET    /api/bots/:id/panel            -> {ok, botId, goals:{projectGoals, botGoals}, score, routines, needsYou, updatedAt}
 //   POST   /api/bots/:id/panel            {routines?, needsYou?, goals?} (at least one) -> {ok, updatedAt, routines, needsYou, goals}
 //   POST   /api/bots/:id/sync accepts optional routines/needsYou/goals alongside messages; -> adds panel:{...} when given
+//   POST   /api/bots/watcher/heartbeat    {at: ISO|unix ms, lastSeq?, bots?} (bearer, no Origin) -> {ok, at, lastSeq?, bots?, receivedAt}
+//   GET    /api/bots/watcher/heartbeat    -> {ok, watcher:<stored+ageMs+stale or null>, stale} (also `watcher` in GET /api/bots)
+// `watcher` is a reserved bot id (bots-model.js), so the heartbeat route never hides a bot and no bot can take it.
 // Every answer body goes through redact(); a config or secrets problem answers 503 with the reason, never a value.
 import { readFile } from 'node:fs/promises';
 import { createAuth } from './auth.js';
@@ -80,6 +83,12 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       const b = await readJsonBody(req).catch(() => null);
       return send(res, 200, { ok: true, ...bots.webhookSync(sm[1], req.headers.authorization || '', b) });
     }
+    // POST /api/bots/watcher/heartbeat: the external Grok Bot watcher's liveness (bearer, no Origin). Handled before the
+    // generic /api/bots/:id routes so "watcher" is never read as a bot id.
+    if (p === '/api/bots/watcher/heartbeat' && req.method === 'POST') {
+      const b = await readJsonBody(req).catch(() => null);
+      return send(res, 200, { ok: true, ...bots.webhookHeartbeat(req.headers.authorization || '', b) });
+    }
     // POST /api/bots/:id/panel: a Grok Bot updating its own panel data (same bearer auth as /reply; GET stays on the dashboard gate).
     const pm = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,39})\/panel$/.exec(p);
     if (pm && req.method === 'POST') {
@@ -120,6 +129,11 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
     if (p === '/api/bots') {
       if (m === 'GET') return send(res, 200, { ok: true, ...bots.list() });
       if (m === 'POST') { const b = await body(); return send(res, 200, { ok: true, bot: await bots.create(b) }); }
+      return send(res, 405, { ok: false, error: 'GET or POST' });
+    }
+    // The watcher heartbeat read (`watcher` is reserved, so this never hides a bot). POST is handled before the gate (bearer).
+    if (p === '/api/bots/watcher/heartbeat') {
+      if (m === 'GET') { const w = bots.watcherHeartbeat(); return send(res, 200, { ok: true, watcher: w, stale: !w || w.stale }); }
       return send(res, 405, { ok: false, error: 'GET or POST' });
     }
     // The Shared row (Phase S). `shared` is a reserved id, so this never hides a bot.
