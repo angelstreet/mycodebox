@@ -44,6 +44,14 @@ export function resolveServedFile(urlPath, { home, uid = process.getuid?.() ?? 0
   return { file, type: FILE_TYPES[ext], sandbox: SANDBOXED.has(ext), size: st.size };
 }
 
+// A relative path inside an open document -> the file beside that document, or null (then the session's folder is searched).
+// /files/ applies the place rules to the answer, as for any absolute path.
+export function besideFile(base, rel, { stat = statSync } = {}) {
+  if (!base || !isAbsolute(base) || !rel || isAbsolute(rel) || (base + rel).includes('\0') || !FILE_TYPES[extname(rel).toLowerCase()]) return null;
+  const file = resolve(base, rel);
+  try { return stat(file).isFile() ? file : null; } catch { return null; }
+}
+
 // A relative path an agent printed ("out/ep01.mp4" in a terminal, owner 2026-11-23: the phone shows the terminal, where only URLs
 // were links) -> the absolute file inside the session's folder, or null. The agent names a path from wherever its shell stood, so
 // when <cwd>/<rel> does not exist the folder is searched for a file ending in /<rel>: breadth first, dot folders and node_modules
