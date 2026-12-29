@@ -92,6 +92,16 @@ button{ font-family:inherit; cursor:pointer; }
   background: var(--bg);
   position:relative; z-index:10;
 }
+/* Desktop app on Windows/Linux (windowControlsOverlay): the page's top bar is the window title bar, the native
+   window controls sit over its right edge, and the reload button is right next to minimize (owner 2026-12-29). */
+#reloadBtn{ display:none; }
+body.wco #reloadBtn{ display:flex; }
+body.wco .topbar{
+  -webkit-app-region: drag;
+  height: env(titlebar-area-height, 44px);
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px);
+}
+body.wco .topbar > :not(.title){ -webkit-app-region: no-drag; }
 .icon-btn{
   background:transparent; border:0; color:var(--ink-2);
   width:34px; height:34px; border-radius:8px;

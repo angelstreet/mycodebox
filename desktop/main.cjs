@@ -52,11 +52,17 @@ function guardLinks(wc) {
   });
 }
 
+// Windows/Linux: the window controls are drawn over the page's top bar (owner 2026-12-29), so the dashboard's
+// top bar is the title bar and its reload button sits right next to the minimize button. The colour matches --bg.
+const titleOverlay = process.platform === 'darwin' ? {}
+  : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#191919', symbolColor: '#aeaca3', height: 44 } };
+
 function createWindow() {
   win = new BrowserWindow({
     ...sanitizeBounds(cfg.bounds),
     backgroundColor: '#0f1014',
     autoHideMenuBar: true,   // the Edit/View/Window bar stays hidden, Alt shows it
+    ...titleOverlay,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   if (cfg.maximized) win.maximize();
@@ -108,6 +114,13 @@ ipcMain.handle('server:set', (e, address) => {
   save();
   loadDashboard();
   return { ok: true };
+});
+
+// The reload button in the page's top bar (Windows/Linux overlay): force reload, cache ignored, the window that asks only.
+ipcMain.handle('app:reload', (e) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return false;
+  win.webContents.reloadIgnoringCache();
+  return true;
 });
 
 // Trust a self-signed / tailnet certificate for the stored server's origin only.

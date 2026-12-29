@@ -52,7 +52,7 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
 
 ## Behaviour
 
-- **Menu bar and theme:** the Edit/View/Window menu bar is auto-hidden on Windows and Linux (press Alt to show it), and the app forces the dark native theme so the title bar, menu and dialogs match the dark dashboard.
+- **Menu bar and theme:** the Edit/View/Window menu bar is auto-hidden on Windows and Linux (press Alt to show it), and the app forces the dark native theme so the title bar, menu and dialogs match the dark dashboard. On Windows and Linux the native window controls are drawn over the dashboard's top bar (that top bar is the title bar, draggable, with the reload button right next to minimize).
 - **Certificates:** a self-signed or tailnet certificate is accepted only for the stored server's origin (scheme, host, port). Any other host with a bad certificate is refused.
 - **Links (since 0.1.3, owner 2026-12-03):** every link the app opens goes to your Mac's default browser, as a new
   page — a link printed in a terminal card, a shared page (`/p/<slug>/`), the Pages list, a file or a picture, "open
@@ -62,7 +62,7 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
   server (a sign-in page) and the setup page stay in the main window. Only `http` and `https` are loaded or handed to
   the system. The rule is in the app, not on the server: an installed app gets it only from a new build (quit it,
   replace it in Applications; the server address is kept).
-- **Reload:** Cmd+R; Cmd+Shift+R ignores the cache.
+- **Reload:** Cmd+R; Cmd+Shift+R ignores the cache. In the Windows/Linux app the top bar has a reload button next to the minimize button; it forces a reload, cache ignored.
 - **Notifications:** the notification permission is granted for the stored origin only. The dashboard's in-page
   notifications use the web Notification API, which Electron supports. Web Push (the phone path) does not work in
   Electron, so use the in-page "needs you" notifications here. Not yet verified on a real Mac.

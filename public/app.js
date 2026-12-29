@@ -86,6 +86,19 @@ const phoneView = matchMedia('(max-width: 720px), (hover: none) and (pointer: co
 
 hydrateIcons();
 startDropdowns();   // every list is a dropdown that opens downwards (public/dropdown.js)
+
+// Desktop app on Windows/Linux: the window controls are drawn over the page's top bar (titleBarOverlay), so the
+// top bar becomes the title bar and its reload button sits right next to the minimize button (owner 2026-12-29).
+{
+  const wco = navigator.windowControlsOverlay;
+  const syncWco = () => document.body.classList.toggle('wco', !!wco?.visible);
+  if (wco) { syncWco(); wco.addEventListener('geometrychange', syncWco); }
+  const reloadBtn = $('#reloadBtn');
+  if (reloadBtn) reloadBtn.onclick = async () => {
+    try { if (window.desktop?.reload && await window.desktop.reload()) return; } catch {}
+    location.reload();
+  };
+}
 wireCopyPrompt();
 wireCodeCopy();
 wireReaderCopy({
