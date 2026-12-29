@@ -104,6 +104,23 @@ test('a phone puts the areas between the name of the node and what it links to, 
   assert.match(touch, /\.map-rel \.map-link\{ display:inline-flex; align-items:center; min-height:44px; \}/, 'and the name of a linked node');
 });
 
+test('the Discovery page is its own document in the page map, with its More menu row right below Bot scoring', () => {
+  const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
+  const html = readFileSync(join(ROOT, 'public/index.html'), 'utf8');
+  const page = readFileSync(join(ROOT, 'public/discovery.html'), 'utf8');
+  const pages = loadMap().pages;
+  assert.ok(pages.some((p) => p.id === 'discovery' && p.url === '/discovery.html' && p.wait === '.disc-page' && p.deep === 'discovery'), 'the Discovery page is walked at 390 px');
+  assert.match(page, /<body class="disc-page">/);
+  assert.match(page, /<script type="module" src="\/discovery\.js"><\/script>/);
+  const iScore = html.indexOf('id="botScoringBtn"'), iDisc = html.indexOf('id="discoveryBtn"'), iPages = html.indexOf('id="pagesBtn"');
+  assert.ok(iScore > 0 && iDisc > iScore && iPages > iDisc, 'the More menu lists Discovery right below Bot scoring');
+  assert.match(html, /id="discoveryBtn"[\s\S]{0,300}<span class="ml">Discovery<\/span>/);
+  assert.match(app, /id: 'decided', label: 'Decided for you'/, 'Decided for you stays its own entry');
+  assert.match(app, /id: 'discovery', label: 'Discovery', url: '\/discovery\.html'/, 'PAGES opens it in the page pane');
+  assert.match(app, /discoveryBtn'\)\.onclick = \(\) => openPageById\('discovery'\)/);
+  assert.match(app, /get\('discovery'\)\) openPage\('\/discovery\.html'\)/, 'a ?discovery link opens it');
+});
+
 test('the map sheet draws one picture with the words and the areas beside it: no second view to switch to', () => {
   const app = readFileSync(join(ROOT, 'public/app.js'), 'utf8');
   assert.match(app, /mountMapGraph\(pane, data/, 'the sheet mounts the picture from the answer of /api/map');

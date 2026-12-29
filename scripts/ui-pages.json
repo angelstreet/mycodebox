@@ -16,7 +16,8 @@
     { "id": "bots", "url": "/?bots=1", "wait": ".bots-view" },
     { "id": "tasks", "url": "/?tasks=1", "wait": ".sheet.tasks" },
     { "id": "rules", "url": "/rules.html", "wait": ".item", "deep": "rules" },
-    { "id": "bot-scoring", "url": "/bot-scoring.html", "wait": ".bs-page", "deep": "bot-scoring" }
+    { "id": "bot-scoring", "url": "/bot-scoring.html", "wait": ".bs-page", "deep": "bot-scoring" },
+    { "id": "discovery", "url": "/discovery.html", "wait": ".disc-page", "deep": "discovery" }
   ],
   "usageTabs": ["Waste", "Trending"]
 }
