@@ -6577,7 +6577,7 @@ function openNewSession(want) {
       <div class="nscpu hidden" id="nsCpu" role="status"></div>
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
-      <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
+      <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / PDFs / .md here"></textarea>
         <button type="button" class="icon-btn nsclip" id="nsAttach" aria-label="Attach a file" title="Attach a file">${icon('paperclip', 16)}</button>
         <input type="file" id="nsFile" accept="${UPLOAD_ACCEPT}" multiple hidden></div>
       <div class="nsname"><label class="flab" for="nsName">name</label><input class="sheet-in" id="nsName" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="session name"></div>
@@ -6684,7 +6684,7 @@ function openNewSession(want) {
       harnessBox.checked = harness;
       promptIn.placeholder = on
         ? (codex ? "the task for the Codex cloud session (required) — it runs on OpenAI's side" : 'the task for the cloud session (required) — it pushes a claude/ branch')
-        : 'first message (optional) — drop or paste images / .md here';
+        : 'first message (optional) — drop or paste images / PDFs / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; cloudTouched = true; drawCloud(); saveDraft(); };
@@ -6705,7 +6705,7 @@ function openNewSession(want) {
     const drawMedia = () => {
       const off = isTextOnlyModel(agent, models[agent]);
       clip.classList.toggle('hidden', off);
-      if (!inCloud()) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+      if (!inCloud()) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / PDFs / .md here';
     };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
@@ -7548,7 +7548,7 @@ els.sendInput.oninput = (e) => {
   autoGrow();
 };
 
-// ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
+// ----- image / PDF / text file attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
 const dockRefusesMedia = () => { const bb = barBot(); return bb ? !botReadsFiles(bb) : allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model])); };   // a text-only model reads no picture; a bot needs its Vision / Files tools
@@ -7584,7 +7584,7 @@ els.attachBtn.onclick = () => $('#attachFile').click();
 $('#attachFile').onchange = (e) => { attachImages(e.target.files); e.target.value = ''; };
 els.sendInput.addEventListener('paste', (e) => {
   if (dockRefusesMedia()) return;
-  const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+  const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf');
   if (fs.length) { e.preventDefault(); attachImages(fs); }
 });
 for (const t of ['dragover', 'drop']) document.addEventListener(t, (e) => {

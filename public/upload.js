@@ -21,12 +21,13 @@ import { sendJson, readJson } from './http.js';
 const IMAGE_TYPES = /^image\/(png|jpeg|gif|webp)$/;
 const TEXT_BY_EXT = { md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain', log: 'text/plain', csv: 'text/csv', tsv: 'text/plain',
   json: 'text/plain', jsonl: 'text/plain', yaml: 'text/plain', yml: 'text/plain', html: 'text/html', htm: 'text/html' };
-export const UPLOAD_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.html,.htm,text/markdown,text/plain,text/html';
-export const UPLOAD_HINT = 'images (png, jpeg, gif, webp) or text files (.md, .txt, .csv, .json, .yaml, .log, .html) only';
+export const UPLOAD_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,.pdf,application/pdf,.md,.markdown,.txt,.log,.csv,.tsv,.json,.jsonl,.yaml,.yml,.html,.htm,text/markdown,text/plain,text/html';
+export const UPLOAD_HINT = 'images (png, jpeg, gif, webp), PDFs or text files (.md, .txt, .csv, .json, .yaml, .log, .html) only';
 export function uploadType(file) {
   const t = String(file?.type || '').toLowerCase();
   if (IMAGE_TYPES.test(t)) return t;
   const ext = (/\.([A-Za-z0-9]+)$/.exec(String(file?.name || '')) || [])[1]?.toLowerCase();
+  if (t === 'application/pdf' || ext === 'pdf') return 'application/pdf';
   if (ext && TEXT_BY_EXT[ext]) return TEXT_BY_EXT[ext];
   return /^text\/(markdown|x-markdown|plain|html)$/.test(t) ? t : '';
 }

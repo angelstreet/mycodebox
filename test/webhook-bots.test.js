@@ -579,3 +579,22 @@ test('attachments: the payload carries download URLs, and only this bot\'s own a
   assert.equal(posts.length, 1);
   assert.match(r.bots.thread('grokbot-mycodebox', s.thread).at(-1).text, /is gone from the codebox/);
 });
+
+test('attachments: a PDF is announced and served to the bot as application/pdf, byte for byte', async () => {
+  const { state } = setup();
+  const uploadsDir = tmp('webhook-pdf-');
+  const pdf = '1798393141478-873916-Mon_rapport.pdf', bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff]);
+  fs.writeFileSync(path.join(uploadsDir, pdf), bytes);
+  const posts = [];
+  const r = createBoardsBotsRoutes({ stateDir: state, uploadsDir, publicUrl: 'https://dashboard.example.test', json: (res, status, body) => { res.status = status; res.body = body; },
+    readJsonBody: async (req) => req.body, notify: () => {}, fetchImpl: async (u, o) => { posts.push(JSON.parse(o.body)); return { status: 200 }; } });
+  r.bots.send('grokbot-mycodebox', { text: `read @${uploadsDir}/${pdf}` });
+  await settle(r.bots, 'grokbot-mycodebox');
+  const url = `/api/bots/grokbot-mycodebox/upload/${pdf}`;
+  assert.deepEqual(posts[0].attachments, [{ name: pdf, type: 'application/pdf', size: bytes.length, url: `https://dashboard.example.test${url}` }]);
+  const res = { setHeader() {}, writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { this.body = b; } };
+  await r.handle({ method: 'GET', url, headers: { host: 'dashboard.example.test', authorization: `Bearer ${TOKEN}` } }, res, url);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'application/pdf');
+  assert.deepEqual([...res.body], [...bytes]);
+});

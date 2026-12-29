@@ -99,7 +99,7 @@ export function payloadOf({ botId, threadId, messageId, text, callbackUrl, attac
 export function uploadUrlOf(b, base, name) {
   return callbackUrlOf(b, base).replace(/\/reply$/, '') + `/upload/${encodeURIComponent(name)}`;
 }
-const UPLOAD_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', csv: 'text/csv', json: 'application/json', md: 'text/markdown', markdown: 'text/markdown' };
+const UPLOAD_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', csv: 'text/csv', json: 'application/json', md: 'text/markdown', markdown: 'text/markdown' };
 // Anything else is plain text: an .html upload is never served as a page of the dashboard's origin.
 export const uploadMime = (name) => UPLOAD_MIME[String(name).split('.').pop().toLowerCase()] || 'text/plain';
 // The text the bot gets: each `@<codebox path>` becomes `[attachment: <name>]`, and the lines at the end say how to download

@@ -142,6 +142,10 @@ test('text uploads from a Mac: .md / .txt with no type or text/plain are taken a
   assert.equal(uploadType(f('a.png', 'image/png')), 'image/png');
   assert.equal(uploadType(f('a.html')), 'text/html', 'a .html with no type');
   assert.equal(uploadType(f('m.htm')), 'text/html');
+  assert.equal(uploadType(f('a.pdf', 'application/pdf')), 'application/pdf');
+  assert.equal(uploadType(f('A.PDF')), 'application/pdf', 'a .pdf with no type');
+  assert.deepEqual(uploadTarget('application/pdf', 'Rapport final.pdf'), { ext: 'pdf', stem: 'Rapport_final' });
+  assert.deepEqual(uploadTarget('application/pdf'), { ext: 'pdf', stem: '' });
   assert.equal(uploadType(f('a.zip', 'application/zip')), '');
   assert.equal(uploadType(f('a.heic', 'image/heic')), '');
   assert.deepEqual(uploadTarget('text/markdown', 'ai_bot_story_ep01_final_script.md'), { ext: 'md', stem: 'ai_bot_story_ep01_final_script' });
