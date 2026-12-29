@@ -358,7 +358,9 @@ test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat n
   assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-seat4.launch.sh'), 'utf8'), /mcode -m '?minimax\/MiniMax-M3'?/);
 });
 
-// AI Gateway prepaid seat: cbsession can launch Claude Code through the gateway; the key is read at runtime, never in the launch file.
+// AI Gateway prepaid seat: cbsession launches Claude Code on the Token Pass model by default, falls back to Sonnet 5.6
+// on the balance when the pass is exhausted, and uses Sonnet 5.6 only with --complex/--reviewer; the key is read at
+// runtime, never in the launch file.
 test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through the gateway without the key in the launch file', () => {
   const h = tmp('cbs-gw-');
   const w = path.join(h, 'work'); fs.mkdirSync(w);
@@ -366,8 +368,13 @@ test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through 
   fs.mkdirSync(path.join(state, 'secrets'), { recursive: true });
   fs.writeFileSync(path.join(state, 'secrets', 'vercel-ai-gateway.env'), 'AI_GATEWAY_API_KEY=synthetic-cbs-gw-key\n', { mode: 0o600 });
   fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'ai-gateway:main': { enabled: true } } }));
+  const credits = (balance, remaining, passOver = {}) => JSON.stringify({
+    balance: String(balance),
+    token_pass: { granted: '5', remaining: String(remaining), resets_at: new Date(Date.now() + 86400e3).toISOString(), window: { limit: '1', used: '0' }, ...passOver },
+    total_used: '0',
+  });
   const go = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, ...extra },
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, AI_GATEWAY_CREDITS_FIXTURE: credits(5, 5), ...extra },
   });
   const launchOf = (name) => fs.readFileSync(path.join(h, 'handovers', `${name}.launch.sh`), 'utf8');
 
@@ -376,8 +383,9 @@ test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through 
   const l = launchOf('cb-gw1');
   assert.match(l, /GHOSTY_UNIFIED_SEAT='ai-gateway:main'/);
   assert.match(l, /ANTHROPIC_BASE_URL='https:\/\/ai-gateway\.vercel\.sh\/claude-code'/);
-  assert.match(l, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/);
-  assert.match(l, /--model .*anthropic\/claude-sonnet-5\.6/);
+  assert.match(l, /ANTHROPIC_MODEL='deepseek\/deepseek-v4\.1-flash'/, 'default gateway runner uses the Token Pass model');
+  assert.match(l, /--model .*deepseek\/deepseek-v4\.1-flash/);
+  assert.doesNotMatch(l, /anthropic\/claude-sonnet-5\.6/);
   assert.match(l, /vercel-ai-gateway\.env/);
   assert.doesNotMatch(l, /synthetic-cbs-gw-key/);
   assert.ok(!fs.readdirSync(state).some((f) => f.endsWith('.settings.json')), 'a dry run writes no settings file into the live state dir');
@@ -388,7 +396,38 @@ test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through 
   assert.match(r.stderr, /-p ai-gateway starts Claude Code on seat ai-gateway:main/);
   const l2 = launchOf('cb-gw2');
   assert.match(l2, / -p "\$\(cat [^)]+\)" --output-format text > '?[^' ]+cb-gw2\.final\.md'?/);
+  assert.match(l2, /ANTHROPIC_MODEL='deepseek\/deepseek-v4\.1-flash'/);
   assert.doesNotMatch(l2, /synthetic-cbs-gw-key/);
+
+  // Explicit reviewer/complex run (-C and --complex): Sonnet 5.6 on the balance at medium effort, even with pass credit.
+  for (const [name, flag, ns] of [['cb-gw4', '-C', '-x'], ['cb-gw5', '--complex', '-x'], ['cb-gw6', '--reviewer', '-x']]) {
+    r = go({}, ...ns.split(' '), flag, '-n', name, '-d', w, '-S', 'ai-gateway:main', '-t', 'x');
+    assert.equal(r.status, 0, `${flag}: ${r.stderr}`);
+    const lc = launchOf(name);
+    assert.match(lc, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/, flag);
+    assert.match(lc, /--model .*anthropic\/claude-sonnet-5\.6/, flag);
+    assert.match(lc, /--effort .*medium/, flag);
+    assert.doesNotMatch(lc, /synthetic-cbs-gw-key/);
+  }
+
+  // Pass exhausted (remaining <= 0.25, or expired): automatic fallback to Sonnet 5.6 on the balance, medium effort.
+  for (const [name, fixture] of [
+    ['cb-gw7', credits(5, 0.25)],
+    ['cb-gw8', credits(5, 0.1)],
+    ['cb-gw9', credits(5, 5, { resets_at: new Date(Date.now() - 60e3).toISOString() })],
+    ['cb-gw10', credits(5, 5, { window: { limit: '1', used: '1' } })],
+  ]) {
+    r = go({ AI_GATEWAY_CREDITS_FIXTURE: fixture }, '-x', '-n', name, '-d', w, '-S', 'ai-gateway:main', '-t', 'x');
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    const lf = launchOf(name);
+    assert.match(lf, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/, name);
+    assert.match(lf, /--effort .*medium/, name);
+  }
+
+  // Both pools exhausted: the launch is refused with the reason.
+  r = go({ AI_GATEWAY_CREDITS_FIXTURE: credits(0.1, 0.1) }, '-x', '-n', 'cb-gw11', '-d', w, '-S', 'ai-gateway:main', '-t', 'x');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /no usable pool/);
 
   // No key file: the seat refuses before launch.
   const noKeyState = path.join(h, 'state-nokey'); fs.mkdirSync(noKeyState);

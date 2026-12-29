@@ -13,8 +13,12 @@ export const AI_GATEWAY_KEY_NAME = 'AI_GATEWAY_API_KEY';
 export const AI_GATEWAY_CREDIT_TTL_MS = 5 * 60e3;   // live credit reading cached a few minutes
 export const AI_GATEWAY_STALE_MS = 15 * 60e3;       // older than this: excluded
 export const AI_GATEWAY_MIN_REMAINING = 0.25;       // safety margin in credits: must be strictly above
+// Two separate pools on the same gateway account: the Token Pass (pass model first) and the prepaid balance
+// (Sonnet 5.6, for reviewer/complex runs or once the pass is exhausted). Each pool has its own safety margin and stop.
+export const AI_GATEWAY_PASS_MODEL = 'deepseek/deepseek-v4.1-flash';
 export const AI_GATEWAY_MODEL = 'anthropic/claude-sonnet-5.6';
-export const AI_GATEWAY_MODELS = Object.freeze([AI_GATEWAY_MODEL, 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-4.6']);
+export const AI_GATEWAY_BALANCE_MODELS = Object.freeze([AI_GATEWAY_MODEL, 'anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-4.6']);
+export const AI_GATEWAY_MODELS = Object.freeze([AI_GATEWAY_PASS_MODEL, ...AI_GATEWAY_BALANCE_MODELS]);
 export const AI_GATEWAY_TIMEOUT_MS = 5000;
 
 // Path of the private env file that holds the gateway key (the value is never read here).
@@ -100,11 +104,23 @@ export function parseGatewayCredits(raw) {
   if (!Number.isFinite(resetsMs)) throw new Error('credit response has no pass reset time');
   const balance = numOrNull(raw.balance);
   const totalUsed = numOrNull(raw.total_used);
+  // The Token Pass 5-hour window (limit is a dollar credit amount, e.g. 1 = 20% of a $5 monthly pass).
+  const win = pass.window && typeof pass.window === 'object' && !Array.isArray(pass.window) ? pass.window : null;
+  const windowLimit = numOrNull(win?.limit);
+  const windowUsed = numOrNull(win?.used);
+  const windowResetsAt = typeof win?.resets_at === 'string' && win.resets_at ? win.resets_at : null;
+  const windowResetsMs = windowResetsAt ? Date.parse(windowResetsAt) : null;
   const parsed = {
     granted,
     remaining,
     resetsAt: pass.resets_at,
     resetsMs,
+    window: {
+      limit: windowLimit,
+      used: windowUsed,
+      resetsAt: windowResetsAt,
+      resetsMs: Number.isFinite(windowResetsMs) ? windowResetsMs : null,
+    },
     balance,
     totalUsed,
     overageFlag: overageFlagged(raw, pass),
@@ -131,66 +147,120 @@ export function gatewayOverage(c) {
 
 // Turn a credit reading into the Discovery budget seat row. Returns null when the gateway is not configured.
 // `credit` is either the reader result or a synthetic test reading:
-//   { configured, ok, at, error, granted, remaining, resetsAt, resetsMs, balance, totalUsed, overageFlag }
+//   { configured, ok, at, error, granted, remaining, resetsAt, resetsMs, window, balance, totalUsed, overageFlag }
+// The two pools are tracked separately (`pools.pass` and `pools.balance`): each has its own 0.25 safety margin and hard
+// stop. The seat is eligible while either pool can serve a run; overage and a failed/stale read exclude both, and the
+// pass pool also stops at token_pass.resets_at expiry (the balance pool has no expiry reading).
 export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_MIN_REMAINING, staleMs = AI_GATEWAY_STALE_MS } = {}) {
   if (!credit || credit.configured === false) return null;
-  // Spendable remaining is the AI Gateway credit balance (what gateway runs actually draw down).
   const balance = Number.isFinite(credit.balance) ? credit.balance : null;
   const passRemaining = Number.isFinite(credit.remaining) ? credit.remaining : null;
-  const remaining = balance;
   const granted = Number.isFinite(credit.granted) ? credit.granted : null;
   const resetsAt = credit.resetsAt || null;
+  const resetsMs = Number.isFinite(credit.resetsMs) ? credit.resetsMs : Date.parse(resetsAt || '');
+  const win = credit.window && typeof credit.window === 'object' ? credit.window : null;
+  const windowLimit = numOrNull(win?.limit);
+  const windowUsed = numOrNull(win?.used);
+  const windowResetsAt = win?.resetsAt || win?.resets_at || null;
+  const windowResetsMs = Number.isFinite(win?.resetsMs) ? win.resetsMs : Date.parse(windowResetsAt || '');
+  const passPool = {
+    pool: 'pass', model: AI_GATEWAY_PASS_MODEL, remaining: passRemaining, granted, margin,
+    eligible: false, fresh: false, why: null, resetsAt,
+    ...(windowLimit !== null || windowUsed !== null
+      ? { window: { limit: windowLimit, used: windowUsed, resetsAt: windowResetsAt || null, exhausted: false } }
+      : {}),
+  };
+  const balancePool = {
+    pool: 'balance', model: AI_GATEWAY_MODEL, remaining: balance, margin,
+    eligible: false, fresh: false, why: null, resetsAt,
+  };
   const row = {
     seat: AI_GATEWAY_SEAT,
     kind: 'prepaid',
     eligible: false,
     fresh: false,
-    remaining,
+    readOk: credit.ok === true,
+    remaining: balance,
     granted,
     resetsAt,
     why: null,
+    pool: null,
+    model: null,
+    pools: { pass: passPool, balance: balancePool },
   };
   if (balance !== null) row.balance = balance;
   if (Number.isFinite(credit.totalUsed)) row.totalUsed = credit.totalUsed;
   if (passRemaining !== null) row.passRemaining = passRemaining;
-  if (credit.ok !== true) {
-    row.why = credit.error ? String(credit.error) : 'credit read failed';
+  const failBoth = (why) => {
+    passPool.why = why;
+    balancePool.why = why;
+    row.why = why;
     return row;
-  }
+  };
+  if (credit.ok !== true) return failBoth(credit.error ? String(credit.error) : 'credit read failed');
   const at = Number.isFinite(credit.at) ? credit.at : (Date.parse(credit.at || '') || null);
-  if (!Number.isFinite(at)) {
-    row.why = 'no credit reading time';
-    return row;
-  }
-  if ((now - at) >= staleMs) {
-    row.why = `credit reading older than ${Math.max(1, Math.round(staleMs / 60000))} min`;
-    return row;
-  }
+  if (!Number.isFinite(at)) return failBoth('no credit reading time');
+  if ((now - at) >= staleMs) return failBoth(`credit reading older than ${Math.max(1, Math.round(staleMs / 60000))} min`);
   row.fresh = true;
-  if (remaining === null) {
-    row.why = 'no gateway credit balance reading';
-    return row;
-  }
+  passPool.fresh = true;
+  balancePool.fresh = true;
   const overage = credit.overage || gatewayOverage(credit);
-  if (overage) {
-    row.why = overage;
-    return row;
+  if (overage) return failBoth(overage);
+
+  // Token Pass pool: unexpired at token_pass.resets_at, remaining above the safety margin, and inside the 5-hour
+  // window when the window reports usage. The balance pool has no expiry reading of its own: a pass past resets_at
+  // falls back to the balance.
+  if (!Number.isFinite(resetsMs)) passPool.why = 'no credit expiry reading';
+  else if (now >= resetsMs) passPool.why = `prepaid credit expired at ${new Date(resetsMs).toISOString()}`;
+  else if (passRemaining === null) passPool.why = 'no token pass remaining reading';
+  else if (!(passRemaining > margin)) passPool.why = `remaining ${passRemaining} is not above the ${margin} credit safety margin`;
+  else {
+    const windowExhausted = windowLimit !== null && windowUsed !== null && windowLimit > 0 && windowUsed >= windowLimit
+      && !(Number.isFinite(windowResetsMs) && now >= windowResetsMs);
+    if (passPool.window) passPool.window.exhausted = windowExhausted;
+    if (windowExhausted) passPool.why = `token pass 5-hour window exhausted (used ${windowUsed} of ${windowLimit})`;
+    else passPool.eligible = true;
   }
-  const resetsMs = Number.isFinite(credit.resetsMs) ? credit.resetsMs : Date.parse(resetsAt || '');
-  if (!Number.isFinite(resetsMs)) {
-    row.why = 'no credit expiry reading';
-    return row;
+  // AI Gateway balance pool: remaining above its own safety margin.
+  if (balance === null) balancePool.why = 'no gateway credit balance reading';
+  else if (!(balance > margin)) balancePool.why = `remaining ${balance} is not above the ${margin} credit safety margin`;
+  else balancePool.eligible = true;
+
+  row.eligible = passPool.eligible || balancePool.eligible;
+  if (row.eligible) {
+    row.pool = passPool.eligible ? 'pass' : 'balance';
+    row.model = row.pool === 'pass' ? AI_GATEWAY_PASS_MODEL : AI_GATEWAY_MODEL;
+  } else {
+    row.why = passPool.why === balancePool.why
+      ? passPool.why
+      : `pass: ${passPool.why || 'unavailable'}; balance: ${balancePool.why || 'unavailable'}`;
   }
-  if (now >= resetsMs) {
-    row.why = `prepaid credit expired at ${new Date(resetsMs).toISOString()}`;
-    return row;
-  }
-  if (!(remaining > margin)) {
-    row.why = `remaining ${remaining} is not above the ${margin} credit safety margin`;
-    return row;
-  }
-  row.eligible = true;
   return row;
+}
+
+// Choose which pool and model a gateway launch should use.
+// - default: the Token Pass model (deepseek/deepseek-v4.1-flash) while the pass pool can serve a run.
+// - automatic fallback: when the pass is exhausted (<= 0.25 remaining, expired, or 5-hour window exhausted) or the pass
+//   is ineligible, use Sonnet 5.6 on the balance at medium effort while the balance pool can serve a run.
+// - reviewer/complex runs (`complex: true`) or an explicit Sonnet model always take the balance pool at medium effort.
+// - an unreadable/failed reading still launches the default pass model (the seat already refuses without a key).
+export function gatewayRoute({ credit, now = Date.now(), complex = false, model = null, margin = AI_GATEWAY_MIN_REMAINING, staleMs = AI_GATEWAY_STALE_MS } = {}) {
+  const status = aiGatewayStatus(credit, { now, margin, staleMs });
+  const asked = String(model || '').trim();
+  const balanceAsked = complex === true || (!!asked && AI_GATEWAY_BALANCE_MODELS.includes(asked));
+  const verified = !!status && status.readOk === true && status.fresh === true;
+  const pass = status?.pools?.pass || null;
+  const balance = status?.pools?.balance || null;
+  if (balanceAsked) {
+    const chosen = AI_GATEWAY_BALANCE_MODELS.includes(asked) ? asked : AI_GATEWAY_MODEL;
+    if (!verified) return { ok: true, pool: 'balance', model: chosen, effort: 'medium', unverified: true };
+    if (!balance.eligible) return { ok: false, error: `AI Gateway balance pool unavailable: ${balance.why || 'excluded'}` };
+    return { ok: true, pool: 'balance', model: chosen, effort: 'medium' };
+  }
+  if (!verified) return { ok: true, pool: 'pass', model: AI_GATEWAY_PASS_MODEL, effort: null, unverified: true };
+  if (pass.eligible) return { ok: true, pool: 'pass', model: AI_GATEWAY_PASS_MODEL, effort: null };
+  if (balance.eligible) return { ok: true, pool: 'balance', model: AI_GATEWAY_MODEL, effort: 'medium', fallback: true };
+  return { ok: false, error: `AI Gateway has no usable pool (pass: ${pass.why || 'excluded'}; balance: ${balance.why || 'excluded'})` };
 }
 
 // Live credit reader with a short cache. Never throws and never logs the key or the response body.

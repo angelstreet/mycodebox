@@ -292,11 +292,13 @@ export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now =
   const holiday = holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
   const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday, aiGatewayCredit });
   const next = seats.find((s) => s.eligible);
+  const gateway = seats.find((s) => s.seat === AI_GATEWAY_SEAT) || null;
   return {
     capPct,
     capRangePct: [...CAP_RANGE_PCT],
     pool: { usedPct: used, remainingPct: Math.max(0, round2(capPct - used)), basis: POOL_BASIS },
     fillOrder: seats,
+    aiGateway: gateway,
     reservedForOwner: [...RESERVED_FOR_OWNER],
     nextSeat: next ? next.seat : null,
     dailyCap: holiday.effectiveDailyCap,

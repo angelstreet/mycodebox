@@ -11,6 +11,9 @@
 #       opencode and ai-gateway start Claude Code on that provider's unified seat (codex:main, minimax:main, opencode-go:main, ai-gateway:main; same
 #       launch as the dashboard, scripts/unified-launch.js); CBSESSION_LEGACY_PROVIDER=1 keeps the provider's own CLI.
 #   -S  start Claude Code on this unified seat (e.g. minimax:main, ai-gateway:main); exit 2 with the reason when it is not ready
+#   -C, --complex (also --reviewer)  reviewer/complex run: on the AI Gateway seat use Sonnet 5.6 on the balance pool at
+#       medium effort instead of the Token Pass model (deepseek/deepseek-v4.1-flash). Without it the gateway uses the
+#       Token Pass while it can serve a run and falls back to balance Sonnet 5.6 automatically once the pass is exhausted.
 #   -m  model: claude haiku|sonnet|opus|fable|<id> (default sonnet, owner 2026-11-28); codex <model>; minimax MiniMax-M3 (default; the only MiniMax model, owner decision 2026-10-14);
 #       opencode <provider/model>. -p opencode falls back at start (owner 2026-12-06, seat-fallback.js): OpenCode window full -> MiniMax M3.1-Flash -> Sonnet; CBSESSION_NO_FALLBACK=1 skips
 #   -b  claude billing: sub (default, the Max plan login) or NAME = the API key in ~/.config/anthropic/NAME.key
@@ -55,13 +58,17 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 OWNER_FLAG=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
+NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 OWNER_FLAG=0 COMPLEX=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
 _OWNER_ARGS=()
-for _a in "$@"; do if [ "$_a" = "--owner" ]; then OWNER_FLAG=1; else _OWNER_ARGS+=("$_a"); fi; done
+for _a in "$@"; do
+  if [ "$_a" = "--owner" ]; then OWNER_FLAG=1
+  elif [ "$_a" = "--complex" ] || [ "$_a" = "--reviewer" ]; then COMPLEX=1
+  else _OWNER_ARGS+=("$_a"); fi
+done
 set -- ${_OWNER_ARGS[@]+"${_OWNER_ARGS[@]}"}
-while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOFxWhB" o; do case $o in
+while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOCFxWhB" o; do case $o in
   R) REOPENS=$OPTARG;; S) SEAT=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
-  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; B) BATCH=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
+  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; C) COMPLEX=1;; F) FABLE_OK=1;; B) BATCH=1;; *) sed -n 2,50p "$0"; exit 2;; esac; done
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
@@ -526,7 +533,8 @@ if [ -n "$SEAT" ]; then
   if [ "$BATCH" = 1 ]; then EXTRA=" -p \"\$(cat $(q "$P"))\" --output-format text > $(q "$H/$NAME.final.md")"
   else EXTRA=" \"\$(cat $(q "$P"))\""; fi
   SEATSD=; [ "$DRY" = 1 ] && SEATSD=$(mktemp -d)   # a dry run writes no settings file into the live state dir
-  CMD=$(node "$(dirname "$(readlink -f "$0")")/unified-launch.js" --seat "$SEAT" --name "$NAME" ${SEATSD:+--settings-dir "$SEATSD"} --claude "$(q "$HOME")/.local/bin/claude --dangerously-skip-permissions -n $(q "$NAME")" ${MODEL:+--model "$MODEL"} --extra "$EXTRA") \
+  CX=; [ "$COMPLEX" = 1 ] && CX=" --complex"
+  CMD=$(node "$(dirname "$(readlink -f "$0")")/unified-launch.js" --seat "$SEAT" --name "$NAME" ${SEATSD:+--settings-dir "$SEATSD"} --claude "$(q "$HOME")/.local/bin/claude --dangerously-skip-permissions -n $(q "$NAME")" ${MODEL:+--model "$MODEL"}$CX --extra "$EXTRA") \
     || { echo "cbsession: seat $SEAT cannot start this session (reason above); CBSESSION_LEGACY_PROVIDER=1 with -p ${REQPROV:-<provider>} starts the old CLI" >&2; exit 2; }
 fi
 [ -n "$SEAT" ] || case $PROV in

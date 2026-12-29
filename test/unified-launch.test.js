@@ -116,16 +116,21 @@ test('ai-gateway seat: reads the key from the private env file at launch, never 
   assert.equal(seat.billing, 'prepaid');
 
   const out = gatewayCommand({ seat, name: 'gw1', stateDir, claudeCommand: 'claude', home });
-  assert.equal(out.model, 'anthropic/claude-sonnet-5.6');
+  assert.equal(out.model, 'deepseek/deepseek-v4.1-flash', 'gateway default is the Token Pass model');
   assert.match(out.cmd, /GHOSTY_UNIFIED_SEAT='ai-gateway:main'/);
   assert.match(out.cmd, /ANTHROPIC_BASE_URL='https:\/\/ai-gateway\.vercel\.sh\/claude-code'/);
-  assert.match(out.cmd, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/);
-  assert.match(out.cmd, /ANTHROPIC_SMALL_FAST_MODEL='anthropic\/claude-sonnet-5\.6'/);
+  assert.match(out.cmd, /ANTHROPIC_MODEL='deepseek\/deepseek-v4\.1-flash'/);
+  assert.match(out.cmd, /ANTHROPIC_SMALL_FAST_MODEL='deepseek\/deepseek-v4\.1-flash'/);
   assert.match(out.cmd, /export ANTHROPIC_API_KEY=/);
   assert.match(out.cmd, /ANTHROPIC_AUTH_TOKEN/);
   assert.match(out.cmd, /vercel-ai-gateway\.env/);
   assert.doesNotMatch(out.cmd, /synthetic-gw-secret-value/);
-  assert.match(out.cmd, /--model .*anthropic\/claude-sonnet-5\.6/);
+  assert.match(out.cmd, /--model .*deepseek\/deepseek-v4\.1-flash/);
+  // Reviewer/complex/fallback choice: Sonnet 5.6 on the balance at medium effort.
+  const sonnet = gatewayCommand({ seat, name: 'gw1s', model: 'anthropic/claude-sonnet-5.6', effort: 'medium', stateDir, claudeCommand: 'claude', home });
+  assert.equal(sonnet.model, 'anthropic/claude-sonnet-5.6');
+  assert.match(sonnet.cmd, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/);
+  assert.match(sonnet.cmd, /--effort .*medium/);
 
   // Dry-run settings dir separate from the live key dir still finds the key file.
   const settingsDir = tmp('unified-launch-gw-settings-');
@@ -151,7 +156,7 @@ test('ai-gateway seat: reads the key from the private env file at launch, never 
   assert.match(cap, /^token=synthetic-gw-secret-value$/m);
   assert.match(cap, /^api=$/m);
   assert.match(cap, /^base=https:\/\/ai-gateway\.vercel\.sh\/claude-code$/m);
-  assert.match(cap, /--model anthropic\/claude-sonnet-5\.6/);
+  assert.match(cap, /--model deepseek\/deepseek-v4\.1-flash/);
 
   // liveRegistry sees the seat as ready from a temp state dir.
   const live = await liveRegistry({ stateDir, home, fetchImpl: async () => ({}) });
