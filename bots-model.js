@@ -111,7 +111,7 @@ export const maxTurnsOf = (connectors = []) => (connectors.some(isWriteConnector
 // The running turns of a state. A state written before parallel turns holds one object instead of a list.
 export const runsOf = (st) => (Array.isArray(st?.running) ? st.running : st?.running ? [st.running] : []);
 
-// The state after an event. Pure: returns a new object. Events: send, started, reply, fail, stopped, seen. An event with a
+// The state after an event. Pure: returns a new object. Events: send, started, reply, mirrored, fail, stopped, seen. An event with a
 // `thread` touches only that thread's turn.
 export function nextState(st = {}, ev = {}) {
   const s = { unread: 0, ...st };
@@ -120,6 +120,7 @@ export function nextState(st = {}, ev = {}) {
   if (ev.type === 'send') return { ...s, running: [...runsOf(s).filter((r) => r.thread !== ev.thread), { thread: ev.thread, msgId: ev.msgId, at: ev.at, attempt: Number(ev.attempt) || 0 }] };
   if (ev.type === 'started') return s.running ? { ...s, running: runsOf(s).map((r) => (mine(r) ? { ...r, started: true, deadline: ev.deadline, model: ev.model || null, launchToolsets: ev.launchToolsets || null, sessionId: ev.sessionId || null, parallel: !!ev.parallel, fallback: !!ev.fallback } : r)) } : s;
   if (ev.type === 'reply') return { ...s, running: left(), unread: s.unread + 1, lastReplyAt: ev.at, lastError: null, lastErrorAt: null };
+  if (ev.type === 'mirrored') return { ...s, unread: s.unread + ev.count, lastReplyAt: ev.at };   // answers given outside the dashboard: no turn here ends
   if (ev.type === 'fail') return { ...s, running: left(), unread: s.unread + 1, lastError: ev.reason, lastErrorAt: ev.at };
   if (ev.type === 'stopped') return { ...s, running: left() };   // the owner stopped it: no unread, no error
   if (ev.type === 'seen') return { ...s, unread: 0, lastSeenAt: ev.at, ...(runsOf(s).length ? {} : { lastError: null, lastErrorAt: null }) };
