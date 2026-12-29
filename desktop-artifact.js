@@ -43,6 +43,20 @@ export function versionOfDmg(name, re = DMG_RE) {
   return m ? m[1] : null;
 }
 
+// The newest build of a target actually in <state>/desktop: { file, version } or null.
+// The server serves whatever build exists, not only one matching desktop/package.json (owner 2026-12-29):
+// a version bump before CI finishes must not grey out the builds already on disk.
+export function newestBuild(dir, re) {
+  let best = null;
+  let names = [];
+  try { names = readdirSync(dir); } catch { return null; }
+  for (const f of names) {
+    const m = re.exec(f);
+    if (m && (!best || semverCmp(m[1], best.version) > 0)) best = { file: f, version: m[1] };
+  }
+  return best;
+}
+
 // Pure. Compare two x.y.z versions number by number.
 export function semverCmp(a, b) {
   const p = (v) => String(v || '0.0.0').split('.').map((n) => Number(n) || 0);
