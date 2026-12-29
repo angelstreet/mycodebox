@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { trustClaude, trustCodex } from '../trust.js';
+import { trustClaude, trustCodex, claudeConfigFile } from '../trust.js';
 import { tmp as mkTmp } from './helpers-tmp.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
@@ -50,4 +50,26 @@ test('trustCodex refuses control characters in the folder and writes atomically'
     assert.match(await readFile(f, 'utf8'), /\[projects\."\/h\/ok"\]\ntrust_level = "trusted"/);
     assert.deepEqual((await readdir(root)).filter((n) => n.endsWith('.tmp')), []);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('claudeConfigFile picks the account config, else CLAUDE_JSON_FILE, else ~/.claude.json', () => {
+  assert.equal(claudeConfigFile({ CLAUDE_CONFIG_DIR: '/c/team2' }), '/c/team2/.claude.json');
+  assert.equal(claudeConfigFile({ CLAUDE_CONFIG_DIR: '/c/team2', CLAUDE_JSON_FILE: '/tmp/x.json' }), '/c/team2/.claude.json');
+  assert.equal(claudeConfigFile({ CLAUDE_JSON_FILE: '/tmp/x.json' }, '/home/u'), '/tmp/x.json');
+  assert.equal(claudeConfigFile({}, '/home/u'), '/home/u/.claude.json');
+});
+
+test('trustClaude writes the chosen account config only, keeping other settings and mode', async () => {
+  const root = await tmp();
+  const a = join(root, 'team1', '.claude.json'), b = join(root, 'team2', '.claude.json');
+  await fs.mkdir(join(root, 'team1'), { recursive: true }); await fs.mkdir(join(root, 'team2'), { recursive: true });
+  await fs.writeFile(a, JSON.stringify({ numStartups: 4, theme: 'dark', projects: { '/old': { hasTrustDialogAccepted: true } } }), { mode: 0o600 });
+  await fs.writeFile(b, JSON.stringify({ projects: {} }), { mode: 0o600 });
+  assert.equal(await trustClaude('/home/u/wt-new', a), true);
+  const c = JSON.parse(await fs.readFile(a, 'utf8'));
+  assert.equal(c.projects['/home/u/wt-new'].hasTrustDialogAccepted, true);
+  assert.equal(c.projects['/old'].hasTrustDialogAccepted, true);
+  assert.equal(c.theme, 'dark'); assert.equal(c.numStartups, 4);
+  assert.equal((await fs.stat(a)).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(await fs.readFile(b, 'utf8')).projects, {});
 });
