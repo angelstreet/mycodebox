@@ -1156,7 +1156,7 @@ dimmed.
   `correctCase` next to `no_reason`/`legit`; the report counts it under `wrong_case` as well.
 - Code: `public/review.js` (loaded on demand), styles `.rv-*` in `style.css`.
 
-**Sending is off by default.** Turn it on (`autoSend`) and only the cases in `autoCases` are typed
+**Sending is on by default** (since round 8). `autoSend: false` turns it off; only the cases in `autoCases` are typed
 (`continue` and `stopped_short` -> "Yes, continue."; `ask_status` -> the status question; `menu_recommended` -> the option's number in a live menu, or "Yes,
 go with your recommendation." after a finished turn). A forbidden topic (deploy, push to
 main, delete/remove, migration, `.env`, credentials, money, customer) or an unsent draft in the
@@ -1178,8 +1178,8 @@ a waiting session is covered by the existing "needs you" push.
 | key | default | meaning |
 |---|---|---|
 | `enabled` | `true` | watch and log stalls at all |
-| `autoSend` | `false` | global switch for typing answers |
-| `autoCases` | `[]` | cases allowed to auto-send; valid: `continue`, `menu_recommended`, `stopped_short`, `ask_status` |
+| `autoSend` | `true` | global switch for typing answers |
+| `autoCases` | `['continue', 'menu_recommended']` | cases allowed to auto-send; valid: `continue`, `menu_recommended`, `stopped_short`, `ask_status` |
 | `minConfidence` | `0.8` | Jev-derived answers need this probability for the chosen option (rule answers count 1.0) |
 | `delayMs` | `30000` | countdown before an answer is typed |
 | `maxPerSessionPerHour` | `4` | auto answers per session per rolling hour |
