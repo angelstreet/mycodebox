@@ -215,6 +215,8 @@ Start at the [documentation index](docs/README.md). What the product is for, and
 
 Report bugs or ask for features on [GitHub Issues](https://github.com/angelstreet/mycodebox/issues).
 
+If mycodebox is useful to you, you can [sponsor its development](https://github.com/sponsors/angelstreet).
+
 ## License
 
 No license file has been added yet, so all rights stay with the author until one is.
