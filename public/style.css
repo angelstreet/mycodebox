@@ -93,7 +93,7 @@ button{ font-family:inherit; cursor:pointer; }
   position:relative; z-index:10;
 }
 /* Desktop app on Windows/Linux (windowControlsOverlay): the page's top bar is the window title bar, the native
-   window controls sit over its right edge, and the reload button is right next to minimize (owner 2026-12-29). */
+   window controls sit over its right edge, and Force reload lives in the More menu below close (owner 2026-12-29). */
 #reloadBtn{ display:none; }
 body.wco #reloadBtn{ display:flex; }
 body.wco .topbar{
