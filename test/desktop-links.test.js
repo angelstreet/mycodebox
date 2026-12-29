@@ -16,8 +16,11 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const opened = [];
 const scripts = [];
+const handlers = {};
+let reloads = 0;
 const wc = { on(ev, fn) { this[ev] = fn; }, setWindowOpenHandler(fn) { this.openHandler = fn; },
-  executeJavaScript(js) { scripts.push(js); return Promise.resolve(); } };
+  executeJavaScript(js) { scripts.push(js); return Promise.resolve(); },
+  reloadIgnoringCache() { reloads++; } };
 const winEvents = {};
 let loads = 0;
 const noop = () => {};
@@ -37,7 +40,7 @@ const electron = {
   BrowserWindow,
   Menu: { buildFromTemplate: (t) => t, setApplicationMenu: noop },
   shell: { openExternal: (url) => { opened.push(url); } },
-  ipcMain: { handle: noop },
+  ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } },
   session: { defaultSession: { setPermissionRequestHandler: noop, setPermissionCheckHandler: noop } },
   dialog: {},
   nativeTheme: { themeSource: 'system' },
@@ -114,6 +117,23 @@ test('other schemes are never handed to the system', () => {
 test('the window hides the menu bar and uses the dark native theme', () => {
   assert.equal(winOpts.autoHideMenuBar, true);
   assert.equal(electron.nativeTheme.themeSource, 'dark');
+});
+
+test('Windows and Linux draw the window controls over the page top bar, the reload button included', () => {
+  if (process.platform === 'darwin') { assert.equal(winOpts.titleBarStyle, undefined); return; }
+  assert.equal(winOpts.titleBarStyle, 'hidden');
+  assert.deepEqual(winOpts.titleBarOverlay, { color: '#191919', symbolColor: '#aeaca3', height: 44 });
+  for (const f of ['../public/index.html', '../public/app.js', '../public/style.css']) {
+    assert.match(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), /reloadBtn/, f);
+  }
+});
+
+test('the title-bar reload button forces a reload of the app window only', () => {
+  assert.equal(handlers['app:reload']({ sender: wc }), true);
+  assert.equal(reloads, 1);
+  assert.equal(handlers['app:reload']({ sender: {} }), false);
+  assert.equal(reloads, 1);
+  assert.match(fs.readFileSync(new URL('../desktop/preload.cjs', import.meta.url), 'utf8'), /reload: \(\) => ipcRenderer\.invoke\('app:reload'\)/);
 });
 
 test('leaving window fullscreen ends page fullscreen; a page that went away is reloaded and logged', async () => {
