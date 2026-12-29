@@ -15,6 +15,8 @@ dashboard pulls them into its state folder like the .dmg (`desktop-artifact.js`,
 Windows, `npm run dist:linux` on Linux. Windows warns about an unsigned installer (SmartScreen: *More info* → *Run
 anyway*); the AppImage needs `chmod +x` before it runs.
 
+Any change under `desktop/` must raise `version` in `desktop/package.json`: an installed app only offers an update for a higher number.
+
 ## Get the .dmg
 
 The app is built on a macOS runner, not on the Linux host.
