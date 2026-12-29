@@ -2919,9 +2919,18 @@ async function gatewayLaunchChoice({ seat, model = null, complex = false }) {
   if (!route.ok) throw new Error(route.error);
   return { model: route.model, effort: route.effort };
 }
+// A reserved Claude account is open to the owner's own click on the dashboard, whoever started the session (owner 2026-12-30),
+// and to a session the owner started.
+const ownerMayUseReserved = (req, body, name) => fromOwnerUi(req, actorOf(body) || DEFAULT_ACTOR) || isOwnerStarted(name);
+function assertAccountAllowed({ mode, account }, owner) {
+  if (owner || mode !== 'native' || !account) return;
+  const cfg = claudeAccounts.config();
+  if (!nonOwnerAccountAllowed(account, cfg, holidayForAccountCfg(cfg, owner))) throw httpError(403, `Claude account "${account}" is reserved for the owner`);
+}
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
-    const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
+    // target.owner was decided when the move was asked: the park has already dropped the session's own started-by mark.
+    const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined, owner: target.owner === true });
     return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
   }
   // A gateway seat starts a fresh Claude Code in the session's pane (the source was parked). unified-launch.js builds the
@@ -2960,7 +2969,8 @@ async function unifiedRestore(name, source) {
     if (unifiedSameSource(live, source)) return { ok: true, reason: 'source process is still present' };
     if (live?.processId) return { ok: false, reason: 'a different process is live; not counting it as a source rollback' };
     if (!(await parking.get(name))) return { ok: false, reason: 'no parked source to resume' };
-    await resumeSession(name, { claudeAccount: source?.account || undefined });
+    // Back to the account it already ran on: never refused as reserved, or the session would stay stopped.
+    await resumeSession(name, { claudeAccount: source?.account || undefined, ...(source?.account ? { owner: true } : {}) });
     const after = await unifiedIdentity(name);
     if (unifiedSameSource(after, source)) return { ok: true };
     return { ok: false, reason: 'the resumed process does not match the original source identity' };
@@ -4339,7 +4349,12 @@ const strandedResume = createStrandedResume({
     return (free.find((a) => a.id === view.active) || free[0])?.id || null;
   },
   // resume refuses an existing tmux session, so the dead shell goes first; the parked record keeps the conversation if it fails.
-  resume: (name, account) => withSessionGate(name, async () => { await exec(TMUX, ['kill-session', '-t', tgt(name)]); await resumeSession(name, { claudeAccount: account }); }),
+  resume: (name, account) => withSessionGate(name, async () => {
+    // Read again inside the gate: a move that held it may have brought the session back, and that live pane must not be killed.
+    if (!(await parking.get(name))) throw httpError(409, 'already resumed while this waited; left alone');
+    await exec(TMUX, ['kill-session', '-t', tgt(name)]);
+    await resumeSession(name, { claudeAccount: account });
+  }),
   sendContinue: async (name) => { await sendKeys(name, 'continue', true, { by: 'claude-accounts' }); logSend(name, 'claude-accounts', { keys: 'continue' }); },
   record: (name, account) => managerEvents.record({ key: `health:stranded-resume:${name}`, kind: 'health', title: `session brought back from a bare shell: ${name}`, body: `resumed on ${claudeAccounts.byId(account)?.label || account}`, at: new Date().toISOString() }),
 });
@@ -4347,6 +4362,7 @@ async function claudeLimitTick(status) {
   const managers = new Set(loadManagerSessions());
   for (const [name, v] of Object.entries(status)) {
     if (v.agent !== 'claude') { if (!managers.has(name)) await strandedResume.tick(name, v).catch((e) => console.error('[resume-stranded]', name, e.message)); continue; }
+    strandedResume.forget(name);
     const st = crashResumeStates.get(name);
     const limitStop = onLimitStop(name);
     if (managers.has(name)) { await managerRotation.tick(name, v, { limitStop, paused: sessionMeta.isPaused(name) }); continue; }
@@ -5611,6 +5627,8 @@ async function handleHttp(req, res) {
           return json(res, status, { ok: false, error: v.reason, reason: v.code });
         }
         if (v.noop) return json(res, 200, { ok: true, state: 'noop', revision: unifiedMoves.revisionOf(name) });
+        const owner = ownerMayUseReserved(req, body, name);
+        assertAccountAllowed(v.target, owner);   // before the stop: a refused move must leave the session running
         if (body?.dryRun === true) {
           const rev = unifiedMoves.revisionOf(name);
           if (Number.isInteger(body?.expectedRevision) && body.expectedRevision !== rev) return json(res, 409, { ok: false, error: `stale revision: expected ${body.expectedRevision}, current ${rev}`, reason: 'stale-revision' });
@@ -5620,7 +5638,7 @@ async function handleHttp(req, res) {
         await diskGuard.assertStart('Moving a session');
         const selected = v.selected || { model: body?.model || null, effort: body?.effort || null };
         const idempotencyKey = String(body?.idempotencyKey || `move:${name}:${Date.now()}:${to}`);
-        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: selected.model || null, effort: selected.effort || null }, transition: v.transition };
+        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: selected.model || null, effort: selected.effort || null, owner }, transition: v.transition };
         const out = await unifiedMoves.request({ session: name, from, to, expectedRevision: body.expectedRevision, idempotencyKey, model: selected.model || undefined, effort: selected.effort || undefined, allowMetered, plan });
         latest = null;
         return json(res, out.ok ? 200 : (out.retryable ? 202 : 409), { ok: out.ok, ...out, transition: v.transition });
@@ -5648,8 +5666,10 @@ async function handleHttp(req, res) {
         const to = journal.request?.to || '';
         const v = validateMove(r, { from, to, model: journal.request?.model || null, effort: journal.request?.effort || null, allowMetered: journal.request?.allowMetered === true, currentModel: unifiedArg(journal.source?.args, '--model') });
         if (!v.ok) return json(res, 409, { ok: false, error: v.reason, reason: v.code });
+        const owner = ownerMayUseReserved(req, body, name);
+        assertAccountAllowed(v.target, owner);
         await diskGuard.assertStart('Retrying a session move');
-        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: journal.request?.model || null, effort: journal.request?.effort || null }, transition: v.transition };
+        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: journal.request?.model || null, effort: journal.request?.effort || null, owner }, transition: v.transition };
         const out = await unifiedMoves.retry({ session: name, idempotencyKey, plan });
         latest = null;
         return json(res, out.ok ? 200 : (out.retryable ? 202 : 409), { ok: out.ok, ...out });
@@ -5662,7 +5682,7 @@ async function handleHttp(req, res) {
       try {
         await diskGuard.assertStart('Resuming a session');
         const body = await readJsonBody(req);
-        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true, ownerAsked: senderOf(req.headers, body) === 'owner' }));
+        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true, ownerAsked: senderOf(req.headers, body) === 'owner', owner: ownerMayUseReserved(req, body, decodeURIComponent(m[1])) }));
       } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reasons: err.reasons }); }
     }
   }

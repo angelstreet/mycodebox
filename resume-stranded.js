@@ -30,5 +30,6 @@ export function createStrandedResume({ parked, screen, childless, account, resum
     await record(name, to);
     return 'resumed';
   }
-  return { tick };
+  // The agent is back: a bare shell seen later starts its own settle time, not the one of an earlier park.
+  return { tick, forget: (name) => seen.delete(name) };
 }

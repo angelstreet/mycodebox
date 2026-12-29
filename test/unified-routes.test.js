@@ -36,7 +36,7 @@ function freePort() {
   return new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 }
 
-async function boot(unified) {
+async function boot(unified, { reserve = null, ownerLocal = null } = {}) {
   const port = await freePort();
   const state = path.join(TMP, `state-${randomBytes(3).toString('hex')}`);
   const home = path.join(TMP, `home-${randomBytes(3).toString('hex')}`);
@@ -47,10 +47,11 @@ async function boot(unified) {
   const team1 = path.join(home, '.claude-accounts', 'team1');
   fs.mkdirSync(team1, { recursive: true });
   fs.writeFileSync(path.join(team1, '.credentials.json'), '{}');
-  fs.writeFileSync(path.join(state, 'claude-accounts.json'), JSON.stringify({ accounts: [{ id: 'default', label: 'Default' }, { id: 'team1', label: 'Team one', configDir: team1 }] }));
+  fs.writeFileSync(path.join(state, 'claude-accounts.json'), JSON.stringify({ accounts: [{ id: 'default', label: 'Default' }, { id: 'team1', label: 'Team one', configDir: team1 }], ...(reserve ? { reserveForOwner: reserve } : {}) }));
+  if (reserve) { fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); }
   if (unified) fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify(unified));
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
-    TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'), GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TICK_MS: '500' };
+    TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'), GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TICK_MS: '500', ...(ownerLocal ? { GHOSTY_OWNER_LOCAL: ownerLocal } : {}) };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
   let log = '';
@@ -142,4 +143,26 @@ test('feature on: model and effort are accepted on a dry run but never on an une
   const bad = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', effort: 'extreme', expectedRevision: 0, idempotencyKey: 'bad-effort', dryRun: true });
   assert.equal(bad.status, 409);
   assert.equal(bad.body.reason, 'unsupported-effort');
+});
+
+test('a reserved account: the owner\'s click moves any session onto it, anyone else is refused before the session is stopped (owner 2026-12-30)', { skip: !hasTmux && 'no tmux' }, async () => {
+  const unified = { enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true } } };
+  const ask = { from: 'claude:seat-b', to: 'claude:seat-a', expectedRevision: 0 };
+  const owner = await boot(unified, { reserve: ['default'], ownerLocal: 'allow' });
+  const ok = await owner.api('POST', '/api/sessions/move-fixture/move', { ...ask, idempotencyKey: 'r-1', dryRun: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const agent = await owner.api('POST', '/api/sessions/move-fixture/move', { ...ask, idempotencyKey: 'r-2', by: 'some-agent' });
+  assert.equal(agent.status, 403);
+  const script = await boot(unified, { reserve: ['default'], ownerLocal: 'refuse' });
+  const no = await script.api('POST', '/api/sessions/move-fixture/move', { ...ask, idempotencyKey: 'r-3' });
+  assert.equal(no.status, 403);
+  assert.match(no.body.error, /reserved for the owner/);
+  assert.ok(!fs.existsSync(path.join(script.state, 'unified-moves.json')), 'refused before any stop');
+});
+
+test('the owner decision travels with the move, since the park drops the started-by mark', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const start = src.slice(src.indexOf('async function unifiedStart('), src.indexOf('async function unifiedVerify('));
+  assert.match(start, /owner: target\.owner === true/);
+  assert.equal(src.match(/effort \|\| null, owner \}, transition/g)?.length, 2, 'request and retry');
 });
