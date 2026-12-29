@@ -6,7 +6,7 @@ const refuse = (message) => Object.assign(new Error(message), { status: 409 });
 const FREE_TEXT_RE = /^Type something/i;   // Claude's own-words choice: the cursor on it takes text, an Enter would send it empty
 const busy = new Set();
 
-// deps: { screen() -> plain pane text, key(name), sleep(ms) }; pick: { index, label, ask } -> { ok, label, typing }
+// deps: { screen() -> plain pane text, key(name), sleep(ms) }; pick: { index, label, ask } -> { ok, label, typing, stillOpen? }
 export async function chooseOption(session, pick, { screen, key, sleep }) {
   const index = Number(pick.index);
   if (busy.has(session)) throw refuse('a choice is already being sent');
@@ -21,8 +21,11 @@ export async function chooseOption(session, pick, { screen, key, sleep }) {
       if (at < 0) throw refuse('no cursor on the terminal menu: nothing was confirmed');
       if (at === index) {
         const typing = FREE_TEXT_RE.test(pick.label);
-        if (!typing) await key('Enter');
-        return { ok: true, label: pick.label, typing };
+        if (typing) return { ok: true, label: pick.label, typing };
+        await key('Enter');
+        // a CLI that is still starting can drop the key: say so instead of pressing again, which could answer the next prompt
+        for (let i = 0; i < 30; i++) { await sleep(100); if (!same(await read())) return { ok: true, label: pick.label, typing }; }
+        return { ok: true, label: pick.label, typing, stillOpen: true };
       }
       await key(at < index ? 'Down' : 'Up');
       for (let i = 0; i < 15; i++) {   // until the terminal has drawn the move

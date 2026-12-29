@@ -40,7 +40,7 @@ test('an input box, a typed prompt or a quoted key help is no menu', () => {
 // a terminal menu: arrows move, Enter confirms
 const terminal = (draw, cur = 0, n = 2) => {
   const t = { keys: [], cur };
-  t.deps = { screen: async () => draw(t.cur), sleep: async () => {}, key: async (k) => { t.keys.push(k); if (k === 'Down') t.cur = Math.min(n - 1, t.cur + 1); if (k === 'Up') t.cur = Math.max(0, t.cur - 1); } };
+  t.deps = { screen: async () => (t.keys.includes('Enter') && !t.deaf ? 'done' : draw(t.cur)), sleep: async () => {}, key: async (k) => { t.keys.push(k); if (k === 'Down') t.cur = Math.min(n - 1, t.cur + 1); if (k === 'Up') t.cur = Math.max(0, t.cur - 1); } };
   return t;
 };
 const pickOf = (pane, index) => { const m = menuOf(promptBoxOf(pane)); return { index, label: m.options[index].label, ask: m.ask }; };
@@ -89,4 +89,11 @@ test('the popup offers the menu\'s own choices, never a typed "Yes, continue"', 
   assert.ok(buttons.every((b) => b.text === undefined));
   const numbered = classifyStall({ plain: perm('ls')(0).split('\n'), state: 'waiting' });
   assert.ok(!numbered.menu && numbered.options.length === 2);
+});
+
+test('an Enter the terminal did not take is reported, never pressed again', async () => {
+  const t = terminal(trust); t.deaf = true;
+  assert.equal((await chooseOption('a', pickOf(trust(), 0), t.deps)).stillOpen, true);
+  assert.deepEqual(t.keys, ['Enter']);
+  assert.equal((await chooseOption('b', pickOf(trust(), 0), terminal(trust).deps)).stillOpen, undefined);
 });

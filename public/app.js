@@ -5924,7 +5924,9 @@ async function postChoose(name, choice) {
   const r = await sendJson(`/api/choose/${encodeURIComponent(name)}`, choice);
   if (!r.ok) throw await sendError(r);
   state.sentAt[name] = Date.now();
-  if ((await readJson(r, null))?.typing) { toast('type your answer below'); return; }
+  const out = await readJson(r, null);
+  if (out?.typing) { toast('type your answer below'); return; }
+  if (out?.stillOpen) { toast('the terminal still shows the question: tap again if it stays', 4000); return; }
   try { if (popupApi) popupApi.sent(name); } catch (e) { console.warn('[choose] popup bookkeeping failed:', e); }
 }
 async function postSend(name, body) {
