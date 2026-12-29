@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cloudPictureNote, cloudLoginText, CLOUD_PICTURE_NOTE, cpuOverload, startsInCloud, cpuCloudNote } from '../public/cloud-note.js';
+import { cloudPictureNote, cloudLoginText, CLOUD_PICTURE_NOTE, CLOUD_PDF_NOTE, cpuOverload, startsInCloud, cpuCloudNote } from '../public/cloud-note.js';
 
 test('the size note shows for a picture sent to a cloud card, and for nothing else', () => {
   assert.equal(cloudPictureNote('cloud:zz-a', ['@/h/.ghosty/uploads/1-ab-shot.png']), CLOUD_PICTURE_NOTE);
@@ -11,6 +11,8 @@ test('the size note shows for a picture sent to a cloud card, and for nothing el
   assert.equal(cloudPictureNote('manager', ['@/h/.ghosty/uploads/1-ab-shot.png']), '');
   assert.equal(cloudPictureNote('', ['@/x.jpg']), '');
   assert.equal(cloudPictureNote('cloud:zz-a', []), '');
+  assert.equal(cloudPictureNote('cloud:zz-a', ['@/x.pdf']), CLOUD_PDF_NOTE);
+  assert.equal(cloudPictureNote('manager', ['@/x.pdf']), '');
 });
 test('the login text names the account of a cloud card, and is empty for any other card', () => {
   assert.equal(cloudLoginText({ cloud: { account: 'team2' } }), 'login team2');
