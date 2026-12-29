@@ -10,6 +10,12 @@ import { randomUUID } from 'node:crypto';
 const CLAUDE_FILE = () => process.env.CLAUDE_JSON_FILE || join(homedir(), '.claude.json');
 const CODEX_FILE = () => process.env.CODEX_CONFIG_FILE || join(homedir(), '.codex', 'config.toml');
 
+// The claude config file for an environment: an account's CLAUDE_CONFIG_DIR/.claude.json, else CLAUDE_JSON_FILE, else ~/.claude.json.
+export function claudeConfigFile(env = process.env, home = homedir()) {
+  if (env.CLAUDE_CONFIG_DIR) return join(env.CLAUDE_CONFIG_DIR, '.claude.json');
+  return env.CLAUDE_JSON_FILE || join(home, '.claude.json');
+}
+
 export async function trustClaude(dir, file = CLAUDE_FILE()) {
   let raw;
   try { raw = await fs.readFile(file, 'utf8'); } catch { return false; }   // Claude never ran here: nothing to edit

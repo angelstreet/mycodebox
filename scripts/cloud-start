@@ -11,6 +11,7 @@
 # that rule (VirtualPyTest's did on 2026-12-04), and a session then ended blocked with no node_modules and no integrate (2026-12-17).
 # Follow-up message to a running session: claude -p "<text>" --cloud <session-id>
 set -euo pipefail
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 usage() { sed -n '2,3p' "$0" | sed 's/^# //' >&2; exit 2; }
 DIR=. LABEL= TASK= FILE= MODEL=sonnet
 while getopts "C:l:m:t:f:h" o; do
@@ -42,22 +43,64 @@ HEAD_ID=$(git rev-parse HEAD)
 [ "$REM" = "$HEAD_ID" ] || { [ -n "$REM" ] && git fetch -q origin "$BR" 2>/dev/null && git merge-base --is-ancestor "$HEAD_ID" "$REM" 2>/dev/null; } \
   || { echo "cloud-start: $BR is not pushed as is (origin ${REM:-none}): git push -u origin $BR first" >&2; exit 1; }
 STATE=${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}
+# Pre-seed folder trust for this checkout/worktree in the chosen account's config only (CLAUDE_CONFIG_DIR/.claude.json, else
+# ~/.claude.json / CLAUDE_JSON_FILE). Best effort; the config of another account is never touched.
+node --input-type=module -e '
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const { trustClaude, claudeConfigFile } = await import(pathToFileURL(process.argv[1]).href);
+const file = claudeConfigFile();
+const dir = process.argv[2];
+const dirs = [dir];
+try { const real = realpathSync(dir); if (real !== dir) dirs.push(real); } catch { /* gone */ }
+for (const d of dirs) { try { await trustClaude(d, file); } catch { /* best effort */ } }
+' "$SCRIPT_DIR/../trust.js" "$PWD" || true
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"; tmux -L cloud-start kill-session -t "$name" 2>/dev/null || true' EXIT
 printf '%s' "$TASK" > "$tmp/task"
 name=cs-$$
-# No API key goes along (as cbsession): a cloud session is on the account's own plan. The marker says claude has quit.
-tmux -L cloud-start new-session -d -s "$name" -x 220 -y 50 -c "$PWD" "env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '$CLAUDE' --model $MODEL --cloud \"\$(cat '$tmp/task')\"; echo cloud-start-ended; sleep 30"
+# The private tmux server keeps the environment of the launcher that started it, so the chosen account is passed in the pane
+# command itself (and explicitly unset for default), never inherited from the server. No API key goes along (as cbsession):
+# a cloud session is on the account's own plan. The marker says claude has quit.
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+  ACCT_ENV="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") GHOSTY_CLAUDE_ACCOUNT=$(printf '%q' "${GHOSTY_CLAUDE_ACCOUNT:-}")"
+else
+  ACCT_ENV="-u CLAUDE_CONFIG_DIR -u GHOSTY_CLAUDE_ACCOUNT"
+fi
+tmux -L cloud-start new-session -d -s "$name" -x 220 -y 50 -c "$PWD" "env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN $ACCT_ENV '$CLAUDE' --model $MODEL --cloud \"\$(cat '$tmp/task')\"; echo cloud-start-ended; sleep 30"
 url= said=
+trust_moves=0 trust_enters=0
 for _ in $(seq 1 60); do
   now=$(tmux -L cloud-start capture-pane -p -t "$name" 2>/dev/null) || break
   said=$now
   url=$(printf '%s' "$now" | tr -d '\n' | grep -o 'https://claude.ai/code/session_[A-Za-z0-9]*' | head -n 1) || true
   [ -n "$url" ] && break
   case $now in *cloud-start-ended*) break ;; esac
+  # Fallback for Claude's folder-trust prompt ("❯ No, exit  Yes, I trust this folder  enter to confirm · esc to cancel"):
+  # its initial selection is No, so never press Enter blindly: move the selection to Yes, confirm, bounded, and only this prompt.
+  if printf '%s' "$now" | grep -qF 'Yes, I trust this folder' && printf '%s' "$now" | grep -qF 'No, exit' && printf '%s' "$now" | grep -qF 'enter to confirm'; then
+    case $now in
+      *"❯ Yes, I trust this folder"*|*"> Yes, I trust this folder"*)
+        [ "$trust_enters" -lt 2 ] || break   # bounded: prompt still there, leave it unresolved
+        tmux -L cloud-start send-keys -t "$name" Enter 2>/dev/null || true
+        trust_enters=$((trust_enters + 1))
+        sleep 0.5; continue ;;
+      *)
+        [ "$trust_moves" -lt 4 ] || break   # bounded: could not move to Yes
+        if [ $((trust_moves % 2)) -eq 0 ]; then key=Left; else key=Right; fi
+        tmux -L cloud-start send-keys -t "$name" "$key" 2>/dev/null || true
+        trust_moves=$((trust_moves + 1))
+        sleep 0.5; continue ;;
+    esac
+  fi
   sleep 2
 done
 # One line, the reason last: the New session window shows the last line only.
-[ -n "$url" ] || { why=$(printf '%s\n' "$said" | grep -v -e '^[[:space:]]*$' -e '^cloud-start-ended$' | tail -n 3 | tr '\n' ' ') || true; echo "cloud-start: no cloud session link; claude said: ${why:-nothing within 120 s}" >&2; exit 1; }
+[ -n "$url" ] || {
+  why=$(printf '%s\n' "$said" | grep -v -e '^[[:space:]]*$' -e '^cloud-start-ended$' | tail -n 3 | tr '\n' ' ') || true
+  note=
+  if printf '%s' "$said" | grep -qF 'Yes, I trust this folder'; then note='unresolved folder-trust prompt; '; fi
+  echo "cloud-start: no cloud session link; ${note}claude said: ${why:-nothing within 120 s}" >&2; exit 1
+}
 id=${url##*/}
 repo=$(basename "$(git remote get-url origin)" .git)
 mkdir -p "$STATE"
