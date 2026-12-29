@@ -1,11 +1,13 @@
-// Discovery budget: SUBSCRIPTIONS ONLY (locked owner override).
-// Fill order is strictly MiniMax -> Codex -> Claude team1/team2 (fresh reading < 15 min) -> OpenCode Go (< 85% of month).
+// Discovery budget: SUBSCRIPTIONS ONLY (locked owner override), plus the prepaid Vercel AI Gateway seat when it
+// has credit and is unexpired (first in fill order; prepaid, hard stop at remaining credit, never overage).
+// Fill order is strictly AI Gateway (when eligible) -> MiniMax -> Codex -> Claude team1/team2 (fresh reading < 15 min) -> OpenCode Go (< 85% of month).
 // Metered seats (Anthropic API A/B, OpenRouter, any USD spend) are hard-excluded: no metered spend guard, no USD cap.
 // Claude `default` is reserved for the owner and never used by Discovery.
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { LIMIT_PCT, rateFile, windowsOf } from './claude-accounts.js';
 import { holidayStatus, readDefaultUsage, HOLIDAY_BOOST_FRESH_MS, effectiveDailyCap, normalizeHolidayBoost, readHolidayBoostFile, DEFAULT_DAILY_CAP } from './holiday-boost.js';
+import { aiGatewayStatus, AI_GATEWAY_SEAT } from './ai-gateway.js';
 
 export const FILL_ORDER = Object.freeze(['minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
 export const RESERVED_FOR_OWNER = Object.freeze(['claude:default']);
@@ -24,6 +26,7 @@ export const SEAT_LABELS = Object.freeze({
   'claude:team2': 'Claude Team2',
   'claude:default': 'Claude Max',
   'opencode-go': 'OpenCode Go',
+  [AI_GATEWAY_SEAT]: 'AI Gateway',
 });
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -200,7 +203,7 @@ function defaultSeatStatus(holiday) {
   return row;
 }
 
-export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), claudeSeatReader = null, holidayBoost = undefined, holiday = null } = {}) {
+export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), claudeSeatReader = null, holidayBoost = undefined, holiday = null, aiGatewayCredit = null } = {}) {
   const freshMs = DEFAULT_CLAUDE_FRESH_MS; // locked at 15 min
   const opts = { config, now, freshMs, quota, claudeAccounts, stateDir };
   const hol = holiday || holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
@@ -215,9 +218,13 @@ export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, 
     if (seat === 'opencode-go') return opencodeSeatStatus(seat, opts);
     return simpleSeatStatus(seat, opts);
   });
+  // The prepaid AI Gateway seat goes first while its pass has usable credit; ineligible rows stay visible
+  // in the fill order (with why) so the Discovery page can show why it is skipped. Unconfigured: no row.
+  const gateway = aiGatewayStatus(aiGatewayCredit, { now });
+  const head = gateway ? [gateway] : [];
   // Only while the configured holiday boost is active (now < until) is the default account ranked
   // first at all; expired or unconfigured keeps the normal order with default never used.
-  return hol.active ? [defaultSeatStatus(hol), ...normal] : normal;
+  return hol.active ? [...head, defaultSeatStatus(hol), ...normal] : [...head, ...normal];
 }
 
 // Discovery pool usage counted from proposals that reserve or consumed budget: queued (held for the
@@ -240,7 +247,7 @@ export function consumedPoolPct(proposals, now = Date.now()) {
 // Stage 5 of the gate. Returns {ok:true, seat, seatLabel, poolPct, usd:0, seats} on pass, or
 // {ok:false, stage:5, code, error} on fail. `estimate.seat` is only a hint: the server picks the
 // seat strictly by fill order; any metered or owner-reserved seat request is rejected outright.
-export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), estimate = {}, usedPct = 0, claudeSeatReader = null, holidayBoost = undefined } = {}) {
+export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), estimate = {}, usedPct = 0, claudeSeatReader = null, holidayBoost = undefined, aiGatewayCredit = null } = {}) {
   const capPct = Number.isFinite(config.capPct) ? config.capPct : 15;
   const requested = typeof estimate?.seat === 'string' && estimate.seat.trim() ? estimate.seat.trim() : null;
   const usd = Number.isFinite(estimate?.usd) ? estimate.usd : 0;
@@ -263,7 +270,7 @@ export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now 
   if (!(poolPct > 0)) {
     return fail('BUDGET_EXCEEDED', 'estimate.poolPct must be greater than 0 to reserve pool budget');
   }
-  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday });
+  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday, aiGatewayCredit });
   const eligible = seats.filter((s) => s.eligible);
   if (!eligible.length) {
     const why = seats.map((s) => `${s.seat}: ${s.why || 'unavailable'}`).join('; ');
@@ -279,11 +286,11 @@ export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now 
 
 // GET /api/discovery/budget body (without the ok wrapper). Subscription seats only: no metered seats,
 // no metered spend guard, no USD cap.
-export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), usedPct = 0, claudeSeatReader = null, holidayBoost = undefined } = {}) {
+export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), usedPct = 0, claudeSeatReader = null, holidayBoost = undefined, aiGatewayCredit = null } = {}) {
   const capPct = Number.isFinite(config.capPct) ? config.capPct : 15;
   const used = round2(Number.isFinite(usedPct) ? usedPct : 0);
   const holiday = holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
-  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday });
+  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday, aiGatewayCredit });
   const next = seats.find((s) => s.eligible);
   return {
     capPct,

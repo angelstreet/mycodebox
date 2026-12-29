@@ -2,15 +2,15 @@
 # cbsession — start an AI agent session in tmux on this host (shows on the mycodebox dashboard).
 # Claude sessions always get Remote Control, so they also appear in the Claude app / claude.ai.
 #
-#   cbsession -n NAME -d DIR [-p claude|codex|minimax|opencode] [-m MODEL] [-b BILLING] (-H HANDOVER | -f PROMPT_FILE | -t "TEXT")
+#   cbsession -n NAME -d DIR [-p claude|codex|minimax|opencode|ai-gateway] [-m MODEL] [-b BILLING] (-H HANDOVER | -f PROMPT_FILE | -t "TEXT")
 #
 #   -B  batch start (minimax): the session runs one prompt headless (`mcode exec`) and ends by itself when the work
 #       is done, instead of leaving a TUI open; the final message is written to ~/handovers/<name>.final.md
 #   -d  working directory on this host (repo checkout)
-#   -p  provider (default claude). Owner 2026-12-03: every new session starts on Claude Code, so codex, minimax and
-#       opencode start Claude Code on that provider's unified seat (codex:main, minimax:main, opencode-go:main; same
+#   -p  provider (default claude). Owner 2026-12-03: every new session starts on Claude Code, so codex, minimax,
+#       opencode and ai-gateway start Claude Code on that provider's unified seat (codex:main, minimax:main, opencode-go:main, ai-gateway:main; same
 #       launch as the dashboard, scripts/unified-launch.js); CBSESSION_LEGACY_PROVIDER=1 keeps the provider's own CLI.
-#   -S  start Claude Code on this unified seat (e.g. minimax:main, anthropic-api:seat-a); exit 2 with the reason when it is not ready
+#   -S  start Claude Code on this unified seat (e.g. minimax:main, ai-gateway:main); exit 2 with the reason when it is not ready
 #   -m  model: claude haiku|sonnet|opus|fable|<id> (default sonnet, owner 2026-11-28); codex <model>; minimax MiniMax-M3 (default; the only MiniMax model, owner decision 2026-10-14);
 #       opencode <provider/model>. -p opencode falls back at start (owner 2026-12-06, seat-fallback.js): OpenCode window full -> MiniMax M3.1-Flash -> Sonnet; CBSESSION_NO_FALLBACK=1 skips
 #   -b  claude billing: sub (default, the Max plan login) or NAME = the API key in ~/.config/anthropic/NAME.key
@@ -76,7 +76,7 @@ if [ -z "$SEAT" ] && [ "$PROV" = opencode ] && [ "${CBSESSION_NO_FALLBACK:-}" !=
 fi
 # Every new session starts on Claude Code (owner 2026-12-03): another provider becomes Claude Code on its unified seat.
 if [ -z "$SEAT" ] && [ "${CBSESSION_LEGACY_PROVIDER:-}" != 1 ]; then
-  case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; esac
+  case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; ai-gateway) SEAT=ai-gateway:main;; esac
   [ -n "$SEAT" ] && echo "cbsession: -p $PROV starts Claude Code on seat $SEAT (owner 2026-12-03: every new session starts on Claude Code; CBSESSION_LEGACY_PROVIDER=1 keeps the $PROV CLI)" >&2
 fi
 if [ -n "$SEAT" ]; then
@@ -556,7 +556,7 @@ mcode -m $(q "$M") \"\$(cat $(q "$P"))\""
   opencode) OC_CFG=$(node "$(dirname "$(readlink -f "$0")")/../opencode-config.js" --no-whitelist 2>/dev/null || echo '{"permission":"allow"}')
     OC_CFG_Q=$(printf '%s' "$OC_CFG" | sed "s/'/'\\\\''/g")
     CMD="OPENCODE_CONFIG_CONTENT='$OC_CFG_Q' $(q "$HOME")/.local/bin/opencode${MODEL:+ -m $(q "$MODEL")} --prompt \"\$(cat $(q "$P"))\" $(q "$DIR")";;
-  *) echo "cbsession: -p must be claude|codex|minimax|opencode" >&2; exit 2;;
+  *) echo "cbsession: -p must be claude|codex|minimax|opencode|ai-gateway" >&2; exit 2;;
 esac
 # ~/.local/bin on PATH for every provider: found-bug, integrate, vpt-lease live there (a tmux server started by a service has a bare PATH)
 # The agent-home secrets (VPT_MCP_TOKEN for the virtualpytest MCP entry, suggestion 2 2026-12-07) are sourced into every session, so the

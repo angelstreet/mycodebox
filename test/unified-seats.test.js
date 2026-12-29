@@ -30,7 +30,7 @@ const allEnabled = (extra = {}) => ({
   },
 });
 
-test('default registry carries the nine target seats (OpenRouter added 2026-12-03), feature off, no credential values', () => {
+test('default registry carries the ten target seats (OpenRouter added 2026-12-03, AI Gateway 2026-12-29), feature off, no credential values', () => {
   const r = registry();
   assert.deepEqual(r.seats.map((s) => s.id), SEAT_IDS);
   assert.equal(r.featureEnabled, false);
@@ -40,7 +40,8 @@ test('default registry carries the nine target seats (OpenRouter added 2026-12-0
   assert.equal(r.seats.find((s) => s.id === 'anthropic-api:seat-a').capability, 'blocked');
   assert.equal(r.seats.find((s) => s.id === 'minimax:main').executor, 'anthropic-compatible-login');
   assert.equal(r.seats.find((s) => s.id === 'minimax:main').capability, 'blocked', 'MiniMax CLI login is absent');
-  assert.equal(r.seats.length, 9);
+  assert.equal(r.seats.length, 10);
+  assert.equal(r.seats.find((s) => s.id === 'ai-gateway:main').executor, 'ai-gateway');
 });
 
 test('a credential value in config is dropped and reported, only references survive', () => {
@@ -127,14 +128,14 @@ test('metered native seats still require explicit authorization and the handover
 test('move options hide the Anthropic API-key seats; the capability table still lists them', () => {
   const on = registry(allEnabled({ enabled: true }));
   const opts = moveOptions(on, { currentSeat: 'claude:seat-a' });
-  assert.equal(opts.length, 7);
+  assert.equal(opts.length, 8);
   assert.equal(opts.find((o) => o.id === 'claude:seat-a').current, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-b').eligible, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-c').eligible, false);
   assert.equal(opts.find((o) => o.id === 'anthropic-api:seat-a'), undefined, 'no switch row for an API-key seat');
   assert.equal(moveOptions(on, { currentSeat: 'anthropic-api:seat-a' }).find((o) => o.id === 'anthropic-api:seat-a')?.current, true, 'its own session still sees the current row');
   const table = capabilityTable(on);
-  assert.equal(table.length, 9);
+  assert.equal(table.length, 10);
   assert.ok(table.every((row) => row.liveAcceptance === 'not-run'));
   assert.equal(table.find((r) => r.seat === 'minimax:main').capability, 'blocked');
   assert.equal(table.find((r) => r.seat === 'anthropic-api:seat-a').executor, 'anthropic-api-key');
@@ -435,4 +436,42 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
   const claude = { id: 'claude:seat-a', provider: 'claude', mode: 'native', models: ['opus', 'sonnet', 'haiku', 'fable'] };
   assert.equal(seatModel(claude, null), 'sonnet');
   assert.equal(seatModel(claude, 'fable'), 'fable', 'fable is a listed choice now, as in the New session dialog');
+});
+
+
+test('ai-gateway seat: prepaid, needs the private key file, launches Sonnet 5.6 via the gateway without the key in the command', () => {
+  const config = { enabled: true, seats: { 'ai-gateway:main': { enabled: true } } };
+  const missing = buildRegistry({ config, credentialPresent: (ref) => ref !== 'ai-gateway-key:main' });
+  const blocked = missing.seats.find((s) => s.id === 'ai-gateway:main');
+  assert.equal(blocked.available, false);
+  assert.equal(blocked.capability, 'blocked');
+  assert.match(blocked.reason, /key file/);
+
+  const reg = buildRegistry({ config, credentialPresent: (ref) => ref === 'ai-gateway-key:main' });
+  const seat = reg.seats.find((s) => s.id === 'ai-gateway:main');
+  assert.equal(seat.available, true);
+  assert.equal(seat.billing, 'prepaid');
+  assert.equal(seat.executor, 'ai-gateway');
+  assert.equal(seat.models[0], 'anthropic/claude-sonnet-5.6');
+  assert.equal(validateMove(reg, { from: 'claude:seat-a', to: 'ai-gateway:main' }).ok, true, 'prepaid is not metered: no allowMetered needed');
+  assert.equal(moveOptions(reg, { currentSeat: 'claude:seat-a' }).find((o) => o.id === 'ai-gateway:main').eligible, true);
+
+  const launch = resolveLaunch(reg, 'ai-gateway:main', { resolveSecret: () => 'synthetic-gw-key' });
+  assert.equal(launch.env.ANTHROPIC_BASE_URL, 'https://ai-gateway.vercel.sh/claude-code');
+  assert.equal(launch.env.ANTHROPIC_AUTH_TOKEN, 'synthetic-gw-key');
+  assert.equal(launch.env.ANTHROPIC_API_KEY, '');
+  assert.equal(launch.env.ANTHROPIC_MODEL, 'anthropic/claude-sonnet-5.6');
+  assert.equal(launch.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY, '1');
+
+  const cmd = buildGatewayLaunchCommand({
+    executor: 'ai-gateway', baseUrl: 'https://ai-gateway.vercel.sh/claude-code', model: 'anthropic/claude-sonnet-5.6',
+    claudeCommand: 'claude', keyFile: '/state/secrets/vercel-ai-gateway.env', seatId: 'ai-gateway:main',
+  });
+  assert.match(cmd, /GHOSTY_UNIFIED_SEAT='ai-gateway:main'/);
+  assert.match(cmd, /ANTHROPIC_BASE_URL='https:\/\/ai-gateway\.vercel\.sh\/claude-code'/);
+  assert.match(cmd, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/);
+  assert.match(cmd, /--model .*anthropic\/claude-sonnet-5\.6/);
+  assert.match(cmd, /export ANTHROPIC_API_KEY=/, 'the empty API key keeps Claude Code on the bearer auth token');
+  assert.match(cmd, /vercel-ai-gateway\.env/);
+  assert.match(cmd, /AI_GATEWAY_API_KEY/);
 });

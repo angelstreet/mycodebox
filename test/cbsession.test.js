@@ -358,6 +358,46 @@ test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat n
   assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-seat4.launch.sh'), 'utf8'), /mcode -m '?minimax\/MiniMax-M3'?/);
 });
 
+// AI Gateway prepaid seat: cbsession can launch Claude Code through the gateway; the key is read at runtime, never in the launch file.
+test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through the gateway without the key in the launch file', () => {
+  const h = tmp('cbs-gw-');
+  const w = path.join(h, 'work'); fs.mkdirSync(w);
+  const state = path.join(h, 'state');
+  fs.mkdirSync(path.join(state, 'secrets'), { recursive: true });
+  fs.writeFileSync(path.join(state, 'secrets', 'vercel-ai-gateway.env'), 'AI_GATEWAY_API_KEY=synthetic-cbs-gw-key\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'ai-gateway:main': { enabled: true } } }));
+  const go = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, ...extra },
+  });
+  const launchOf = (name) => fs.readFileSync(path.join(h, 'handovers', `${name}.launch.sh`), 'utf8');
+
+  let r = go({}, '-x', '-n', 'cb-gw1', '-d', w, '-S', 'ai-gateway:main', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  const l = launchOf('cb-gw1');
+  assert.match(l, /GHOSTY_UNIFIED_SEAT='ai-gateway:main'/);
+  assert.match(l, /ANTHROPIC_BASE_URL='https:\/\/ai-gateway\.vercel\.sh\/claude-code'/);
+  assert.match(l, /ANTHROPIC_MODEL='anthropic\/claude-sonnet-5\.6'/);
+  assert.match(l, /--model .*anthropic\/claude-sonnet-5\.6/);
+  assert.match(l, /vercel-ai-gateway\.env/);
+  assert.doesNotMatch(l, /synthetic-cbs-gw-key/);
+  assert.ok(!fs.readdirSync(state).some((f) => f.endsWith('.settings.json')), 'a dry run writes no settings file into the live state dir');
+
+  // -p ai-gateway alias and -B batch (headless one prompt)
+  r = go({}, '-x', '-B', '-n', 'cb-gw2', '-d', w, '-p', 'ai-gateway', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /-p ai-gateway starts Claude Code on seat ai-gateway:main/);
+  const l2 = launchOf('cb-gw2');
+  assert.match(l2, / -p "\$\(cat [^)]+\)" --output-format text > '?[^' ]+cb-gw2\.final\.md'?/);
+  assert.doesNotMatch(l2, /synthetic-cbs-gw-key/);
+
+  // No key file: the seat refuses before launch.
+  const noKeyState = path.join(h, 'state-nokey'); fs.mkdirSync(noKeyState);
+  fs.writeFileSync(path.join(noKeyState, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'ai-gateway:main': { enabled: true } } }));
+  r = go({ GHOSTY_STATE_DIR: noKeyState }, '-x', '-n', 'cb-gw3', '-d', w, '-S', 'ai-gateway:main', '-t', 'x');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /key file/);
+});
+
 // sug9224: -p minimax without -m must start MiniMax-M3 with its real 1M window, not the seat's first model (M4, which
 // compacts at the 524288 default). The seat code alone was tested before, so the cbsession default could regress unseen.
 test('cbsession -p minimax without -m resolves to MiniMax-M3[1m] with a 1000000 compact window', () => {

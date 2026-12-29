@@ -7,13 +7,19 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildGatewayLaunchCommand, buildRegistry, seatModel } from './unified-seats.js';
+import { gatewayKeyFile, gatewayKeyPresent } from './ai-gateway.js';
 
 const REPO = dirname(fileURLToPath(import.meta.url));
 export const UNIFIED_PROXY_URL_DEFAULT = 'http://127.0.0.1:18765';
 
 // anthropic-key:NAME -> ~/.config/anthropic/NAME.key when it is a non-empty file nobody else can read.
-export function credentialFile(ref, { home = homedir(), stat = statSync } = {}) {
-  const m = /^anthropic-key:([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
+// ai-gateway-key:NAME -> <stateDir>/secrets/vercel-ai-gateway.env (AI_GATEWAY_API_KEY, mode 0600, never read here).
+export function credentialFile(ref, { home = homedir(), stateDir = null, stat = statSync } = {}) {
+  const r = String(ref || '');
+  if (/^ai-gateway-key:[A-Za-z0-9_-]{1,40}$/.test(r)) {
+    return gatewayKeyPresent({ stateDir, home, stat }) ? gatewayKeyFile({ stateDir, home }) : null;
+  }
+  const m = /^anthropic-key:([A-Za-z0-9_-]{1,40})$/.exec(r);
   if (!m) return null;
   const file = join(home, '.config', 'anthropic', `${m[1]}.key`);
   try {
@@ -50,7 +56,7 @@ export function gatewayResumeArgs(sessionId, { home = homedir(), list = readdirS
 }
 
 // The launch command for one seat. `write` makes the per-session settings file; tests pass a fake.
-export function gatewayCommand({ seat, name, model, effort = null, stateDir, claudeCommand, extraArgs = '', home = homedir(),
+export function gatewayCommand({ seat, name, model, effort = null, stateDir, keyStateDir = stateDir, claudeCommand, extraArgs = '', home = homedir(),
   nodePath = process.execPath, write = writeFileSync, stat = statSync, read = readFileSync } = {}) {
   if (!seat || seat.mode !== 'gateway') throw new Error('not a gateway seat');
   const chosen = seatModel(seat, model);
@@ -72,6 +78,12 @@ export function gatewayCommand({ seat, name, model, effort = null, stateDir, cla
     if (!seat.baseUrl) throw new Error('the compatible API seat has no base URL');
     return { model: chosen, cmd: buildGatewayLaunchCommand({ ...base, baseUrl: seat.baseUrl, keyFile, ...(seat.compactWindow ? { compactWindow: seat.compactWindow } : {}) }) };
   }
+  if (seat.executor === 'ai-gateway') {
+    const keyFile = credentialFile(seat.credentialRef, { home, stateDir: keyStateDir, stat });
+    if (!keyFile) throw new Error('the AI Gateway seat has no non-empty private key file');
+    if (!seat.baseUrl) throw new Error('the AI Gateway seat has no base URL');
+    return { model: chosen, cmd: buildGatewayLaunchCommand({ ...base, baseUrl: seat.baseUrl, keyFile, ...(seat.compactWindow ? { compactWindow: seat.compactWindow } : {}) }) };
+  }
   if (seat.executor === 'anthropic-compatible-login') {
     if (!credentialPresent(seat.credentialRef, { home, read })) throw new Error('the MiniMax CLI is not signed in (run mcode login)');
     if (!seat.baseUrl) throw new Error('the subscription seat has no base URL');
@@ -89,7 +101,7 @@ export async function liveRegistry({ stateDir, home = homedir(), read = readFile
   try { config = JSON.parse(read(join(stateDir, 'unified-sessions.json'), 'utf8')); } catch { /* feature off */ }
   let proxyHealthy = false;
   try { await fetchImpl(process.env.UNIFIED_PROXY_URL || UNIFIED_PROXY_URL_DEFAULT, { signal: AbortSignal.timeout(1500) }); proxyHealthy = true; } catch { /* bridge down */ }
-  return buildRegistry({ config, credentialPresent: (ref) => credentialPresent(ref, { home, read }), proxyHealthy });
+  return buildRegistry({ config, credentialPresent: (ref) => credentialPresent(ref, { home, read, stateDir }), proxyHealthy });
 }
 
 // Why a seat cannot take a new session now, or null when it can.

@@ -264,6 +264,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT, hasLogin, holidayAccountDecision, nonOwnerAccountAllowed } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
+import { gatewayKeyPresent } from './ai-gateway.js';
 import { seatByModel } from './resume-seat.js';
 import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
@@ -2786,10 +2787,11 @@ function unifiedMcodeLoginPresent(region) {
   } catch { return false; }
 }
 function unifiedCredentialPresent(ref) {
-  const m = /^(anthropic-key|env|mcode-login):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
+  const m = /^(anthropic-key|ai-gateway-key|env|mcode-login):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
   if (!m) return false;
   if (m[1] === 'env') return !!process.env[m[2]];
   if (m[1] === 'mcode-login') return unifiedMcodeLoginPresent(m[2]);
+  if (m[1] === 'ai-gateway-key') return gatewayKeyPresent({ stateDir: STATE_DIR, home: HOME });
   return !!unifiedCredentialFile(ref);
 }
 function unifiedLogin(account) {

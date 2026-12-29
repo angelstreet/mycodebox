@@ -17,7 +17,7 @@ const reg = await liveRegistry({ stateDir });
 const why = seatRefusal(reg, seatId);
 if (why) { console.error(`unified-launch: ${why}`); process.exit(3); }
 try {
-  const { cmd } = gatewayCommand({ seat: reg.seats.find((s) => s.id === seatId), name, model: opt('model'), stateDir: opt('settings-dir', stateDir),
+  const { cmd } = gatewayCommand({ seat: reg.seats.find((s) => s.id === seatId), name, model: opt('model'), stateDir: opt('settings-dir', stateDir), keyStateDir: stateDir,
     claudeCommand: claude, extraArgs: opt('extra', '') });
   process.stdout.write(`${cmd}\n`);
 } catch (e) { console.error(`unified-launch: ${e.message}`); process.exit(3); }

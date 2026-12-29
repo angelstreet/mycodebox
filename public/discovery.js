@@ -15,6 +15,7 @@ const SEAT_NAMES = Object.freeze({
   'claude:team2': 'Claude Team2',
   'claude:default': 'Claude Max',
   'opencode-go': 'OpenCode Go',
+  'ai-gateway': 'AI Gateway',
 });
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -40,6 +41,7 @@ export function fillOrderLabels(fillOrder) {
     if (seat === 'claude:team2') { if (hasTeam1) continue; out.push('Team2'); continue; }
     if (seat === 'minimax') out.push('MiniMax');
     else if (seat === 'codex') out.push('Codex');
+    else if (seat === 'ai-gateway') out.push('AI Gateway');
     else if (seat === 'opencode-go') out.push('OpenCode <85%');
   }
   return out;
@@ -51,6 +53,34 @@ export function reservedLabels(reservedForOwner) {
     .map((raw) => str(raw).trim())
     .filter(Boolean)
     .map((seat) => (seat.startsWith('claude:') ? seat.slice('claude:'.length) : seat));
+}
+
+// Prepaid Vercel AI Gateway seat: remaining credit and pass expiry, from /api/discovery aiGateway.
+export function aiGatewayModel(gw) {
+  if (!gw || typeof gw !== 'object') {
+    return { available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, resetsAt: null, expiry: null };
+  }
+  const remaining = num(gw.remaining);
+  const granted = num(gw.granted);
+  const resetsAt = str(gw.resetsAt).trim();
+  const at = Date.parse(resetsAt);
+  const expiry = Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : null;
+  const fmtCredit = (n) => String(Math.round(n * 100) / 100);
+  const credit = remaining == null ? DASH : `${fmtCredit(remaining)}${granted == null ? '' : ` / ${fmtCredit(granted)}`} credits`;
+  const detail = expiry ? `until ${expiry}` : '';
+  const eligible = gw.eligible === true;
+  const why = eligible ? '' : str(gw.why).trim();
+  return {
+    available: true,
+    eligible,
+    text: detail ? `${credit} · ${detail}` : credit,
+    detail,
+    why,
+    remaining,
+    granted,
+    resetsAt: resetsAt || null,
+    expiry,
+  };
 }
 
 export function stripModel(data) {
@@ -86,6 +116,7 @@ export function stripModel(data) {
     },
     fillOrder: fillOrderLabels(data?.fillOrder),
     reserved: reservedLabels(data?.reservedForOwner),
+    aiGateway: aiGatewayModel(data?.aiGateway),
   };
 }
 
@@ -289,6 +320,16 @@ function renderStrip(data) {
   pt.appendChild(pf);
   pool.appendChild(pt);
   strip.appendChild(pool);
+
+  if (m.aiGateway.available) {
+    const gw = el('div', 'kpi');
+    gw.appendChild(el('span', 'kpi-label', 'AI Gateway · prepaid'));
+    const gv = el('span', `kpi-val small${m.aiGateway.eligible ? ' ok' : ' accent'}`);
+    gv.appendChild(document.createTextNode(m.aiGateway.text));
+    if (!m.aiGateway.eligible && m.aiGateway.why) gv.appendChild(document.createTextNode(` · ${m.aiGateway.why}`));
+    gw.appendChild(gv);
+    strip.appendChild(gw);
+  }
 
   const fill = el('div', 'kpi');
   fill.style.gridColumn = 'span 2';

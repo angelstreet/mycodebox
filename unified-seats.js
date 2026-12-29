@@ -7,11 +7,12 @@ import { OPENROUTER_MODELS, CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.
 import { opencodeModel } from './opencode-config.js';
 import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 import { displayModelName } from './public/model-names.js';
+import { AI_GATEWAY_BASE_URL, AI_GATEWAY_MODELS, AI_GATEWAY_SEAT } from './ai-gateway.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
   'anthropic-api:seat-a', 'anthropic-api:seat-b',
-  'minimax:main', 'codex:main', 'opencode-go:main', 'openrouter:main',
+  'minimax:main', 'codex:main', 'opencode-go:main', 'openrouter:main', `${AI_GATEWAY_SEAT}:main`,
 ];
 // The env marker a seat-launched Claude Code carries; read back from /proc/<pid>/environ.
 export const SEAT_ENV = 'GHOSTY_UNIFIED_SEAT';
@@ -57,13 +58,13 @@ export function seatModel(seat, model) {
 }
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
-export const BILLINGS = ['subscription', 'metered', 'unknown'];
+export const BILLINGS = ['subscription', 'metered', 'prepaid', 'unknown'];
 // How Claude Code reaches a seat: a native Claude account, bridge route, or provider-specific API-key endpoint.
 // 'anthropic-compatible-login' reuses a provider CLI's own subscription login (MiniMax: mcode) through an apiKeyHelper.
-export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login'];
+export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login', 'ai-gateway'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
-const REF_RE = /^(?:anthropic-key|env|mcode-login):[A-Za-z0-9_-]{1,40}$/;
+const REF_RE = /^(?:anthropic-key|ai-gateway-key|env|mcode-login):[A-Za-z0-9_-]{1,40}$/;
 const URL_RE = /^https?:\/\/[^\s]+$/;
 const norm = (s, max = 80) => String(s ?? '').trim().slice(0, max);
 const asBool = (v, d = false) => (typeof v === 'boolean' ? v : d);
@@ -84,6 +85,9 @@ function defaults() {
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
       'openrouter:main': { label: 'OpenRouter', provider: 'openrouter', mode: 'gateway', billing: 'metered', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:openrouter', baseUrl: 'https://openrouter.ai/api', compactWindow: 131072, models: [...OPENROUTER_MODELS], enabled: false },
+      // Prepaid Vercel AI Gateway pass (never pay-as-you-go). Key in <stateDir>/secrets/vercel-ai-gateway.env, read at launch.
+      // Sonnet 5.6 via the gateway: 2.00 in / 10.00 out / 0.10 cache read / 2.50 cache write per 1M tokens.
+      [`${AI_GATEWAY_SEAT}:main`]: { label: 'Vercel AI Gateway', provider: AI_GATEWAY_SEAT, mode: 'gateway', billing: 'prepaid', executor: AI_GATEWAY_SEAT, credentialRef: 'ai-gateway-key:main', baseUrl: AI_GATEWAY_BASE_URL, models: [...AI_GATEWAY_MODELS], enabled: true },
     },
   };
 }
@@ -142,7 +146,7 @@ function normalizeSeat(id, raw) {
   let credentialRef = null;
   if (r.credentialRef !== undefined && r.credentialRef !== null && r.credentialRef !== '') {
     if (REF_RE.test(String(r.credentialRef))) credentialRef = String(r.credentialRef);
-    else warnings.push(`seat ${id}: credentialRef must be anthropic-key:NAME, env:NAME or mcode-login:REGION`);
+    else warnings.push(`seat ${id}: credentialRef must be anthropic-key:NAME, ai-gateway-key:NAME, env:NAME or mcode-login:REGION`);
   }
   const baseUrl = r.baseUrl ? String(r.baseUrl) : null;
   if (baseUrl && !URL_RE.test(baseUrl)) warnings.push(`seat ${id}: baseUrl must be http(s)`);
@@ -211,6 +215,15 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
       return { state: 'blocked', selectable: false, reason: 'This executor requires a protected provider key file.' };
     }
     if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No key file for the referenced provider credential.' };
+    return { state: 'ready', selectable: true, reason: null };
+  }
+  // The prepaid Vercel AI Gateway seat is ready while its private key file exists (Discovery budget checks credit).
+  if (seat.executor === 'ai-gateway') {
+    if (!String(seat.credentialRef || '').startsWith('ai-gateway-key:')) {
+      return { state: 'blocked', selectable: false, reason: 'This executor requires the protected AI Gateway key file.' };
+    }
+    if (!seat.baseUrl) return { state: 'blocked', selectable: false, reason: 'No base URL for the AI Gateway endpoint.' };
+    if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No AI Gateway key file for the referenced credential.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // A provider-CLI login seat (MiniMax subscription) is ready while that CLI holds a signed-in login.
@@ -326,7 +339,7 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
   if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
   // A seat is movable when a per-session launcher exists for its native account, bridge route or key-backed endpoint.
-  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && ['claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login'].includes(s.executor));
+  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && ['claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login', 'ai-gateway'].includes(s.executor));
   if (!movable(dst)) return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build`, source: src, target: dst };
   if (!movable(src)) return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build`, source: src, target: dst };
   if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
@@ -454,6 +467,23 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
     };
     return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef, env, clear };
   }
+  // The prepaid Vercel AI Gateway: bearer token in ANTHROPIC_AUTH_TOKEN, empty ANTHROPIC_API_KEY (Claude Code prefers a non-empty one).
+  if (seat.mode === 'gateway' && seat.executor === 'ai-gateway') {
+    if (!String(seat.credentialRef || '').startsWith('ai-gateway-key:')) throw Object.assign(new Error('the AI Gateway executor requires the protected key file reference'), { status: 400, reason: 'credential-ref-unsupported' });
+    const key = resolveSecret(seat.credentialRef);
+    if (!key) throw Object.assign(new Error(`no key for ${seat.credentialRef || seatId}`), { status: 400, reason: 'credential-missing' });
+    if (!seat.baseUrl) throw Object.assign(new Error(`no AI Gateway base URL for ${seatId}`), { status: 400, reason: 'base-url-missing' });
+    const model = (seat.models && seat.models[0]) || null;
+    const env = {
+      ANTHROPIC_BASE_URL: seat.baseUrl,
+      ANTHROPIC_AUTH_TOKEN: key,
+      ANTHROPIC_API_KEY: '',
+      ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: '1',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    };
+    return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef, env, clear };
+  }
   // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.
   throw Object.assign(new Error(`no per-session gateway executor for ${seatId} in this build`), { status: 400, reason: 'executor-unavailable' });
 }
@@ -514,6 +544,24 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
     ].join(' ');
     const inner = `export ANTHROPIC_AUTH_TOKEN="$(cat -- ${shellQuote(keyFile)})"; exec ${claudeCommand}${selectedArgs}`;
+    return `${unset} ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
+  }
+  // Prepaid Vercel AI Gateway: the child shell reads AI_GATEWAY_API_KEY from the protected key file at launch, exports it
+  // as ANTHROPIC_AUTH_TOKEN and clears ANTHROPIC_API_KEY (Claude Code prefers a non-empty API key over the auth token).
+  // The key value never appears in the command text, logs or the launch script.
+  if (executor === 'ai-gateway') {
+    if (!keyFile) throw new Error('AI Gateway launch needs a protected key file');
+    const defaults = [
+      `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
+      `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${Number(compactWindow) || 524288}`,
+      'CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1',
+      ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
+    ].join(' ');
+    // Parse the key line the same way ai-gateway.js parseGatewayKeyEnv does: optional `export`, whitespace, one matching
+    // pair of surrounding quotes, no trimming inside the value. The value is only ever in the child's environment.
+    const inner = String.raw`v=$(sed -n -e 's/^[[:space:]]*export[[:space:]]*//' -e 's/^[[:space:]]*AI_GATEWAY_API_KEY[[:space:]]*=[[:space:]]*//p' ${shellQuote(keyFile)} | head -n 1 | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'$/\1/" -e 's/^"\(.*\)"$/\1/' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'); if [ -z "$v" ]; then echo 'ai-gateway: no AI_GATEWAY_API_KEY in the key file' >&2; exit 3; fi; export ANTHROPIC_AUTH_TOKEN="$v"; unset v AI_GATEWAY_API_KEY; export ANTHROPIC_API_KEY=''; exec ${claudeCommand}${selectedArgs}`;
     return `${unset} ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
   }
   // A subscription-login seat: the settings file's apiKeyHelper prints the CLI's current token; Claude Code calls it again
