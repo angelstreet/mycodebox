@@ -4,15 +4,16 @@
 // --help prints usage and exits; an unknown argument is refused (exit 2). Neither ever starts a cleanup.
 // DRY RUN unless $GHOSTY_STATE_DIR/disk-cleanup.json says {"live": true} (the owner's switch); --dry-run always wins.
 // Reuses scripts/worktree-prune.js (plan + apply, no --force) and the lane's merge-worktree layout. Steps:
-//   a) worktrees merged to origin/main, clean, unused, idle > 24 h: git worktree remove + git branch -d
-//   b) node_modules / .vite / .playwright of worktrees idle > 3 days (gitignored dirs only; `npm ci` brings them back)
+//   a) finished parked work first, then worktrees merged to origin/main, clean, unused, idle > 24 h: git worktree remove + git branch -d;
+//      a parked session's own finished worktree is released and its parked record closed (suggestions 2026-12-29)
+//   b) node_modules / .vite / .playwright of worktrees idle > 3 days, also under parked sessions (gitignored dirs only; `npm ci` brings them back)
 //   c) own logs over a size cap: keep the tail
 //   d) lane merge worktrees (<state>/integration/wt/<id>) of finished requests, idle > 24 h
 //   e) UI reviewer exports (<state>/integration/ui-review/reviewer/<id>) a killed review left behind, idle > 24 h
 //   f) our own /tmp entries unchanged > tmp.minAgeH that no process or recent / parked conversation uses and that hold no unsaved git work
 //   g) trash entries older than trash.maxAgeDays; h) agent task log folders idle > maxAgeDays (taskLogs)
-// Never touched: the policy's `never` paths (live checkouts, vpt-private, vpt-backups ...), anything named in the parked-worktree
-// files, a worktree holding non-cache ignored files (.env, keystores) or unpushed commits, state files other than the listed logs.
+// Never touched: the policy's `never` paths (live checkouts, vpt-private, vpt-backups ...), anything named in parked-worktrees-review.md
+// or parked.json, a worktree holding non-cache ignored files (.env, keystores) or unpushed commits, state files other than the listed logs.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,10 +28,18 @@ import { maybeStartDiskAgent, quotaPctOf } from './disk-agent.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GB = (b) => `${(b / 2 ** 30).toFixed(2)}G`, MB = (b) => `${(b / 2 ** 20).toFixed(0)}M`;
 const SAFE_IGNORED = /(^|\/)(node_modules|\.cache|\.vite|\.playwright|coverage|dist|build|__pycache__|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.turbo|\.next)(\/|$)/;
+const PARKED_SESSIONS = 'parked-sessions.json';
 const stateDir = () => process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), '.local', 'state', 'ghosty');
 const expand = (p) => path.resolve(String(p).replace(/^~(?=\/|$)/, os.homedir()));
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const within = (child, parent) => child === parent || child.startsWith(parent + path.sep);
+// A linked worktree under a protected /tmp prefix (claude-*, cc-* ... or a dot entry) follows the /tmp rule: the timer leaves it alone.
+export function protectedTmpPath(policy, p) {
+  const r = real(p);
+  if (!within(r, '/tmp')) return false;
+  const top = path.relative('/tmp', r).split(path.sep)[0];
+  return !top || top.startsWith('.') || (policy.tmp?.keep || []).some((k) => top.startsWith(k));
+}
 const git = (cwd, ...a) => { try { return execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }).trim(); } catch { return null; } };
 const du = (p) => { try { return Number(execFileSync('du', ['-sb', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\t')[0]); } catch { return 0; } };
 
@@ -158,27 +167,76 @@ function dropOldParked(text, maxAgeDays, now) {
   return JSON.stringify({ ...j, parked: keep });
 }
 
-export function parkedPaths(policy, state = stateDir(), { maxAgeDays = null, now = Date.now() } = {}) {
-  const out = new Set();
+export function parkedPathsByFile(policy, state = stateDir(), { maxAgeDays = null, now = Date.now() } = {}, skipFiles = []) {
+  const out = new Map();
   for (const f of policy.parkedFiles || []) {
+    if (skipFiles.includes(f)) continue;
     let t = ''; try { t = fs.readFileSync(path.join(state, f), 'utf8'); } catch { continue; }
-    if (maxAgeDays != null && f === 'parked-sessions.json') t = dropOldParked(t, maxAgeDays, now);
-    for (const m of t.matchAll(/(\/[\w.@-]+\/[\w.@-]+\/[\w./@-]+)/g)) out.add(m[1].replace(/[.,/]+$/, ''));
+    if (maxAgeDays != null && f === PARKED_SESSIONS) t = dropOldParked(t, maxAgeDays, now);
+    const set = new Set();
+    for (const m of t.matchAll(/(\/[\w.@-]+\/[\w.@-]+\/[\w./@-]+)/g)) set.add(m[1].replace(/[.,/]+$/, ''));
+    if (set.size) out.set(f, set);
   }
   return out;
 }
 
-export function protector(policy, state = stateDir(), parkedOpts = {}) {
+export function parkedPaths(policy, state = stateDir(), opts = {}) {
+  return new Set([...parkedPathsByFile(policy, state, opts).values()].flatMap((s) => [...s]));
+}
+
+// The parked session registry (parked-sessions.json) -> Map(resolved cwd -> [session names]). Only an exact own worktree path can
+// release the parked protection for finished work; the review list and parked.json are matched by path and never released.
+export function parkedSessionWorktrees(state = stateDir()) {
+  const out = new Map();
+  let j; try { j = JSON.parse(fs.readFileSync(path.join(state, PARKED_SESSIONS), 'utf8')); } catch { return out; }
+  if (!j?.parked || typeof j.parked !== 'object') return out;
+  for (const [name, e] of Object.entries(j.parked)) {
+    if (!e || typeof e.cwd !== 'string' || !path.isAbsolute(e.cwd)) continue;
+    const k = path.resolve(e.cwd);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(name);
+  }
+  return out;
+}
+
+export function protector(policy, state = stateDir(), parkedOpts = {}, { skipFiles = [] } = {}) {
   const never = (policy.never || []).map((p) => real(expand(p)));
-  const parked = [...parkedPaths(policy, state, parkedOpts)].map((p) => real(p));
-  return (p) => {
+  const parked = [...parkedPathsByFile(policy, state, parkedOpts, skipFiles)]
+    .flatMap(([file, set]) => [...set].map((p) => ({ file, q: real(p) })));
+  return (p, { allow = [] } = {}) => {
     const r = real(p);
     if (never.some((n) => r === n)) return 'protected: live checkout or owner data';
     if (never.some((n) => within(n, r) && n !== r)) return 'protected: contains an owner-only path';
     if (never.some((n) => within(r, n) && !/^(~|\/home\/[^/]+)$/.test(n) && fs.existsSync(path.join(n, '.git')) === false)) return 'protected: inside an owner-only path';
-    if (parked.some((q) => r === q || within(r, q) || within(q, r))) return 'protected: named in the parked-worktrees review';
+    const allowed = new Set(allow.map((a) => real(a)));
+    for (const { file, q } of parked) {
+      if (file === PARKED_SESSIONS && allowed.has(q)) continue;
+      if (r === q || within(r, q) || within(q, r)) return 'protected: named in the parked-worktrees review';
+    }
     return null;
   };
+}
+
+// Close a parked session record after its finished own worktree was removed. The dashboard route is the same one the parking UI
+// uses; when the dashboard is unreachable, edit parked-sessions.json atomically in the same 2-space + newline shape parking.js writes.
+// The conversation file is untouched (parking.forget keeps it too).
+export async function closeParkedSession(name, { state = stateDir(), url = process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`, fetchImpl = fetch } = {}) {
+  try {
+    const r = await fetchImpl(`${url}/api/sessions/${encodeURIComponent(name)}/forget-parked`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000),
+    });
+    if (r.ok) return { ok: true, via: 'dashboard' };
+  } catch { /* fall back to the state file */ }
+  const file = path.join(state, PARKED_SESSIONS);
+  try {
+    let j; try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { ok: false, error: 'no parked-sessions.json' }; }
+    if (!j?.parked || typeof j.parked !== 'object' || !(name in j.parked)) return { ok: false, error: 'not parked' };
+    delete j.parked[name];
+    const tmp = `${file}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`);
+    fs.renameSync(tmp, file);
+    return { ok: true, via: 'file' };
+  } catch (e) { return { ok: false, error: e.message }; }
 }
 
 // Why a worktree is busy right now (null = free): pane/process cwd, open request, lease, live session.
@@ -229,27 +287,42 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   const prot = protector(policy, state);
   // Only merged, clean worktrees lose the parked protection with age: a resume recreates the folder (cwd-gone.js restoreGoneCwd).
   const protMerged = protector(policy, state, { maxAgeDays: policy.worktrees?.parkedMaxAgeDays ?? null, now });
+  // Regenerable caches are judged independently of parked sessions (suggestion 2026-12-29): the review list and parked.json still protect.
+  const protCache = protector(policy, state, {}, { skipFiles: [PARKED_SESSIONS] });
+  const parkedSessions = parkedSessionWorktrees(state);
   const items = [];   // { step, path, bytes, action, why }
   const skipped = [];
-  // a) merged worktrees
+  // a) finished parked work first, then merged worktrees
   const p = await plan(repos, { cwds, refs, state, now, minAgeH: minAgeH ?? policy.worktrees?.minAgeH ?? 24 });
   const planned = [];
+  const parkedOf = new Map();   // removed worktree path -> parked session names to close with it
   for (const i of p.items) {
     if (i.verdict !== 'remove') continue;
-    const why = protMerged(i.path) || (!i.missing && precious(i.path) && `ignored non-cache file: ${precious(i.path)}`);
+    if (protectedTmpPath(policy, i.path)) { skipped.push({ step: 'worktree', path: i.path, why: 'under a protected /tmp prefix' }); continue; }
+    const sessions = parkedSessions.get(path.resolve(i.path)) || [];
+    // A parked session's own finished (clean, merged, idle, unused) worktree is released like any other; allow only skips that exact
+    // parked-sessions.json entry, not the review list, parked.json, the never list, precious ignored files or any busy check.
+    const why = (sessions.length ? prot(i.path, { allow: [i.path] }) : protMerged(i.path))
+      || (!i.missing && precious(i.path) && `ignored non-cache file: ${precious(i.path)}`);
     if (why) { skipped.push({ step: 'worktree', path: i.path, why }); continue; }
     planned.push(i);
-    items.push({ step: 'worktree', path: i.path, branch: i.branch, bytes: i.bytes, why: i.why });
+    if (sessions.length) {
+      parkedOf.set(i.path, sessions);
+      items.push({ step: 'parked-worktree', path: i.path, branch: i.branch, bytes: i.bytes, sessions,
+        why: `${i.why}; finished parked work closes parked session(s) ${sessions.join(', ')}` });
+    } else {
+      items.push({ step: 'worktree', path: i.path, branch: i.branch, bytes: i.bytes, why: i.why });
+    }
   }
-  if (worktreesOnly) return { items, skipped, repos, fetchFailed, planned, sessionsOk: p.sessionsOk, cwds, refs };
+  if (worktreesOnly) return { items, skipped, repos, fetchFailed, planned, parkedOf, sessionsOk: p.sessionsOk, cwds, refs };
   // b) caches of idle worktrees (also of worktrees that stay: only the regenerable dirs go)
   const removing = new Set(planned.map((i) => i.path));
   const idleMs = (policy.caches?.idleDays ?? 3) * 864e5;
   const linked = linkTargets(repos, policy.caches?.names || [], policy.caches?.maxDepth ?? 3);
   for (const repo of repos) {
     for (const wt of listWorktrees(repo)) {
-      if (removing.has(wt.path) || path.resolve(wt.path) === path.resolve(repo) || !fs.existsSync(wt.path)) continue;
-      if (prot(wt.path) || busy(wt, { cwds, refs })) continue;
+      if (removing.has(wt.path) || path.resolve(wt.path) === path.resolve(repo) || !fs.existsSync(wt.path) || protectedTmpPath(policy, wt.path)) continue;
+      if (protCache(wt.path) || busy(wt, { cwds, refs })) continue;
       const found = findCaches(wt.path, policy.caches?.names || [], policy.caches?.maxDepth ?? 3);
       if (!found.length) continue;
       if (now - lastChangeMs(wt.path) < idleMs) continue;
@@ -298,7 +371,7 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   if (policy.trash) { const dir = expand(policy.trash.dir); add(planTrash({ ...policy.trash, dir, now, used: usedNames(path.join(dir, 'files')) })); }
   for (const t of policy.taskLogs || []) { const dir = expand(t.dir); add(planTaskLogs({ ...t, dir, now, used: usedNames(dir) })); }
   if (policy.sqlite) add(await planSqlite(policy, { now }));
-  return { items, skipped, repos, fetchFailed, planned, sessionsOk: p.sessionsOk, cwds, refs };
+  return { items, skipped, repos, fetchFailed, planned, parkedOf, sessionsOk: p.sessionsOk, cwds, refs };
 }
 
 // Keep the last keepBytes of a log, cut at a line boundary; atomic rename (appenders open per write).
@@ -316,24 +389,33 @@ export function truncateLog(file, keepBytes) {
 export async function runCleanup({ live = false, ...opts } = {}) {
   const state = opts.state || stateDir();
   const P = await planCleanup({ ...opts, state });
-  const res = { live, freed: 0, done: [], refused: [] };
+  const res = { live, freed: 0, done: [], refused: [], parkedClosed: [] };
   const logFile = path.join(state, 'disk-cleanup.jsonl');
   const log = (e) => { try { fs.appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...e })}\n`); } catch { /* best effort */ } };
   if (live) {
     // a) through the reviewed-plan path of worktree-prune: it re-checks every item and never forces
-    const wts = P.items.filter((i) => i.step === 'worktree');
+    const wts = P.items.filter((i) => i.step === 'worktree' || i.step === 'parked-worktree');
     if (wts.length) {
       const sub = { items: P.planned, sessionsOk: P.sessionsOk };
       const file = path.join(state, 'worktree-prune', `plan-cleanup-${Date.now()}.json`);
       const sha = writePlan(P.repos, sub, file);
       try {
         const r = await apply(file, sha, { state, cwds: P.cwds, refs: P.refs, minAgeH: opts.minAgeH ?? opts.policy?.worktrees?.minAgeH ?? loadPolicy().worktrees?.minAgeH ?? 24 });
-        for (const x of r.removed) res.done.push({ step: 'worktree', path: x });
+        for (const x of r.removed) {
+          const step = P.parkedOf?.has(x) ? 'parked-worktree' : 'worktree';
+          res.done.push({ step, path: x });
+          // Close only the parked sessions whose own finished worktree was really removed; a refused removal keeps its record.
+          for (const name of P.parkedOf?.get(x) || []) {
+            const c = await closeParkedSession(name, { state, url: opts.url, fetchImpl: opts.fetchImpl });
+            res.parkedClosed.push({ path: x, name, ...c });
+            log({ step: 'parked-session', path: x, name, closed: !!c.ok, via: c.via, error: c.error });
+          }
+        }
         res.freed += r.bytes; res.refused.push(...r.refused.map((x) => ({ step: 'worktree', ...x })));
       } catch (e) { res.refused.push({ step: 'worktree', error: e.message }); }
     }
     let tmpUsed;
-    for (const i of P.items.filter((x) => x.step !== 'worktree')) {
+    for (const i of P.items.filter((x) => x.step !== 'worktree' && x.step !== 'parked-worktree')) {
       try {
         if (!fs.existsSync(i.path)) continue;   // already gone (removed by an earlier step)
         if (i.step === 'cache' || i.step === 'review') fs.rmSync(i.path, { recursive: true, force: true });
@@ -378,7 +460,7 @@ export function report(P, res) {
   const short = (p) => p.replace(os.homedir(), '~');
   const L = [`# disk cleanup ${res.live ? 'LIVE' : 'DRY RUN (nothing is deleted)'}`];
   let total = 0;
-  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'sqlite', 'sqlite-retention']) {
+  for (const step of ['parked-worktree', 'worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'sqlite', 'sqlite-retention']) {
     const it = P.items.filter((i) => i.step === step).sort((a, b) => b.bytes - a.bytes);
     const sum = it.reduce((n, i) => n + (i.dryRun ? 0 : i.bytes), 0); total += sum;
     L.push(`${step}: ${it.length} item(s), ${GB(sum)}${step === 'sqlite-retention' ? ' (dry run: nothing deleted)' : ''}`);
@@ -389,6 +471,7 @@ export function report(P, res) {
   if (P.fetchFailed.length) L.push(`WARNING: git fetch failed in ${P.fetchFailed.join(' ')}; origin/main may be stale (safe: fewer removals)`);
   if (!P.sessionsOk) L.push('WARNING: dashboard sessions API unreachable; pane/process cwd checks still ran');
   L.push(res.live ? `=> freed ${GB(res.freed)}, refused ${res.refused.length}` : `=> WOULD free ${GB(total)}`);
+  if (res.live && res.parkedClosed?.length) L.push(`parked sessions closed: ${res.parkedClosed.filter((c) => c.ok).length}/${res.parkedClosed.length}`);
   for (const r of res.refused) L.push(`  refused ${short(r.path || '')}: ${r.error}`);
   return L.join('\n');
 }
@@ -401,7 +484,7 @@ export function diskUsedPct(p = '/', statfs = fs.statfsSync) {
 // One journal line per removed worktree (path, branch, size) plus before / after disk use: the owner-visible record of a sweep.
 export function journalText({ res, before, after, at = new Date() }) {
   const L = [`# disk sweep ${at.toISOString()} / before: ${before}% after: ${after}%`];
-  for (const d of res.done.filter((x) => x.step === 'worktree')) L.push(`removed ${d.path}`);
+  for (const d of res.done.filter((x) => x.step === 'worktree' || x.step === 'parked-worktree')) L.push(`removed ${d.path}`);
   for (const r of res.refused) L.push(`refused ${r.path || ''}: ${r.error || r.why || ''}`);
   return `${L.join('\n')}\n`;
 }
