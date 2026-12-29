@@ -4,12 +4,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { displayState } from '../public/state.js';
+import { shownState } from '../public/ask-model.js';
 
 const st = (stall) => ({ state: 'done', stall: { case: 'waiting_deploy', status: 'waiting', source: 'rule', no_status: false, ...stall } });
 
 test('waiting: session <peer> to confirm ... reads working, not done', () => {
   assert.equal(displayState(st({ question: 'session table-rows-single-line to confirm it ships the Device Models rows' })), 'working');
   assert.equal(displayState(st({ question: 'on session table-rows-single-line to review its fix' })), 'working');
+});
+
+test('the sidebar recognizes a bare peer name without treating its review suffix as an owner request', () => {
+  const shown = (question, peers) => shownState('demo', { demo: st({ question }), ...peers }, []);
+  const peer = { 'parser-review': { state: 'working' } };
+  const wait = 'parser-review to deploy its fix';
+  assert.equal(shown(wait, peer), 'working');
+  assert.equal(shown(wait, {}), 'done', 'an unknown bare name is not a peer');
+  assert.notEqual(shown('parser-review needs your approval', peer), 'working');
 });
 
 test('a wait that names the owner or asks a question is not a peer wait', () => {

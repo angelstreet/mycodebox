@@ -14,7 +14,7 @@
 
 // ---------- queue ----------
 import { needsOwner, parseQuestionForm, parseMultiReply, formatMultiAnswer, clip } from './buttons.js';
-import { displayState } from './state.js';
+import { displayState, displayStateOf } from './state.js';
 
 // Same predicate renderAttention() (NEEDS YOU strip) uses: a waiting session, or a finished one whose
 // closing question the AI reviewer sent to the owner (triage done / skipped / error, not pending).
@@ -79,7 +79,7 @@ export function needsOwnerNow(name, statuses, sessions, asks = []) {
 // 'waiting' (red, needs you) whenever needsOwnerNow says so, else displayState. One rule: on 2026-11-30 the badge and the sort order read
 // displayState alone, so an owner-started needs-owner stop was red in the list and "done" in its badge (test/needs-you-one-rule.test.js).
 export function shownState(name, statuses, sessions, asks = []) {
-  return needsOwnerNow(name, statuses, sessions, asks) ? 'waiting' : displayState((statuses || {})[name]);
+  return needsOwnerNow(name, statuses, sessions, asks) ? 'waiting' : displayStateOf(name, statuses);
 }
 
 // The live queue: every session that needs the owner now, P0 first (the strip's order), then the
