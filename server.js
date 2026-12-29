@@ -237,7 +237,7 @@ import { botOfStarter } from './public/side-plan.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
-import { startDesktopArtifactSync } from './desktop-artifact.js';
+import { startDesktopArtifactSync, newestBuild } from './desktop-artifact.js';
 import { apkReader, withRelatedApp } from './android-apk.js';
 import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
@@ -414,12 +414,11 @@ const WORKING_GAP_MS = Number(process.env.WORKING_GAP_MS || 60000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
-const ROOT_DIR_DESKTOP = fileURLToPath(new URL('./desktop', import.meta.url));
 // The desktop builds served from <state>/desktop, by download URL (desktop-artifact.js names the files).
 const DESKTOP_FILES = {
-  '/downloads/mycodebox-desktop.dmg': { os: 'mac', type: 'application/x-apple-diskimage', name: (v) => `mycodebox-${v}-universal.dmg` },
-  '/downloads/mycodebox-desktop-setup.exe': { os: 'windows', type: 'application/vnd.microsoft.portable-executable', name: (v) => `mycodebox-${v}-setup.exe` },
-  '/downloads/mycodebox-desktop.AppImage': { os: 'linux', type: 'application/octet-stream', name: (v) => `mycodebox-${v}.AppImage` },
+  '/downloads/mycodebox-desktop.dmg': { os: 'mac', re: /^mycodebox-(\d+\.\d+\.\d+)-universal\.dmg$/, type: 'application/x-apple-diskimage' },
+  '/downloads/mycodebox-desktop-setup.exe': { os: 'windows', re: /^mycodebox-(\d+\.\d+\.\d+)-setup\.exe$/, type: 'application/vnd.microsoft.portable-executable' },
+  '/downloads/mycodebox-desktop.AppImage': { os: 'linux', re: /^mycodebox-(\d+\.\d+\.\d+)\.AppImage$/, type: 'application/octet-stream' },
 };
 const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
@@ -6106,23 +6105,28 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p === '/api/disk') {
     return json(res, 200, await diskGuard.detail());
   }
-  // The desktop app: the version this checkout builds, and its Mac .dmg, Windows installer and Linux AppImage when they
-  // are in <state>/desktop (desktop-artifact.js pulls them from CI; desktop-version.js shows them; Windows/Linux 2026-12-19).
+  // The desktop app: its Mac .dmg, Windows installer and Linux AppImage from <state>/desktop, newest build on disk for
+  // each system (desktop-artifact.js pulls them from CI; desktop-version.js shows them; Windows/Linux 2026-12-19).
   if (req.method === 'GET' && (p === '/api/desktop/latest' || DESKTOP_FILES[p])) {
-    let version = '';
-    try { version = JSON.parse(readFileSync(join(ROOT_DIR_DESKTOP, 'package.json'), 'utf8')).version || ''; } catch {}
-    const fileOf = (url) => (version ? join(STATE_DIR, 'desktop', DESKTOP_FILES[url].name(version)) : '');
+    const desktopDir = join(STATE_DIR, 'desktop');
+    const found = Object.fromEntries(Object.entries(DESKTOP_FILES).map(([url, f]) => {
+      const b = newestBuild(desktopDir, f.re);
+      return [f.os, b ? { url, ...b } : null];
+    }));
     if (p === '/api/desktop/latest') {
-      const downloads = Object.fromEntries(Object.entries(DESKTOP_FILES).map(([url, f]) => [f.os, existsSync(fileOf(url)) ? url : null]));
+      const downloads = Object.fromEntries(Object.entries(found).map(([os, b]) => [os, b ? b.url : null]));
+      const versions = Object.fromEntries(Object.entries(found).map(([os, b]) => [os, b ? b.version : '']));
+      const version = versions.mac || versions.windows || versions.linux || '';
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ version, download: downloads.mac, downloads }));
+      res.end(JSON.stringify({ version, download: downloads.mac, downloads, versions }));
       return;
     }
-    const file = fileOf(p);
-    if (!file || !existsSync(file)) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no desktop build'); return; }
+    const b = found[DESKTOP_FILES[p].os];
+    if (!b) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no desktop build'); return; }
+    const file = join(desktopDir, b.file);
     const f = DESKTOP_FILES[p];
     res.writeHead(200, { 'content-type': f.type, 'content-length': statSync(file).size,
-      'content-disposition': `attachment; filename="${f.name(version)}"` });
+      'content-disposition': `attachment; filename="${b.file}"` });
     createReadStream(file).on('error', () => { try { res.end(); } catch {} }).pipe(res);
     return;
   }

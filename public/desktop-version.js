@@ -19,18 +19,23 @@ export function newerThan(a, b) {   // is version a newer than b? '' / null coun
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // The update of the desktop app itself is the build for the system that app runs on (its user agent names it).
-const appBuild = (ua, latest) => (/Windows NT/.test(ua) ? [latest?.downloads?.windows, 'run the installer']
-  : /Linux|X11/.test(ua) && !/Mac OS X/.test(ua) ? [latest?.downloads?.linux, 'make the AppImage executable and run it']
-    : [latest?.downloads?.mac ?? latest?.download, 'open the .dmg and drag mycodebox to Applications']);
+// latest.versions gives each system's own build version (builds can differ across systems), falling back to latest.version.
+const appBuild = (ua, latest) => {
+  const os = /Windows NT/.test(ua) ? 'windows' : /Linux|X11/.test(ua) && !/Mac OS X/.test(ua) ? 'linux' : 'mac';
+  const how = os === 'windows' ? 'run the installer'
+    : os === 'linux' ? 'make the AppImage executable and run it' : 'open the .dmg and drag mycodebox to Applications';
+  const url = latest?.downloads?.[os] ?? (os === 'mac' ? latest?.download : undefined);
+  return [url, latest?.versions?.[os] || latest?.version, how];
+};
 
-// latest: { version, download, downloads } from /api/desktop/latest. -> HTML of the corner label, '' outside the desktop app.
+// latest: { version, download, downloads, versions } from /api/desktop/latest. -> HTML of the corner label, '' outside the desktop app.
 export function desktopBadgeHtml(ua, latest) {
   const v = desktopVersion(ua);
   if (v === null) return '';
   const mine = v || 'old build';
-  const [url, how] = appBuild(ua, latest);
-  if (!latest?.version || !newerThan(latest.version, v) || !url) return `<span class="dv-ver" title="mycodebox desktop app">${esc(mine)}</span>`;
-  return `<a class="dv-ver dv-up" href="${esc(url)}" target="_blank" rel="noopener" title="Download the new desktop app, then ${how}">${esc(mine)} · update to ${esc(latest.version)} ↓</a>`;
+  const [url, ver, how] = appBuild(ua, latest);
+  if (!ver || !newerThan(ver, v) || !url) return `<span class="dv-ver" title="mycodebox desktop app">${esc(mine)}</span>`;
+  return `<a class="dv-ver dv-up" href="${esc(url)}" target="_blank" rel="noopener" title="Download the new desktop app, then ${how}">${esc(mine)} · update to ${esc(ver)} ↓</a>`;
 }
 
 // The web app's version, x.x.x (owner 2026-12-18: "version of our app is x.x.x"); the commit it runs is in the tooltip.
@@ -46,8 +51,9 @@ const SYSTEMS = [['mac', 'Mac'], ['windows', 'Windows'], ['linux', 'Linux'], ['a
 
 export function downloadMenuHtml(desk, android) {
   const dl = (url, version) => (url ? { download: url, version } : null);
-  const builds = { mac: dl(desk?.downloads?.mac ?? desk?.download, desk?.version), windows: dl(desk?.downloads?.windows, desk?.version),
-    linux: dl(desk?.downloads?.linux, desk?.version), android: dl(android?.download, android?.version) };
+  const v = (os) => desk?.versions?.[os] || desk?.version;
+  const builds = { mac: dl(desk?.downloads?.mac ?? desk?.download, v('mac')), windows: dl(desk?.downloads?.windows, v('windows')),
+    linux: dl(desk?.downloads?.linux, v('linux')), android: dl(android?.download, android?.version) };
   const list = SYSTEMS.map(([id, name]) => {
     const b = builds[id];
     return b

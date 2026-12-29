@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { versionOfDmg, semverCmp, pickDmg, parseRuns, newestSuccess, shouldDownload, runSync, syncEnabled, startDesktopArtifactSync, DMG_RE, TARGETS } from '../desktop-artifact.js';
+import { versionOfDmg, semverCmp, pickDmg, parseRuns, newestSuccess, shouldDownload, runSync, syncEnabled, startDesktopArtifactSync, newestBuild, DMG_RE, TARGETS } from '../desktop-artifact.js';
 
 // Owner 2026-12-13, approved suggestion 2 of navskel-html-links-new-tab: the desktop CI build must keep the
 // update link on the newest .dmg, never on an old file. The runner cannot reach this tailnet-only server, so
@@ -51,6 +51,20 @@ test('versions compare number by number', () => {
   assert.equal(semverCmp('0.1.10', '0.1.9'), 1);
   assert.equal(semverCmp('0.1.3', '0.1.3'), 0);
   assert.equal(semverCmp('0.1.2', '0.1.3'), -1);
+});
+
+test('the newest build on disk is served whatever desktop/package.json says', (t) => {
+  const dir = state(t);
+  mkdirSync(join(dir, 'desktop'), { recursive: true });
+  writeFileSync(join(dir, 'desktop', 'mycodebox-0.1.4-universal.dmg'), 'dmg');
+  writeFileSync(join(dir, 'desktop', 'mycodebox-0.1.10-universal.dmg'), 'dmg');
+  writeFileSync(join(dir, 'desktop', 'other.dmg'), 'x');
+  assert.deepEqual(newestBuild(join(dir, 'desktop'), DMG_RE), { file: 'mycodebox-0.1.10-universal.dmg', version: '0.1.10' });
+  const WIN = /^mycodebox-(\d+\.\d+\.\d+)-setup\.exe$/;
+  assert.equal(newestBuild(join(dir, 'desktop'), WIN), null);
+  writeFileSync(join(dir, 'desktop', 'mycodebox-0.1.4-setup.exe'), 'exe');
+  assert.deepEqual(newestBuild(join(dir, 'desktop'), WIN), { file: 'mycodebox-0.1.4-setup.exe', version: '0.1.4' });
+  assert.equal(newestBuild(join(dir, 'missing'), DMG_RE), null);
 });
 
 test('a run is downloaded only when it is a real id that is not the installed one', () => {

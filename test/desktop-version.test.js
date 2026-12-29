@@ -60,3 +60,15 @@ test('the menu links the Windows and Linux builds; the desktop app updates to th
   assert.match(desktopBadgeHtml(LINAPP, desk), /href="\/downloads\/mycodebox-desktop\.AppImage"/);
   assert.match(desktopBadgeHtml(UA('0.1.3'), desk), /href="\/downloads\/mycodebox-desktop\.dmg"/);
 });
+
+test('each system uses its own build version, so an older build still offers a link', () => {
+  const desk = { version: '0.1.4', download: '/downloads/mycodebox-desktop.dmg',
+    downloads: { mac: '/downloads/mycodebox-desktop.dmg', windows: '/downloads/mycodebox-desktop-setup.exe', linux: '/downloads/mycodebox-desktop.AppImage' },
+    versions: { mac: '0.1.4', windows: '0.1.5', linux: '0.1.4' } };
+  const row = downloadMenuHtml(desk, null);
+  assert.match(row, /href="\/downloads\/mycodebox-desktop-setup\.exe"[^>]*title="Windows app 0\.1\.5"/);
+  assert.match(row, /href="\/downloads\/mycodebox-desktop\.dmg"[^>]*title="Mac app 0\.1\.4"/);
+  const WINAPP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) mycodebox/0.1.4 Chrome/130.0.6723.191 Electron/33.4.11 Safari/537.36';
+  assert.match(desktopBadgeHtml(WINAPP, desk), /0\.1\.4 · update to 0\.1\.5/);
+  assert.doesNotMatch(desktopBadgeHtml(UA('0.1.4'), desk), /href=/);   // mac build is 0.1.4: nothing newer
+});
