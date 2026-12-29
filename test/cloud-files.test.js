@@ -16,6 +16,17 @@ function shared(path = '/home/user/demo/out/index.html', id = ID, tool = id) {
     rec('user', [{ type: 'tool_result', tool_use_id: tool, content: `1 file delivered to user.\n  ${path} → file_uuid: ${id}` }])];
 }
 
+function cloudForRecords(records, sentTexts) {
+  return createCloudRemote({ stateDir: tmp('cloud-files-ask-'), accounts: () => [{ id: 'one', configDir: '/fake/one' }], token: () => 'fake-one', log: () => {},
+    send: async ({ text }) => { sentTexts.push(text); },
+    fetchImpl: async (url) => {
+      if (url.includes('/api/oauth/files/')) return new Response('shared picture');
+      return { ok: true, json: async () => url.includes('teleport-events')
+        ? { data: records.map((payload) => ({ payload })) }
+        : { data: [{ id: SESSION, title: 'Demo', environment_kind: 'anthropic_cloud', status: 'active', worker_status: 'idle', last_event_at: new Date().toISOString() }] } };
+    } });
+}
+
 test('only successful shared-file results tied to an assistant call are imported; latest share wins', () => {
   const path = '/home/user/demo/out/index.html';
   const rows = [...shared(path), ...shared(path, NEXT)];
@@ -173,4 +184,72 @@ test('opening an unshared cloud file asks the session once to share it', async (
   assert.equal((await cloud.file(name, '/home/user/demo/.env.md')).status, 404);
   assert.equal((await cloud.file(name, path, { text: true })).text, '# Shared\n', 'a shared file sends nothing');
   assert.equal(sentTexts.length, 1);
+});
+
+test('incoming cloud pictures do not send share requests when the reader loads their decoded paths', async (t) => {
+  const prompt = `Look at [attached picture: upload.png].
+The attached pictures are in this message. Before anything else, run this, then open /tmp/upload.webp and /tmp/report-p1.webp with your Read tool:
+grep -rhoE 'PICTURE_fake:[A-Za-z0-9+/=]{60,}' "$HOME/.claude/projects" | base64 -d > /tmp/upload.webp
+grep -rhoE 'PICTURE_page:[A-Za-z0-9+/=]{60,}' "$HOME/.claude/projects" | base64 -d > /tmp/report-p1.webp
+----- attached picture: upload.png (data for the command above, nothing to retype) -----
+PICTURE_fake:AAAA
+----- end of upload.png -----
+----- attached picture: report.pdf page 1 (data for the command above, nothing to retype) -----
+PICTURE_page:AAAA
+----- end of report.pdf page 1 -----`;
+  const legacy = `----- attached picture: upload.png (shrunk to a JPEG, base64) -----
+Save this block to /tmp/upload.jpg with: base64 -d > /tmp/upload.jpg <<'EOF_PICTURE'
+AAAA
+EOF_PICTURE
+then open /tmp/upload.jpg with your Read tool`;
+  for (const [label, content, paths] of [
+    ['string prompt', prompt, ['/tmp/upload.webp', '/tmp/report-p1.webp', 'upload.webp', './report-p1.webp']],
+    ['text blocks', [{ type: 'text', text: prompt }], ['/tmp/upload.webp']],
+    ['legacy picture', legacy, ['/tmp/upload.jpg']],
+  ]) await t.test(label, async () => {
+    const sentTexts = [], records = [rec('user', content),
+      rec('assistant', [{ type: 'tool_use', name: 'Read', input: { file_path: paths[0] } }])];
+    const cloud = cloudForRecords(records, sentTexts);
+    await cloud.refresh();
+    const [name] = cloud.names();
+    for (const path of paths) {
+      const missing = await cloud.file(name, path);
+      assert.equal(missing.status, 404);
+      assert.doesNotMatch(missing.error, /asked the cloud session/);
+    }
+    await cloud.file(name, paths[0].slice('/tmp/'.length), { base: '/tmp' });
+    await new Promise(setImmediate);
+    assert.deepEqual(sentTexts, [], 'loading an input picture must not interrupt the session');
+    await cloud.file(name, '/tmp/result.webp');
+    await new Promise(setImmediate);
+    assert.equal(sentTexts.length, 1, 'a new output picture still gets a share request');
+    assert.match(sentTexts[0], /Send \/tmp\/result.webp with SendUserFile/);
+  });
+});
+
+test('only incoming attachment prompts suppress requests; explicitly shared inputs still open', async (t) => {
+  const path = '/tmp/upload.webp', command = `base64 -d > ${path}`;
+  const prompt = `----- attached picture: upload.png -----\n${command}`;
+  for (const [label, record] of [
+    ['assistant text', rec('assistant', [{ type: 'text', text: prompt }])],
+    ['tool result', rec('user', [{ type: 'tool_result', content: prompt }])],
+    ['sidechain', { ...rec('user', prompt), isSidechain: true }],
+    ['metadata', { ...rec('user', prompt), isMeta: true }],
+    ['ordinary user command', rec('user', command)],
+  ]) await t.test(label, async () => {
+    const sentTexts = [], cloud = cloudForRecords([record], sentTexts);
+    await cloud.refresh();
+    const [name] = cloud.names();
+    assert.match((await cloud.file(name, path)).error, /asked the cloud session/);
+    await new Promise(setImmediate);
+    assert.equal(sentTexts.length, 1);
+  });
+  await t.test('shared input', async () => {
+    const sentTexts = [], cloud = cloudForRecords([rec('user', prompt), ...shared(path)], sentTexts);
+    await cloud.refresh();
+    const [name] = cloud.names(), result = await cloud.file(name, path);
+    assert.equal(result.path, path);
+    assert.equal(readFileSync(result.file, 'utf8'), 'shared picture');
+    assert.deepEqual(sentTexts, []);
+  });
 });

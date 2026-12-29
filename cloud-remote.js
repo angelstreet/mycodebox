@@ -45,6 +45,21 @@ export function needsOwnerText(text) {
 
 const str = (v, n = 300) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 
+// cloud-attach.js decodes incoming pictures (including PDF pages) into /tmp on the VM. These are inputs,
+// not assistant output: rendering a Read call or an echoed path must never ask the session to send them back.
+function incomingPicturePaths(records) {
+  const paths = new Set();
+  for (const r of records) {
+    if (r?.type !== 'user' || r.isSidechain || r.isMeta) continue;
+    const content = r.message?.content;
+    const text = typeof content === 'string' ? content : Array.isArray(content)
+      ? content.filter((b) => b.type === 'text').map((b) => b.text || '').join('\n') : '';
+    if (!/^----- attached picture:/m.test(text)) continue;
+    for (const m of text.matchAll(/\bbase64 -d > (\/tmp\/[A-Za-z0-9._-]+\.(?:webp|jpg))(?=\s|$)/g)) paths.add(m[1]);
+  }
+  return paths;
+}
+
 // The prompt a cloud session waits on (a permission or an AskUserQuestion), from `external_metadata.pending_actions`. There is no terminal
 // to show it (owner 2026-12-19: "I cannot see the interactive action, I am blocked"), so the card draws it and answers it (answer() below).
 // `input` stays on the server: an allow sends it back unchanged; the page gets `fields` (short text) and the questions.
@@ -295,6 +310,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       c.busy = (async () => {
         const records = await fetchRecords(i);
         countUsage(i.id, i.at, records);
+        c.incomingPictures = incomingPicturePaths(records);
         c.jsonl = records.map((r) => JSON.stringify(r)).join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now(); c.records = records;
         c.copies = files.sync(i.id, records, fileAuth(i)).catch(() => { log('[cloud] shared files could not be stored'); });
       })().finally(() => { c.busy = null; });
@@ -312,8 +328,11 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
   // Enforcement (owner 2026-12-13): opening a file the session linked but never shared asks the session, once per file, to share it.
   // Fire and forget: the reply comes later, so the reader says so instead of waiting on the cloud.
   const asked = new Set();
-  function askToShare(i, path, base) {
+  function askToShare(i, path, base, incoming) {
     const full = path.startsWith('/') ? path : base.startsWith('/') ? posix.resolve(base, path) : path;
+    if ([...incoming].some((p) => p === full || (!full.startsWith('/') && p.endsWith('/' + full.replace(/^\.\//, ''))))) {
+      return { status: 404, error: 'This is an uploaded input picture, not a shared output. No share request was sent to the cloud session.' };
+    }
     if (full.length > 500 || /[`]/.test(full) || !safeCloudPath(full.startsWith('/') ? full : '/' + full)) return null;   // never ask for a hidden or secret-looking file
     const key = `${i.id}|${full}`;
     if (!asked.has(key)) {
@@ -333,7 +352,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       await c.copies;
       await files.sync(i.id, c.records || [], fileAuth(i));
       const r = text ? files.readText(i.id, path, base) : files.resolveFile(i.id, path, base);
-      return r.status === 404 ? askToShare(i, path, base) || r : r;
+      return r.status === 404 ? askToShare(i, path, base, c.incomingPictures) || r : r;
     },
     names: () => [...items.keys()],
     // the usage line under the dock input, the shape session-usage.js gives a local session; null before the first reply
