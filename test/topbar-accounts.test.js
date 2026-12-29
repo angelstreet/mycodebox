@@ -44,16 +44,16 @@ test('a genuinely expired Claude login shows red login expired instead of 0% win
   assert.match(html, /title="[^"]*login expired/);
 });
 
-test('rolled-over windows from a days-old standby snapshot read stale, not fresh 0% and not login expired', () => {
+test('rolled-over windows from a days-old standby snapshot read 0%, never stale or login expired', () => {
   const old = { id: 'team1', label: 'Team 1', active: false, login: 'ok', exhausted: false, at: NOW - 9 * 86400000,
     windows: [
       { name: '5h', usedPercent: 0, resetsAt: null, expired: true, resetAt: NOW - 8 * 86400000 },
       { name: 'week', usedPercent: 0, resetsAt: null, expired: true, resetAt: NOW - 5 * 86400000 },
     ] };
   const html = claudeAccountChips([old], { level, now: NOW });
-  assert.match(html, /<span class="qi warn" title="[^"]*stale reading[^"]*">stale<\/span>/);
-  assert.doesNotMatch(html, /0%|login expired|qi na/);
-  assert.match(html, /title="[^"]*stale reading \(last read/);
+  assert.match(html, /<span class="qi ok">0%<small>5h<\/small><\/span><span class="qi ok">0%<small>wk<\/small><\/span>/);
+  assert.doesNotMatch(html, /stale|login expired|qi na/);
+  assert.match(html, /title="Team 1 · standby"/);
 });
 
 test('a rolled-over window from a current reading still reads 0%', () => {
