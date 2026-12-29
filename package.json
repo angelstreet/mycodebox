@@ -1,6 +1,6 @@
 {
   "name": "ghosty-sessions",
-  "version": "0.1.57",
+  "version": "0.1.58",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Mobile-friendly dashboard for tmux Claude/Codex sessions on a single host. Tailscale-only.",
