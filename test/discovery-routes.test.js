@@ -848,7 +848,8 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
   }
 
   // Exhausted pass: the row shows why, the page order falls back and the next seat is the first normal one.
-  const low = { ...good, remaining: 0.1 };
+  // Balance drawn down below the margin while the token pass still reports 5 remaining.
+  const low = { ...good, balance: 0.1, totalUsed: 4.9, remaining: 0.1, passRemaining: 5 };
   const env2 = writeEnv({ aiGatewayCredits: { read: async () => low } });
   const srv2 = await startRoutes(env2.routes);
   try {

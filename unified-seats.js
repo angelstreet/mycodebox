@@ -557,7 +557,8 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
       `CLAUDE_CODE_AUTO_COMPACT_WINDOW=${Number(compactWindow) || 524288}`,
       'CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1',
-      ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
+      // Moderate default effort for prepaid gateway runs (max spent credits mostly on thinking); --effort overrides it.
+      ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=medium']),
     ].join(' ');
     // Parse the key line the same way ai-gateway.js parseGatewayKeyEnv does: optional `export`, whitespace, one matching
     // pair of surrounding quotes, no trimming inside the value. The value is only ever in the child's environment.

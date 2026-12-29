@@ -113,18 +113,18 @@ export function parseGatewayCredits(raw) {
   return parsed;
 }
 
-// Why the gateway account is spending past the prepaid pass, or null when it is not.
+// Why the gateway account is spending past the prepaid credit, or null when it is not.
+// The spendable credit is the AI Gateway credit balance: Sonnet runs draw it down directly and the token pass
+// remaining is not billable to them. The starting prepaid credit is token_pass.granted (or balance + total_used).
 export function gatewayOverage(c) {
   if (!c || typeof c !== 'object') return null;
   if (c.overageFlag === true) return 'pay-as-you-go / overage is enabled on the gateway account';
-  if (Number.isFinite(c.remaining) && c.remaining < 0) return 'pass remaining credit is negative';
   if (Number.isFinite(c.balance) && c.balance < 0) return 'gateway balance is negative';
-  if (Number.isFinite(c.totalUsed) && Number.isFinite(c.granted) && c.totalUsed > c.granted + 1e-9) {
-    return 'usage exceeds the granted pass (pay-as-you-go spend)';
-  }
-  if (Number.isFinite(c.remaining) && Number.isFinite(c.balance) && Number.isFinite(c.granted)
-    && c.remaining <= 0 && c.balance < c.granted - 1e-9 && !(Number.isFinite(c.totalUsed) && c.totalUsed <= c.granted + 1e-9)) {
-    return 'gateway balance is drawn down past the pass';
+  if (Number.isFinite(c.remaining) && c.remaining < 0) return 'pass remaining credit is negative';
+  const prepaid = Number.isFinite(c.granted) ? c.granted
+    : (Number.isFinite(c.balance) && Number.isFinite(c.totalUsed) ? c.balance + c.totalUsed : null);
+  if (Number.isFinite(c.totalUsed) && Number.isFinite(prepaid) && c.totalUsed > prepaid + 1e-9) {
+    return 'usage exceeds the prepaid credit (pay-as-you-go spend)';
   }
   return null;
 }
@@ -134,7 +134,10 @@ export function gatewayOverage(c) {
 //   { configured, ok, at, error, granted, remaining, resetsAt, resetsMs, balance, totalUsed, overageFlag }
 export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_MIN_REMAINING, staleMs = AI_GATEWAY_STALE_MS } = {}) {
   if (!credit || credit.configured === false) return null;
-  const remaining = Number.isFinite(credit.remaining) ? credit.remaining : null;
+  // Spendable remaining is the AI Gateway credit balance (what gateway runs actually draw down).
+  const balance = Number.isFinite(credit.balance) ? credit.balance : null;
+  const passRemaining = Number.isFinite(credit.remaining) ? credit.remaining : null;
+  const remaining = balance;
   const granted = Number.isFinite(credit.granted) ? credit.granted : null;
   const resetsAt = credit.resetsAt || null;
   const row = {
@@ -147,8 +150,9 @@ export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_
     resetsAt,
     why: null,
   };
-  if (Number.isFinite(credit.balance)) row.balance = credit.balance;
+  if (balance !== null) row.balance = balance;
   if (Number.isFinite(credit.totalUsed)) row.totalUsed = credit.totalUsed;
+  if (passRemaining !== null) row.passRemaining = passRemaining;
   if (credit.ok !== true) {
     row.why = credit.error ? String(credit.error) : 'credit read failed';
     return row;
@@ -163,8 +167,8 @@ export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_
     return row;
   }
   row.fresh = true;
-  if (remaining === null || granted === null) {
-    row.why = 'no pass credit reading';
+  if (remaining === null) {
+    row.why = 'no gateway credit balance reading';
     return row;
   }
   const overage = credit.overage || gatewayOverage(credit);
@@ -174,11 +178,11 @@ export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_
   }
   const resetsMs = Number.isFinite(credit.resetsMs) ? credit.resetsMs : Date.parse(resetsAt || '');
   if (!Number.isFinite(resetsMs)) {
-    row.why = 'no pass expiry reading';
+    row.why = 'no credit expiry reading';
     return row;
   }
   if (now >= resetsMs) {
-    row.why = `token pass expired at ${new Date(resetsMs).toISOString()}`;
+    row.why = `prepaid credit expired at ${new Date(resetsMs).toISOString()}`;
     return row;
   }
   if (!(remaining > margin)) {

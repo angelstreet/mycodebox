@@ -55,7 +55,8 @@ export function reservedLabels(reservedForOwner) {
     .map((seat) => (seat.startsWith('claude:') ? seat.slice('claude:'.length) : seat));
 }
 
-// Prepaid Vercel AI Gateway seat: remaining credit and pass expiry, from /api/discovery aiGateway.
+// Prepaid Vercel AI Gateway seat: spendable credit balance (remaining) and expiry, from /api/discovery aiGateway.
+// granted is the starting prepaid credit (5).
 export function aiGatewayModel(gw) {
   if (!gw || typeof gw !== 'object') {
     return { available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, resetsAt: null, expiry: null };
