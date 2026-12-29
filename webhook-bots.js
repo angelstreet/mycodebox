@@ -142,6 +142,33 @@ export function replyBody(b) {
 export const MIRROR_THREAD = 'grokbot-mirror';
 export const MIRROR_TITLE = 'Grok Bot chat';
 export const MAX_SYNC_MESSAGES = 5000;
+// The same message may arrive under two ids (gb-<project>-<pos> from a manual refresh, gbx-<entry_id> from the watcher):
+// same role, same normalized text, timestamps within this window count as one message.
+export const SYNC_DUPE_WINDOW_MS = 10 * 60 * 1000;
+export const normalizeSyncText = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
+
+// The watcher heartbeat (POST /api/bots/watcher/heartbeat): store the watcher's time, sequence and per-bot state; stale after 5 min.
+export const WATCHER_STALE_MS = 5 * 60 * 1000;
+export function heartbeatBody(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return { ok: false, error: 'body must be a JSON object' };
+  const raw = b.at;
+  let ts = NaN;
+  if (typeof raw === 'number') ts = raw;
+  else if (typeof raw === 'string' && raw.trim()) ts = Date.parse(raw);
+  if (!Number.isFinite(ts) || ts < 0 || ts > 8.64e15) return { ok: false, error: 'at: ISO date (or unix milliseconds)' };
+  if (b.lastSeq !== undefined && (typeof b.lastSeq !== 'number' || !Number.isFinite(b.lastSeq))) return { ok: false, error: 'lastSeq: a finite number' };
+  if (b.bots !== undefined && (b.bots === null || typeof b.bots !== 'object')) return { ok: false, error: 'bots: an object or an array' };
+  return { ok: true, at: new Date(ts).toISOString(), ...(b.lastSeq !== undefined ? { lastSeq: b.lastSeq } : {}), ...(b.bots !== undefined ? { bots: b.bots } : {}) };
+}
+// A stored heartbeat -> {at, receivedAt, lastSeq?, bots?, ageMs, stale}. Null when never received. staleness uses receivedAt
+// (server clock, never the watcher's clock).
+export function heartbeatView(stored, nowMs = Date.now()) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+  const ref = Date.parse(stored.receivedAt || stored.at || '');
+  if (!Number.isFinite(ref)) return { ...stored, ageMs: null, stale: true };
+  const ageMs = Math.max(0, nowMs - ref);
+  return { ...stored, ageMs, stale: ageMs > WATCHER_STALE_MS };
+}
 // -> {ok, threadId, title, messages:[{id, from:'owner'|'bot', text, at}]} | {ok:false, error}
 export function syncBody(b, nowMs = Date.now()) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return { ok: false, error: 'body must be a JSON object' };
@@ -165,7 +192,7 @@ export function syncBody(b, nowMs = Date.now()) {
     }
     if (seen.has(m.id)) continue;   // the same id twice in one body: the first one wins
     seen.add(m.id);
-    out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString() });
+    out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString(), tsGiven: m.ts !== undefined });
   }
   return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : MIRROR_TITLE, messages: out };
 }

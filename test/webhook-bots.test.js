@@ -13,6 +13,7 @@ import { createSecretsStore } from '../secrets-store.js';
 import { sidePlan } from '../public/side-plan.js';
 import { chatHeadHtml, hasPanel } from '../public/bots-view.js';
 import * as W from '../webhook-bots.js';
+import * as M from '../bots-model.js';
 
 const URL1 = 'https://hooks.example.test/grok/fake-hook-1';
 const SECRET = 'test-signing-secret-0001';
@@ -243,8 +244,9 @@ test('sync: creates grokbot-mirror, imports messages in time order, re-sync is i
 });
 
 test('sync: new bot answers count as unread; first import, old history, re-sync, answered and copied replies do not', async () => {
-  const { svc } = setup();
-  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`, T = Date.parse('2026-12-11T09:00:00Z');
+  let clock = Date.parse('2026-12-11T09:00:00Z');
+  const { svc } = setup({ now: () => clock });
+  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`, T = clock;
   const sync = (...l) => svc.webhookSync(id, auth, { messages: l.map(([mid, role, s, text = mid]) => ({ id: mid, role, text, ts: T + s * 1000 })) });
   const bot = () => svc.list().bots.find((b) => b.id === id);
   sync(['a', 'user', 1], ['b', 'assistant', 2]);
@@ -254,6 +256,7 @@ test('sync: new bot answers count as unread; first import, old history, re-sync,
   sync(['c', 'assistant', 3], ['d', 'assistant', 4]);
   sync(['old', 'assistant', 0]);
   assert.equal(bot().unread, 2);
+  clock = T + 4500;   // opened after these messages
   svc.seen(id);
   assert.equal(bot().unread, 0);
   sync(['e', 'assistant', 5], ['f', 'user', 6], ['g', 'assistant', 7]);
@@ -262,8 +265,13 @@ test('sync: new bot answers count as unread; first import, old history, re-sync,
   const sent = svc.send(id, { text: 'q', thread: 'grokbot-mirror' });
   await settle(svc, id);
   svc.webhookReply(id, auth, { replyTo: sent.msg.id, text: 'the answer' });
-  svc.webhookSync(id, auth, { messages: [{ id: 'gb-copy', role: 'assistant', text: 'the answer', ts: Date.now() + 60000 }] });
-  assert.equal(bot().unread, 1);   // counted once
+  svc.webhookSync(id, auth, { messages: [{ id: 'gb-copy', role: 'assistant', text: 'the answer', ts: clock + 60000 }] });
+  assert.equal(bot().unread, 1);   // counted once (copy within the dupe window of the /reply)
+  // the same text much later is a new answer, not a copy of the old reply
+  svc.seen(id);
+  clock += 2 * 3600 * 1000;
+  svc.webhookSync(id, auth, { messages: [{ id: 'gb-later', role: 'assistant', text: 'the answer', ts: clock }] });
+  assert.equal(bot().unread, 1);
 });
 
 test('route POST /api/bots/:id/sync: webhook bot uses the bearer; Hermes bot keeps the Origin-checked profile sync', async () => {
@@ -388,19 +396,22 @@ test('route POST /api/bots/:id/sync-request: Origin check, webhook only', async 
   assert.equal((await call('POST', '/api/bots/hermes/sync-request', { headers: { origin: 'https://dashboard.example.test' }, body: {} })).status, 400);
 });
 
-test('UI hooks: sync on open for webhook bots, refresh button with force', () => {
+test('UI hooks: no sync on open/select (zero tokens); the manual refresh button alone sends the sync-request', () => {
   const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
   assert.match(view, /data-gb-sync/);
+  assert.match(view, /if \(e\.target\.closest\('\[data-gb-sync\]'\)\) \{ requestSync\(true\); return; \}/);
   assert.match(view, /sync-request`, \{ method: 'POST', body: force \? \{ force: true \} : \{\} \}/);
-  assert.equal((view.match(/if \(bot\(\)\?\.type === 'webhook'\) requestSync\(false\)/g) || []).length, 2);
+  assert.doesNotMatch(view, /requestSync\(false\)/);
+  assert.doesNotMatch(view, /syncPending/);
+  // requestSync appears only in its definition and the button handler
+  assert.equal((view.match(/requestSync\(/g) || []).length, 2);
 });
 
-test('a bot card whose list has not loaded says Loading, not "This bot is gone"; the open-sync waits for the list', () => {
+test('a bot card whose list has not loaded says Loading, not "This bot is gone"; no open-sync waits for the list', () => {
   const view = fs.readFileSync(new URL('../public/bots-view.js', import.meta.url), 'utf8');
   assert.match(view, /asCard && v\.sel && !v\.loaded \? '<span class="bt-dim">Loading…<\/span>/);
   assert.match(view, /v\.loaded = true;/);
-  assert.match(view, /if \(v\.syncPending && bot\(\)\) \{ v\.syncPending = false; if \(bot\(\)\.type === 'webhook'\) requestSync\(false\); \}/);
-  assert.equal((view.match(/else if \((v\.sel && )?!\w*\.?loaded\) v\.syncPending = true;/g) || []).length, 2);
+  assert.doesNotMatch(view, /syncPending/);
 });
 
 // ---- Grok Bot right panel: GET/POST /api/bots/:id/panel and the panel fields of /sync ----
@@ -597,4 +608,152 @@ test('attachments: a PDF is announced and served to the bot as application/pdf, 
   assert.equal(res.status, 200);
   assert.equal(res.headers['content-type'], 'application/pdf');
   assert.deepEqual([...res.body], [...bytes]);
+});
+
+// ---- zero-token watcher feed: partial batches, cross-id dedupe, lastSeenAt unread ----
+test('sync: a partial batch appends and never wipes; cross-id duplicates (gb- vs gbx-) are stored once in either order', () => {
+  const { svc } = setup();
+  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`, T = Date.parse('2026-12-20T10:00:00Z');
+  const sync = (...messages) => svc.webhookSync(id, auth, { messages });
+  // first full import
+  assert.deepEqual(sync(
+    { id: 'gb-proj-1', role: 'user', text: 'Hello there', ts: T },
+    { id: 'gb-proj-2', role: 'assistant', text: 'Hi Joachim', ts: T + 2000 },
+  ), { threadId: 'grokbot-mirror', added: 2, updated: 0, total: 2 });
+  // gb- first, then gbx- with whitespace differences and a rounded timestamp within 10 minutes: already present
+  assert.deepEqual(sync({ id: 'gbx-entry-11', role: 'assistant', text: '  Hi   Joachim\n', ts: T + 2000 }), { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 2 });
+  assert.deepEqual(sync({ id: 'gbx-entry-12', role: 'assistant', text: 'Hi Joachim', ts: T + 7 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 2 });   // rounded / later copy still inside the window
+  // gbx- first, then gb-: the same message under the other id is not added again
+  assert.deepEqual(sync({ id: 'gbx-entry-13', role: 'assistant', text: 'Rounded copy', ts: T + 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 3 });
+  assert.deepEqual(sync({ id: 'gb-proj-3', role: 'assistant', text: 'Rounded   copy', ts: T + 30 * 1000 }), { threadId: 'grokbot-mirror', added: 0, updated: 0, total: 3 });
+  // two ids in the same batch with the same message count once
+  assert.deepEqual(sync(
+    { id: 'gbx-entry-14', role: 'assistant', text: 'Batch dup', ts: T + 100 * 1000 },
+    { id: 'gb-proj-4', role: 'assistant', text: 'Batch dup', ts: T + 110 * 1000 },
+  ), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 4 });
+  // identical short texts far apart in time stay separate ("Status" 20 min later)
+  assert.deepEqual(sync({ id: 'gbx-entry-15', role: 'assistant', text: 'Status', ts: T + 120 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 5 });
+  assert.deepEqual(sync({ id: 'gbx-entry-16', role: 'assistant', text: 'Status', ts: T + 22 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 6 });
+  // same text and time under the other role is a different message
+  assert.deepEqual(sync({ id: 'gbx-entry-17', role: 'user', text: 'Status', ts: T + 22 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 7 });
+  // two distinct replies with the same short text and no ts in one batch are both kept (no cross-id merge on sync time)
+  assert.deepEqual(sync(
+    { id: 'gbx-nots-1', role: 'assistant', text: 'Status' },
+    { id: 'gbx-nots-2', role: 'assistant', text: 'Status' },
+  ), { threadId: 'grokbot-mirror', added: 2, updated: 0, total: 9 });
+  // a later partial batch keeps every earlier message
+  const before = svc.thread(id, 'grokbot-mirror').map((m) => m.id);
+  assert.deepEqual(sync({ id: 'gbx-entry-18', role: 'assistant', text: 'brand new', ts: T + 60 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 10 });
+  const after = svc.thread(id, 'grokbot-mirror');
+  assert.equal(after.length, before.length + 1);
+  for (const mid of before) assert.ok(after.some((m) => m.id === mid), `kept ${mid}`);
+});
+
+test('sync: new assistant messages after lastSeenAt raise unread, older/seen ones do not, /seen clears it', () => {
+  let clock = Date.parse('2026-12-21T10:00:00Z');
+  const { svc } = setup({ now: () => clock });
+  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`;
+  const bot = () => svc.list().bots.find((b) => b.id === id);
+  const neverSeen = clock + 3600000;
+  svc.webhookSync(id, auth, { messages: [
+    { id: 'hist-q', role: 'user', text: 'question', ts: neverSeen - 120000 },
+    { id: 'hist-a', role: 'assistant', text: 'answer', ts: neverSeen - 115000 }] });
+  assert.equal(bot().unread, 0);   // first import is history
+  const seenAt = new Date(neverSeen).toISOString();
+  clock = neverSeen;
+  assert.equal(svc.seen(id).unread, 0);
+  // an assistant message timestamped before the last seen mark (late history, newer than the thread's newest) is not unread
+  svc.webhookSync(id, auth, { messages: [{ id: 'late-old', role: 'assistant', text: 'late old', ts: Date.parse(seenAt) - 10000 }] });
+  assert.equal(bot().unread, 0);
+  // a new assistant message after lastSeenAt raises the badge, same status grammar as a reply
+  svc.webhookSync(id, auth, { messages: [{ id: 'new-a', role: 'assistant', text: 'fresh answer', ts: Date.parse(seenAt) + 5000 }] });
+  assert.deepEqual([bot().unread, bot().status], [1, 'done']);
+  // a duplicate of that message under another id raises nothing more
+  svc.webhookSync(id, auth, { messages: [{ id: 'gbx-new-a', role: 'assistant', text: 'fresh  answer', ts: Date.parse(seenAt) + 20000 }] });
+  assert.equal(bot().unread, 1);
+  // a user message after the mark is not an alert
+  svc.webhookSync(id, auth, { messages: [{ id: 'new-u', role: 'user', text: 'a new question', ts: Date.parse(seenAt) + 30000 }] });
+  assert.equal(bot().unread, 1);
+  // opening the thread clears the badge
+  assert.equal(svc.seen(id).unread, 0);
+  assert.equal(bot().unread, 0);
+  assert.equal(bot().status, 'idle');
+});
+
+// ---- watcher heartbeat ----
+test('watcher heartbeat: bearer auth without Origin, atomic store + receivedAt, read, never/stale; watcher is reserved', async () => {
+  const clock = Date.parse('2026-12-21T10:00:00Z');
+  const { call, state } = routes();
+  const auth = { authorization: `Bearer ${TOKEN}` };
+  const hb = path.join(state, 'bots', 'watcher-heartbeat.json');
+  // never received: read says so, Grok Bot rows are marked stale, Hermes rows are untouched
+  const empty = await call('GET', '/api/bots/watcher/heartbeat');
+  assert.equal(empty.status, 200); assert.equal(empty.body.watcher, null); assert.equal(empty.body.stale, true);
+  const list0 = await call('GET', '/api/bots');
+  assert.equal(list0.status, 200); assert.equal(list0.body.watcher, null);
+  assert.equal(list0.body.bots.find((b) => b.id === 'grokbot-mycodebox').watcherStale, true);
+  assert.equal(list0.body.bots.find((b) => b.id === 'hermes').watcherStale, undefined);
+  // auth: missing or wrong token 401, no Origin needed, bad bodies 400 and nothing written
+  const body = { at: clock - 1000, lastSeq: 42, bots: { 'grokbot-mycodebox': { lastSeq: 42 } } };
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { headers: { authorization: 'Bearer wrong-token-123' }, body })).status, 401);
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body: {} })).status, 400);
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body: { at: 'not a date' } })).status, 400);
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body: { at: clock, lastSeq: 'x' } })).status, 400);
+  assert.equal((await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body: { at: clock, bots: 'x' } })).status, 400);
+  assert.equal(fs.existsSync(hb), false);
+  // accepted: ISO or unix ms, stored atomically with server receivedAt, echoed
+  const ok = await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body });
+  assert.equal(ok.status, 200); assert.equal(ok.body.at, new Date(clock - 1000).toISOString()); assert.ok(!Number.isNaN(Date.parse(ok.body.receivedAt)));   // server clock
+  const stored = JSON.parse(fs.readFileSync(hb, 'utf8'));
+  assert.deepEqual({ ...stored, receivedAt: undefined }, { at: new Date(clock - 1000).toISOString(), lastSeq: 42, bots: { 'grokbot-mycodebox': { lastSeq: 42 } }, receivedAt: undefined });
+  assert.equal(stored.receivedAt, ok.body.receivedAt);
+  assert.equal(fs.readdirSync(path.dirname(hb)).filter((f) => f.endsWith('.tmp')).length, 0);
+  const unixMs = await call('POST', '/api/bots/watcher/heartbeat', { headers: auth, body: { at: clock, bots: [{ id: 'grokbot-mycodebox' }] } });
+  assert.equal(unixMs.status, 200); assert.equal(unixMs.body.at, new Date(clock).toISOString()); assert.ok(Array.isArray(unixMs.body.bots));
+  const got = await call('GET', '/api/bots/watcher/heartbeat');
+  assert.equal(got.status, 200); assert.equal(got.body.stale, false); assert.ok(got.body.watcher.ageMs >= 0 && got.body.watcher.ageMs < W.WATCHER_STALE_MS);
+  const list1 = await call('GET', '/api/bots');
+  assert.equal(list1.body.watcher.stale, false);
+  assert.equal(list1.body.bots.find((b) => b.id === 'grokbot-mycodebox').watcherStale, false);
+  // fresh at exactly 5 minutes, stale one second later (server clock from receivedAt); the row follows
+  const rec = Date.parse(stored.receivedAt);
+  assert.equal(W.heartbeatView(stored, rec + W.WATCHER_STALE_MS).stale, false);
+  assert.equal(W.heartbeatView(stored, rec + W.WATCHER_STALE_MS + 1000).stale, true);
+  assert.equal(W.heartbeatView(stored, rec + W.WATCHER_STALE_MS + 1000).ageMs, W.WATCHER_STALE_MS + 1000);
+  const old = { ...stored, receivedAt: new Date(rec - W.WATCHER_STALE_MS - 1000).toISOString() };
+  fs.writeFileSync(hb, JSON.stringify(old));
+  const stale = await call('GET', '/api/bots/watcher/heartbeat');
+  assert.equal(stale.body.stale, true); assert.ok(stale.body.watcher.ageMs > W.WATCHER_STALE_MS);
+  assert.equal((await call('GET', '/api/bots')).body.bots.find((b) => b.id === 'grokbot-mycodebox').watcherStale, true);
+  // `watcher` is reserved: config validation refuses it for any bot type and slugOf never generates it
+  assert.match(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'webhook', secretRef: 'grokbot-webhooks:w' }] }).join(), /reserved/);
+  // an existing bots.json with that id still loads (read tolerates it); writes stay strict
+  assert.deepEqual(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'webhook', secretRef: 'grokbot-webhooks:w' }] }, { allowReserved: true }), []);
+  assert.deepEqual(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'hermes' }] }, { allowReserved: true }), []);
+  assert.match(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'hermes' }] }).join(), /reserved/);
+  assert.equal(M.slugOf('watcher', []), 'watcher-2');
+  // the heartbeat route is never read as a bot route, and no bot can be addressed as `watcher`
+  assert.equal((await call('GET', '/api/bots/watcher/threads')).status, 404);
+  assert.equal((await call('DELETE', '/api/bots/watcher', { headers: { origin: 'https://dashboard.example.test' }, body: { confirm: 'watcher' } })).status, 404);
+});
+
+test('watcher health indicator: a subtle dot on stale Grok Bot rows only (Bots view, card head, sidebar, CSS)', async () => {
+  const { listHtml, watcherDotHtml } = await import('../public/bots-view.js');
+  assert.equal(watcherDotHtml({ type: 'webhook', watcherStale: false }), '');
+  assert.equal(watcherDotHtml({ type: 'hermes', watcherStale: true }), '');
+  assert.match(watcherDotHtml({ type: 'webhook', watcherStale: true }), /class="bt-watch stale"/);
+  const bots = [
+    { id: 'grokbot-x', label: 'X', type: 'webhook', status: 'idle', watcherStale: true },
+    { id: 'grokbot-y', label: 'Y', type: 'webhook', status: 'idle', watcherStale: false },
+  ];
+  const h = listHtml(bots, null);
+  const row = (id) => h.split('<button').find((s) => s.includes(`data-bot="${id}"`)) || '';
+  assert.match(row('grokbot-x'), /bt-watch stale/);
+  assert.doesNotMatch(row('grokbot-y'), /bt-watch/);
+  assert.match(chatHeadHtml({ id: 'grokbot-x', label: 'X', type: 'webhook', status: 'idle', watcherStale: true }, [], { asCard: true }), /bt-watch stale/);
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(app, /class="bwatch"/); assert.match(app, /b\.watcherStale/);
+  assert.match(css, /\.bt-watch\{/); assert.match(css, /\.session-list li\.bot-row\.webhook \.bwatch\{/);
 });
