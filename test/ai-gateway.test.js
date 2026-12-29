@@ -1,13 +1,14 @@
-// Prepaid Vercel AI Gateway seat: credit parsing and eligibility, cache/TTL, key file rules,
-// Discovery fill-order integration and owner reservation. Synthetic data and temp state only.
+// Prepaid Vercel AI Gateway seat with two pools (Token Pass + credit balance): credit parsing, per-pool eligibility,
+// pool routing (pass first, Sonnet on balance for complex/fallback), reader cache, key file rules, Discovery fill order
+// and owner reservation. Synthetic data and temp state only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import {
-  AI_GATEWAY_BASE_URL, AI_GATEWAY_MODEL, AI_GATEWAY_MIN_REMAINING, AI_GATEWAY_STALE_MS, AI_GATEWAY_CREDIT_TTL_MS,
-  parseGatewayCredits, gatewayOverage, aiGatewayStatus, createAiGatewayCreditReader, gatewayKeyFile, gatewayKeyPresent, readGatewayKey,
+  AI_GATEWAY_BASE_URL, AI_GATEWAY_MODEL, AI_GATEWAY_PASS_MODEL, AI_GATEWAY_MIN_REMAINING, AI_GATEWAY_STALE_MS, AI_GATEWAY_CREDIT_TTL_MS,
+  parseGatewayCredits, gatewayOverage, aiGatewayStatus, gatewayRoute, createAiGatewayCreditReader, gatewayKeyFile, gatewayKeyPresent, readGatewayKey,
 } from '../ai-gateway.js';
 import { budgetView, checkBudget, refreshingSeats, FILL_ORDER, RESERVED_FOR_OWNER, isReservedSeat } from '../discovery-budget.js';
 
@@ -17,7 +18,7 @@ const SYNTHETIC_KEY = 'synthetic-gateway-key-value-0001';
 
 const sampleCredits = (over = {}, passOver = {}) => ({
   balance: '5',
-  token_pass: { granted: '5', remaining: '5', resets_at: RESET, window: { limit: '1' }, ...passOver },
+  token_pass: { granted: '5', remaining: '5', resets_at: RESET, window: { limit: '1', used: '0' }, ...passOver },
   total_used: '0',
   ...over,
 });
@@ -35,8 +36,8 @@ function quotaFresh() {
   };
 }
 
-test('credits parse from the token pass (granted, remaining, reset time)', () => {
-  const c = parseGatewayCredits(sampleCredits());
+test('credits parse from the token pass (granted, remaining, reset time, 5-hour window)', () => {
+  const c = parseGatewayCredits(sampleCredits({}, { window: { limit: '1', used: '0.25', resets_at: '2026-12-29T15:00:00.000Z' } }));
   assert.equal(c.granted, 5);
   assert.equal(c.remaining, 5);
   assert.equal(c.resetsAt, RESET);
@@ -44,12 +45,18 @@ test('credits parse from the token pass (granted, remaining, reset time)', () =>
   assert.equal(c.balance, 5);
   assert.equal(c.totalUsed, 0);
   assert.equal(c.overage, null);
+  assert.equal(c.window.limit, 1);
+  assert.equal(c.window.used, 0.25);
+  assert.equal(c.window.resetsAt, '2026-12-29T15:00:00.000Z');
   assert.throws(() => parseGatewayCredits({}), /token pass/);
   assert.throws(() => parseGatewayCredits({ token_pass: { granted: 'x', remaining: '1', resets_at: RESET } }), /invalid pass amounts/);
   assert.throws(() => parseGatewayCredits({ token_pass: { granted: '1', remaining: '1', resets_at: 'not-a-date' } }), /reset time/);
 });
 
-test('eligible while remaining is above 0.25 credit and before the pass expiry', () => {
+test('pools are tracked separately: pass (deepseek/deepseek-v4.1-flash) and balance (Sonnet 5.6)', () => {
+  assert.equal(AI_GATEWAY_PASS_MODEL, 'deepseek/deepseek-v4.1-flash');
+  assert.equal(AI_GATEWAY_MODEL, 'anthropic/claude-sonnet-5.6');
+  assert.equal(AI_GATEWAY_BASE_URL, 'https://ai-gateway.vercel.sh/claude-code');
   const row = aiGatewayStatus(reading(), { now: NOW });
   assert.equal(row.seat, 'ai-gateway');
   assert.equal(row.kind, 'prepaid');
@@ -59,61 +66,103 @@ test('eligible while remaining is above 0.25 credit and before the pass expiry',
   assert.equal(row.granted, 5);
   assert.equal(row.resetsAt, RESET);
   assert.equal(row.why, null);
+  assert.equal(row.pool, 'pass');
+  assert.equal(row.model, AI_GATEWAY_PASS_MODEL);
+  assert.equal(row.pools.pass.eligible, true);
+  assert.equal(row.pools.pass.remaining, 5);
+  assert.equal(row.pools.pass.margin, AI_GATEWAY_MIN_REMAINING);
+  assert.equal(row.pools.pass.model, AI_GATEWAY_PASS_MODEL);
+  assert.equal(row.pools.pass.why, null);
+  assert.equal(row.pools.balance.eligible, true);
+  assert.equal(row.pools.balance.remaining, 5);
+  assert.equal(row.pools.balance.margin, AI_GATEWAY_MIN_REMAINING);
+  assert.equal(row.pools.balance.model, AI_GATEWAY_MODEL);
+  assert.equal(row.pools.balance.why, null);
   assert.equal(aiGatewayStatus({ configured: false }, { now: NOW }), null, 'no gateway configured: no row');
 });
 
-test('remaining is the AI Gateway credit balance, drawn down even while token_pass.remaining stays high', () => {
-  // Live shape after one Sonnet run: token pass untouched (still 5), gateway balance spent down to 4.9057958.
-  const live = parseGatewayCredits(sampleCredits({ balance: '4.9057958', total_used: '0.0942042' }));
-  assert.equal(live.balance, 4.9057958);
-  assert.equal(live.remaining, 5, 'the raw token pass remaining stays available');
-  assert.equal(live.totalUsed, 0.0942042);
-  const row = aiGatewayStatus(reading(live), { now: NOW });
-  assert.equal(row.eligible, true);
-  assert.equal(row.remaining, 4.9057958, 'row remaining is the spendable balance');
-  assert.equal(row.balance, 4.9057958);
-  assert.equal(row.granted, 5, 'granted stays the starting prepaid credit');
-  assert.equal(row.passRemaining, 5);
-  assert.equal(row.totalUsed, 0.0942042);
+test('each pool has its own 0.25 safety margin and hard stop; the seat stays eligible while either pool can serve', () => {
+  // Balance drawn down below its margin (Sonnet run) while the Token Pass still has 5: the seat stays eligible via pass.
+  const lowBalance = aiGatewayStatus(reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '5' }))), { now: NOW });
+  assert.equal(lowBalance.eligible, true);
+  assert.equal(lowBalance.pool, 'pass');
+  assert.equal(lowBalance.pools.balance.eligible, false);
+  assert.match(lowBalance.pools.balance.why, /safety margin/);
+  assert.equal(lowBalance.pools.pass.eligible, true);
+  assert.equal(lowBalance.pools.pass.remaining, 5);
 
-  // Balance drawn down below the margin excludes the seat even when token_pass.remaining is still 5.
-  const low = reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '5' })));
-  const lowRow = aiGatewayStatus(low, { now: NOW });
-  assert.equal(lowRow.eligible, false);
-  assert.equal(lowRow.remaining, 0.1);
-  assert.equal(lowRow.passRemaining, 5);
-  assert.match(lowRow.why, /safety margin/);
+  // Token Pass at/below its margin (<= 0.25) while the balance still has 5: the seat stays eligible via balance.
+  for (const rem of ['0.25', '0.1', '0']) {
+    const lowPass = aiGatewayStatus(reading(parseGatewayCredits(sampleCredits({ balance: '5', total_used: '0' }, { remaining: rem }))), { now: NOW });
+    assert.equal(lowPass.eligible, true, `pass ${rem}: seat falls back to balance`);
+    assert.equal(lowPass.pool, 'balance');
+    assert.equal(lowPass.model, AI_GATEWAY_MODEL);
+    assert.equal(lowPass.pools.pass.eligible, false, `pass ${rem} is not strictly above the margin`);
+    assert.match(lowPass.pools.pass.why, /safety margin/);
+    assert.equal(lowPass.pools.balance.eligible, true);
+  }
+  const justAbove = aiGatewayStatus(reading(parseGatewayCredits(sampleCredits({ balance: '5', total_used: '0' }, { remaining: '0.26' }))), { now: NOW });
+  assert.equal(justAbove.pools.pass.eligible, true, 'pass above 0.25 serves first');
+  assert.equal(justAbove.pool, 'pass');
 
-  const missingBalance = { ...reading(), balance: null, remaining: 5 };
+  // Both pools at/below the margin: the seat is excluded and why names both pools.
+  for (const [bal, rem] of [['0.25', '0.25'], ['0.1', '0.2'], ['0', '0']]) {
+    const both = aiGatewayStatus(reading(parseGatewayCredits(sampleCredits({ balance: bal, total_used: String(5 - Number(bal)) }, { remaining: rem }))), { now: NOW });
+    assert.equal(both.eligible, false, `balance ${bal} pass ${rem}`);
+    assert.equal(both.pools.pass.eligible, false);
+    assert.equal(both.pools.balance.eligible, false);
+    assert.match(both.why, /safety margin/);
+    assert.match(both.pools.pass.why, /safety margin/);
+    assert.match(both.pools.balance.why, /safety margin/);
+  }
+
+  const missingBalance = reading(parseGatewayCredits(sampleCredits({ balance: null }, { remaining: '0.1' })));
   const missRow = aiGatewayStatus(missingBalance, { now: NOW });
   assert.equal(missRow.eligible, false);
-  assert.match(missRow.why, /balance/);
+  assert.match(missRow.pools.balance.why, /balance/);
+  assert.equal(missRow.pools.pass.eligible, false);
 });
 
-test('exhaustion and expiry exclude the seat with a reason', () => {
-  const atMargin = reading(parseGatewayCredits(sampleCredits({ balance: String(AI_GATEWAY_MIN_REMAINING), total_used: String(5 - AI_GATEWAY_MIN_REMAINING) })));
-  assert.equal(aiGatewayStatus(atMargin, { now: NOW }).eligible, false, 'the margin must be strictly above');
+test('pass 5-hour window exhaustion and expiry at token_pass.resets_at block the pass pool only', () => {
+  const winEx = reading(parseGatewayCredits(sampleCredits({}, { window: { limit: '1', used: '1', resets_at: '2026-12-29T15:00:00.000Z' } })));
+  const row = aiGatewayStatus(winEx, { now: NOW });
+  assert.equal(row.pools.pass.eligible, false);
+  assert.equal(row.pools.pass.window.exhausted, true);
+  assert.match(row.pools.pass.why, /5-hour window exhausted/);
+  assert.equal(row.pools.balance.eligible, true, 'balance still serves');
+  assert.equal(row.eligible, true);
+  assert.equal(row.pool, 'balance');
 
-  const justAbove = reading(parseGatewayCredits(sampleCredits({ balance: '0.26', total_used: '4.74' })));
-  assert.equal(aiGatewayStatus(justAbove, { now: NOW }).eligible, true);
+  // Window exhausted and balance below margin: the seat is excluded, why carries the window reason.
+  const winExLowBal = reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { window: { limit: '1', used: '1' } })));
+  const lowRow = aiGatewayStatus(winExLowBal, { now: NOW });
+  assert.equal(lowRow.eligible, false);
+  assert.match(lowRow.why, /window exhausted/);
 
-  const zero = reading(parseGatewayCredits(sampleCredits({ balance: '0', total_used: '5' })));
-  const zeroRow = aiGatewayStatus(zero, { now: NOW });
-  assert.equal(zeroRow.eligible, false);
-  assert.match(zeroRow.why, /safety margin/);
+  // A window whose reset time has passed is fresh again (not exhausted).
+  const winReset = reading(parseGatewayCredits(sampleCredits({}, { window: { limit: '1', used: '1', resets_at: '2026-12-29T11:00:00.000Z' } })));
+  const resetRow = aiGatewayStatus(winReset, { now: NOW });
+  assert.equal(resetRow.pools.pass.eligible, true);
+  assert.equal(resetRow.pools.pass.window.exhausted, false);
 
+  // Pass expired at token_pass.resets_at: the pass pool stops, the balance pool still serves the run.
   const expired = reading(parseGatewayCredits(sampleCredits({}, { resets_at: '2026-12-29T11:59:59.000Z' })));
   const expRow = aiGatewayStatus(expired, { now: NOW });
-  assert.equal(expRow.eligible, false);
-  assert.match(expRow.why, /expired/);
+  assert.equal(expRow.pools.pass.eligible, false);
+  assert.match(expRow.pools.pass.why, /expired/);
+  assert.equal(expRow.pools.balance.eligible, true);
+  assert.equal(expRow.eligible, true);
+  assert.equal(expRow.pool, 'balance');
   assert.equal(expRow.resetsAt, '2026-12-29T11:59:59.000Z');
 });
 
-test('overage / pay-as-you-go signals hard-exclude the seat even with remaining credit', () => {
+test('overage / pay-as-you-go signals hard-exclude both pools even with remaining credit', () => {
   const usedOver = reading(parseGatewayCredits(sampleCredits({ total_used: '6', balance: '4' }, { remaining: '2' })));
   assert.match(gatewayOverage(usedOver), /exceeds the prepaid credit/);
   const row = aiGatewayStatus(usedOver, { now: NOW });
   assert.equal(row.eligible, false);
+  assert.equal(row.pools.pass.eligible, false);
+  assert.equal(row.pools.balance.eligible, false);
   assert.match(row.why, /pay-as-you-go/);
 
   // Spend past the prepaid credit is excluded even if the balance still looks positive.
@@ -137,11 +186,15 @@ test('failed and stale reads exclude the seat; cache is five minutes', async () 
   const failed = aiGatewayStatus({ configured: true, ok: false, at: null, error: 'credit read failed (HTTP 503)' }, { now: NOW });
   assert.equal(failed.eligible, false);
   assert.equal(failed.fresh, false);
+  assert.equal(failed.pools.pass.eligible, false);
+  assert.equal(failed.pools.balance.eligible, false);
   assert.match(failed.why, /HTTP 503/);
 
   const stale = aiGatewayStatus(reading(), { now: NOW + AI_GATEWAY_STALE_MS + 1000 });
   assert.equal(stale.eligible, false);
   assert.equal(stale.fresh, false);
+  assert.equal(stale.pools.pass.eligible, false);
+  assert.equal(stale.pools.balance.eligible, false);
   assert.match(stale.why, /older than 15 min/);
   assert.equal(stale.remaining, 5, 'a stale row still shows the last balance reading');
 
@@ -225,7 +278,54 @@ test('reader is unconfigured without a key file and never calls fetch', async ()
   assert.equal(readGatewayKey({ stateDir: state2, env: {} }).key, SYNTHETIC_KEY);
 });
 
-test('Discovery ordering: ai-gateway is first and nextSeat while eligible', () => {
+test('gatewayRoute: pass-first default; complex/reviewer or exhausted pass uses Sonnet 5.6 on the balance at medium effort', () => {
+  const fresh = reading();
+  const def = gatewayRoute({ credit: fresh, now: NOW });
+  assert.deepEqual({ ...def }, { ok: true, pool: 'pass', model: AI_GATEWAY_PASS_MODEL, effort: null });
+  assert.equal(AI_GATEWAY_PASS_MODEL, 'deepseek/deepseek-v4.1-flash');
+
+  for (const [name, credit] of [
+    ['pass at margin', reading(parseGatewayCredits(sampleCredits({}, { remaining: '0.25' })))],
+    ['pass below margin', reading(parseGatewayCredits(sampleCredits({}, { remaining: '0.1' })))],
+    ['pass expired', reading(parseGatewayCredits(sampleCredits({}, { resets_at: '2026-12-29T11:59:59.000Z' })))],
+    ['pass window exhausted', reading(parseGatewayCredits(sampleCredits({}, { window: { limit: '1', used: '1' } })))],
+  ]) {
+    const route = gatewayRoute({ credit, now: NOW });
+    assert.equal(route.ok, true, name);
+    assert.equal(route.pool, 'balance', name);
+    assert.equal(route.model, AI_GATEWAY_MODEL, name);
+    assert.equal(route.effort, 'medium', name);
+    assert.equal(route.fallback, true, name);
+  }
+
+  // Explicit reviewer/complex flag always takes Sonnet 5.6 on the balance, medium effort, even with pass credit.
+  const complex = gatewayRoute({ credit: fresh, now: NOW, complex: true });
+  assert.deepEqual({ ...complex }, { ok: true, pool: 'balance', model: AI_GATEWAY_MODEL, effort: 'medium' });
+  const explicitSonnet = gatewayRoute({ credit: fresh, now: NOW, model: 'anthropic/claude-sonnet-5.6' });
+  assert.equal(explicitSonnet.pool, 'balance');
+  assert.equal(explicitSonnet.model, AI_GATEWAY_MODEL);
+  assert.equal(explicitSonnet.effort, 'medium');
+
+  // Both pools exhausted: refuses with both reasons.
+  const none = gatewayRoute({ credit: reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '0.1' }))), now: NOW });
+  assert.equal(none.ok, false);
+  assert.match(none.error, /no usable pool/);
+  assert.match(none.error, /pass:/);
+  assert.match(none.error, /balance:/);
+  // Complex with the balance unavailable is refused too.
+  const complexNone = gatewayRoute({ credit: reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }))), now: NOW, complex: true });
+  assert.equal(complexNone.ok, false);
+  assert.match(complexNone.error, /balance pool unavailable/);
+
+  // Unreadable/failed reading still launches the default pass model (unverified), so dry runs/gateway launches do not hang.
+  const failed = gatewayRoute({ credit: { configured: true, ok: false, at: null, error: 'credit read failed' }, now: NOW });
+  assert.equal(failed.ok, true);
+  assert.equal(failed.pool, 'pass');
+  assert.equal(failed.model, AI_GATEWAY_PASS_MODEL);
+  assert.equal(failed.unverified, true);
+});
+
+test('Discovery ordering: ai-gateway is first and nextSeat while either pool can serve', () => {
   const view = budgetView({ config: {}, quota: quotaFresh(), now: NOW, usedPct: 0, aiGatewayCredit: reading() });
   assert.equal(view.fillOrder[0].seat, 'ai-gateway');
   assert.equal(view.fillOrder[0].kind, 'prepaid');
@@ -234,6 +334,11 @@ test('Discovery ordering: ai-gateway is first and nextSeat while eligible', () =
   assert.equal(view.fillOrder[0].granted, 5);
   assert.equal(view.fillOrder[0].resetsAt, RESET);
   assert.equal(view.fillOrder[0].why, null);
+  assert.equal(view.fillOrder[0].pools.pass.remaining, 5);
+  assert.equal(view.fillOrder[0].pools.pass.eligible, true);
+  assert.equal(view.fillOrder[0].pools.balance.remaining, 5);
+  assert.equal(view.fillOrder[0].pools.balance.eligible, true);
+  assert.equal(view.aiGateway.seat, 'ai-gateway');
   assert.equal(view.nextSeat, 'ai-gateway');
   assert.deepEqual(view.fillOrder.slice(1).map((s) => s.seat), [...FILL_ORDER]);
 
@@ -243,16 +348,29 @@ test('Discovery ordering: ai-gateway is first and nextSeat while eligible', () =
   assert.equal(pass.seatLabel, 'AI Gateway');
   assert.equal(pass.usd, 0);
 
+  // Pass exhausted but balance usable: seat stays first via its balance pool.
+  const viaBalance = budgetView({ config: {}, quota: quotaFresh(), now: NOW, usedPct: 0, aiGatewayCredit: reading(parseGatewayCredits(sampleCredits({}, { remaining: '0' }))) });
+  assert.equal(viaBalance.fillOrder[0].eligible, true);
+  assert.equal(viaBalance.fillOrder[0].pool, 'balance');
+  assert.equal(viaBalance.nextSeat, 'ai-gateway');
+
+  // Balance below margin but pass usable: seat stays first via its pass pool.
+  const viaPass = budgetView({ config: {}, quota: quotaFresh(), now: NOW, usedPct: 0, aiGatewayCredit: reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }))) });
+  assert.equal(viaPass.fillOrder[0].eligible, true);
+  assert.equal(viaPass.fillOrder[0].pool, 'pass');
+  assert.equal(viaPass.nextSeat, 'ai-gateway');
+
   // An explicit ai-gateway request is accepted; it is prepaid, not metered and not reserved.
   const asked = checkBudget({ config: {}, quota: quotaFresh(), now: NOW, estimate: { poolPct: 1, seat: 'ai-gateway', usd: 0 }, aiGatewayCredit: reading() });
   assert.equal(asked.ok, true);
   assert.equal(asked.seat, 'ai-gateway');
 });
 
-test('Discovery fallback: exhausted, expired, overage, stale or failed gateway keeps the current order', () => {
+test('Discovery fallback: both pools excluded (margin, window, overage, stale or failed) keeps the current order', () => {
+  const bothLow = reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '0.1' })));
   const cases = [
-    ['exhausted', reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '5' })))],
-    ['expired', reading(parseGatewayCredits(sampleCredits({}, { resets_at: '2026-12-01T00:00:00.000Z' })))],
+    ['exhausted', bothLow],
+    ['window+low balance', reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { window: { limit: '1', used: '1' } })))],
     ['overage', reading(parseGatewayCredits(sampleCredits({ total_used: '6', balance: '4' }, { remaining: '2' })))],
     ['stale', { ...reading(), at: NOW - AI_GATEWAY_STALE_MS - 1 }],
     ['failed', { configured: true, ok: false, at: null, error: 'credit read failed' }],
@@ -272,15 +390,17 @@ test('Discovery fallback: exhausted, expired, overage, stale or failed gateway k
   // Without a configured gateway (no credit argument / configured:false) the old order is untouched.
   const plain = budgetView({ config: {}, quota: quotaFresh(), now: NOW, usedPct: 0 });
   assert.deepEqual(plain.fillOrder.map((s) => s.seat), [...FILL_ORDER]);
+  assert.equal(plain.aiGateway, null);
   assert.equal(plain.nextSeat, 'minimax');
   const unconfigured = budgetView({ config: {}, quota: quotaFresh(), now: NOW, usedPct: 0, aiGatewayCredit: { configured: false } });
   assert.deepEqual(unconfigured.fillOrder.map((s) => s.seat), [...FILL_ORDER]);
 
-  // No eligible seat at all when the gateway is the only one with credit but it is ineligible.
-  const none = checkBudget({ config: {}, quota: { at: 0, plans: [] }, now: NOW, estimate: { poolPct: 1, usd: 0 }, aiGatewayCredit: cases[0][1] });
+  // No eligible seat at all when the gateway is the only one with credit but both pools are ineligible.
+  const none = checkBudget({ config: {}, quota: { at: 0, plans: [] }, now: NOW, estimate: { poolPct: 1, usd: 0 }, aiGatewayCredit: bothLow });
   assert.equal(none.ok, false);
   assert.equal(none.code, 'POOL_EXHAUSTED');
-  assert.match(none.error, /ai-gateway: remaining 0\.1/);
+  assert.match(none.error, /ai-gateway: /);
+  assert.match(none.error, /safety margin/);
 });
 
 test('owner reservation is unchanged with the gateway seat present', () => {
@@ -299,10 +419,8 @@ test('owner reservation is unchanged with the gateway seat present', () => {
   const holiday = { active: true, defaultEligible: true, fresh: true, weekPct: 10, fiveHourPct: 10, reason: null };
   const onHol = refreshingSeats({ now: NOW, holiday, aiGatewayCredit: reading() });
   assert.deepEqual(onHol.slice(0, 2).map((s) => s.seat), ['ai-gateway', 'claude:default']);
-  const offHol = refreshingSeats({ now: NOW, holiday, aiGatewayCredit: reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }))) });
+  const offHol = refreshingSeats({ now: NOW, holiday, aiGatewayCredit: reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { remaining: '0.1' }))) });
   assert.equal(offHol[0].seat, 'ai-gateway');
   assert.equal(offHol[0].eligible, false);
   assert.deepEqual(offHol.slice(1, 3).map((s) => s.seat), ['claude:default', 'minimax']);
-  assert.equal(AI_GATEWAY_BASE_URL, 'https://ai-gateway.vercel.sh/claude-code');
-  assert.equal(AI_GATEWAY_MODEL, 'anthropic/claude-sonnet-5.6');
 });

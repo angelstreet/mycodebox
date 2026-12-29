@@ -835,6 +835,17 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     assert.equal(bud.body.fillOrder[0].granted, 5);
     assert.equal(bud.body.fillOrder[0].resetsAt, resetsAt);
     assert.equal(bud.body.fillOrder[0].why, null);
+    assert.equal(bud.body.fillOrder[0].pools.pass.remaining, 5);
+    assert.equal(bud.body.fillOrder[0].pools.pass.eligible, true);
+    assert.equal(bud.body.fillOrder[0].pools.pass.margin, 0.25);
+    assert.equal(bud.body.fillOrder[0].pools.balance.remaining, 5);
+    assert.equal(bud.body.fillOrder[0].pools.balance.eligible, true);
+    assert.equal(bud.body.fillOrder[0].pools.balance.margin, 0.25);
+    assert.equal(bud.body.aiGateway.seat, 'ai-gateway');
+    assert.equal(bud.body.aiGateway.pools.pass.eligible, true);
+    assert.equal(bud.body.aiGateway.pools.balance.eligible, true);
+    assert.equal(dash.body.aiGateway.pools.pass.remaining, 5);
+    assert.equal(dash.body.aiGateway.pools.balance.remaining, 5);
     assert.equal(bud.body.nextSeat, 'ai-gateway');
     assert.deepEqual(bud.body.reservedForOwner, ['claude:default']);
 
@@ -862,6 +873,10 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     const bud = await call(srv2.base, 'GET', '/api/discovery/budget');
     assert.equal(bud.body.fillOrder[0].seat, 'ai-gateway');
     assert.equal(bud.body.fillOrder[0].eligible, false);
+    assert.equal(bud.body.fillOrder[0].pools.pass.eligible, false);
+    assert.equal(bud.body.fillOrder[0].pools.balance.eligible, false);
+    assert.match(bud.body.fillOrder[0].pools.pass.why, /safety margin/);
+    assert.match(bud.body.fillOrder[0].pools.balance.why, /safety margin/);
     assert.match(bud.body.fillOrder[0].why, /safety margin/);
     assert.equal(bud.body.nextSeat, 'minimax');
 
@@ -870,5 +885,22 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     assert.equal(prop.body.proposal.seat, 'minimax');
   } finally {
     await srv2.close();
+  }
+
+  // Token Pass exhausted but the balance pool still usable: the seat stays eligible (balance serves the run).
+  const passEmpty = { ...good, remaining: 0.1, balance: 5, totalUsed: 0, passRemaining: 0.1 };
+  const env3 = writeEnv({ aiGatewayCredits: { read: async () => passEmpty } });
+  const srv3 = await startRoutes(env3.routes);
+  try {
+    const bud = await call(srv3.base, 'GET', '/api/discovery/budget');
+    assert.equal(bud.body.fillOrder[0].seat, 'ai-gateway');
+    assert.equal(bud.body.fillOrder[0].eligible, true);
+    assert.equal(bud.body.fillOrder[0].pool, 'balance');
+    assert.equal(bud.body.fillOrder[0].model, 'anthropic/claude-sonnet-5.6');
+    assert.equal(bud.body.fillOrder[0].pools.pass.eligible, false);
+    assert.equal(bud.body.fillOrder[0].pools.balance.eligible, true);
+    assert.equal(bud.body.nextSeat, 'ai-gateway');
+  } finally {
+    await srv3.close();
   }
 });

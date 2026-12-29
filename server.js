@@ -264,7 +264,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT, hasLogin, holidayAccountDecision, nonOwnerAccountAllowed } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
-import { gatewayKeyPresent } from './ai-gateway.js';
+import { gatewayKeyPresent, createAiGatewayCreditReader, gatewayRoute } from './ai-gateway.js';
 import { seatByModel } from './resume-seat.js';
 import { createMoveTransaction, verifyTarget, verifyTimeoutReason, verifyWindowMs, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
@@ -2904,6 +2904,19 @@ async function restoreOpener(name) {
     if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
   } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }
 }
+// Gateway pool routing for the dashboard launch paths: pass model by default, Sonnet 5.6 on the balance for
+// reviewer/complex runs or once the pass is exhausted. Non-gateway seats keep their chosen model.
+let gatewayCreditReader = null;
+async function gatewayLaunchChoice({ seat, model = null, complex = false }) {
+  if (!seat || seat.executor !== 'ai-gateway') return { model: model || null, effort: null };
+  if (!gatewayCreditReader) gatewayCreditReader = createAiGatewayCreditReader({ stateDir: STATE_DIR });
+  let credit;
+  try { credit = await gatewayCreditReader.read(); }
+  catch { credit = { configured: true, ok: false, at: null, error: 'credit read failed' }; }
+  const route = gatewayRoute({ credit, now: Date.now(), complex, model });
+  if (!route.ok) throw new Error(route.error);
+  return { model: route.model, effort: route.effort };
+}
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
     const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
@@ -2918,8 +2931,10 @@ async function unifiedStart(name, target) {
     const resume = gatewayResumeArgs(parked?.sessionId);   // keep the conversation across the move
     // A session started without the harness starts without it again: same flag as its first launch.
     const claudeCommand = parked?.noHarness ? `${AGENT_CMDS.claude}${BARE_FLAGS}` : AGENT_CMDS.claude;
-    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume }); }
-    catch (e) { throw httpError(400, e.message); }
+    try {
+      const choice = await gatewayLaunchChoice({ seat, model: target.model, complex: target.complex === true });
+      built = gatewayCommand({ seat, name, model: choice.model, effort: target.effort || choice.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume });
+    } catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', built.cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
@@ -3876,7 +3891,8 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   if (seat) {
-    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'${bare ? BARE_FLAGS : ''}`,
+    const choice = await gatewayLaunchChoice({ seat, model });
+    const built = gatewayCommand({ seat, name: real, model: choice.model, effort: choice.effort, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'${bare ? BARE_FLAGS : ''}`,
       extraArgs: promptFile ? ` "$(cat '${promptFile.replaceAll("'", "'\\''")}')"` : '' });
     cmd = built.cmd; chosen = built.model;
   } else {
@@ -4175,7 +4191,7 @@ async function resumeSession(name, { claudeAccount, model, effort, owner = isOwn
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
   if (!existsSync(rec.cwd || '')) { const back = await restoreGoneCwd(rec.cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir }); if (back) rec.cwd = back; }
   // A session of a gateway seat resumes on that seat (a plain `claude --resume` fails "issue with the selected model").
-  const seatCmd = agent === 'claude' && claudeAccount == null ? gatewayResume(name, rec, { model, effort }) : null;
+  const seatCmd = agent === 'claude' && claudeAccount == null ? await gatewayResume(name, rec, { model, effort }) : null;
   // Do not let the poll record the temporary shell as the new session or lose the original opener.
   historyStarting.add(name);
   const out = await parking.resume(name, {
@@ -4205,7 +4221,7 @@ async function resumeSession(name, { claudeAccount, model, effort, owner = isOwn
   archiveHold.resumed(name);
   return { ok: true, resumed: out, ...(acct && !seatCmd ? { claudeAccount: acct } : {}) };
 }
-function gatewayResume(name, rec, { model, effort } = {}) {
+async function gatewayResume(name, rec, { model, effort } = {}) {
   const reg = unifiedRegistry();
   if (!reg.featureEnabled) return null;
   const recorded = unifiedArg(rec.args, '--model');
@@ -4214,8 +4230,10 @@ function gatewayResume(name, rec, { model, effort } = {}) {
   const resume = gatewayResumeArgs(rec.sessionId);
   if (!seat || !resume) return null;
   const claudeCommand = rec.noHarness ? `${AGENT_CMDS.claude}${BARE_FLAGS}` : AGENT_CMDS.claude;
-  try { return gatewayCommand({ seat, name, model: model || recorded, effort: effort || unifiedArg(rec.args, '--effort'), stateDir: STATE_DIR, claudeCommand, extraArgs: resume }).cmd; }
-  catch (e) { throw httpError(409, `cannot resume on ${seat.id}: ${e.message}`); }
+  try {
+    const choice = await gatewayLaunchChoice({ seat, model: model || recorded });
+    return gatewayCommand({ seat, name, model: choice.model, effort: effort || unifiedArg(rec.args, '--effort') || choice.effort, stateDir: STATE_DIR, claudeCommand, extraArgs: resume }).cmd;
+  } catch (e) { throw httpError(409, `cannot resume on ${seat.id}: ${e.message}`); }
 }
 
 // ---- Claude account rotation (claude-accounts.js, owner 2026-11-06) ----

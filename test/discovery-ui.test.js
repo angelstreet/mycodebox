@@ -167,28 +167,71 @@ test('strip: queue n/2 from visible cards, approval vs floor, pool vs cap, subsc
   assert.deepEqual(fillOrderLabels(['minimax', 'anthropic-api:a', 'openrouter']), ['MiniMax']);
   assert.deepEqual(fillOrderLabels(['ai-gateway', 'minimax', 'codex']), ['AI Gateway', 'MiniMax', 'Codex']);
   assert.deepEqual(reservedLabels(['claude:default', 'opencode-go']), ['default', 'opencode-go']);
-  // AI Gateway prepaid seat: remaining credit and pass expiry, with the reason when excluded.
-  const gw = aiGatewayModel({ eligible: true, remaining: 5, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null });
+  // AI Gateway prepaid seat: Token Pass and credit balance pools shown separately, each with remaining/eligible/why.
+  const pools = {
+    pass: { remaining: 5, granted: 5, margin: 0.25, eligible: true, why: null, window: { limit: 1, used: 0, exhausted: false } },
+    balance: { remaining: 4.91, margin: 0.25, eligible: true, why: null },
+  };
+  const gw = aiGatewayModel({ eligible: true, remaining: 4.91, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null, pools });
   assert.equal(gw.available, true);
   assert.equal(gw.eligible, true);
-  assert.equal(gw.text, '5 / 5 credits · until 2027-01-29');
-  assert.equal(gw.remaining, 5);
+  assert.equal(gw.text, 'Token Pass: 5 / 5 credits · until 2027-01-29 · Balance: 4.91 credits');
+  assert.equal(gw.remaining, 4.91);
   assert.equal(gw.granted, 5);
   assert.equal(gw.expiry, '2027-01-29');
   assert.equal(gw.why, '');
-  const gwOff = aiGatewayModel({ eligible: false, remaining: 0.1, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: 'remaining 0.1 is not above the 0.25 credit safety margin' });
+  assert.equal(gw.pass.label, 'Token Pass');
+  assert.equal(gw.pass.remaining, 5);
+  assert.equal(gw.pass.margin, 0.25);
+  assert.equal(gw.pass.eligible, true);
+  assert.equal(gw.pass.text, '5 / 5 credits · until 2027-01-29');
+  assert.equal(gw.pass.window.limit, 1);
+  assert.equal(gw.balance.label, 'Balance');
+  assert.equal(gw.balance.remaining, 4.91);
+  assert.equal(gw.balance.margin, 0.25);
+  assert.equal(gw.balance.eligible, true);
+  assert.equal(gw.balance.text, '4.91 credits');
+
+  // One pool excluded, the other still serving: overall eligible, the excluded pool carries its why.
+  const mixed = aiGatewayModel({
+    eligible: true, remaining: 5, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null,
+    pools: {
+      pass: { remaining: 0.1, granted: 5, margin: 0.25, eligible: false, why: 'remaining 0.1 is not above the 0.25 credit safety margin' },
+      balance: { remaining: 5, margin: 0.25, eligible: true, why: null },
+    },
+  });
+  assert.equal(mixed.eligible, true);
+  assert.equal(mixed.pass.eligible, false);
+  assert.match(mixed.pass.why, /safety margin/);
+  assert.equal(mixed.balance.eligible, true);
+  assert.equal(mixed.balance.why, '');
+
+  // Both pools excluded: not eligible, each pool keeps its own reason.
+  const gwOff = aiGatewayModel({
+    eligible: false, remaining: 0.1, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z',
+    why: 'pass: remaining 0.1 is not above the 0.25 credit safety margin; balance: remaining 0.1 is not above the 0.25 credit safety margin',
+    pools: {
+      pass: { remaining: 0.1, granted: 5, margin: 0.25, eligible: false, why: 'remaining 0.1 is not above the 0.25 credit safety margin' },
+      balance: { remaining: 0.1, margin: 0.25, eligible: false, why: 'remaining 0.1 is not above the 0.25 credit safety margin' },
+    },
+  });
   assert.equal(gwOff.available, true);
   assert.equal(gwOff.eligible, false);
-  assert.equal(gwOff.text, '0.1 / 5 credits · until 2027-01-29');
+  assert.equal(gwOff.pass.text, '0.1 / 5 credits · until 2027-01-29');
+  assert.equal(gwOff.balance.text, '0.1 credits');
   assert.match(gwOff.why, /safety margin/);
+  assert.match(gwOff.pass.why, /safety margin/);
+  assert.match(gwOff.balance.why, /safety margin/);
   assert.equal(aiGatewayModel(null).available, false);
   const withGw = stripModel({
     ...SAMPLE_VIEW,
     fillOrder: ['ai-gateway', 'minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go'],
-    aiGateway: { eligible: true, remaining: 5, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null },
+    aiGateway: { eligible: true, remaining: 4.91, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null, pools },
   });
   assert.equal(withGw.aiGateway.available, true);
   assert.equal(withGw.aiGateway.eligible, true);
+  assert.equal(withGw.aiGateway.pass.eligible, true);
+  assert.equal(withGw.aiGateway.balance.eligible, true);
   assert.deepEqual(withGw.fillOrder, ['AI Gateway', 'MiniMax', 'Codex', 'Team1/2', 'OpenCode <85%']);
   assert.equal(stripModel(SAMPLE_VIEW).aiGateway.available, false);
 

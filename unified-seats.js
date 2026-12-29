@@ -7,7 +7,7 @@ import { OPENROUTER_MODELS, CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.
 import { opencodeModel } from './opencode-config.js';
 import { USAGE_NAMES, SEAT_USAGE_PLAN, PAY_AS_YOU_GO } from './public/account-names.js';
 import { displayModelName } from './public/model-names.js';
-import { AI_GATEWAY_BASE_URL, AI_GATEWAY_MODELS, AI_GATEWAY_SEAT } from './ai-gateway.js';
+import { AI_GATEWAY_BASE_URL, AI_GATEWAY_MODELS, AI_GATEWAY_PASS_MODEL, AI_GATEWAY_SEAT } from './ai-gateway.js';
 
 export const SEAT_IDS = [
   'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
@@ -27,7 +27,7 @@ export function seatOfEnviron(environ) {
 }
 // A seat's documented default when the launch names none (a move to the seat, `cbsession -S seat` without -m): MiniMax
 // lists M4 first, but M3 is the documented default and the owner asked that choosing M3 always starts M3 (2026-12-05).
-export const SEAT_DEFAULT_MODEL = Object.freeze({ 'minimax:main': 'MiniMax-M3' });
+export const SEAT_DEFAULT_MODEL = Object.freeze({ 'minimax:main': 'MiniMax-M3', [`${AI_GATEWAY_SEAT}:main`]: AI_GATEWAY_PASS_MODEL });
 const bareModel = (m) => String(m).replace(/\[1m\]$/, '');   // a 1M-context seat model ("MiniMax-M3[1m]") answers to its bare name
 // The listed model an asked name resolves to (a `minimax/` CLI prefix dropped), or null when the seat does not list it.
 export function seatModelExact(seat, model) {
@@ -85,8 +85,9 @@ function defaults() {
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
       'openrouter:main': { label: 'OpenRouter', provider: 'openrouter', mode: 'gateway', billing: 'metered', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:openrouter', baseUrl: 'https://openrouter.ai/api', compactWindow: 131072, models: [...OPENROUTER_MODELS], enabled: false },
-      // Prepaid Vercel AI Gateway pass (never pay-as-you-go). Key in <stateDir>/secrets/vercel-ai-gateway.env, read at launch.
-      // Sonnet 5.6 via the gateway: 2.00 in / 10.00 out / 0.10 cache read / 2.50 cache write per 1M tokens.
+      // Prepaid Vercel AI Gateway (never pay-as-you-go). Key in <stateDir>/secrets/vercel-ai-gateway.env, read at launch.
+      // Default: Token Pass model deepseek/deepseek-v4.1-flash; Sonnet 5.6 (2.00 in / 10.00 out per 1M tokens) on the
+      // balance only for reviewer/complex runs or once the pass is exhausted (gatewayRoute in ai-gateway.js).
       [`${AI_GATEWAY_SEAT}:main`]: { label: 'Vercel AI Gateway', provider: AI_GATEWAY_SEAT, mode: 'gateway', billing: 'prepaid', executor: AI_GATEWAY_SEAT, credentialRef: 'ai-gateway-key:main', baseUrl: AI_GATEWAY_BASE_URL, models: [...AI_GATEWAY_MODELS], enabled: true },
     },
   };

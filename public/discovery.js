@@ -55,32 +55,56 @@ export function reservedLabels(reservedForOwner) {
     .map((seat) => (seat.startsWith('claude:') ? seat.slice('claude:'.length) : seat));
 }
 
-// Prepaid Vercel AI Gateway seat: spendable credit balance (remaining) and expiry, from /api/discovery aiGateway.
-// granted is the starting prepaid credit (5).
+// Prepaid Vercel AI Gateway seat: two pools tracked separately, the Token Pass (pass model first) and the prepaid
+// credit balance (Sonnet 5.6). Each shows its own remaining, margin/eligibility and why when excluded.
+function gatewayPoolModel(raw, name, grantedFallback = null) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const remaining = num(o.remaining);
+  const granted = num(o.granted) ?? grantedFallback;
+  const margin = num(o.margin);
+  const eligible = o.eligible === true;
+  const why = eligible ? '' : str(o.why).trim();
+  const fmtCredit = (n) => String(Math.round(n * 100) / 100);
+  const credit = remaining == null ? DASH : `${fmtCredit(remaining)}${granted == null ? '' : ` / ${fmtCredit(granted)}`} credits`;
+  const win = o.window && typeof o.window === 'object' ? o.window : null;
+  const window = win ? { limit: num(win.limit), used: num(win.used), exhausted: win.exhausted === true } : null;
+  return { pool: name, label: name === 'pass' ? 'Token Pass' : 'Balance', remaining, granted, margin, eligible, why, window, credit, text: credit };
+}
+
 export function aiGatewayModel(gw) {
   if (!gw || typeof gw !== 'object') {
-    return { available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, resetsAt: null, expiry: null };
+    return {
+      available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, resetsAt: null, expiry: null,
+      pass: gatewayPoolModel(null, 'pass'), balance: gatewayPoolModel(null, 'balance'),
+    };
   }
-  const remaining = num(gw.remaining);
   const granted = num(gw.granted);
   const resetsAt = str(gw.resetsAt).trim();
   const at = Date.parse(resetsAt);
   const expiry = Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : null;
-  const fmtCredit = (n) => String(Math.round(n * 100) / 100);
-  const credit = remaining == null ? DASH : `${fmtCredit(remaining)}${granted == null ? '' : ` / ${fmtCredit(granted)}`} credits`;
   const detail = expiry ? `until ${expiry}` : '';
-  const eligible = gw.eligible === true;
-  const why = eligible ? '' : str(gw.why).trim();
+  const pools = gw.pools && typeof gw.pools === 'object' ? gw.pools : null;
+  const pass = gatewayPoolModel(pools?.pass || {
+    remaining: num(gw.passRemaining), granted, eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
+  }, 'pass', granted);
+  const balance = gatewayPoolModel(pools?.balance || {
+    remaining: num(gw.remaining), eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
+  }, 'balance');
+  pass.text = detail ? `${pass.credit} · ${detail}` : pass.credit;
+  const eligible = gw.eligible === true || pass.eligible || balance.eligible;
+  const why = eligible ? '' : str(gw.why).trim() || [pass.why, balance.why].filter(Boolean).join('; ');
   return {
     available: true,
     eligible,
-    text: detail ? `${credit} · ${detail}` : credit,
+    text: `${pass.label}: ${pass.text} · ${balance.label}: ${balance.text}`,
     detail,
     why,
-    remaining,
+    remaining: num(gw.remaining),
     granted,
     resetsAt: resetsAt || null,
     expiry,
+    pass,
+    balance,
   };
 }
 
@@ -325,10 +349,12 @@ function renderStrip(data) {
   if (m.aiGateway.available) {
     const gw = el('div', 'kpi');
     gw.appendChild(el('span', 'kpi-label', 'AI Gateway · prepaid'));
-    const gv = el('span', `kpi-val small${m.aiGateway.eligible ? ' ok' : ' accent'}`);
-    gv.appendChild(document.createTextNode(m.aiGateway.text));
-    if (!m.aiGateway.eligible && m.aiGateway.why) gv.appendChild(document.createTextNode(` · ${m.aiGateway.why}`));
-    gw.appendChild(gv);
+    for (const pool of [m.aiGateway.pass, m.aiGateway.balance]) {
+      const line = el('span', `kpi-val small${pool.eligible ? ' ok' : ' accent'}`);
+      line.appendChild(document.createTextNode(`${pool.label}: ${pool.text}`));
+      if (!pool.eligible && pool.why) line.appendChild(document.createTextNode(` · ${pool.why}`));
+      gw.appendChild(line);
+    }
     strip.appendChild(gw);
   }
 

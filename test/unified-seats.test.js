@@ -439,7 +439,7 @@ test('the seat marker names a gateway seat; a committed move still wins and a na
 });
 
 
-test('ai-gateway seat: prepaid, needs the private key file, launches Sonnet 5.6 via the gateway without the key in the command', () => {
+test('ai-gateway seat: prepaid, needs the private key file, defaults to the Token Pass model and can launch Sonnet 5.6 without the key in the command', () => {
   const config = { enabled: true, seats: { 'ai-gateway:main': { enabled: true } } };
   const missing = buildRegistry({ config, credentialPresent: (ref) => ref !== 'ai-gateway-key:main' });
   const blocked = missing.seats.find((s) => s.id === 'ai-gateway:main');
@@ -452,7 +452,8 @@ test('ai-gateway seat: prepaid, needs the private key file, launches Sonnet 5.6 
   assert.equal(seat.available, true);
   assert.equal(seat.billing, 'prepaid');
   assert.equal(seat.executor, 'ai-gateway');
-  assert.equal(seat.models[0], 'anthropic/claude-sonnet-5.6');
+  assert.equal(seat.models[0], 'deepseek/deepseek-v4.1-flash', 'Token Pass model is the default');
+  assert.ok(seat.models.includes('anthropic/claude-sonnet-5.6'), 'Sonnet 5.6 stays available on the balance');
   assert.equal(validateMove(reg, { from: 'claude:seat-a', to: 'ai-gateway:main' }).ok, true, 'prepaid is not metered: no allowMetered needed');
   assert.equal(moveOptions(reg, { currentSeat: 'claude:seat-a' }).find((o) => o.id === 'ai-gateway:main').eligible, true);
 
@@ -460,7 +461,7 @@ test('ai-gateway seat: prepaid, needs the private key file, launches Sonnet 5.6 
   assert.equal(launch.env.ANTHROPIC_BASE_URL, 'https://ai-gateway.vercel.sh/claude-code');
   assert.equal(launch.env.ANTHROPIC_AUTH_TOKEN, 'synthetic-gw-key');
   assert.equal(launch.env.ANTHROPIC_API_KEY, '');
-  assert.equal(launch.env.ANTHROPIC_MODEL, 'anthropic/claude-sonnet-5.6');
+  assert.equal(launch.env.ANTHROPIC_MODEL, 'deepseek/deepseek-v4.1-flash');
   assert.equal(launch.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY, '1');
 
   const cmd = buildGatewayLaunchCommand({
