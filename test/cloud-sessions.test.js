@@ -63,6 +63,6 @@ test('a Codex Cloud task row carries kind and env, has no link, and shows its tr
   const [c] = readCloudSessions(dir);
   assert.equal(c.kind, 'codex'); assert.equal(c.env, 'mycodebox'); assert.equal(c.url, null);
   const h = rowHtml(c, { now: NOW });
-  for (const s of ['codex · mycodebox', 'codex cloud status task-9', 'Fix &lt;x&gt;']) assert.ok(h.includes(s), s);
+  for (const s of ['codex · mycodebox', 'npx @openai/codex@0.174.0 cloud status task-9', 'Fix &lt;x&gt;']) assert.ok(h.includes(s), s);
   assert.doesNotMatch(h, /data-cv-open|hand-off/);
 });

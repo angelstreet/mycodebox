@@ -34,7 +34,7 @@ export function rowHtml(c, { now = Date.now(), cardOf = () => null } = {}) {
     + `<div class="lv-c">${esc(c.task || '')}</div>`
     + `<div class="lv-c cv-meta">${esc(fmtAgo(c.at, now))} · by ${esc(c.by || '?')} · from ${esc(c.base || '?')}</div>`
     + (codex
-      ? `<div class="lv-res"><span class="lv-k">track</span><span class="lv-c">codex cloud status ${esc(c.id)}</span></div>`
+      ? `<div class="lv-res"><span class="lv-k">track</span><span class="lv-c">npx @openai/codex@0.174.0 cloud status ${esc(c.id)}</span></div>`
       : `<div class="lv-res"><span class="lv-k">hand-off</span>${handoffHtml(c.handoff)}</div>`)
     + '</div>';
 }

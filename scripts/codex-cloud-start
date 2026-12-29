@@ -4,6 +4,8 @@
 # The task runs on OpenAI's side on the checkout's CURRENT BRANCH as pushed, so push it first. The environment is -e,
 # then CODEX_CLOUD_ENV, then the first line of ~/.codex/cloud-env, else mycodebox. The task id is found by diffing
 # `codex cloud list --json` before and after the start (the exec output is not a stable format).
+# Codex CLI 0.175.0 removed `codex cloud` (its --cloud flag only opens the interactive UI): when the installed CLI has no
+# `cloud` command, the script uses a private copy of the last version with it, installed once with npm.
 # One line per start goes to $GHOSTY_STATE_DIR/cloud-sessions.jsonl with kind=codex; the task's first line is logged.
 set -euo pipefail
 usage() { sed -n '2,3p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -21,6 +23,14 @@ if [ -z "$ENV" ] && [ -r "$HOME/.codex/cloud-env" ]; then ENV=$(head -n 1 "$HOME
 # The dashboard service's PATH has no ~/.local/bin: find the CLI as cloud-start finds claude (2026-12-01).
 CODEX=${CODEX_BIN:-$(command -v codex || echo "$HOME/.local/bin/codex")}
 [ -x "$CODEX" ] || { echo "codex-cloud-start: the codex CLI is not installed" >&2; exit 1; }
+has_cloud() { [ -x "$1" ] && timeout 20 "$1" cloud --help >/dev/null 2>&1; }
+if ! has_cloud "$CODEX"; then
+  PIN=0.174.0
+  OLD=${XDG_DATA_HOME:-$HOME/.local/share}/ghosty/codex-cloud-$PIN
+  CODEX=$OLD/node_modules/.bin/codex
+  has_cloud "$CODEX" || timeout 120 npm install --silent --no-audit --no-fund --prefix "$OLD" "@openai/codex@$PIN" >/dev/null 2>&1 || true
+  has_cloud "$CODEX" || { echo "codex-cloud-start: the installed codex CLI has no 'cloud' command and installing codex $PIN failed (npm install --prefix $OLD @openai/codex@$PIN)" >&2; exit 1; }
+fi
 cd "$DIR"
 BR=$(git rev-parse --abbrev-ref HEAD)
 [ "$BR" != HEAD ] || { echo "codex-cloud-start: this folder is not on a branch, so a cloud task cannot use it: pick the project's main folder" >&2; exit 1; }
@@ -35,7 +45,8 @@ ids() {
 }
 ids > "$tmp/before"
 if ! printf '%s' "$TASK" | timeout 120 "$CODEX" cloud exec --env "$ENV" --branch "$BR" >"$tmp/out" 2>"$tmp/err"; then
-  why=$(grep -v '^[[:space:]]*$' "$tmp/err" | tail -n 3 | tr '\n' ' ')
+  # an argument error names its cause on the first line, above the usage text
+  why=$(grep -m 1 '^error:' "$tmp/err" || grep -v '^[[:space:]]*$' "$tmp/err" | tail -n 3 | tr '\n' ' ')
   echo "codex-cloud-start: ${why:-the task did not start}" >&2; exit 1
 fi
 ids > "$tmp/after"
