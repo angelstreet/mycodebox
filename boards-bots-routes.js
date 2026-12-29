@@ -136,6 +136,8 @@ export function createBoardsBotsRoutes({ stateDir, publicUrl, json, readJsonBody
       if (m === 'GET') { const w = bots.watcherHeartbeat(); return send(res, 200, { ok: true, watcher: w, stale: !w || w.stale }); }
       return send(res, 405, { ok: false, error: 'GET or POST' });
     }
+    // `watcher` is a reserved id (its heartbeat routes are handled above): never read it as a bot id.
+    if (p === '/api/bots/watcher' || p.startsWith('/api/bots/watcher/')) return send(res, 404, { ok: false, error: 'reserved route' });
     // The Shared row (Phase S). `shared` is a reserved id, so this never hides a bot.
     if (p === '/api/bots/shared') {
       if (m === 'GET') return send(res, 200, { ok: true, ...bots.getShared() });

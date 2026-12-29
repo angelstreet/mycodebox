@@ -99,7 +99,9 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     let text;
     try { text = fs.readFileSync(botsFile, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { version: 1, bots: [] }; throw httpErr(503, `bots.json: unreadable (${e.code})`); }
     let cfg; try { cfg = JSON.parse(text); } catch (e) { throw httpErr(503, `bots.json: not valid JSON (${e.message})`); }
-    const errors = validateBots(cfg);
+    // Existing files are read with reserved ids tolerated, so a bot that was configured before an id was reserved never
+    // takes the whole dashboard down; writes (saveConfig) and Hermes create still refuse a reserved id.
+    const errors = validateBots(cfg, { allowReserved: true });
     if (errors.length) throw httpErr(503, 'bots.json is invalid', { errors: errors.map((e) => `bots.json: ${e}`) });
     return cfg;
   }
@@ -1075,7 +1077,18 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const before = all.filter((m) => m.thread === tid);
     const newest = before.map((m) => m.at).filter(Boolean).sort().at(-1) || null;
     const lastSeenAt = stateOf(id).lastSeenAt || null;
-    const known = new Set(before.filter((m) => m.from === 'bot').map((m) => W.normalizeSyncText(m.text)));
+    // Copies of a /reply (a bot message stored by /reply, not mirror:true): same normalized text within the dupe window
+    // was already counted when the reply landed; the same text much later is a new message.
+    const known = new Map();   // normalized text -> [ms]
+    for (const x of before) {
+      if (x.from !== 'bot' || x.mirror) continue;
+      const ms = Date.parse(x.at);
+      if (!Number.isFinite(ms)) continue;
+      const k = W.normalizeSyncText(x.text);
+      if (!known.has(k)) known.set(k, []);
+      known.get(k).push(ms);
+    }
+    const isKnownReply = (text, ms) => !!known.get(W.normalizeSyncText(text))?.some((t) => Math.abs(t - ms) <= W.SYNC_DUPE_WINDOW_MS);
     // Cross-id duplicates: the same message (same role, same normalized text, time within SYNC_DUPE_WINDOW_MS) already in
     // the thread under another id (gb-<project>-<pos> vs gbx-<entry_id>, in either arrival order). Identical short texts
     // far apart in time (e.g. "Status") stay separate messages.
@@ -1114,13 +1127,15 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
         }
         continue;
       }
-      if (isDupe(m.from, text, ms)) continue;   // same message under another id: already present
+      // A message without an explicit ts gets the sync time; it is stored by id only, never merged with another
+      // untimestamped message having the same short text in the same batch.
+      if (m.tsGiven && isDupe(m.from, text, ms)) continue;   // same message under another id: already present
       all.push({ id: m.id, at: m.at, thread: tid, from: m.from, text, mirror: true });
       idx.set(m.id, all.length - 1);
-      indexInto(m.from, text, ms, m.id);
+      if (m.tsGiven) indexInto(m.from, text, ms, m.id);
       added++;
       const alreadySeen = !!lastSeenAt && m.at <= lastSeenAt;
-      if (m.from === 'bot' && newest && m.at >= newest && !alreadySeen && !known.has(W.normalizeSyncText(text))) fresh.push(m.at);
+      if (m.from === 'bot' && newest && m.at >= newest && !alreadySeen && !isKnownReply(text, ms)) fresh.push(m.at);
     }
     if (added || updated) {
       // this thread's messages, by time; ties keep their place. Other threads' lines keep their slots.

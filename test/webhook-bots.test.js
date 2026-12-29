@@ -265,8 +265,13 @@ test('sync: new bot answers count as unread; first import, old history, re-sync,
   const sent = svc.send(id, { text: 'q', thread: 'grokbot-mirror' });
   await settle(svc, id);
   svc.webhookReply(id, auth, { replyTo: sent.msg.id, text: 'the answer' });
-  svc.webhookSync(id, auth, { messages: [{ id: 'gb-copy', role: 'assistant', text: 'the answer', ts: Date.now() + 60000 }] });
-  assert.equal(bot().unread, 1);   // counted once
+  svc.webhookSync(id, auth, { messages: [{ id: 'gb-copy', role: 'assistant', text: 'the answer', ts: clock + 60000 }] });
+  assert.equal(bot().unread, 1);   // counted once (copy within the dupe window of the /reply)
+  // the same text much later is a new answer, not a copy of the old reply
+  svc.seen(id);
+  clock += 2 * 3600 * 1000;
+  svc.webhookSync(id, auth, { messages: [{ id: 'gb-later', role: 'assistant', text: 'the answer', ts: clock }] });
+  assert.equal(bot().unread, 1);
 });
 
 test('route POST /api/bots/:id/sync: webhook bot uses the bearer; Hermes bot keeps the Origin-checked profile sync', async () => {
@@ -631,9 +636,14 @@ test('sync: a partial batch appends and never wipes; cross-id duplicates (gb- vs
   assert.deepEqual(sync({ id: 'gbx-entry-16', role: 'assistant', text: 'Status', ts: T + 22 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 6 });
   // same text and time under the other role is a different message
   assert.deepEqual(sync({ id: 'gbx-entry-17', role: 'user', text: 'Status', ts: T + 22 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 7 });
+  // two distinct replies with the same short text and no ts in one batch are both kept (no cross-id merge on sync time)
+  assert.deepEqual(sync(
+    { id: 'gbx-nots-1', role: 'assistant', text: 'Status' },
+    { id: 'gbx-nots-2', role: 'assistant', text: 'Status' },
+  ), { threadId: 'grokbot-mirror', added: 2, updated: 0, total: 9 });
   // a later partial batch keeps every earlier message
   const before = svc.thread(id, 'grokbot-mirror').map((m) => m.id);
-  assert.deepEqual(sync({ id: 'gbx-entry-18', role: 'assistant', text: 'brand new', ts: T + 60 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 8 });
+  assert.deepEqual(sync({ id: 'gbx-entry-18', role: 'assistant', text: 'brand new', ts: T + 60 * 60 * 1000 }), { threadId: 'grokbot-mirror', added: 1, updated: 0, total: 10 });
   const after = svc.thread(id, 'grokbot-mirror');
   assert.equal(after.length, before.length + 1);
   for (const mid of before) assert.ok(after.some((m) => m.id === mid), `kept ${mid}`);
@@ -718,10 +728,14 @@ test('watcher heartbeat: bearer auth without Origin, atomic store + receivedAt, 
   assert.equal((await call('GET', '/api/bots')).body.bots.find((b) => b.id === 'grokbot-mycodebox').watcherStale, true);
   // `watcher` is reserved: config validation refuses it for any bot type and slugOf never generates it
   assert.match(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'webhook', secretRef: 'grokbot-webhooks:w' }] }).join(), /reserved/);
+  // an existing bots.json with that id still loads (read tolerates it); writes stay strict
+  assert.deepEqual(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'webhook', secretRef: 'grokbot-webhooks:w' }] }, { allowReserved: true }), []);
+  assert.deepEqual(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'hermes' }] }, { allowReserved: true }), []);
   assert.match(validateBots({ version: 1, bots: [{ id: 'watcher', label: 'Watcher', type: 'hermes' }] }).join(), /reserved/);
   assert.equal(M.slugOf('watcher', []), 'watcher-2');
   // the heartbeat route is never read as a bot route, and no bot can be addressed as `watcher`
   assert.equal((await call('GET', '/api/bots/watcher/threads')).status, 404);
+  assert.equal((await call('DELETE', '/api/bots/watcher', { headers: { origin: 'https://dashboard.example.test' }, body: { confirm: 'watcher' } })).status, 404);
 });
 
 test('watcher health indicator: a subtle dot on stale Grok Bot rows only (Bots view, card head, sidebar, CSS)', async () => {

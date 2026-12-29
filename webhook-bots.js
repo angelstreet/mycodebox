@@ -192,7 +192,7 @@ export function syncBody(b, nowMs = Date.now()) {
     }
     if (seen.has(m.id)) continue;   // the same id twice in one body: the first one wins
     seen.add(m.id);
-    out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString() });
+    out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString(), tsGiven: m.ts !== undefined });
   }
   return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : MIRROR_TITLE, messages: out };
 }
