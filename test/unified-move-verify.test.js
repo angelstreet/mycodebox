@@ -35,11 +35,11 @@ const WORK = path.join(HOME_DIR, 'work');        // the session folder lives und
 for (const d of [BIN, SESSIONS, HOME_DIR, WORK]) fs.mkdirSync(d, { recursive: true });
 
 // The stand-in for the Claude Code CLI: it writes the session file the dashboard reads, exits on /exit (the park types it),
-// and a resumed agent takes three seconds to boot (the delay the real agent needs before the dashboard can see it).
+// and a resumed agent draws its prompt box after three seconds of boot (the delay the real agent needs before the dashboard can see it).
 const FAKE_CLAUDE = path.join(BIN, 'claude');
 fs.writeFileSync(FAKE_CLAUDE, `#!/bin/sh
 case "$*" in
-  *--resume*) sleep 3 ;;
+  *--resume*) sleep 3; printf '────────────────────────────────────────\\n❯ \\n────────────────────────────────────────\\n' ;;
 esac
 printf '{"sessionId":"${CONVERSATION}","pid":%s,"cwd":"${WORK}","name":"${SESSION}","status":"idle","statusUpdatedAt":%s}\\n' "$$" "$(date +%s)000" > '${SESSIONS}/'"$$"'.json'
 while IFS= read -r line; do
@@ -96,11 +96,11 @@ async function boot() {
   const team1 = path.join(home, '.claude-accounts', 'team1');
   fs.mkdirSync(team1, { recursive: true });
   fs.writeFileSync(path.join(team1, '.credentials.json'), '{}');
-  fs.writeFileSync(path.join(state, 'claude-accounts.json'), JSON.stringify({ accounts: [{ id: 'default', label: 'Default' }, { id: TARGET_ACCOUNT, label: 'Team one', configDir: team1 }] }));
+  fs.writeFileSync(path.join(state, 'claude-accounts.json'), JSON.stringify({ accounts: [{ id: 'default', label: 'Default' }, { id: TARGET_ACCOUNT, label: 'Team one', configDir: team1 }], reserveForOwner: [TARGET_ACCOUNT] }));
   fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true } } }));
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
     TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'), GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TICK_MS: '500',
-    CLAUDE_SESSIONS_DIR: SESSIONS, AGENT_CMD_CLAUDE: `${FAKE_CLAUDE} --dangerously-skip-permissions`, DEPLOY_REGISTRY: JSON.stringify([FAKE_LEASE]) };
+    CLAUDE_SESSIONS_DIR: SESSIONS, GHOSTY_OWNER_LOCAL: 'allow', AGENT_CMD_CLAUDE: `${FAKE_CLAUDE} --dangerously-skip-permissions`, DEPLOY_REGISTRY: JSON.stringify([FAKE_LEASE]) };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
   let log = '';
@@ -115,6 +115,7 @@ async function boot() {
   return { api, state, log: () => log };
 }
 
+// The target is reserved for the owner and the session was not started by the owner: the owner's click is what allows it (2026-12-30).
 test('a move waits for the new agent: a late agent still commits on the target account', async () => {
   const s = await boot();
   const opts = await s.api('GET', `/api/sessions/${SESSION}/move-options`);
