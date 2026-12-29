@@ -217,4 +217,4 @@ Report bugs or ask for features on [GitHub Issues](https://github.com/angelstree
 
 ## License
 
-No license file has been added yet, so all rights stay with the author until one is.
+mycodebox is open source under the [MIT License](LICENSE). Contributions are accepted under the same licence.

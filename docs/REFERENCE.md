@@ -2792,7 +2792,7 @@ missing; invalid = 503), edited from the Shared row.
 
 ## License
 
-No license file yet: all rights reserved by the author until one is added.
+[MIT](../LICENSE).
 ## Icons
 
 All UI icons come from one set in `public/icons.js` (24x24 grid, 2px round strokes, `currentColor`). Do not paste emoji, unicode

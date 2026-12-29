@@ -3,6 +3,7 @@
   "version": "0.1.39",
   "private": true,
   "description": "Mobile-friendly dashboard for tmux Claude/Codex sessions on a single host. Tailscale-only.",
+  "license": "MIT",
   "type": "module",
   "main": "server.js",
   "scripts": {
