@@ -75,7 +75,7 @@ test('a picture that cannot fit, a binary and a file over the limit are refused 
   const b = box(t);
   b.put('shot.jpg', 'x'); b.put('blob.bin', Buffer.from([0, 1, 2, 255])); b.put('big.log', 'a'.repeat(CLOUD_ATTACH_MAX + 1));
   assert.match(b.run('@UP/shot.jpg').error, /too large for a cloud message even shrunk/);   // not an image: nothing to shrink
-  assert.match(b.run('@UP/blob.bin').error, /only text files/);
+  assert.match(b.run('@UP/blob.bin').error, /only text files, pictures and PDFs/);
   assert.match(b.run('@UP/big.log').error, /too large/);
 });
 
@@ -89,4 +89,49 @@ test('nothing outside the upload folders is read', (t) => {
     assert.equal(r.ok, false, text);
     assert.match(r.error, /only a file attached here/);
   }
+});
+
+// A PDF with one page per item: a string is a page of text, null is a page without any (a scan).
+function pdfOf(pages) {
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  pages.forEach((p, i) => {
+    const s = p === null ? '100 100 300 400 re f' : `BT /F1 10 Tf 12 TL 40 800 Td ${p.split('\n').map((l) => `(${l}) Tj T*`).join(' ')} ET`;
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`);
+  });
+  let out = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj${o}endobj\n`; });
+  const x = out.length;
+  return `${out}xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`;
+}
+const noPoppler = (() => { try { execFileSync('pdftotext', ['-v'], { stdio: 'ignore' }); return false; } catch { return 'poppler-utils is not installed'; } })();
+
+test('a PDF: its text and a picture of each page, a scanned page as a picture (owner 2026-12-29)', { skip: noPoppler }, (t) => {
+  const b = box(t), name = `1-zz${process.pid}-offer.pdf`;
+  b.put(name, pdfOf(['Total 1250 EUR', null]));
+  const r = b.run(`read @UP/${name}`);
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.text, /^read \[attached PDF: 1-zz\d+-offer\.pdf\]/);
+  assert.match(r.text, /\(2 pages; text of page 1 below; picture of page 1-2\) -----\n\[page 1\]\nTotal 1250 EUR/);
+  const dir = join(b.home, '.claude', 'projects', 'p');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'a.jsonl'), JSON.stringify({ message: { content: r.text } }) + '\n');
+  const env = { ...process.env, HOME: b.home }; delete env.CLAUDE_CONFIG_DIR;
+  const cmds = r.text.split('\n').filter((l) => l.startsWith('grep -rhoE '));
+  assert.equal(cmds.length, 2);
+  for (const c of cmds) { const out = c.split('> ').pop(); t.after(() => rmSync(out, { force: true })); execSync(c, { env }); assert.match(execFileSync('identify', [out], { encoding: 'utf8' }), /WEBP 70\dx1000/); }
+  const codex = b.run(`read @UP/${name}`, { transcript: false });
+  assert.match(codex.text, /Total 1250 EUR/);
+  assert.match(codex.text, /no pictures; NOT SENT: page 2/);
+});
+
+test('a PDF over the room: whole pages that fit, the others named; a damaged one and a scan for Codex are refused', { skip: noPoppler }, (t) => {
+  const b = box(t);
+  b.put('long.pdf', pdfOf(Array.from({ length: 30 }, (_, i) => Array.from({ length: 60 }, (_, l) => `page ${i + 1} line ${l} ${'word '.repeat(14)}`).join('\n'))));
+  b.put('bad.pdf', 'x'); b.put('scan.pdf', pdfOf([null]));
+  const r = b.run('@UP/long.pdf');
+  assert.equal(r.ok, true, r.error);
+  assert.ok(Buffer.byteLength(r.text) < CLOUD_ATTACH_MAX + 1000);
+  assert.match(r.text, /30 pages; text of page 1-\d+ below; .*NOT SENT: page \d+-30\. Tell the user/);
+  assert.match(b.run('@UP/bad.pdf').error, /cannot be read/);
+  assert.match(b.run('@UP/scan.pdf', { transcript: false }).error, /no text that fits/);
 });
