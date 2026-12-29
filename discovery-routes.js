@@ -15,6 +15,7 @@ import { createDiscoveryStore, newDiscoveryId, fingerprintOf, proposalCard, prop
 import { FILL_ORDER, RESERVED_FOR_OWNER, budgetView, consumedPoolPct } from './discovery-budget.js';
 import { runGate, recheckPromoteGate, readGoalFilesFor } from './discovery-gate.js';
 import { parseSecretRef, bearerOk } from './webhook-bots.js';
+import { isLoopback } from './reporter.js';
 import { createSecretsStore } from './secrets-store.js';
 import { createIntake } from './orchestration/intake.js';
 import { createTaskStore } from './orchestration/store.js';
@@ -287,8 +288,8 @@ export function createDiscoveryRoutes({
       proposer = { kind: caller.bot.kind, id: caller.bot.id, label: caller.bot.label || caller.bot.id };
     }
 
-    // Idempotent replay: same key returns the stored result with HTTP 200, no second record.
-    const existing = await dstore.findByIdempotencyKey(body.idempotencyKey);
+    // Idempotent replay: same key and same proposer returns the stored result with HTTP 200, no second record.
+    const existing = await dstore.findByIdempotencyKey(body.idempotencyKey, proposer);
     if (existing) return { status: 200, body: proposalResult(existing) };
 
     const config = await dstore.config();
@@ -354,6 +355,24 @@ export function createDiscoveryRoutes({
     const method = String(req.method || 'GET').toUpperCase();
     const url = new URL(req.url || '/', 'http://localhost');
     try {
+      // Loopback bridge for scripts/bot-gate.js (Session D): the same two in-process methods, no token.
+      // Local-caller check as in server.js (/api/history/started): loopback peer, never through a reverse proxy
+      // (Tailscale Serve connects from 127.0.0.1 too, so a proxied request is not a local caller).
+      if (p === '/api/discovery/bot/propose' || p === '/api/discovery/bot/propose-status') {
+        if (!isLoopback(req.socket?.remoteAddress)) return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: 'loopback only' });
+        if (['x-forwarded-for', 'forwarded', 'tailscale-user-login'].some((h) => req.headers?.[h] !== undefined)) {
+          return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: 'proxied requests refused' });
+        }
+        if (method !== 'POST') return sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: `${method} not allowed on ${p}` });
+        const body = await readBody(req);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'BAD_REQUEST', 'body must be a JSON object');
+        if (!nonEmptyStr(body.bot) || body.bot.length > 40) throw httpError(400, 'BAD_REQUEST', 'bot is required');
+        const out = p === '/api/discovery/bot/propose-status'
+          ? await proposeStatusAsBot(body.bot, { id: body.id ?? null, limit: body.limit })
+          : await proposeAsBot(body.bot, (({ bot: _bot, proposer: _proposer, ...rest }) => rest)(body));
+        return sendJson(res, out.status, out.body);
+      }
+
       if (p === '/api/discovery' && method === 'GET') {
         const caller = callerOf(req);
         if (caller.type === 'invalid') throw httpError(401, 'UNAUTHORIZED', 'invalid bearer token');
