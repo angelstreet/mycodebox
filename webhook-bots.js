@@ -90,8 +90,8 @@ export function bearerOk(authHeader, token) {
   return safeEqual(m[1], token);
 }
 
-export function payloadOf({ botId, threadId, messageId, text, callbackUrl, attachments = [] }) {
-  return { botId, threadId, messageId, text, callbackUrl, ...(attachments.length ? { attachments } : {}) };
+export function payloadOf({ botId, threadId, messageId, text, callbackUrl, syncUrl, attachments = [] }) {
+  return { botId, threadId, messageId, text, callbackUrl, ...(syncUrl ? { syncUrl } : {}), ...(attachments.length ? { attachments } : {}) };
 }
 
 // Attachments: the bot cannot read the codebox, so each file the message attaches is offered at

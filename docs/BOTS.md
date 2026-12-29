@@ -162,9 +162,11 @@ Optional: `badge` (the row's label, default `model` then `Grok Bot`), `callbackU
 An entry may carry its own `callbackToken`; the top-level one is the fallback. A URL that is not set (a placeholder) makes
 a send fail at once with "the webhook URL is not set", never a stuck turn.
 
-- **Out** (owner sends): `POST <url>`, body `{botId, threadId, messageId, text, callbackUrl, attachments?}`, headers
+- **Out** (owner sends): `POST <url>`, body `{botId, threadId, messageId, text, callbackUrl, syncUrl, attachments?}`, headers
   `Content-Type: application/json` and `X-Mycodebox-Signature: t=<unix seconds>,v1=<hex>` with
   `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Timeout 15 s; a non-2xx or network error fails the turn in the thread.
+  `syncUrl` is the same history mirror URL as below (a `callbackUrl` ending in `/reply` becomes `/sync`): a bot that pushes
+  its messages there after every answer updates its row's unread number without the dashboard asking.
 - **Attachments**: the same files as a session (images, text files). `attachments` = `[{name, type, size, url}]`, also listed at
   the end of `text`; the bot downloads each with `GET /api/bots/<id>/upload/<name>` and `Authorization: Bearer <callbackToken>`.
   Only files attached to one of this bot's own messages are served.

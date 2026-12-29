@@ -828,7 +828,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
         if (!st?.isFile()) throw new Error(`the attached file ${u.name} is gone from the codebox`);
         return { name: u.name, type: W.uploadMime(u.name), size: st.size, url: W.uploadUrlOf(b, base, u.name) };
       });
-      const payload = W.payloadOf({ botId: b.id, threadId: th.id, messageId: msg.id, text: W.textWithAttachments(text, uploads, attachments), callbackUrl: W.callbackUrlOf(b, base), attachments });
+      const payload = W.payloadOf({ botId: b.id, threadId: th.id, messageId: msg.id, text: W.textWithAttachments(text, uploads, attachments), callbackUrl: W.callbackUrlOf(b, base), syncUrl: W.syncUrlOf(b, base), attachments });
       res = await W.deliver({ url: sec.url, secret: sec.secret, payload, fetchImpl, nowMs: now() });
     } catch (e) { res = { ok: false, reason: e.message }; }
     if (!res.ok && M.runsOf(stateOf(b.id)).some((r) => r.thread === th.id && r.msgId === msg.id)) finishWebhook(b, th.id, msg.id, { ok: false, reason: `could not deliver the message: ${res.reason}` });

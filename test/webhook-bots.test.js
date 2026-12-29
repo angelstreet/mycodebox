@@ -75,7 +75,7 @@ test('send: the owner message is stored, the bot is working, a signed JSON POST 
   assert.equal(p.headers['Content-Type'], 'application/json');
   assert.equal(W.verifySignature(p.headers[W.SIGNATURE_HEADER], SECRET, p.body), true);
   assert.deepEqual(JSON.parse(p.body), { botId: 'grokbot-mycodebox', threadId: r.thread, messageId: r.msg.id, text: 'hello bot',
-    callbackUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/reply' });
+    callbackUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/reply', syncUrl: 'https://dashboard.example.test/api/bots/grokbot-mycodebox/sync' });
   // still waiting for the reply after the POST
   assert.deepEqual(svc.list().bots.find((b) => b.id === 'grokbot-mycodebox').runningThreads, [r.thread]);
 });
