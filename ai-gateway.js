@@ -130,18 +130,20 @@ export function parseGatewayCredits(raw) {
 }
 
 // Why the gateway account is spending past the prepaid credit, or null when it is not.
-// The spendable credit is the AI Gateway credit balance: Sonnet runs draw it down directly and the token pass
-// remaining is not billable to them. The starting prepaid credit is token_pass.granted (or balance + total_used).
+// Only the balance pool signals overage: /v1/credits total_used also includes Token Pass spend, so it rises during
+// pass-only runs while the balance is untouched. The balance pool starts at the same granted amount as the pass;
+// balance spend (granted - balance) beyond that prepaid balance credit is pay-as-you-go.
 export function gatewayOverage(c) {
   if (!c || typeof c !== 'object') return null;
   if (c.overageFlag === true) return 'pay-as-you-go / overage is enabled on the gateway account';
+  if (Number.isFinite(c.granted) && Number.isFinite(c.balance)) {
+    const balanceSpend = c.granted - c.balance;
+    if (balanceSpend > c.granted + 1e-9) {
+      return 'balance spend exceeds the prepaid balance credit (negative balance, pay-as-you-go spend)';
+    }
+  }
   if (Number.isFinite(c.balance) && c.balance < 0) return 'gateway balance is negative';
   if (Number.isFinite(c.remaining) && c.remaining < 0) return 'pass remaining credit is negative';
-  const prepaid = Number.isFinite(c.granted) ? c.granted
-    : (Number.isFinite(c.balance) && Number.isFinite(c.totalUsed) ? c.balance + c.totalUsed : null);
-  if (Number.isFinite(c.totalUsed) && Number.isFinite(prepaid) && c.totalUsed > prepaid + 1e-9) {
-    return 'usage exceeds the prepaid credit (pay-as-you-go spend)';
-  }
   return null;
 }
 
@@ -150,7 +152,8 @@ export function gatewayOverage(c) {
 //   { configured, ok, at, error, granted, remaining, resetsAt, resetsMs, window, balance, totalUsed, overageFlag }
 // The two pools are tracked separately (`pools.pass` and `pools.balance`): each has its own 0.25 safety margin and hard
 // stop. The seat is eligible while either pool can serve a run; overage and a failed/stale read exclude both, and the
-// pass pool also stops at token_pass.resets_at expiry (the balance pool has no expiry reading).
+// pass pool also stops at token_pass.resets_at expiry (the balance pool has no expiry reading). The top-level
+// `remaining` and `granted` are the combined totals of both pools for display; they never affect eligibility or routing.
 export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_MIN_REMAINING, staleMs = AI_GATEWAY_STALE_MS } = {}) {
   if (!credit || credit.configured === false) return null;
   const balance = Number.isFinite(credit.balance) ? credit.balance : null;
@@ -171,17 +174,23 @@ export function aiGatewayStatus(credit, { now = Date.now(), margin = AI_GATEWAY_
       : {}),
   };
   const balancePool = {
-    pool: 'balance', model: AI_GATEWAY_MODEL, remaining: balance, margin,
+    pool: 'balance', model: AI_GATEWAY_MODEL, remaining: balance, granted, margin,
     eligible: false, fresh: false, why: null, resetsAt,
   };
+  // Combined totals across both pools (both start at the same granted amount): pass + balance remaining and
+  // 2 * granted. Display only: each pool keeps its own hard stop and routing stays per pool.
+  const combinedRemaining = passRemaining !== null && balance !== null
+    ? Math.round((passRemaining + balance) * 1e6) / 1e6
+    : null;
+  const combinedGranted = granted !== null ? Math.round(granted * 2 * 1e6) / 1e6 : null;
   const row = {
     seat: AI_GATEWAY_SEAT,
     kind: 'prepaid',
     eligible: false,
     fresh: false,
     readOk: credit.ok === true,
-    remaining: balance,
-    granted,
+    remaining: combinedRemaining,
+    granted: combinedGranted,
     resetsAt,
     why: null,
     pool: null,

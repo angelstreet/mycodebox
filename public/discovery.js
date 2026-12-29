@@ -74,33 +74,54 @@ function gatewayPoolModel(raw, name, grantedFallback = null) {
 export function aiGatewayModel(gw) {
   if (!gw || typeof gw !== 'object') {
     return {
-      available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, resetsAt: null, expiry: null,
+      available: false, eligible: false, text: DASH, detail: '', why: '', remaining: null, granted: null, combined: null, resetsAt: null, expiry: null,
       pass: gatewayPoolModel(null, 'pass'), balance: gatewayPoolModel(null, 'balance'),
     };
   }
-  const granted = num(gw.granted);
+  const topGranted = num(gw.granted);
   const resetsAt = str(gw.resetsAt).trim();
   const at = Date.parse(resetsAt);
   const expiry = Number.isFinite(at) ? new Date(at).toISOString().slice(0, 10) : null;
   const detail = expiry ? `until ${expiry}` : '';
   const pools = gw.pools && typeof gw.pools === 'object' ? gw.pools : null;
+  // The API top-level granted is the combined total (2x the per-pool granted); fall back to a legacy single-pool value.
+  const singleGranted = pools
+    ? (num(pools.pass?.granted) ?? num(pools.balance?.granted) ?? (topGranted !== null ? topGranted / 2 : null))
+    : topGranted;
   const pass = gatewayPoolModel(pools?.pass || {
-    remaining: num(gw.passRemaining), granted, eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
-  }, 'pass', granted);
+    remaining: num(gw.passRemaining), granted: singleGranted, eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
+  }, 'pass', singleGranted);
   const balance = gatewayPoolModel(pools?.balance || {
-    remaining: num(gw.remaining), eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
-  }, 'balance');
+    remaining: num(gw.remaining), granted: singleGranted, eligible: gw.eligible === true, margin: num(gw.margin), why: gw.why,
+  }, 'balance', singleGranted);
   pass.text = detail ? `${pass.credit} · ${detail}` : pass.credit;
   const eligible = gw.eligible === true || pass.eligible || balance.eligible;
   const why = eligible ? '' : str(gw.why).trim() || [pass.why, balance.why].filter(Boolean).join('; ');
+  // Combined total across both pools: clearly labelled, with the matching combined granted total.
+  const combinedRemaining = pass.remaining !== null && balance.remaining !== null
+    ? Math.round((pass.remaining + balance.remaining) * 1e6) / 1e6
+    : num(gw.remaining);
+  const combinedGranted = pass.granted !== null && balance.granted !== null
+    ? Math.round((pass.granted + balance.granted) * 1e6) / 1e6
+    : (topGranted !== null && singleGranted !== null ? Math.round(singleGranted * 2 * 1e6) / 1e6 : null);
+  const fmt = (n) => String(Math.round(n * 100) / 100);
+  const combinedText = combinedRemaining === null ? DASH
+    : `${fmt(combinedRemaining)}${combinedGranted === null ? '' : ` / ${fmt(combinedGranted)}`} credits`;
+  const combined = {
+    label: 'Combined',
+    remaining: combinedRemaining,
+    granted: combinedGranted,
+    text: combinedText,
+  };
   return {
     available: true,
     eligible,
     text: `${pass.label}: ${pass.text} · ${balance.label}: ${balance.text}`,
     detail,
     why,
-    remaining: num(gw.remaining),
-    granted,
+    remaining: combinedRemaining,
+    granted: combinedGranted,
+    combined,
     resetsAt: resetsAt || null,
     expiry,
     pass,
@@ -354,6 +375,9 @@ function renderStrip(data) {
       line.appendChild(document.createTextNode(`${pool.label}: ${pool.text}`));
       if (!pool.eligible && pool.why) line.appendChild(document.createTextNode(` · ${pool.why}`));
       gw.appendChild(line);
+    }
+    if (m.aiGateway.combined && m.aiGateway.combined.remaining !== null) {
+      gw.appendChild(el('span', 'kpi-val small', `Combined (both pools): ${m.aiGateway.combined.text}`));
     }
     strip.appendChild(gw);
   }
