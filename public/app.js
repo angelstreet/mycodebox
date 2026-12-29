@@ -1889,10 +1889,25 @@ async function rotateSession(name) {
   } catch (err) { topToast(`Can't rotate ${name}: ${err.message}`, 9000); }
   fetchParking();
 }
+// Lays a popup exactly over the open card, or over the whole pane when no card is open, and keeps it there when the window changes.
+function placeOverCard(sheet) {
+  const place = () => {
+    if (!sheet.isConnected) { removeEventListener('resize', place); return; }
+    const cell = [...document.querySelectorAll('#cardPane .cell')].find((c) => c.offsetWidth);
+    const r = (cell || $('#cardPane').parentElement).getBoundingClientRect(), gap = cell ? 0 : 8;
+    Object.assign(sheet.style, { left: `${r.left + gap}px`, top: `${r.top + gap}px`, width: `${r.width - 2 * gap}px`, height: `${r.height - 2 * gap}px` });
+    const tfa = cell?.style.getPropertyValue('--tfa');
+    if (tfa) sheet.style.setProperty('--tfa', tfa);
+  };
+  addEventListener('resize', place);
+  place();
+}
 // The last messages of a parked session, to see whether it is the one to resume (parked-preview.js). Nothing is started by reading.
 function openParkedPreview(name) {
   openSheet(name, ({ body, foot, close }) => {
-    body.closest('.sheet').classList.add('parked-preview');
+    const sheet = body.closest('.sheet');
+    sheet.classList.add('parked-preview');
+    placeOverCard(sheet);
     foot.classList.remove('hidden');
     foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button><button class="sbtn primary" data-a="resume">Resume</button>';
     foot.onclick = async (e) => {
