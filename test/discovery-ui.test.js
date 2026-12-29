@@ -13,7 +13,7 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import {
   stripModel, cardModel, proofRows, proofPill, proposerLabel, goalLabel, costLabel,
-  fillOrderLabels, reservedLabels, decisionBody, decideUrl, decisionView, shortError, safeHref, fmtPct, MAX_REASON,
+  fillOrderLabels, reservedLabels, aiGatewayModel, decisionBody, decideUrl, decisionView, shortError, safeHref, fmtPct, MAX_REASON,
 } from '../public/discovery.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -165,7 +165,33 @@ test('strip: queue n/2 from visible cards, approval vs floor, pool vs cap, subsc
   // single team seat and metered entries defensively dropped from the strip
   assert.deepEqual(fillOrderLabels(['minimax', 'claude:team2']), ['MiniMax', 'Team2']);
   assert.deepEqual(fillOrderLabels(['minimax', 'anthropic-api:a', 'openrouter']), ['MiniMax']);
+  assert.deepEqual(fillOrderLabels(['ai-gateway', 'minimax', 'codex']), ['AI Gateway', 'MiniMax', 'Codex']);
   assert.deepEqual(reservedLabels(['claude:default', 'opencode-go']), ['default', 'opencode-go']);
+  // AI Gateway prepaid seat: remaining credit and pass expiry, with the reason when excluded.
+  const gw = aiGatewayModel({ eligible: true, remaining: 5, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null });
+  assert.equal(gw.available, true);
+  assert.equal(gw.eligible, true);
+  assert.equal(gw.text, '5 / 5 credits · until 2027-01-29');
+  assert.equal(gw.remaining, 5);
+  assert.equal(gw.granted, 5);
+  assert.equal(gw.expiry, '2027-01-29');
+  assert.equal(gw.why, '');
+  const gwOff = aiGatewayModel({ eligible: false, remaining: 0.1, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: 'remaining 0.1 is not above the 0.25 credit safety margin' });
+  assert.equal(gwOff.available, true);
+  assert.equal(gwOff.eligible, false);
+  assert.equal(gwOff.text, '0.1 / 5 credits · until 2027-01-29');
+  assert.match(gwOff.why, /safety margin/);
+  assert.equal(aiGatewayModel(null).available, false);
+  const withGw = stripModel({
+    ...SAMPLE_VIEW,
+    fillOrder: ['ai-gateway', 'minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go'],
+    aiGateway: { eligible: true, remaining: 5, granted: 5, resetsAt: '2027-01-29T08:00:00.000Z', why: null },
+  });
+  assert.equal(withGw.aiGateway.available, true);
+  assert.equal(withGw.aiGateway.eligible, true);
+  assert.deepEqual(withGw.fillOrder, ['AI Gateway', 'MiniMax', 'Codex', 'Team1/2', 'OpenCode <85%']);
+  assert.equal(stripModel(SAMPLE_VIEW).aiGateway.available, false);
+
   assert.equal(fmtPct(1.8), '1.8');
   assert.equal(fmtPct(15), '15');
   assert.equal(fmtPct(null), '—');

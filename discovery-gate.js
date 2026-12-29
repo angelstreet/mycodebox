@@ -242,6 +242,7 @@ export function runGate({
   claudeSeatReader = null,
   goalFilesResolver = null,
   holidayBoost = undefined,
+  aiGatewayCredit = null,
 } = {}) {
   const gate = [];
   const fp = proposal?.fingerprint || fingerprintOf(proposal);
@@ -275,7 +276,7 @@ export function runGate({
   gate.push({ stage: 4, code: 'DUPLICATE_PROPOSAL', pass: true });
 
   // 5. Subscriptions-only budget
-  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || {}, usedPct, claudeSeatReader, holidayBoost });
+  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || {}, usedPct, claudeSeatReader, holidayBoost, aiGatewayCredit });
   if (!budget.ok) return stop(5, budget.code, budget.error);
   gate.push({ stage: 5, code: 'BUDGET_EXCEEDED', pass: true });
 
@@ -321,8 +322,9 @@ export function recheckPromoteGate({
   approval = null,
   claudeSeatReader = null,
   holidayBoost = undefined,
+  aiGatewayCredit = null,
 } = {}) {
-  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || { poolPct: proposal?.poolPct, seat: proposal?.seat, usd: proposal?.usd || 0 }, usedPct, claudeSeatReader, holidayBoost });
+  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || { poolPct: proposal?.poolPct, seat: proposal?.seat, usd: proposal?.usd || 0 }, usedPct, claudeSeatReader, holidayBoost, aiGatewayCredit });
   if (!budget.ok) return { ok: false, stage: 5, code: budget.code, error: budget.error };
   const throttle = checkApprovalThrottle(approval);
   if (!throttle.ok) return { ok: false, stage: 6, code: 'APPROVAL_THROTTLE', error: throttle.error };

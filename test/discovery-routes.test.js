@@ -38,7 +38,7 @@ function quotaFresh() {
   };
 }
 
-function writeEnv({ quota = () => quotaFresh() } = {}) {
+function writeEnv({ quota = () => quotaFresh(), aiGatewayCredits = null } = {}) {
   const root = tmp('disc-routes-');
   const stateDir = path.join(root, 'state');
   const goalRoot = path.join(root, 'repo');
@@ -78,6 +78,7 @@ function writeEnv({ quota = () => quotaFresh() } = {}) {
     goalFiles: (project, proposal) => readGoalFilesFor(goalRoot, { extraFile: proposal?.goal?.file || null }),
     handoff: async ({ proposal }) => { handoffs.push(proposal); return `task-${proposal.id}`; },
     now: () => NOW,
+    aiGatewayCredits,
   });
   return { root, stateDir, goalRoot, scoring, handoffs, routes };
 }
@@ -803,4 +804,70 @@ test('server.js wiring: /api/discovery* routes, same-origin gate, project goals,
   assert.equal(saved.capPct, 12);
   assert.deepEqual(saved.fillOrder, ['minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
   assert.equal('meteredSpendGuard' in saved, false);
+});
+
+
+test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exhausted or unreadable falls back', async () => {
+  const resetsAt = '2027-01-29T08:00:00.000Z';
+  const good = {
+    configured: true, ok: true, at: NOW, granted: 5, remaining: 5, resetsAt, resetsMs: Date.parse(resetsAt),
+    balance: 5, totalUsed: 0, overageFlag: false, overage: null,
+  };
+  const env = writeEnv({ aiGatewayCredits: { read: async () => good } });
+  const srv = await startRoutes(env.routes);
+  try {
+    const dash = await call(srv.base, 'GET', '/api/discovery');
+    assert.equal(dash.status, 200);
+    assert.deepEqual(dash.body.fillOrder, ['ai-gateway', 'minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
+    assert.equal(dash.body.aiGateway.seat, 'ai-gateway');
+    assert.equal(dash.body.aiGateway.eligible, true);
+    assert.equal(dash.body.aiGateway.remaining, 5);
+    assert.equal(dash.body.aiGateway.granted, 5);
+    assert.equal(dash.body.aiGateway.resetsAt, resetsAt);
+    assert.equal(dash.body.aiGateway.why, null);
+
+    const bud = await call(srv.base, 'GET', '/api/discovery/budget');
+    assert.equal(bud.status, 200);
+    assert.equal(bud.body.fillOrder[0].seat, 'ai-gateway');
+    assert.equal(bud.body.fillOrder[0].kind, 'prepaid');
+    assert.equal(bud.body.fillOrder[0].eligible, true);
+    assert.equal(bud.body.fillOrder[0].remaining, 5);
+    assert.equal(bud.body.fillOrder[0].granted, 5);
+    assert.equal(bud.body.fillOrder[0].resetsAt, resetsAt);
+    assert.equal(bud.body.fillOrder[0].why, null);
+    assert.equal(bud.body.nextSeat, 'ai-gateway');
+    assert.deepEqual(bud.body.reservedForOwner, ['claude:default']);
+
+    const prop = await call(srv.base, 'POST', '/api/discovery/propose', { token: TOKENS.codegrok, body: frontendBody({ idempotencyKey: 'idem-gw1', title: 'Gateway idea', summary: 'Prepaid gateway run.' }) });
+    assert.equal(prop.status, 201);
+    assert.equal(prop.body.proposal.status, 'boss_review');
+    assert.equal(prop.body.proposal.seat, 'ai-gateway');
+    assert.deepEqual(prop.body.proposal.gate.map((g) => g.pass), [true, true, true, true, true, true]);
+  } finally {
+    await srv.close();
+  }
+
+  // Exhausted pass: the row shows why, the page order falls back and the next seat is the first normal one.
+  const low = { ...good, remaining: 0.1 };
+  const env2 = writeEnv({ aiGatewayCredits: { read: async () => low } });
+  const srv2 = await startRoutes(env2.routes);
+  try {
+    const dash = await call(srv2.base, 'GET', '/api/discovery');
+    assert.deepEqual(dash.body.fillOrder, ['minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
+    assert.equal(dash.body.aiGateway.eligible, false);
+    assert.equal(dash.body.aiGateway.remaining, 0.1);
+    assert.match(dash.body.aiGateway.why, /safety margin/);
+
+    const bud = await call(srv2.base, 'GET', '/api/discovery/budget');
+    assert.equal(bud.body.fillOrder[0].seat, 'ai-gateway');
+    assert.equal(bud.body.fillOrder[0].eligible, false);
+    assert.match(bud.body.fillOrder[0].why, /safety margin/);
+    assert.equal(bud.body.nextSeat, 'minimax');
+
+    const prop = await call(srv2.base, 'POST', '/api/discovery/propose', { token: TOKENS.codegrok, body: frontendBody({ idempotencyKey: 'idem-gw2', title: 'Fallback idea', summary: 'Runs on MiniMax.' }) });
+    assert.equal(prop.status, 201);
+    assert.equal(prop.body.proposal.seat, 'minimax');
+  } finally {
+    await srv2.close();
+  }
 });

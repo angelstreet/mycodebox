@@ -17,6 +17,7 @@ import { runGate, recheckPromoteGate, readGoalFilesFor } from './discovery-gate.
 import { parseSecretRef, bearerOk } from './webhook-bots.js';
 import { isLoopback } from './reporter.js';
 import { createSecretsStore } from './secrets-store.js';
+import { aiGatewayStatus, createAiGatewayCreditReader } from './ai-gateway.js';
 import { createIntake } from './orchestration/intake.js';
 import { createTaskStore } from './orchestration/store.js';
 import { BOTS, matchBot } from './bot-scoring.js';
@@ -145,9 +146,21 @@ export function createDiscoveryRoutes({
   handoff = null,
   v2StoreFallback = null,
   holidayBoost = undefined,
+  aiGatewayCredits = null,
 } = {}) {
   if (!store && !stateDir) throw new Error('createDiscoveryRoutes needs stateDir or store');
   const dstore = store || createDiscoveryStore({ stateDir, now, holidayBoost });
+  // Gateway credit is read live (cached a few minutes); no key configured means no gateway seat row.
+  const gatewayCredits = aiGatewayCredits || (stateDir
+    ? createAiGatewayCreditReader({ stateDir, now })
+    : { read: async () => ({ configured: false, ok: false, at: null, error: 'no gateway key configured' }) });
+  const readGatewayCredit = async () => {
+    try {
+      return await gatewayCredits.read();
+    } catch {
+      return { configured: true, ok: false, at: null, error: 'credit read failed' };
+    }
+  };
   const secretsStore = secrets || createSecretsStore(stateDir);
   let fallbackTaskStore = v2StoreFallback;
 
@@ -316,6 +329,7 @@ export function createDiscoveryRoutes({
       idempotencyKey: body.idempotencyKey,
     };
     const q = await readQuota();
+    const aiGatewayCredit = await readGatewayCredit();
     const result = runGate({
       proposal: candidate,
       config,
@@ -329,6 +343,7 @@ export function createDiscoveryRoutes({
       approval,
       claudeSeatReader,
       holidayBoost,
+      aiGatewayCredit,
     });
     const status = result.ok ? 'boss_review' : 'gated_out';
     const record = {
@@ -379,7 +394,9 @@ export function createDiscoveryRoutes({
         const caller = callerOf(req);
         if (caller.type === 'invalid') throw httpError(401, 'UNAUTHORIZED', 'invalid bearer token');
         if (caller.type === 'bot' && !caller.isBoss) throw httpError(403, 'FORBIDDEN', 'the Discovery page is for the dashboard and Boss; a bearer bot reads only its own proposals');
-        const snap = await dstore.viewSnapshot(now());
+        const [snap, gatewayCredit] = await Promise.all([dstore.viewSnapshot(now()), readGatewayCredit()]);
+        const gatewayAt = now();
+        const aiGateway = aiGatewayStatus(gatewayCredit, { now: gatewayAt });
         return sendJson(res, 200, {
           ok: true,
           day: snap.day,
@@ -388,8 +405,9 @@ export function createDiscoveryRoutes({
           budget: { poolPct: snap.usedPct, capPct: snap.config.capPct },
           boss: snap.boss,
           recentDecisions: snap.recentDecisions,
-          fillOrder: [...FILL_ORDER],
+          fillOrder: aiGateway?.eligible ? ['ai-gateway', ...FILL_ORDER] : [...FILL_ORDER],
           reservedForOwner: [...RESERVED_FOR_OWNER],
+          aiGateway,
         });
       }
 
@@ -445,9 +463,10 @@ export function createDiscoveryRoutes({
         if (caller.type === 'invalid') throw httpError(401, 'UNAUTHORIZED', 'invalid bearer token');
         if (caller.type === 'bot' && !caller.isBoss) throw httpError(403, 'FORBIDDEN', 'the Discovery budget is for the dashboard and Boss; a bearer bot reads only its own proposals');
         const config = await dstore.config();
+        const [aiGatewayCredit, quota] = await Promise.all([readGatewayCredit(), readQuota()]);
         const usedAt = now();
         const usedPct = await dstore.usedPoolPct(usedAt);
-        const view = budgetView({ config, quota: await readQuota(), claudeAccounts, stateDir, now: usedAt, usedPct, claudeSeatReader, holidayBoost });
+        const view = budgetView({ config, quota, claudeAccounts, stateDir, now: usedAt, usedPct, claudeSeatReader, holidayBoost, aiGatewayCredit });
         return sendJson(res, 200, { ok: true, ...view });
       }
 
@@ -492,6 +511,7 @@ export function createDiscoveryRoutes({
             approval,
             claudeSeatReader,
             holidayBoost,
+            aiGatewayCredit: await readGatewayCredit(),
           });
           if (!recheck.ok) throw httpError(422, recheck.code, recheck.error, { stage: recheck.stage });
           const out = await dstore.promote(id, { note, gate: prop.gate, seat: recheck.seat, seatLabel: recheck.seatLabel, at });
