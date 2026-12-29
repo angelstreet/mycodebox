@@ -131,7 +131,6 @@ const els = {
   side:        $('#side'),
   sessionList: $('#sessionList'),
   sessionCount:$('#sessionCount'),
-  refreshBtn:  $('#refreshBtn'),
   menuBtn:     $('#menuBtn'),
   backBtn:     $('#backBtn'),
   alertsBtn:   $('#alertsBtn'),
@@ -7493,7 +7492,6 @@ const layoutReady = loadLayout();   // fetchInitial reveals the open card once t
 window.addEventListener('focus', loadLayout);
 applyDock();
 els.backBtn.onclick   = () => setMode(state.prevMode);
-els.refreshBtn.onclick= () => { fetchInitial(); for (const s of state.sessions) connectSession(s.name); };
 els.filterBtn.onclick = (e) => { e.stopPropagation(); state.filterOpen = !state.filterOpen; renderFilterBar(); };
 document.addEventListener('pointerdown', (e) => { if (state.filterOpen && !e.target.closest('#filterBar, #filterBtn')) { state.filterOpen = false; renderFilterBar(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.filterOpen) { state.filterOpen = false; renderFilterBar(); } });
