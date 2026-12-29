@@ -153,6 +153,11 @@ test('the hold: new sessions and resumes are refused with 409 disk_low, running 
   assert.equal(resume.status, 409, 'resuming a session is refused');
   assert.equal(resume.body.reason, 'disk_low');
 
+  // A cloud session runs on an Anthropic VM, not on this disk: the hold lets it through (400 is its own input check).
+  const cloud = await s.api('POST', '/api/cloud-sessions', { agent: 'claude' });
+  assert.equal(cloud.status, 400, 'a cloud start is never refused by the disk policy');
+  assert.notEqual(cloud.body.reason, 'disk_low');
+
   // Existing work keeps running: the dashboard reads, and a send to a running session still goes through.
   const list = await s.api('GET', '/api/sessions');
   assert.equal(list.status, 200);

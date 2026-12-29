@@ -15,7 +15,7 @@ export function diskBannerView(d) {
   const hold = d.level === 'hold';
   const p = pct(d);
   const text = hold
-    ? `The disk is ${p}% full. New sessions and tasks are paused until it drops below ${d.holdPct}%. Sessions that are already running keep going.`
+    ? `The disk is ${p}% full. New local sessions and tasks are paused until it drops below ${d.holdPct}%. Cloud sessions still start, and sessions that are already running keep going.`
     : `The disk is ${p}% full. New work pauses at ${d.holdPct}%, so free some space before then.`;
   return {
     show: true,
@@ -31,7 +31,7 @@ export function diskBannerView(d) {
 // The one line above the list of volumes and folders (the banner's detail sheet).
 export function diskDetailNote(d) {
   if (!d) return 'There is enough room on the disk.';
-  if (d.level === 'hold') return 'New sessions and tasks are paused until the disk has room again. Running sessions are not affected.';
+  if (d.level === 'hold') return 'New local sessions and tasks are paused until the disk has room again. Cloud sessions still start. Running sessions are not affected.';
   if (d.level === 'warn') return `The disk is getting full. New work is paused at ${d.holdPct}%.`;
   return 'There is enough room on the disk.';
 }

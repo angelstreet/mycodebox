@@ -253,7 +253,7 @@ Cloudroom does, and the owner sees a persistent banner while it applies.
 - `POST /api/v2/tasks` — creating a new V2 task;
 - a new V2 task worktree: the goal loop waits with the reason `disk_low` instead of creating one.
 
-**What the hold never blocks**: sessions that are already running, sends, deploys, the integration lane, the AI
+**What the hold never blocks**: cloud sessions (`POST /api/cloud-sessions`, they run off this disk), sessions that are already running, sends, deploys, the integration lane, the AI
 manager, parking a session (that frees space) and every read-only endpoint. An unreadable volume produces no reading
 and no decision: a failed reading never stops work.
 

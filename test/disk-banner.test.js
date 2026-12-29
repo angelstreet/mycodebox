@@ -33,7 +33,7 @@ test('the hold banner says what is refused and what still works', () => {
   assert.equal(v.label, 'DISK FULL');
   assert.equal(v.hold, true);
   assert.match(v.text, /91% full/);
-  assert.match(v.text, /New sessions and tasks are paused until it drops below 90%/);
+  assert.match(v.text, /New local sessions and tasks are paused until it drops below 90%\. Cloud sessions still start/);
   assert.match(v.text, /already running keep going/, 'the owner knows what still works');
 });
 
