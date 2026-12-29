@@ -21,7 +21,7 @@ interface in a new tab, keeping the dev/prod view. The session:
 - shipped commit `50a06986a5` through integration `int-1a254f58a55586bcd` (merge `974bd205e5dc`,
   deploy `main-2026.11.29-97919`) and verified the deployed page.
 
-The task succeeded; the evidence page is `http://100.74.90.82:7777/p/appmap-ui-link-evidence/`.
+The task succeeded; the evidence page is `https://<machine>.<tailnet>.ts.net/p/appmap-ui-link-evidence/`.
 
 ## Sources and method
 

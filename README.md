@@ -219,4 +219,9 @@ If mycodebox is useful to you, you can [sponsor its development](https://github.
 
 ## License
 
-No license file has been added yet, so all rights stay with the author until one is.
+Copyright (C) 2026 angelstreet
+
+mycodebox is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+You may use, modify and self-host it, including commercially. If you distribute mycodebox, or let users interact with a
+modified version over a network, you must offer those users the complete corresponding source code under the same license.
