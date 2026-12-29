@@ -2389,8 +2389,20 @@ function loadFilters() {
 // Workspace = repo. The dropdown (top bar, shown while the codebox resources are folded) drives the same project filter as the
 // filter bar; it lists only repos that have a session right now.
 state.resHidden = lsGet('ghosty.resHidden', '0') === '1';
+// Simple view (owner 2026-12-29): the default for a new browser. style.css hides the expert parts under body.simple; "Expert mode" in the
+// More menu shows them all, remembered per browser. The expert's own folds (resources, right panel) are kept for when it is on again.
+state.simple = lsGet('ghosty.expert', '0') !== '1';
+function applySimple() {
+  document.body.classList.toggle('simple', state.simple);
+  $('#expertBtn').setAttribute('aria-checked', String(!state.simple));
+  $('#expertState').textContent = state.simple ? 'off' : 'on';
+  closeTilePop();
+  applyRes(); applyRows();
+  sidePanel?.sync();
+  for (const c of document.querySelectorAll('#cardPane > .cell, #gridPane > .cell')) fitProj(c);
+}
 function applyRes() {
-  document.body.classList.toggle('res-hidden', state.resHidden);
+  document.body.classList.toggle('res-hidden', state.resHidden || state.simple);
   const t = $('#resToggle');
   if (t) { t.innerHTML = icon(state.resHidden ? 'chevron-right' : 'chevron-left', 16); t.title = state.resHidden ? 'Show the codebox resources (CPU, RAM, quota)' : 'Hide the codebox resources (CPU, RAM, quota) and show the workspace filter'; }
   syncTitle();
@@ -2404,7 +2416,7 @@ function applyRows() {
   if (!t) return;
   t.innerHTML = icon(state.rowsFolded ? 'chevron-down' : 'chevron-up', 16);
   // folded: the counts of the shown tiles stay on the thin line, so a new question is still seen
-  $('#rowsSum').innerHTML = state.rowsFolded ? [...document.querySelectorAll('#alertRow .tile:not(.idle) .th')]
+  $('#rowsSum').innerHTML = state.rowsFolded ? [...document.querySelectorAll(`#alertRow .tile:not(.idle)${state.simple ? ':not(.in):not(.ts):not(.ls)' : ''} .th`)]
     .map((h) => `<span>${escapeHtml(h.querySelector('.tn')?.textContent || '')} ${escapeHtml(h.querySelector('.tk')?.firstChild?.textContent?.trim() || '')}</span>`).join(' · ') : '';
   t.title = state.rowsFolded ? 'Show the filters and status rows' : 'Hide the filters and status rows';
   t.setAttribute('aria-expanded', state.rowsFolded ? 'false' : 'true');
@@ -4312,7 +4324,7 @@ function mountPanel() {
   sidePanel = mountSidePanel({
     main: els.main,
     target: () => ({ phone: phoneView.matches, width: innerWidth, mode: state.mode, active: state.active && state.sessions.some((s) => s.name === state.active) ? state.active : null,
-      gridNames: [...els.gridPane.querySelectorAll(':scope > .cell')].map((c) => c.dataset.session), reading: state.reading }),
+      gridNames: [...els.gridPane.querySelectorAll(':scope > .cell')].map((c) => c.dataset.session), reading: state.reading, simple: state.simple }),
     onJump: jumpToPromptIn,
     asks: (session) => (state.ownerAsks || []).filter((q) => (q.session || '').replace(/^manager:/, '') === session),
     onAsk: (session, q) => openAtQuestion(session, [q]),
@@ -7474,7 +7486,8 @@ $('#rowsToggle').onclick = () => { state.rowsFolded = !state.rowsFolded; lsSet('
 $('#rowsSum').onclick = () => $('#rowsToggle').click();   // the folded line opens too
 applyRows();
 $('#wsSelect').onchange = (e) => setFilters({ fProject: e.target.value ? [e.target.value] : [] });
-applyRes();
+applySimple();
+$('#expertBtn').onclick = () => { state.simple = !state.simple; lsSet('ghosty.expert', state.simple ? '0' : '1'); applySimple(); };
 wireSideDnd();
 const layoutReady = loadLayout();   // fetchInitial reveals the open card once the folds are known
 window.addEventListener('focus', loadLayout);

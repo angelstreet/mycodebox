@@ -4461,3 +4461,13 @@ body.side-docked .session-list li.bot-row .bset[hidden]{ display:none !important
 .reader .cpa-od{ color:#949494; font-size:.9em; }
 .reader .cpa-row{ display:flex; gap:8px; margin-top:12px; }
 .reader .cpa button:disabled{ opacity:.5; cursor:default; }
+
+/* ---------- simple view (owner 2026-12-29): the default; "Expert mode" in the More menu removes body.simple ---------- */
+body.simple :is(#resToggle, #health, #quota, #tokenDays){ display:none !important; }
+body.simple #alertRow > :is(.tile.in, .tile.ts, .tile.ls){ display:none !important; }   /* the integration lane, its tests, the leases */
+body.simple #alertRow:not(:has(> .tile:not(.idle, .in, .ts, .ls))){ display:none !important; }   /* no blank strip when only those have news */
+body.simple .dock .dmodel :is(.rd-mode, .du){ display:none !important; }
+/* a card's header: name, model, reader / terminal, full screen (a locked card keeps its lock, to unlock it) */
+body.simple .cell .h > :is(.pr, .proj, .tgt, .mv, .age, .stw, .pp, .td, .fsz, .lk:not(.on)), body.simple .cell .h .mt{ display:none !important; }
+.morepop .exp-st{ margin-left:auto; font-size:12px; color:var(--ink-3); }
+.morepop #expertBtn[aria-checked="true"] .exp-st{ color:var(--accent); }
