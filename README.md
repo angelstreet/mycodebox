@@ -36,11 +36,11 @@ can send data to configured providers; agent CLIs also use their own services.
 
 Desktop dashboard with sample session data:
 
-![mycodebox desktop dashboard showing session cards, filters, and a reply bar](docs/images/mycodebox-desktop.png)
+![mycodebox desktop dashboard showing the session list and an agent waiting for an answer](docs/images/mycodebox-desktop.png)
 
 Mobile dashboard with sample session data:
 
-<img src="docs/images/mycodebox-mobile.png" alt="mycodebox mobile dashboard showing session status and reply controls" width="360">
+<img src="docs/images/mycodebox-mobile.png" alt="mycodebox mobile dashboard showing an agent asking permission to deploy" width="360">
 
 ---
 
