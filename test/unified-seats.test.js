@@ -474,4 +474,12 @@ test('ai-gateway seat: prepaid, needs the private key file, launches Sonnet 5.6 
   assert.match(cmd, /export ANTHROPIC_API_KEY=/, 'the empty API key keeps Claude Code on the bearer auth token');
   assert.match(cmd, /vercel-ai-gateway\.env/);
   assert.match(cmd, /AI_GATEWAY_API_KEY/);
+  assert.match(cmd, /CLAUDE_CODE_EFFORT_LEVEL=medium/, 'gateway default effort is moderate, not max');
+  assert.doesNotMatch(cmd, /CLAUDE_CODE_EFFORT_LEVEL=max/);
+  const cmdEffort = buildGatewayLaunchCommand({
+    executor: 'ai-gateway', baseUrl: 'https://ai-gateway.vercel.sh/claude-code', model: 'anthropic/claude-sonnet-5.6',
+    claudeCommand: 'claude', keyFile: '/state/secrets/vercel-ai-gateway.env', seatId: 'ai-gateway:main', effort: 'high',
+  });
+  assert.match(cmdEffort, /--effort .*high/);
+  assert.doesNotMatch(cmdEffort, /CLAUDE_CODE_EFFORT_LEVEL/, 'an explicit effort flag overrides the default env');
 });
