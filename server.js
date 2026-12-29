@@ -5,6 +5,7 @@
 // Routes
 //   GET  /api/sessions          → list tmux sessions + status pill
 //   GET  /ws/:session           → WebSocket: streams pane content (1 Hz tick); snapshot carries alt (alternate screen, no scrollback)
+//   POST /api/choose/:session   → body {index, label, ask} → a tapped menu choice: cursor there, then Enter (owner only)
 //   POST /api/send/:session     → body {keys: "..."} → tmux send-keys + Enter
 //                                 {…, when: "idle"}: a working pane, a typed draft, a held or a paused session queues the message
 //                                 instead ({ok, queued, id}); the poll loop delivers it at the next idle moment (send-queue.js)
@@ -241,6 +242,7 @@ import { apkReader, withRelatedApp } from './android-apk.js';
 import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { chooseOption } from './menu-choice.js';
 import { ownLaneOf } from './public/lane-note.js';
 import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
@@ -5312,6 +5314,26 @@ async function handleHttp(req, res) {
       const r = await cloudRemote.answer(session, { requestId: String(body.requestId || ''), behavior: body.behavior, answers: body.answers });
       console.log(`[cloud] prompt answered on ${session}: ${r.behavior} ${r.tool}`);
       return json(res, 200, { ok: true, session, ...r });
+    } catch (e) { return json(res, e.status || 500, { ok: false, error: e.message }); }
+  }
+  // A choice tapped in the reader's question panel (menu-choice.js). The owner's only: agents answer through /api/send and its guards.
+  if (req.method === 'POST' && p.startsWith('/api/choose/')) {
+    const session = decodeURIComponent(p.slice('/api/choose/'.length));
+    let body;
+    try { body = await readJsonBody(req); } catch (err) { return json(res, err.status || 400, { ok: false, error: err.status ? err.message : 'bad json' }); }
+    try {
+      const { by, sender } = await whoSends(req, body);
+      if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner taps a choice (dashboard)');
+      if (!Number.isInteger(body.index) || typeof body.label !== 'string' || typeof body.ask !== 'string') throw httpError(400, 'index, label and ask required');
+      if (!(await sessionExists(session))) throw httpError(404, 'no such session');
+      await assertAgentPane(session, by);
+      const out = await chooseOption(session, body, {
+        screen: async () => stripAnsi(await capturePane(session)),
+        key: (k) => sendKey(session, k, { by }),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      });
+      if (!out.typing) afterSend(session, () => { logSend(session, by, { key: 'Enter' }, { ownerScreen: true, sender }); recordChoice(req, session, by, { key: 'Enter' }); });
+      return json(res, 200, { ...out, session });
     } catch (e) { return json(res, e.status || 500, { ok: false, error: e.message }); }
   }
   if (req.method === 'POST' && p.startsWith('/api/send/')) {

@@ -36,9 +36,10 @@ test('no open box: nothing, also for a numbered list in a reply or one numbered 
 
 test('app wiring: the box goes after whatever the reader shows, and a waiting reader repaints on new terminal text', () => {
   const s = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(s, /if \(full && c\.full\) text = c\.full;[^\n]*\n\s*let boxHtml = '';\s*\n\s*if \(stateOf\(n\) === 'waiting'\)/);
+  assert.match(s, /if \(full && c\.full\) text = c\.full;[^\n]*\n\s*let boxHtml = '';\s*\n[\s\S]{0,400}else if \(stateOf\(n\) === 'waiting'\)/);
   assert.match(s, /const box = promptBoxOf\(pane\)/);
   assert.match(s, /boxHtml = promptBoxHtml\(box\);/);
+  assert.match(s, /closest\('\[data-choose\]'\);\s*\n\s*if \(o\) \{ e\.stopPropagation\(\); await chooseClick\(cell, n, o\)/);
   assert.match(s, /const cut = cutPromptBox\(text, box\)/);
   assert.match(s, /\$\{top\}\$\{more\}\$\{body\}\$\{boxHtml\}\$\{actions\}/);
   assert.match(s, /createLiveSync\(\(n\) => \{[\s\S]{0,200}stateOf\(n\) === 'waiting'\) repaintReader\(n\)/);

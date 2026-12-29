@@ -583,6 +583,11 @@ export function deriveButtons({ state, stall, triage, suggestions = null, ownerA
   }
   const kind = questionKind({ state, stall });
   const topicForbidden = !!stall?.forbidden;
+  // A terminal menu without numbers: its own choices only. A typed "yes" ends on Enter, which confirms the row under the cursor ("No, exit").
+  if (state === 'waiting' && stall?.menu) {
+    return { kind: 'menu', buttons: stall.menu.options.map((o, index) => ({ id: `o${index + 1}`, label: trunc(o.label, 60), choose: { index, label: o.label, ask: stall.menu.ask }, confirm: topicForbidden })),
+      esc: true, keys: RAW_KEYS, suggestion: null };
+  }
   // A stop shown in plain words (plain-ask.js): the buttons are its own choices. A generic "Yes, continue" answers none of them.
   const choices = kind === 'menu' ? [] : [...String(ownerAsk || '').matchAll(/^Choice (\d): (.+)$/gm)];
   if (choices.length >= 2) {
