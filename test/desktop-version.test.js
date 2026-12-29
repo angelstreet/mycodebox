@@ -42,6 +42,7 @@ test('the menu Download app row lists every system in a fixed order; no build = 
   const apk = { version: '5', download: '/codebox.apk?v=5' };
   const row = downloadMenuHtml({ version: '0.1.3', download: null }, apk);
   assert.match(row, /Download app/);
+  assert.match(row, /Download app<\/span><a class="dl-gh" href="https:\/\/github\.com\/angelstreet\/mycodebox" target="_blank" rel="noopener"/);
   assert.match(row, /dl-list"><span class="dl-none"[^>]*>Mac<.*>Windows<.*>Linux<.*href="\/codebox\.apk\?v=5"[^>]*>Android</);
   assert.match(downloadMenuHtml(desk, null), /href="\/downloads\/mycodebox-desktop\.dmg"[^>]*>Mac<.*dl-none"[^>]*>Android</);
 });
