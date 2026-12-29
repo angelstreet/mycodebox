@@ -5327,6 +5327,7 @@ function openUsage() {
 }
 els.usageBtn.onclick = openUsagePage;   // one entry: the full page; the compact sheet is its "classic view" button
 $('#botScoringBtn').onclick = () => openPageById('botscoring');   // the dedicated Bot scoring page (public/bot-scoring.html)
+$('#discoveryBtn').onclick = () => openPageById('discovery');   // the dedicated Discovery page (public/discovery.html)
 
 // ----- Usage & cost page (/?usage-page=1, alias /?usage=1): public/usage-view.js is loaded on first use.
 // The sheet above stays as it was; this is the readable full-width version (owner request 2026-10-21: "usage and cost is too small").
@@ -7038,6 +7039,7 @@ const PAGES = [
   { id: 'manager', label: 'AI manager', open: () => openManager() },
   { id: 'usage', label: 'Usage & cost', open: () => openUsagePage() },
   { id: 'botscoring', label: 'Bot scoring', url: '/bot-scoring.html' },
+  { id: 'discovery', label: 'Discovery', url: '/discovery.html' },
   { id: 'alerts', label: 'Alerts', open: () => openAlerts() },
   { id: 'pages', label: 'Pages', url: '/p/' },
   { id: 'agenthome', label: 'Shared repo', url: '/p/agent-home/' },   // the agent-home repo explorer, republished by codebox's skills sync (owner 2026-12-07)
@@ -7832,6 +7834,7 @@ if ('serviceWorker' in navigator) {
   if (new URLSearchParams(location.search).get('install')) promptInstall();   // same: the install button was in the Legacy group
   if (new URLSearchParams(location.search).get('switches') || new URLSearchParams(location.search).get('rules')) openPage('/rules.html');
   if (new URLSearchParams(location.search).get('bot-scoring')) openPage('/bot-scoring.html');
+  if (new URLSearchParams(location.search).get('discovery')) openPage('/discovery.html');
   if (new URLSearchParams(location.search).get('decided')) openDecidedView();
   if (new URLSearchParams(location.search).get('leases')) openLeasesView();
   if (new URLSearchParams(location.search).get('cloud')) openSessionHistory({ where: 'cloud' });   // the old Cloud view link: History, cloud only
