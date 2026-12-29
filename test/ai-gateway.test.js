@@ -62,19 +62,21 @@ test('pools are tracked separately: pass (deepseek/deepseek-v4.1-flash) and bala
   assert.equal(row.kind, 'prepaid');
   assert.equal(row.eligible, true);
   assert.equal(row.fresh, true);
-  assert.equal(row.remaining, 5);
-  assert.equal(row.granted, 5);
+  assert.equal(row.remaining, 10, 'top-level remaining is pass + balance');
+  assert.equal(row.granted, 10, 'top-level granted is both pools (2 * granted)');
   assert.equal(row.resetsAt, RESET);
   assert.equal(row.why, null);
   assert.equal(row.pool, 'pass');
   assert.equal(row.model, AI_GATEWAY_PASS_MODEL);
   assert.equal(row.pools.pass.eligible, true);
   assert.equal(row.pools.pass.remaining, 5);
+  assert.equal(row.pools.pass.granted, 5);
   assert.equal(row.pools.pass.margin, AI_GATEWAY_MIN_REMAINING);
   assert.equal(row.pools.pass.model, AI_GATEWAY_PASS_MODEL);
   assert.equal(row.pools.pass.why, null);
   assert.equal(row.pools.balance.eligible, true);
   assert.equal(row.pools.balance.remaining, 5);
+  assert.equal(row.pools.balance.granted, 5);
   assert.equal(row.pools.balance.margin, AI_GATEWAY_MIN_REMAINING);
   assert.equal(row.pools.balance.model, AI_GATEWAY_MODEL);
   assert.equal(row.pools.balance.why, null);
@@ -156,27 +158,48 @@ test('pass 5-hour window exhaustion and expiry at token_pass.resets_at block the
   assert.equal(expRow.resetsAt, '2026-12-29T11:59:59.000Z');
 });
 
-test('overage / pay-as-you-go signals hard-exclude both pools even with remaining credit', () => {
-  const usedOver = reading(parseGatewayCredits(sampleCredits({ total_used: '6', balance: '4' }, { remaining: '2' })));
-  assert.match(gatewayOverage(usedOver), /exceeds the prepaid credit/);
-  const row = aiGatewayStatus(usedOver, { now: NOW });
-  assert.equal(row.eligible, false);
-  assert.equal(row.pools.pass.eligible, false);
-  assert.equal(row.pools.balance.eligible, false);
-  assert.match(row.why, /pay-as-you-go/);
+test('Token Pass spend can push total_used past the granted amount without excluding the seat', () => {
+  // During a pass-only run total_used rises while the balance is untouched: total_used is not an overage signal.
+  const passSpent = reading(parseGatewayCredits(sampleCredits({ balance: '5', total_used: '6' }, { remaining: '2' })));
+  assert.equal(passSpent.totalUsed, 6);
+  assert.equal(gatewayOverage(passSpent), null);
+  const row = aiGatewayStatus(passSpent, { now: NOW });
+  assert.equal(row.eligible, true);
+  assert.equal(row.pool, 'pass');
+  assert.equal(row.pools.pass.eligible, true);
+  assert.equal(row.pools.balance.eligible, true);
+  assert.equal(row.remaining, 7, 'pass 2 + balance 5');
+  assert.equal(row.granted, 10);
 
-  // Spend past the prepaid credit is excluded even if the balance still looks positive.
-  const overUsed = reading(parseGatewayCredits(sampleCredits({ balance: '1', total_used: '5.5' })));
+  // Even far past the granted amount on the pass alone: balance spend is zero, so the seat stays eligible.
+  const passSpentMore = reading(parseGatewayCredits(sampleCredits({ balance: '5', total_used: '25' }, { remaining: '1' })));
+  assert.equal(gatewayOverage(passSpentMore), null);
+  assert.equal(aiGatewayStatus(passSpentMore, { now: NOW }).eligible, true);
+});
+
+test('overage / pay-as-you-go signals hard-exclude both pools even with remaining credit', () => {
+  // Real balance overage: balance spend (granted - balance) exceeds the prepaid balance credit.
+  const negBalance = reading(parseGatewayCredits(sampleCredits({ balance: '-0.5', total_used: '5.5' }, { remaining: '2' })));
+  assert.match(gatewayOverage(negBalance), /balance spend exceeds the prepaid balance credit/);
+  const negRow = aiGatewayStatus(negBalance, { now: NOW });
+  assert.equal(negRow.eligible, false);
+  assert.equal(negRow.pools.pass.eligible, false);
+  assert.equal(negRow.pools.balance.eligible, false);
+  assert.match(negRow.why, /pay-as-you-go/);
+  assert.match(negRow.why, /negative/);
+
+  // Balance just below zero is overage even with pass credit still available.
+  const overUsed = reading(parseGatewayCredits(sampleCredits({ balance: '-0.01', total_used: '5.01' }, { remaining: '4' })));
   assert.equal(aiGatewayStatus(overUsed, { now: NOW }).eligible, false);
   assert.match(aiGatewayStatus(overUsed, { now: NOW }).why, /pay-as-you-go/);
 
+  // Negative balance without a granted reading is still excluded.
+  const bareNeg = aiGatewayStatus({ configured: true, ok: true, at: NOW, balance: -1, remaining: 4, resetsAt: RESET }, { now: NOW });
+  assert.equal(bareNeg.eligible, false);
+  assert.match(bareNeg.why, /negative/);
+
   const flagged = reading(parseGatewayCredits(sampleCredits({ pay_as_you_go: true })));
   assert.equal(aiGatewayStatus(flagged, { now: NOW }).eligible, false, 'explicit pay-as-you-go flag');
-
-  const negBalance = reading(parseGatewayCredits(sampleCredits({ balance: '-1' })));
-  const negRow = aiGatewayStatus(negBalance, { now: NOW });
-  assert.equal(negRow.eligible, false);
-  assert.match(negRow.why, /negative/);
 
   const flagNested = reading(parseGatewayCredits(sampleCredits({}, { overage: true })));
   assert.equal(aiGatewayStatus(flagNested, { now: NOW }).eligible, false);
@@ -196,7 +219,7 @@ test('failed and stale reads exclude the seat; cache is five minutes', async () 
   assert.equal(stale.pools.pass.eligible, false);
   assert.equal(stale.pools.balance.eligible, false);
   assert.match(stale.why, /older than 15 min/);
-  assert.equal(stale.remaining, 5, 'a stale row still shows the last balance reading');
+  assert.equal(stale.remaining, 10, 'a stale row still shows the last combined reading (pass + balance)');
 
   const fresh = aiGatewayStatus(reading(), { now: NOW + AI_GATEWAY_STALE_MS - 1000 });
   assert.equal(fresh.eligible, true);
@@ -330,8 +353,8 @@ test('Discovery ordering: ai-gateway is first and nextSeat while either pool can
   assert.equal(view.fillOrder[0].seat, 'ai-gateway');
   assert.equal(view.fillOrder[0].kind, 'prepaid');
   assert.equal(view.fillOrder[0].eligible, true);
-  assert.equal(view.fillOrder[0].remaining, 5);
-  assert.equal(view.fillOrder[0].granted, 5);
+  assert.equal(view.fillOrder[0].remaining, 10);
+  assert.equal(view.fillOrder[0].granted, 10);
   assert.equal(view.fillOrder[0].resetsAt, RESET);
   assert.equal(view.fillOrder[0].why, null);
   assert.equal(view.fillOrder[0].pools.pass.remaining, 5);
@@ -371,7 +394,7 @@ test('Discovery fallback: both pools excluded (margin, window, overage, stale or
   const cases = [
     ['exhausted', bothLow],
     ['window+low balance', reading(parseGatewayCredits(sampleCredits({ balance: '0.1', total_used: '4.9' }, { window: { limit: '1', used: '1' } })))],
-    ['overage', reading(parseGatewayCredits(sampleCredits({ total_used: '6', balance: '4' }, { remaining: '2' })))],
+    ['overage', reading(parseGatewayCredits(sampleCredits({ balance: '-0.5', total_used: '5.5' }, { remaining: '2' })))],
     ['stale', { ...reading(), at: NOW - AI_GATEWAY_STALE_MS - 1 }],
     ['failed', { configured: true, ok: false, at: null, error: 'credit read failed' }],
   ];

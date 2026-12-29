@@ -821,8 +821,8 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     assert.deepEqual(dash.body.fillOrder, ['ai-gateway', 'minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
     assert.equal(dash.body.aiGateway.seat, 'ai-gateway');
     assert.equal(dash.body.aiGateway.eligible, true);
-    assert.equal(dash.body.aiGateway.remaining, 5);
-    assert.equal(dash.body.aiGateway.granted, 5);
+    assert.equal(dash.body.aiGateway.remaining, 10, 'top-level remaining is pass + balance');
+    assert.equal(dash.body.aiGateway.granted, 10, 'top-level granted is both pools');
     assert.equal(dash.body.aiGateway.resetsAt, resetsAt);
     assert.equal(dash.body.aiGateway.why, null);
 
@@ -831,8 +831,8 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     assert.equal(bud.body.fillOrder[0].seat, 'ai-gateway');
     assert.equal(bud.body.fillOrder[0].kind, 'prepaid');
     assert.equal(bud.body.fillOrder[0].eligible, true);
-    assert.equal(bud.body.fillOrder[0].remaining, 5);
-    assert.equal(bud.body.fillOrder[0].granted, 5);
+    assert.equal(bud.body.fillOrder[0].remaining, 10, 'top-level remaining is pass + balance');
+    assert.equal(bud.body.fillOrder[0].granted, 10, 'top-level granted is both pools');
     assert.equal(bud.body.fillOrder[0].resetsAt, resetsAt);
     assert.equal(bud.body.fillOrder[0].why, null);
     assert.equal(bud.body.fillOrder[0].pools.pass.remaining, 5);
@@ -867,7 +867,7 @@ test('AI Gateway seat: eligible goes first in /api/discovery and the budget; exh
     const dash = await call(srv2.base, 'GET', '/api/discovery');
     assert.deepEqual(dash.body.fillOrder, ['minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
     assert.equal(dash.body.aiGateway.eligible, false);
-    assert.equal(dash.body.aiGateway.remaining, 0.1);
+    assert.equal(dash.body.aiGateway.remaining, 0.2, 'combined pass + balance');
     assert.match(dash.body.aiGateway.why, /safety margin/);
 
     const bud = await call(srv2.base, 'GET', '/api/discovery/budget');
