@@ -88,7 +88,7 @@ hydrateIcons();
 startDropdowns();   // every list is a dropdown that opens downwards (public/dropdown.js)
 
 // Desktop app on Windows/Linux: the window controls are drawn over the page's top bar (titleBarOverlay), so the
-// top bar becomes the title bar and its reload button sits right next to the minimize button (owner 2026-12-29).
+// top bar becomes the title bar and Force reload lives in the More menu below close (owner 2026-12-29).
 {
   const wco = navigator.windowControlsOverlay;
   const syncWco = () => document.body.classList.toggle('wco', !!wco?.visible);

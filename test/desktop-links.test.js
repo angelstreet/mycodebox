@@ -119,16 +119,19 @@ test('the window hides the menu bar and uses the dark native theme', () => {
   assert.equal(electron.nativeTheme.themeSource, 'dark');
 });
 
-test('Windows and Linux draw the window controls over the page top bar, the reload button included', () => {
+test('Windows and Linux draw the window controls over the page top bar; Force reload is in the More menu below close', () => {
   if (process.platform === 'darwin') { assert.equal(winOpts.titleBarStyle, undefined); return; }
   assert.equal(winOpts.titleBarStyle, 'hidden');
   assert.deepEqual(winOpts.titleBarOverlay, { color: '#191919', symbolColor: '#aeaca3', height: 44 });
   for (const f of ['../public/index.html', '../public/app.js', '../public/style.css']) {
     assert.match(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), /reloadBtn/, f);
   }
+  const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const more = html.slice(html.indexOf('id="morePop"'), html.indexOf('id="mgrBtn"'));
+  assert.match(more, /id="moreClose"[\s\S]*id="reloadBtn"[\s\S]*Force reload/, 'reload row right below close');
 });
 
-test('the title-bar reload button forces a reload of the app window only', () => {
+test('the Force reload menu entry forces a reload of the app window only', () => {
   assert.equal(handlers['app:reload']({ sender: wc }), true);
   assert.equal(reloads, 1);
   assert.equal(handlers['app:reload']({ sender: {} }), false);

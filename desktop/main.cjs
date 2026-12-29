@@ -53,7 +53,7 @@ function guardLinks(wc) {
 }
 
 // Windows/Linux: the window controls are drawn over the page's top bar (owner 2026-12-29), so the dashboard's
-// top bar is the title bar and its reload button sits right next to the minimize button. The colour matches --bg.
+// top bar is the title bar. The colour matches --bg.
 const titleOverlay = process.platform === 'darwin' ? {}
   : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#191919', symbolColor: '#aeaca3', height: 44 } };
 
@@ -116,7 +116,7 @@ ipcMain.handle('server:set', (e, address) => {
   return { ok: true };
 });
 
-// The reload button in the page's top bar (Windows/Linux overlay): force reload, cache ignored, the window that asks only.
+// The Force reload entry in the page's More menu (Windows/Linux overlay): force reload, cache ignored, the window that asks only.
 ipcMain.handle('app:reload', (e) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents) return false;
   win.webContents.reloadIgnoringCache();
