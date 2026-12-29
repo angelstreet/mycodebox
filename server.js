@@ -127,6 +127,7 @@ const ruleOnLive = (id) => { try { return ruleOnIn(readManagerConfig() || {})(id
 import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { settlePane, parseSized, SIZE_FORMAT } from './resize-settle.js';
+import { keepTablesCols } from './table-width.js';
 import { paneReusable } from './pane-reuse.js';
 import { BARE_FLAGS, bareShip } from './bare-mode.js';
 import http from 'node:http';
@@ -3755,6 +3756,8 @@ async function resizeSession(name, cols, rows) {
   if (Number(stdout.trim()) > 0) throw Object.assign(httpError(409, 'session is attached'), { reason: 'attached' });
   cols = Math.max(60, cols);
   rows = Math.max(12, rows);
+  // Never narrow a few columns past a table already on the pane or in its scrollback (table-width.js).
+  try { cols = keepTablesCols(cols, (await paneLimit(() => exec(TMUX, ['capture-pane', '-t', target, '-p', '-J', '-S', `-${PANE_LINES}`], { maxBuffer: 16 * 1024 * 1024 }))).stdout); } catch {}
   const token = {};
   resizeHold.set(name, token);
   try { await exec(TMUX, ['resize-window', '-t', target, '-x', String(cols), '-y', String(rows)]); }
