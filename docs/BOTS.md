@@ -177,6 +177,8 @@ a send fail at once with "the webhook URL is not set", never a stuck turn.
   body `{threadId?: "grokbot-mirror", title?: "Grok Bot chat", messages:[{id, role: "user"|"assistant", text, ts?}]}`
   (`ts` = unix ms or ISO date). Creates the thread, upserts each message by `id`, never removes one (messages sent from
   mycodebox stay), orders the thread by time, never posts to the webhook, pushes `{type:"bots"}` when something changed.
+  New assistant messages count in the bot's unread badge (not a first import, older history, a message the owner already
+  answered, or the copy of a `/reply`).
   -> `200 {ok, threadId, added, updated, total}`. On a Hermes bot, `POST /api/bots/<id>/sync` stays the profile sync.
 - **Panel** (Grok Bot right panel, `type: "webhook"` only, never Hermes): the four sections Goals (project goals from
   `docs/GOALS.md` or `docs/goals/GOAL-*.md` in the bot's repo on disk, plus bot-pushed goals), Score (the bot's row in

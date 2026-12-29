@@ -1045,6 +1045,12 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const all = messagesOf(id);
     const idx = new Map();   // id -> index in `all`, this thread only
     all.forEach((m, i) => { if (m.thread === tid && !idx.has(m.id)) idx.set(m.id, i); });
+    // Unread: new bot messages no older than what the thread already held. A first import or older history is no news, and
+    // the copy of a reply that already came through /reply was counted then.
+    const before = all.filter((m) => m.thread === tid);
+    const newest = before.map((m) => m.at).filter(Boolean).sort().at(-1) || null;
+    const known = new Set(before.filter((m) => m.from === 'bot').map((m) => String(m.text).trim()));
+    const fresh = [];
     let added = 0, updated = 0;
     for (const m of r.messages) {
       const text = redact(String(m.text));
@@ -1055,6 +1061,7 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
         all.push({ id: m.id, at: m.at, thread: tid, from: m.from, text, mirror: true });
         idx.set(m.id, all.length - 1);
         added++;
+        if (m.from === 'bot' && newest && m.at >= newest && !known.has(text.trim())) fresh.push(m.at);
       }
     }
     if (added || updated) {
@@ -1074,6 +1081,10 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const cur = M.findThread(store, tid);
     if (last && cur && String(cur.lastAt || '') < last) { store = { threads: store.threads.map((t) => (t.id === tid ? { ...t, lastAt: last } : t)) }; changed = true; }
     setThreads(id, store);
+    // the owner answering in Grok Bot has read what came before
+    const answered = messagesOf(id, tid).filter((m) => m.from === 'owner').map((m) => m.at).filter(Boolean).sort().at(-1) || '';
+    const unseen = fresh.filter((at) => at >= answered).sort();
+    if (unseen.length) setState(id, { type: 'mirrored', count: unseen.length, at: unseen.at(-1) });
     // The panel fields go in after the thread writes succeed (a thread failure never leaves a half-applied panel), and an
     // identical repeat sync changes nothing: same panel.json, same updatedAt, no broadcast.
     let panel = null, panelChanged = false;

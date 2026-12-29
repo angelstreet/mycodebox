@@ -142,3 +142,25 @@ test('linkUrls: plain http(s) URLs in the reader open in a new tab; sentence pun
   assert.equal(linkUrls('<a href="https://x.example">https://x.example</a>'), '<a href="https://x.example">https://x.example</a>');
   assert.match(linkUrls('say &quot;https://q.example/a&quot; ok'), /href="https:\/\/q\.example\/a" [^>]*>https:\/\/q\.example\/a<\/a>&quot; ok/);
 });
+
+test('an .html page is a link in the reader and in an open file, to the rendered page in a new tab', async () => {
+  const { besideFile } = await import('../files-route.js');
+  const r = linkFilePaths('<p>1. pass: <code>~/h/pilot/mockup.html</code> and <code>~/h/pilot/proposal.md</code></p>', 's');
+  assert.match(r, /<code><a class="rd-page" href="\/files\/~\/h\/pilot\/mockup\.html" target="_blank"[^>]*>~\/h\/pilot\/mockup\.html<\/a><\/code>/);
+  assert.match(r, /class="rd-path"[^>]*data-p="~\/h\/pilot\/proposal\.md"/);
+  const body = (text, s = 's') => linkedBodyHtml({ name: 'proposal.md', path: '/home/u/h/proposal.md', text, size: 9 }, s);
+  const beside = /<a class="rd-page" href="\/files-in\/s\/mockup\.html\?b=%2Fhome%2Fu%2Fh"[^>]*>/;
+  assert.match(body('**Mockup:** `mockup.html` (standalone).'), beside);
+  assert.match(body('Open [the mockup](mockup.html).'), beside);
+  assert.match(body('`mockup.html`', ''), /href="\/files\/home\/u\/h\/mockup\.html"/, 'no session: straight beside the file');
+  assert.match(body('`mockup.html`', 'cloud:x'), /href="\/cloud-files\//);
+  assert.doesNotMatch(body('`mockup.html`', 'bot:x'), /rd-page/, 'a bot file is on another host');
+  assert.doesNotMatch(linkFilePaths('<p>the index.html of the site, /etc/x.html</p>', 's'), /<a/, 'a bare name in reply prose stays text');
+  const home = makeTmp('file-view-');
+  try {
+    writeFileSync(join(home, 'mockup.html'), 'x');
+    assert.equal(besideFile(home, 'mockup.html'), join(home, 'mockup.html'));
+    assert.equal(besideFile(home, 'none.html'), null);
+    assert.equal(besideFile('', 'mockup.html'), null);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

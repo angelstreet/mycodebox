@@ -3420,8 +3420,8 @@ body.reading #diskBanner{ display:none !important; }
 .reader .rd-file:hover{ border-color:var(--accent); }
 
 /* file panel (file-panel.js, owner 2026-11-23): a file an agent named opens beside the session; full screen on a phone or on demand */
-.reader a.rd-path{ color:inherit; text-decoration:underline dotted rgba(255,196,160,0.55); text-underline-offset:3px; cursor:pointer; }
-.reader a.rd-path:hover{ text-decoration-style:solid; text-decoration-color:var(--accent); }
+.reader a.rd-path, .reader a.rd-page{ color:inherit; text-decoration:underline dotted rgba(255,196,160,0.55); text-underline-offset:3px; cursor:pointer; }
+.reader a.rd-path:hover, .reader a.rd-page:hover{ text-decoration-style:solid; text-decoration-color:var(--accent); }
 .reader a.rd-url{ color:#9ab1ff; text-decoration:underline; text-underline-offset:3px; overflow-wrap:anywhere; }
 .fv-panel{ position:fixed; top:var(--top-h); right:0; bottom:0; width:min(48vw, 820px); min-width:360px; z-index:60; display:flex; flex-direction:column;
   background:var(--bg-term); border-left:1px solid var(--line-2); box-shadow:-12px 0 32px rgba(0,0,0,0.35); color:var(--ink); font-family:'JetBrains Mono', monospace; }
@@ -3432,7 +3432,7 @@ body.reading #diskBanner{ display:none !important; }
 .fv-title{ flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.25; }
 .fv-title b{ font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .fv-path{ font-size:11px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.fv-panel a.rd-path{ color:#9ab1ff; text-decoration:underline dotted; text-underline-offset:3px; }
+.fv-panel a.rd-path, .fv-panel a.rd-page{ color:#9ab1ff; text-decoration:underline dotted; text-underline-offset:3px; }
 .fv-btn{ display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:8px; border:1px solid var(--line-2);
   background:transparent; color:var(--ink-2); cursor:pointer; text-decoration:none; flex:none; }
 .fv-btn:hover{ color:var(--ink); border-color:var(--ink-3); }
@@ -4259,9 +4259,14 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .session-list li.bot-row.on{ background:var(--bg-3); }
 .session-list li.bot-row .bt-badge{ display:inline-block; min-width:16px; height:16px; border-radius:8px; background:var(--done); color:#0b1220; font-size:10.5px; line-height:16px; text-align:center; padding:0 4px; vertical-align:middle; }
 .session-list li.bot-row .bt-badge.hidden{ display:none; }
-/* the gear takes the pin column (13px) so the token column ends where a session's does; a pinned bot sits on top, its pin is in the hover actions */
+/* a pinned bot sits on top, its pin is in the hover actions */
 body.side-docked .session-list li.bot-row .pinmark{ display:none; }
-body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; }
+/* docked list: the bot's gear rides the row's hover bar like a session's actions, so it never takes width from the model column */
+body.side-docked .session-list li.bot-row .bgear,
+body.side-docked .session-list li.bot-row .bgear[hidden]{ display:none; }
+.session-list li.bot-row .bset{ display:none !important; }
+body.side-docked .session-list li.bot-row .bset{ display:flex !important; }
+body.side-docked .session-list li.bot-row .bset[hidden]{ display:none !important; }
 .session-list li.bot-row .bgear{ background:transparent; border:0; color:var(--ink-3); width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
 .session-list li.bot-row .bgear[hidden]{ display:none; }   /* the gear's display:inline-flex beat the hidden attribute (webhook bots) */
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }

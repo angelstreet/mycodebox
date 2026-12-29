@@ -338,10 +338,10 @@ function buildBotRow(id) {
   li.className = 'bot-row';
   li.dataset.botRow = id;
   li.innerHTML = `<i class="dot"></i><div class="meta"><div class="name"></div><div class="sub"><span class="ag"></span><span class="sst"><span class="bt-badge hidden"></span></span><span class="tok"></span></div></div>
-    <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button></span>
+    <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts"><button class="edit bpin" aria-label="Pin bot" title="Pin this bot on top">${icon('pin', 15)}</button><button class="edit bset" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button></span>
     <button class="bgear" aria-label="Bot settings" title="Settings, memory, skills, tools and connectors">${icon('settings', 15)}</button>`;
   li.querySelector('.meta').onclick = () => openBotCard(id);
-  li.querySelector('.bgear').onclick = (e) => { e.stopPropagation(); openBotCard(id, { panel: true }); };
+  for (const sel of ['.bgear', '.bset']) li.querySelector(sel).onclick = (e) => { e.stopPropagation(); openBotCard(id, { panel: true }); };
   li.querySelector('.bpin').onclick = (e) => {
     e.stopPropagation();
     const L = state.layout;
@@ -390,7 +390,7 @@ function paintBotRow(li, b) {
   li.classList.toggle('pinned', pinned);
   li.querySelector('.bpin').title = pinned ? 'Unpin this bot' : 'Pin this bot on top';
   li.classList.toggle('on', !!botsView && botsView.selected() === b.id);
-  li.querySelector('.bgear').hidden = b.type === 'webhook';   // a webhook bot (Grok Bot) has no settings panel here
+  for (const sel of ['.bgear', '.bset']) li.querySelector(sel).hidden = b.type === 'webhook';   // a webhook bot (Grok Bot) has no settings panel here
 }
 function setBotsFilter(mode, { layout = true } = {}) {
   state.fBots = BOT_FILTERS.includes(mode) ? mode : 'all';

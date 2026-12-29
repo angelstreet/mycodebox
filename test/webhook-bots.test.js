@@ -242,6 +242,30 @@ test('sync: creates grokbot-mirror, imports messages in time order, re-sync is i
   assert.equal(svc.thread('grokbot-mycodebox', 'grokbot-mirror')[0].text, 'first ever');
 });
 
+test('sync: new bot answers count as unread; first import, old history, re-sync, answered and copied replies do not', async () => {
+  const { svc } = setup();
+  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`, T = Date.parse('2026-12-11T09:00:00Z');
+  const sync = (...l) => svc.webhookSync(id, auth, { messages: l.map(([mid, role, s, text = mid]) => ({ id: mid, role, text, ts: T + s * 1000 })) });
+  const bot = () => svc.list().bots.find((b) => b.id === id);
+  sync(['a', 'user', 1], ['b', 'assistant', 2]);
+  assert.equal(bot().unread, 0);   // the first import is history
+  sync(['c', 'assistant', 3], ['d', 'assistant', 4]);
+  assert.deepEqual([bot().unread, bot().status], [2, 'done']);
+  sync(['c', 'assistant', 3], ['d', 'assistant', 4]);
+  sync(['old', 'assistant', 0]);
+  assert.equal(bot().unread, 2);
+  svc.seen(id);
+  assert.equal(bot().unread, 0);
+  sync(['e', 'assistant', 5], ['f', 'user', 6], ['g', 'assistant', 7]);
+  assert.equal(bot().unread, 1);   // e was answered in Grok Bot
+  svc.seen(id);
+  const sent = svc.send(id, { text: 'q', thread: 'grokbot-mirror' });
+  await settle(svc, id);
+  svc.webhookReply(id, auth, { replyTo: sent.msg.id, text: 'the answer' });
+  svc.webhookSync(id, auth, { messages: [{ id: 'gb-copy', role: 'assistant', text: 'the answer', ts: Date.now() + 60000 }] });
+  assert.equal(bot().unread, 1);   // counted once
+});
+
 test('route POST /api/bots/:id/sync: webhook bot uses the bearer; Hermes bot keeps the Origin-checked profile sync', async () => {
   const { call } = routes();
   const body = { messages: [{ id: 'gb-1', role: 'user', text: 'yo', ts: 1765450000000 }] };
