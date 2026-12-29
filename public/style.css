@@ -3384,7 +3384,9 @@ body.reading #diskBanner{ display:none !important; }
 .reader .rdq-tab.strip{ color:#949494; }
 .reader .rdq-q{ margin:0 0 14px; padding:1px 0 1px 12px; border-left:3px solid #808080; color:#e6e6e6; }
 .reader .rdq-ql + .rdq-ql{ margin-top:2px; }
-.reader .rdq-opt{ display:flex; align-items:baseline; gap:8px; color:#e6e6e6; }
+.reader .rdq-opt{ display:flex; align-items:baseline; gap:8px; width:100%; padding:6px 0; background:none; border:0; border-radius:6px; color:#e6e6e6; font:inherit; text-align:left; cursor:pointer; }
+.reader .rdq-opt:hover{ background:#1f1f1f; }
+.reader .rdq-opt:disabled{ opacity:.5; cursor:default; }
 .reader .rdq-ptr{ flex:0 0 1ch; color:#b7d7fc; }
 .reader .rdq-n{ flex:0 0 2.2ch; text-align:right; }
 .reader .rdq-t{ flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }

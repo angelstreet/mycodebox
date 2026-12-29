@@ -25,6 +25,7 @@
 // A forbidden topic (deploy, push to main, delete, .env, money, customer, credential, ...) or an
 // unsent draft in the input box always means owner, whatever the rules or Jev said.
 
+import { promptBoxOf, menuOf } from './public/reader-prompt.js';
 import { waitsOnOwnJob, jobRefs, hasRef } from './job-refs.js';
 import { neutralizeRoutineHostUnit } from './host-unit-routine.js';
 import { neutralizeRoutineRestart } from './routine-restart.js';
@@ -1177,6 +1178,8 @@ export function classifyStall({ plain, raw = null, state, fromReport = false, sc
     // an auto-answer would approve can sit above the menu ("Next I'll deploy the server." + "Run this command?").
     out.forbiddenText = askText(out, opts, block);
     if (opts.length >= 2) out.options = opts.map((o) => ({ n: o.n, text: o.text, recommended: RECOMMENDED_RE.test(o.text) || (out.source === 'unmarked-first' && o.n === opts[0].n), ...(out.source === 'unmarked-first' && o.n === opts[0].n ? { unmarked: true } : {}), forbidden: forbiddenMatch(o.text) }));
+    // a menu without numbers (Claude's trust dialog): its real choices, tapped through menu-choice.js. Typed text would confirm whatever row the cursor is on.
+    else { const menu = menuOf(promptBoxOf(plain.join('\n'))); if (menu) out.menu = menu; }
     return finish(out);
   }
 

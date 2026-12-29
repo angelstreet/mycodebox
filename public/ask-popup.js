@@ -472,7 +472,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const go = () => {
       answer(b);
       ownSend.set(v.item.name, Date.now());
-      askSend(v.item.name, v.item.id, b.key != null ? { key: b.key } : { text: b.text }, b.id === v.aiId ? 'sent' : null);
+      askSend(v.item.name, v.item.id, b.choose ? { choose: b.choose } : b.key != null ? { key: b.key } : { text: b.text }, b.id === v.aiId ? 'sent' : null);
       q = markAnswered(q, v.item.name);
       render();
     };

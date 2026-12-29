@@ -3345,7 +3345,8 @@ function prefillDock(n, text) {
 async function askSend(n, id, b, via) {
   focusSession(n);
   try {
-    if (b.key != null) await postSend(n, { key: b.key });
+    if (b.choose) await postChoose(n, b.choose);
+    else if (b.key != null) await postSend(n, { key: b.key });
     else await postSend(n, { keys: sanitizeForAgent(b.text) });
     if (navigator.vibrate) navigator.vibrate(10);
     toast(`sent \u2192 ${displayName(n)}`, 900);
@@ -3688,6 +3689,15 @@ async function cloudPromptClick(cell, n, a) {
   } catch (err) { toast(`not sent: ${err.message}`, 4000); }
   paintReader(cell, n);
 }
+// A tap on a choice of the terminal's open menu: the server walks the cursor there and confirms (menu-choice.js).
+async function chooseClick(cell, n, b) {
+  const all = cell.querySelectorAll('.rdq [data-choose]');
+  all.forEach((x) => { x.disabled = true; });
+  try {
+    await postChoose(n, { index: Number(b.dataset.choose), label: b.dataset.label, ask: b.dataset.ask });
+  } catch (err) { toast(`not sent: ${err.message}`, 4000); }
+  all.forEach((x) => { x.disabled = false; });
+}
 function paintReader(cell, n, opts = {}) {
   const c = state.replies.get(n);
   const el = cell.querySelector('.reader');
@@ -3715,7 +3725,7 @@ function paintReader(cell, n, opts = {}) {
     if (box) {
       // a pane text (no conversation file) already holds the box: replace that flat copy rather than show it twice
       const cut = cutPromptBox(text, box);
-      if (cut) { text = cut.text; boxHtml = promptBoxHtml(cut.box); } else boxHtml = promptBoxHtml(box);
+      if (cut) { text = cut.text; boxHtml = promptBoxHtml(cut.box, box); } else boxHtml = promptBoxHtml(box);
     } else if (tail && !text.includes(tail)) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
   }
   // The reply on screen that the session file does not hold yet (reader-live.js; working only, the box above is waiting only): the reader shows it with the terminal, not 1-3 s later.
@@ -3762,6 +3772,8 @@ function paintReader(cell, n, opts = {}) {
     el.addEventListener('click', async (e) => {
       const a = e.target.closest('[data-cpa]');
       if (a) { e.stopPropagation(); await cloudPromptClick(cell, n, a); return; }
+      const o = e.target.closest('[data-choose]');
+      if (o) { e.stopPropagation(); await chooseClick(cell, n, o); return; }
       const b = e.target.closest('.rd-more');
       if (!b) return;
       e.stopPropagation();
@@ -5906,6 +5918,14 @@ function sanitizeForAgent(text) {
   s = s.replace(/\n{3,}/g, '\n\n');                                 // 3+ blank lines -> 1 blank
   s = s.replace(/^\n+|\n+$/g, '');                                  // trim blank lines at edges
   return s;
+}
+// A choice of the terminal's open menu, by its label: the server moves the cursor there and confirms (menu-choice.js).
+async function postChoose(name, choice) {
+  const r = await sendJson(`/api/choose/${encodeURIComponent(name)}`, choice);
+  if (!r.ok) throw await sendError(r);
+  state.sentAt[name] = Date.now();
+  if ((await readJson(r, null))?.typing) { toast('type your answer below'); return; }
+  try { if (popupApi) popupApi.sent(name); } catch (e) { console.warn('[choose] popup bookkeeping failed:', e); }
 }
 async function postSend(name, body) {
   const r = await sendJson(`/api/send/${encodeURIComponent(name)}`, body);
