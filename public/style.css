@@ -4257,9 +4257,14 @@ body:has(.main.sp-closed) #dock{ margin-right:var(--sp-strip-w); }
 .session-list li.bot-row.on{ background:var(--bg-3); }
 .session-list li.bot-row .bt-badge{ display:inline-block; min-width:16px; height:16px; border-radius:8px; background:var(--done); color:#0b1220; font-size:10.5px; line-height:16px; text-align:center; padding:0 4px; vertical-align:middle; }
 .session-list li.bot-row .bt-badge.hidden{ display:none; }
-/* the gear takes the pin column (13px) so the token column ends where a session's does; a pinned bot sits on top, its pin is in the hover actions */
+/* a pinned bot sits on top, its pin is in the hover actions */
 body.side-docked .session-list li.bot-row .pinmark{ display:none; }
-body.side-docked .session-list li.bot-row .bgear{ width:13px; overflow:visible; }
+/* docked list: the bot's gear rides the row's hover bar like a session's actions, so it never takes width from the model column */
+body.side-docked .session-list li.bot-row .bgear,
+body.side-docked .session-list li.bot-row .bgear[hidden]{ display:none; }
+.session-list li.bot-row .bset{ display:none !important; }
+body.side-docked .session-list li.bot-row .bset{ display:flex !important; }
+body.side-docked .session-list li.bot-row .bset[hidden]{ display:none !important; }
 .session-list li.bot-row .bgear{ background:transparent; border:0; color:var(--ink-3); width:28px; height:28px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer; }
 .session-list li.bot-row .bgear[hidden]{ display:none; }   /* the gear's display:inline-flex beat the hidden attribute (webhook bots) */
 .session-list li.bot-row .bgear:hover{ color:var(--ink); background:var(--bg-3); }

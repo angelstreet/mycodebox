@@ -81,3 +81,10 @@ test('the docked time keeps its margins tight, so the session name has the room'
   assert.match(css, /body\.side-docked \.session-list \.sub:not\(\.rb\)\{[^}]*gap:3px/, 'a 3 px gap either side of the time');
   assert.match(css, /body\.side-docked \.session-list \.sub \.sst\{ width:34px/, 'the age column is only as wide as 14h44');
 });
+
+test('a bot row keeps its columns aligned with the session rows (owner 2026-12-29)', () => {
+  // In the docked list the bot's gear must not sit in the row flow: it used to push the model pill 23 px left.
+  assert.match(app, /class="edit bset"/, "the bot settings button also rides the row's hover bar");
+  assert.match(css, /body\.side-docked \.session-list li\.bot-row \.bgear,\nbody\.side-docked \.session-list li\.bot-row \.bgear\[hidden\]\{ display:none; \}/, 'no standalone gear in the docked row');
+  assert.match(css, /body\.side-docked \.session-list li\.bot-row \.bset\{ display:flex !important; \}/, 'the gear is in the docked hover bar');
+});
