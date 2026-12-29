@@ -18,7 +18,7 @@ test('the sidebar recognizes a bare peer name without treating its review suffix
   const peer = { 'parser-review': { state: 'working' } };
   const wait = 'parser-review to deploy its fix';
   assert.equal(shown(wait, peer), 'working');
-  assert.equal(shown(wait, {}), 'done', 'an unknown bare name is not a peer');
+  assert.equal(shown(wait, {}), 'waiting', 'an unrecognized wait is not shown as finished');
   assert.notEqual(shown('parser-review needs your approval', peer), 'working');
 });
 

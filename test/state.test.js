@@ -178,7 +178,7 @@ test('displayState: a done turn whose STATUS is "waiting" on its own job reads a
   const w = (over) => ({ state: 'done', stall: { status: 'waiting', case: 'waiting_deploy', question: "Sonnet worker's full test run on v2/r13c-wire", ...over } });
   assert.equal(displayState(w({})), 'working');
   assert.equal(displayState({ state: 'done', stall: { case: 'own_job_wait' } }), 'working');
-  assert.equal(displayState(w({ question: 'the owner go-ahead' })), 'done');
+  assert.equal(displayState(w({ question: 'the owner go-ahead' })), 'waiting');
   assert.equal(displayState(w({ deployHint: { id: 'd-42' } })), 'working');
 });
 
@@ -205,10 +205,21 @@ test('displayState: a wait on the session\'s own merged/deployed integration sho
 test('displayState: waiting on another session\'s merge is not a blue done (owner 2026-11-28)', () => {
   const stall = { status: 'waiting', case: 'merge_wait', no_status: false, source: 'rule', question: "ghosty-sonnet-takeover's merge adding the intlog- prefix, which fixes the" };
   assert.equal(displayState({ state: 'done', stall }), 'working');
-  // a real queued deploy stays violet; a wait that names the owner and a guessed status are unchanged
+  // A real queued deploy stays violet; an owner wait is not done either. A guessed status is unchanged.
   assert.equal(displayState({ state: 'done', stall, deployWait: { kind: 'queued', id: 'd1' } }), 'deploy');
-  assert.equal(displayState({ state: 'done', stall: { ...stall, question: 'your approval of the merge' } }), 'done');
+  assert.equal(displayState({ state: 'done', stall: { ...stall, question: 'your approval of the merge' } }), 'waiting');
   assert.equal(displayState({ state: 'done', stall: { ...stall, no_status: true } }), 'done');
+});
+
+test('an unresolved explicit wait never falls back to done, even before the stall row arrives', () => {
+  const row = { state: 'done', lastTurn: { status: 'waiting', info: 'the scheduled job' } };
+  assert.equal(displayState(row), 'working');
+  const stall = { status: 'waiting', question: 'your reading after the check', no_status: false };
+  assert.equal(displayState({ ...row, stall }), 'waiting');
+  assert.equal(displayState({ ...row, stall: { ...stall, escalatedTo: 'manager' } }), 'working');
+  assert.equal(displayState({ ...row, stall, starter: 'parent' }), 'starter');
+  assert.equal(displayState({ ...row, stall, acceptedFinal: { at: 1 } }), 'done');
+  assert.equal(displayState({ ...row, stall: { status: 'done', no_status: false } }), 'done');
 });
 
 test('displayState: an explicit STATUS: done outranks a stale reporter count; ambiguous or other closing lines do not', () => {
