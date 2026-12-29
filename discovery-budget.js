@@ -3,7 +3,9 @@
 // Metered seats (Anthropic API A/B, OpenRouter, any USD spend) are hard-excluded: no metered spend guard, no USD cap.
 // Claude `default` is reserved for the owner and never used by Discovery.
 import fs from 'node:fs';
+import { join } from 'node:path';
 import { LIMIT_PCT, rateFile, windowsOf } from './claude-accounts.js';
+import { holidayStatus, readDefaultUsage, HOLIDAY_BOOST_FRESH_MS, effectiveDailyCap, normalizeHolidayBoost, readHolidayBoostFile, DEFAULT_DAILY_CAP } from './holiday-boost.js';
 
 export const FILL_ORDER = Object.freeze(['minimax', 'codex', 'claude:team1', 'claude:team2', 'opencode-go']);
 export const RESERVED_FOR_OWNER = Object.freeze(['claude:default']);
@@ -169,10 +171,40 @@ function opencodeSeatStatus(seat, opts) {
   return { ...base, eligible: true };
 }
 
-export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), claudeSeatReader = null } = {}) {
+function resolveBoost(holidayBoost, stateDir) {
+  if (typeof holidayBoost === 'function') return normalizeHolidayBoost(holidayBoost());
+  if (holidayBoost !== undefined) return normalizeHolidayBoost(holidayBoost);
+  if (!stateDir) return null;
+  return readHolidayBoostFile(join(stateDir, 'claude-accounts.json'));
+}
+
+function holidayFor({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), holidayBoost = undefined } = {}) {
+  const boost = resolveBoost(holidayBoost !== undefined ? holidayBoost : config?.holidayBoost, stateDir);
+  const usage = readDefaultUsage({ stateDir, quota, claudeAccounts, now, freshMs: HOLIDAY_BOOST_FRESH_MS });
+  const baseDailyCap = Number.isInteger(config?.dailyCap) ? config.dailyCap : DEFAULT_DAILY_CAP;
+  return holidayStatus({ boost, usage, now, baseDailyCap });
+}
+
+function defaultSeatStatus(holiday) {
+  const used = [holiday.weekPct, holiday.fiveHourPct].filter((n) => Number.isFinite(n));
+  const row = {
+    seat: 'claude:default',
+    kind: 'refreshing',
+    eligible: holiday.defaultEligible === true,
+    fresh: holiday.fresh === true,
+    weekPct: holiday.weekPct,
+    fiveHourPct: holiday.fiveHourPct,
+  };
+  if (used.length) row.usedPct = Math.round(Math.max(...used));
+  if (!row.eligible && holiday.reason) row.why = holiday.reason;
+  return row;
+}
+
+export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), claudeSeatReader = null, holidayBoost = undefined, holiday = null } = {}) {
   const freshMs = DEFAULT_CLAUDE_FRESH_MS; // locked at 15 min
   const opts = { config, now, freshMs, quota, claudeAccounts, stateDir };
-  return FILL_ORDER.map((seat) => {
+  const hol = holiday || holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
+  const normal = FILL_ORDER.map((seat) => {
     if (seat.startsWith('claude:')) {
       if (typeof claudeSeatReader === 'function') {
         const custom = claudeSeatReader(seat.slice('claude:'.length), opts);
@@ -183,6 +215,9 @@ export function refreshingSeats({ config = {}, quota, claudeAccounts, stateDir, 
     if (seat === 'opencode-go') return opencodeSeatStatus(seat, opts);
     return simpleSeatStatus(seat, opts);
   });
+  // Only while the configured holiday boost is active (now < until) is the default account ranked
+  // first at all; expired or unconfigured keeps the normal order with default never used.
+  return hol.active ? [defaultSeatStatus(hol), ...normal] : normal;
 }
 
 // Discovery pool usage counted from proposals that reserve or consumed budget: queued (held for the
@@ -205,16 +240,21 @@ export function consumedPoolPct(proposals, now = Date.now()) {
 // Stage 5 of the gate. Returns {ok:true, seat, seatLabel, poolPct, usd:0, seats} on pass, or
 // {ok:false, stage:5, code, error} on fail. `estimate.seat` is only a hint: the server picks the
 // seat strictly by fill order; any metered or owner-reserved seat request is rejected outright.
-export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), estimate = {}, usedPct = 0, claudeSeatReader = null } = {}) {
+export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), estimate = {}, usedPct = 0, claudeSeatReader = null, holidayBoost = undefined } = {}) {
   const capPct = Number.isFinite(config.capPct) ? config.capPct : 15;
   const requested = typeof estimate?.seat === 'string' && estimate.seat.trim() ? estimate.seat.trim() : null;
   const usd = Number.isFinite(estimate?.usd) ? estimate.usd : 0;
   const fail = (code, error) => ({ ok: false, stage: 5, code, error });
+  const holiday = holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
   if (requested && isMeteredSeat(requested)) {
     return fail('BUDGET_EXCEEDED', `seat ${requested} is metered; Discovery uses subscription seats only (${FILL_ORDER.join(', ')})`);
   }
   if (requested && isReservedSeat(requested)) {
-    return fail('BUDGET_EXCEEDED', `seat ${requested} is reserved for the owner and never used by Discovery`);
+    const isDefault = String(requested).trim().toLowerCase() === 'claude:default';
+    if (!(isDefault && holiday.active && holiday.defaultEligible === true)) {
+      const why = isDefault && holiday.active && holiday.reason ? ` (${holiday.reason})` : '';
+      return fail('BUDGET_EXCEEDED', `seat ${requested} is reserved for the owner and never used by Discovery${why}`);
+    }
   }
   if (usd > 0) {
     return fail('BUDGET_EXCEEDED', 'metered USD spend is not allowed; Discovery uses subscription seats only');
@@ -223,7 +263,7 @@ export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now 
   if (!(poolPct > 0)) {
     return fail('BUDGET_EXCEEDED', 'estimate.poolPct must be greater than 0 to reserve pool budget');
   }
-  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader });
+  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday });
   const eligible = seats.filter((s) => s.eligible);
   if (!eligible.length) {
     const why = seats.map((s) => `${s.seat}: ${s.why || 'unavailable'}`).join('; ');
@@ -239,10 +279,11 @@ export function checkBudget({ config = {}, quota, claudeAccounts, stateDir, now 
 
 // GET /api/discovery/budget body (without the ok wrapper). Subscription seats only: no metered seats,
 // no metered spend guard, no USD cap.
-export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), usedPct = 0, claudeSeatReader = null } = {}) {
+export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now = Date.now(), usedPct = 0, claudeSeatReader = null, holidayBoost = undefined } = {}) {
   const capPct = Number.isFinite(config.capPct) ? config.capPct : 15;
   const used = round2(Number.isFinite(usedPct) ? usedPct : 0);
-  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader });
+  const holiday = holidayFor({ config, quota, claudeAccounts, stateDir, now, holidayBoost });
+  const seats = refreshingSeats({ config, quota, claudeAccounts, stateDir, now, claudeSeatReader, holidayBoost, holiday });
   const next = seats.find((s) => s.eligible);
   return {
     capPct,
@@ -251,5 +292,8 @@ export function budgetView({ config = {}, quota, claudeAccounts, stateDir, now =
     fillOrder: seats,
     reservedForOwner: [...RESERVED_FOR_OWNER],
     nextSeat: next ? next.seat : null,
+    dailyCap: holiday.effectiveDailyCap,
+    effectiveDailyCap: holiday.effectiveDailyCap,
+    holidayBoost: holiday,
   };
 }

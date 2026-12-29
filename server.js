@@ -260,7 +260,7 @@ import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
-import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT, hasLogin } from './claude-accounts.js';
+import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, onAccounts as onClaudeAccounts, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT, hasLogin, holidayAccountDecision, nonOwnerAccountAllowed } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
 import { gatewayCommand, gatewayResumeArgs, seatRefusal } from './unified-launch.js';
 import { seatByModel } from './resume-seat.js';
@@ -3771,6 +3771,24 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
+// Holiday boost aware account selection for non-owner (background/bot) sessions. While the configured boost is
+// active and default is eligible (fresh usage below both guards) it ranks first; when active but ineligible it is
+// skipped and never used as a fallback. Owner sessions keep their normal active/reserved behaviour.
+function holidayForAccountCfg(accountCfg, owner) {
+  return owner ? null : holidayAccountDecision(accountCfg, { stateDir: STATE_DIR, now: Date.now() });
+}
+
+function initialClaudeAccount(accountCfg, { owner, claudeAccount, holiday }) {
+  if (owner) return claudeAccount || accountCfg.active;
+  if (claudeAccount != null) return claudeAccount;
+  if (holiday?.active === true && holiday.defaultEligible === true) return CLAUDE_DEFAULT_ACCOUNT;
+  const cand = accountCfg.active;
+  if (nonOwnerAccountAllowed(cand, accountCfg, holiday)) return cand;
+  const alt = usableAccounts(STATE_DIR).find((a) => nonOwnerAccountAllowed(a.id, accountCfg, holiday));
+  if (!alt) throw httpError(409, `Claude account "${cand}" is reserved for the owner and no other account is available`);
+  return alt.id;
+}
+
 async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }, { owner = false } = {}) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
@@ -3790,8 +3808,8 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   }
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const accountCfg = claudeAccounts.config();
-  const reservedForOwner = Array.isArray(accountCfg.reserveForOwner) ? accountCfg.reserveForOwner : [];
-  if (!owner && claudeAccount != null && reservedForOwner.includes(claudeAccount)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
+  const holiday = holidayForAccountCfg(accountCfg, owner);
+  if (!owner && claudeAccount != null && !nonOwnerAccountAllowed(claudeAccount, accountCfg, holiday)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   // The harness tick (owner 2026-12-06): unticked = Claude Code in the light mode of bare-mode.js (--safe-mode, Bash only, short prompt),
   // and no automatic check types into it. Codex, MiniMax, OpenCode and OpenRouter start as Claude Code on their seat, so they can drop it
@@ -3800,13 +3818,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const bare = harness === false;
   if (bare && agent !== 'claude') throw httpError(400, 'a start without the harness is Claude Code only (a seat start is; a provider CLI is not)');
   if (!seat) launchArgs(agent, { model });   // refuses an invalid model before anything starts
-  let acct = agent === 'claude' && !seat ? (claudeAccount || accountCfg.active) : null;
-  if (!owner && acct && reservedForOwner.includes(acct) && claudeAccount == null) {
-    // Not from the owner's screen and the active account is owner-reserved: the first non-reserved usable one, else refuse.
-    const alt = usableAccounts(STATE_DIR).find((a) => !reservedForOwner.includes(a.id));
-    if (!alt) throw httpError(409, `Claude account "${acct}" is reserved for the owner and no other account is available`);
-    acct = alt.id;
-  }
+  let acct = agent === 'claude' && !seat ? initialClaudeAccount(accountCfg, { owner, claudeAccount, holiday }) : null;
   const given = await sessionDirectory(cwd || HOME, HOME);
   // tmux silently rewrites '.' and ':' in session names to '_'.
   const real = name.replace(/[.:]/g, '_');
@@ -4148,14 +4160,9 @@ async function resumeSession(name, { claudeAccount, model, effort, owner = isOwn
   const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const accountCfg = claudeAccounts.config();
-  const reservedForOwner = Array.isArray(accountCfg.reserveForOwner) ? accountCfg.reserveForOwner : [];
-  if (!owner && claudeAccount != null && reservedForOwner.includes(claudeAccount)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
-  let acct = agent === 'claude' ? (claudeAccount || accountCfg.active) : null;
-  if (!owner && acct && reservedForOwner.includes(acct) && claudeAccount == null) {
-    const alt = usableAccounts(STATE_DIR).find((a) => !reservedForOwner.includes(a.id));
-    if (!alt) throw httpError(409, `Claude account "${acct}" is reserved for the owner and no other account is available`);
-    acct = alt.id;
-  }
+  const holiday = holidayForAccountCfg(accountCfg, owner);
+  if (!owner && claudeAccount != null && !nonOwnerAccountAllowed(claudeAccount, accountCfg, holiday)) throw httpError(403, `Claude account "${claudeAccount}" is reserved for the owner`);
+  const acct = agent === 'claude' ? initialClaudeAccount(accountCfg, { owner, claudeAccount, holiday }) : null;
   const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
   const trustAgent = agent;
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
@@ -4237,8 +4244,9 @@ async function dismissLimitMenu(name) {
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
 async function swapClaudeAccountUnlocked(name, account, by, { limitStop = false, force = false, ownerAsked = false, owner = isOwnerStarted(name) } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
-  const reserved = claudeAccounts.config().reserveForOwner || [];
-  if (!owner && reserved.includes(account)) throw httpError(403, `Claude account "${account}" is reserved for the owner`);
+  const swapCfg = claudeAccounts.config();
+  const swapHoliday = holidayForAccountCfg(swapCfg, owner);
+  if (!owner && !nonOwnerAccountAllowed(account, swapCfg, swapHoliday)) throw httpError(403, `Claude account "${account}" is reserved for the owner`);
   const row = (latest || lastPolled)?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
   if (limitStop) await dismissLimitMenu(name);
@@ -4282,9 +4290,26 @@ const strandedResume = createStrandedResume({
   account: async (name) => {
     await claudeAccountsRefresh();
     const view = claudeAccounts.view();
-    const reserved = isOwnerStarted(name) ? [] : (view.reserveForOwner || []);
-    const free = view.accounts.filter((a) => !a.exhausted && hasLogin(a) && !reserved.includes(a.id));
-    return view.autoSwapSessions ? (free.find((a) => a.id === view.active) || free[0])?.id : null;
+    const owner = isOwnerStarted(name);
+    const holiday = owner ? null : view.holidayBoost;
+    const boostOn = !owner && holiday?.active === true;
+    const reserved = owner ? [] : (view.reserveForOwner || []);
+    const allowed = (a) => {
+      if (!hasLogin(a)) return false;
+      if (boostOn && a.id === CLAUDE_DEFAULT_ACCOUNT) return holiday.defaultEligible === true;
+      return !reserved.includes(a.id);
+    };
+    const ordered = boostOn && holiday.defaultEligible === true
+      ? [...view.accounts.filter((a) => a.id === CLAUDE_DEFAULT_ACCOUNT), ...view.accounts.filter((a) => a.id !== CLAUDE_DEFAULT_ACCOUNT)]
+      : view.accounts;
+    const free = ordered.filter((a) => !a.exhausted && allowed(a));
+    if (!view.autoSwapSessions) return null;
+    if (boostOn && holiday.defaultEligible === true) {
+      const def = free.find((a) => a.id === CLAUDE_DEFAULT_ACCOUNT);
+      if (def) return def.id;
+      return free[0]?.id || null;
+    }
+    return (free.find((a) => a.id === view.active) || free[0])?.id || null;
   },
   // resume refuses an existing tmux session, so the dead shell goes first; the parked record keeps the conversation if it fails.
   resume: (name, account) => withSessionGate(name, async () => { await exec(TMUX, ['kill-session', '-t', tgt(name)]); await resumeSession(name, { claudeAccount: account }); }),

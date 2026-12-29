@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { checkBudget } from './discovery-budget.js';
+import { effectiveDailyCap } from './holiday-boost.js';
 import { ACTIVE_DUPLICATE_STATUSES, DUPLICATE_WINDOW_MS, berlinDayKey, fingerprintOf } from './discovery.js';
 
 export const GATE_STAGES = Object.freeze([
@@ -240,6 +241,7 @@ export function runGate({
   approval = null,
   claudeSeatReader = null,
   goalFilesResolver = null,
+  holidayBoost = undefined,
 } = {}) {
   const gate = [];
   const fp = proposal?.fingerprint || fingerprintOf(proposal);
@@ -273,7 +275,7 @@ export function runGate({
   gate.push({ stage: 4, code: 'DUPLICATE_PROPOSAL', pass: true });
 
   // 5. Subscriptions-only budget
-  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || {}, usedPct, claudeSeatReader });
+  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || {}, usedPct, claudeSeatReader, holidayBoost });
   if (!budget.ok) return stop(5, budget.code, budget.error);
   gate.push({ stage: 5, code: 'BUDGET_EXCEEDED', pass: true });
 
@@ -294,8 +296,10 @@ export function runGate({
 }
 
 // Daily cap check for Boss promotion (Europe/Berlin calendar day).
-export function checkDailyCap({ proposals = [], config = {}, now = Date.now() } = {}) {
-  const cap = Number.isInteger(config.dailyCap) ? config.dailyCap : 2;
+export function checkDailyCap({ proposals = [], config = {}, now = Date.now(), holidayBoost = undefined } = {}) {
+  const cap = holidayBoost !== undefined
+    ? effectiveDailyCap({ baseCap: config.dailyCap, boost: holidayBoost, now })
+    : (Number.isInteger(config.effectiveDailyCap) ? config.effectiveDailyCap : effectiveDailyCap({ baseCap: config.dailyCap, boost: config.holidayBoost ?? null, now }));
   const day = berlinDayKey(now);
   const promotedToday = (Array.isArray(proposals) ? proposals : []).filter((p) => {
     const t = Date.parse(p?.promotedAt || '');
@@ -316,8 +320,9 @@ export function recheckPromoteGate({
   now = Date.now(),
   approval = null,
   claudeSeatReader = null,
+  holidayBoost = undefined,
 } = {}) {
-  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || { poolPct: proposal?.poolPct, seat: proposal?.seat, usd: proposal?.usd || 0 }, usedPct, claudeSeatReader });
+  const budget = checkBudget({ config, quota, claudeAccounts, stateDir, now, estimate: proposal?.estimate || { poolPct: proposal?.poolPct, seat: proposal?.seat, usd: proposal?.usd || 0 }, usedPct, claudeSeatReader, holidayBoost });
   if (!budget.ok) return { ok: false, stage: 5, code: budget.code, error: budget.error };
   const throttle = checkApprovalThrottle(approval);
   if (!throttle.ok) return { ok: false, stage: 6, code: 'APPROVAL_THROTTLE', error: throttle.error };

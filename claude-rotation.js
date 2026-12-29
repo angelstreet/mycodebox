@@ -102,12 +102,23 @@ export function createClaudeRotation({ file = null, accounts, swap, sendContinue
         save();
       }
       const view = accounts.view(), label = (id) => accounts.byId(id)?.label || id;
-      // Owner sessions keep the full list; a bot/background session never moves onto a reserved account.
-      const reserved = isOwner(name) ? [] : (accounts.config?.()?.reserveForOwner || []);
-      const allowed = (a) => hasLogin(a) && !reserved.includes(a.id);
+      // Owner sessions keep the full list; a bot/background session never moves onto a reserved account
+      // unless the configured, active holiday boost makes the default account eligible (then it ranks first).
+      const owner = isOwner(name);
+      const holiday = owner ? null : view.holidayBoost;
+      const boostOn = !owner && holiday?.active === true;
+      const reserved = owner ? [] : (accounts.config?.()?.reserveForOwner || []);
+      const allowed = (a) => {
+        if (!hasLogin(a)) return false;
+        if (boostOn && a.id === DEFAULT_ID) return holiday.defaultEligible === true;
+        return !reserved.includes(a.id);
+      };
       // Prefer another account; if its own window reset first, restart the stopped conversation on that account.
       const free = view.accounts.filter((a) => !a.exhausted && allowed(a));
-      const to = (free.find((a) => a.id !== from) || free.find((a) => a.id === from))?.id;
+      const ordered = boostOn && holiday.defaultEligible === true
+        ? [...free.filter((a) => a.id === DEFAULT_ID), ...free.filter((a) => a.id !== DEFAULT_ID)]
+        : free;
+      const to = (ordered.find((a) => a.id !== from) || ordered.find((a) => a.id === from))?.id;
       const reset = nextReset(view.accounts.filter(allowed), now());
       if (reset != null && stop.reset !== reset) { stop.reset = reset; stop.cleared = false; save(); }
       const off = paused ? 'paused' : !view.autoSwapSessions ? 'automatic switch is off' : null;
