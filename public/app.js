@@ -69,7 +69,7 @@ import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { promptBoxOf, promptBoxHtml, cutPromptBox } from '/reader-prompt.js';
 import { cloudPromptHtml, picksComplete, answersOf } from '/cloud-prompt.js';
 import { liveTailOf } from '/reader-live.js';
-import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
+import { openFilePanel, closeFilePanel, filePanelOpen, shortPath } from '/file-panel.js';
 import { mountSidePanel } from '/side-panel.js';
 import { findPrompt } from '/side-panel-model.js';
 import { escNoApos as escapeHtml } from '/escape.js';
@@ -1780,7 +1780,7 @@ function renderParking() {
       // search: a long parked list is found by name (owner 2026-11-25); the time on a row is the time since its last message, Resume shows on hover
       if (pk.parked.length > 6 || q) h += `<input id="parkQ" class="parkq" type="search" placeholder="find a session" autocomplete="off" spellcheck="false" value="${escapeHtml(state.parkQ || '')}">`;
       const ago = (p) => { const t = p.lastActivity || p.parkedAt; return t ? idleText(Math.max(0, Math.round((Date.now() - t) / 60000))) : '?'; };
-      for (const p of pk.parked) if (hit(p.session)) h += `<div class="prow park"><span class="pn" title="${escapeHtml(p.cwd)} · ${p.rssMb || '?'} MB">${escapeHtml(p.session)}</span><span class="pm">${ago(p)}</span><button class="sbtn" data-resume="${escapeHtml(p.session)}" title="Resume ${escapeHtml(p.session)}">Resume</button><button class="pcopy" data-copy-name="${escapeHtml(p.session)}" aria-label="Copy ${escapeHtml(p.session)}" title="Copy session name">${icon('clipboard', 12)}</button><button class="pclr" data-forget="${escapeHtml(p.session)}" aria-label="Remove ${escapeHtml(p.session)} from Parked" title="Remove from Parked (the conversation file stays)">${icon('x', 12)}</button></div>`;
+      for (const p of pk.parked) if (hit(p.session)) h += `<div class="prow park"><span class="pn" title="${escapeHtml(shortPath(p.cwd))} · ${p.rssMb || '?'} MB">${escapeHtml(p.session)}</span><span class="pm">${ago(p)}</span><button class="sbtn" data-resume="${escapeHtml(p.session)}" title="Resume ${escapeHtml(p.session)}">Resume</button><button class="pcopy" data-copy-name="${escapeHtml(p.session)}" aria-label="Copy ${escapeHtml(p.session)}" title="Copy session name">${icon('clipboard', 12)}</button><button class="pclr" data-forget="${escapeHtml(p.session)}" aria-label="Remove ${escapeHtml(p.session)} from Parked" title="Remove from Parked (the conversation file stays)">${icon('x', 12)}</button></div>`;
     }
   }
   // the Notes section (sessions parked by hand) is not shown: the owner does not use it (2026-11-25)
