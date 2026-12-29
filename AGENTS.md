@@ -4,6 +4,10 @@ For agents working in or installing `mycodebox`. Mycodebox rules only (owner 202
 
 - Full rules: [REFERENCE](docs/REFERENCE.md) · [STATUS-TABLE](docs/STATUS-TABLE.md) · [GOAL-RULE](docs/GOAL-RULE.md) · [CONTRACT](docs/CONTRACT.md) · [READER-SUMMARY](docs/READER-SUMMARY.md) · [BROWSER-TESTING](docs/BROWSER-TESTING.md). [HANDOVER](HANDOVER.md) is context, not authority to deploy.
 
+## Installing it for a user
+
+Asked to check out, install or run mycodebox on someone's machine: follow [INSTALL](docs/INSTALL.md), starting with its "Quick local install", and tell the user about the two defaults it names before the first start. The rest of this sheet (STATUS lines, lane, push, leases) is for changing the code: skip it, and commit or push nothing.
+
 ## Ship rule (read first, owner 2026-11-11)
 
 After a change: run the touched tests, commit by explicit path, `git push -u origin <branch>`, end `STATUS: done`: the harness files the lane request (auto ship). Never ask permission or end with an offered step the rules authorise. End every turn with a STATUS line.

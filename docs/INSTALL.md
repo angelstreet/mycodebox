@@ -2,16 +2,49 @@
 
 [Documentation index](README.md) · [Usage](USAGE.md) · [Reference](REFERENCE.md)
 
-For a human or an installing agent. Read [AGENTS.md](../AGENTS.md) first. Do the core steps, then only the optional features requested by the owner. Keep private values on the machine.
+For a human or an installing agent. Start with the quick local install; add Tailscale and the service when the owner wants phone access or a permanent install. Do the core steps, then only the optional features requested by the owner. Keep private values on the machine.
+
+## Quick local install
+
+For one Linux machine, used from a browser on that machine. No Tailscale, `sudo`, `.env` or build step is needed.
+
+1. Check the tools: `node -v` (20 or newer), `npm -v`, `git --version`, `tmux -V`. Install what is missing with the system's package manager.
+2. Check that port 7777 is free (`ss -ltn`) and that `~/ghosty-sessions` does not exist yet. If it does, this is an update: see [Update and uninstall](#update-and-uninstall).
+3. Clone and install:
+
+   ```bash
+   git clone https://github.com/angelstreet/mycodebox.git ~/ghosty-sessions
+   cd ~/ghosty-sessions
+   npm ci --omit=dev
+   ```
+
+4. Settle the [two defaults](#two-defaults-to-know-before-the-first-start) with the user.
+5. Start it as the user who owns the tmux sessions: `HOST=127.0.0.1 PORT=7777 node server.js`
+6. From another shell, `curl -fsS http://127.0.0.1:7777/api/health` must answer `"ok":true`. Then `tmux new-session -d -s demo` and open `http://127.0.0.1:7777`: `demo` appears on the board.
+
+It runs until that process stops. To keep it running, see [Persistent service configuration](#persistent-service-configuration).
+Lines in the log about missing agent CLIs, or `[desktop-sync]` asking for `gh auth login`, are harmless when those are not used.
+
+### Two defaults to know before the first start
+
+- **Agents skip permission prompts.** Claude and Codex sessions started from the dashboard run with their bypass flags. For normal prompts, start the server with `AGENT_CMD_CLAUDE=claude AGENT_CMD_CODEX=codex`.
+- **Some questions are answered for the user.** After a 30 second countdown that can be cancelled, the manager types an answer to "shall I continue?" stops and to menus with a recommended option, and it can decide merge, push and deploy questions. To turn this off on a new install, before the first start:
+
+  ```bash
+  S="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
+  mkdir -p "$S" && [ ! -e "$S/manager.json" ] && echo '{"autoSend":false}' > "$S/manager.json"
+  ```
+
+  The start log then says `auto-send off`. On a running server use the manager sheet. Other reminders, such as the done check, have their own switches ([REFERENCE](REFERENCE.md#ai-manager)).
 
 ## Prerequisites
 
 | Requirement | Check | Notes |
 |---|---|---|
-| Linux | `uname -s` | systemd is optional for foreground operation |
+| Linux | `uname -s` | systemd is optional for foreground operation. Running the server on macOS or Windows is not tested; the [desktop app](DESKTOP.md) there is only a client |
 | Node.js 20+ and npm | `node -v`, `npm -v` | ES modules, no build step; one runtime npm dependency (`ws`) |
 | Git and tmux | `git --version`, `tmux -V` | Run the server as the Unix user owning the tmux sessions |
-| Tailscale on server and client | `tailscale status` | Private network access is the only user-access gate |
+| Tailscale on server and client | `tailscale status` | Only for access from another device; it is then the only user-access gate |
 | curl and Python 3 | `curl --version`, `python3 --version` | Verification and safe-restart script |
 | Agent CLI, if desired | Check the CLI you use | Existing shell sessions also work; UI launches need configured commands |
 
@@ -53,7 +86,7 @@ curl --fail --silent --show-error http://127.0.0.1:7777/api/health
 
 Expect JSON with `ok: true`. An empty session list is fine if no tmux sessions exist. Stop the foreground process with Ctrl-C before starting the service.
 
-**Defaults and upgrades:** the source now defaults to `HOST=127.0.0.1`, `AGENT_CMD_CLAUDE=claude --dangerously-skip-permissions` and `AGENT_CMD_CODEX=codex --dangerously-bypass-approvals-and-sandbox`. Owner's chosen default (2026-10-11): dashboard-created and resumed sessions and the manager start with permission prompts skipped, and create/resume pre-accept folder trust (best effort). Claude resume and `scripts/manager-fresh.sh` reuse `AGENT_CMD_CLAUDE` (the manager restart also pre-accepts trust); an `AGENT_CMD_*` override wins verbatim, so set it to plain `claude`/`codex` to get normal prompts. The manager's hard floor is unchanged by it (merges, pushes and deploys are evaluated decisions since rounds 7 and 8, see [goals](GOALS.md)), and V2 workers keep their own launch modes. **MiniMax:** the `mcode` TUI has no permission flag; its full-permission mode is `permissionMode: bypassPermissions` in `~/.minimax/config.yaml`. That key is only for TUI sessions: V2 MiniMax workers (developers and reviewers) run headless `mcode exec --permission full`, started in their V2 worktree (D-023), and need no config change. `--cwd` is not a sandbox: with `full` they can run any host command, the same threat model as the dashboard default. Set it yourself; mycodebox never writes that file. mcode has no folder-trust prompt. Ensure `claude` is on the service/script PATH or configure its absolute path. The server does not automatically load `.env`.
+**Defaults and upgrades:** the source now defaults to `HOST=127.0.0.1`, `AGENT_CMD_CLAUDE=claude --dangerously-skip-permissions` and `AGENT_CMD_CODEX=codex --dangerously-bypass-approvals-and-sandbox`. Owner's chosen default (2026-10-11): dashboard-created and resumed sessions and the manager start with permission prompts skipped, and create/resume pre-accept folder trust (best effort). Claude resume and `scripts/manager-fresh.sh` reuse `AGENT_CMD_CLAUDE` (the manager restart also pre-accepts trust); an `AGENT_CMD_*` override wins verbatim, so set it to plain `claude`/`codex` to get normal prompts. The manager's hard floor is unchanged by it (merges, pushes and deploys are evaluated decisions since rounds 7 and 8, see [goals](GOALS.md)), and V2 workers keep their own launch modes. **MiniMax:** the `mcode` TUI has no permission flag; its full-permission mode is `permissionMode: bypassPermissions` in `~/.minimax/config.yaml`. That key is only for TUI sessions: V2 MiniMax workers (developers and reviewers) run headless `mcode exec --permission full`, started in their V2 worktree (D-023), and need no config change. `--cwd` is not a sandbox: with `full` they can run any host command, the same threat model as the dashboard default. Set it yourself; the only key mycodebox writes in that file is `defaultModelContextWindow`. mcode has no folder-trust prompt. Ensure `claude` is on the service/script PATH or configure its absolute path. The server does not automatically load `.env`.
 
 Existing environment overrides are preserved, so review service settings before upgrading: select loopback + private Serve (or an explicitly private Tailscale address). A non-loopback `HOST` emits a warning without logging its value. Bypass flags no longer warn: they are the default. Already-running agents are unchanged. No migration edits live settings or restarts the service automatically.
 
@@ -170,7 +203,7 @@ Optional does not mean every background reader defaults off. The server starts p
 | Voice | Install `faster-whisper` into the Python environment used by `transcribe.js`; see reference/source for `WHISPER_MODEL` | First use downloads a model; choose a virtual environment instead of changing system Python |
 | Claude account rotation | Status-line script installed (each account shares `~/.claude/settings.json`); `scripts/claude-account add <id> --label <name>`, then `scripts/claude-account login <id>` and log in from the `login-<id>` card; see [REFERENCE](REFERENCE.md) "Claude account rotation" | One Claude login per config dir (`~/.claude-accounts/<id>`), never copied; state in `claude-accounts.json` |
 | Image attach | Available in dashboard | Stored separately in `~/.ghosty/uploads/` |
-| AI manager | Review [manager settings](REFERENCE.md#ai-manager); automatic sends default off | Optional Jev/reviewer endpoint credentials; requests can include session text |
+| AI manager | Review [manager settings](REFERENCE.md#ai-manager); automatic answers default on ([turn them off](#two-defaults-to-know-before-the-first-start)) | Optional Jev/reviewer endpoint credentials; requests can include session text |
 | Usage and evaluation | `usage/ingest.js`, optional adapted `systemd/ghosty-usage.service`; see [usage](REFERENCE.md#usage-langfuse) | CLI transcripts, local ledger; optional Langfuse keys/data |
 | Deploys and leases | External platform registry/SSH adapters and state configuration | Deployment-specific; skip on a generic install. Deploy runner defaults off, but lease binding defaults live when the registry is reachable; review [lease binding](REFERENCE.md#lease-binding-task-58-c1) first |
 

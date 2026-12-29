@@ -1174,7 +1174,9 @@ loadAssetlinks(process.env, STATE_DIR).then((a) => {
 const MANAGER_SESSIONS_DEFAULT = ['manager'];
 const managerConfigFile = join(STATE_DIR, 'manager.json');
 const managerConfigCache = createJsonFileCache(managerConfigFile);   // parsed again only when the file changed (json-file-cache.js)
-const readManagerConfig = () => managerConfigCache.read();
+// No file = a fresh install: no saved settings, so every reader takes its defaults (2026-12-29: the token budget, over-cap and session limit
+// ticks threw on it at every pass). A file that cannot be read or parsed still throws.
+const readManagerConfig = () => { try { return managerConfigCache.read(); } catch (e) { if (e?.code === 'ENOENT') return {}; throw e; } };
 // Disk-space safety policy (disk-guard.js): the state dir and the work root are watched; at 90 % used new work is
 // refused with 409 `disk_low`, from 85 % a banner shows. Running sessions, sends, deploys and the manager are never blocked.
 const diskGuard = createDiskGuard({

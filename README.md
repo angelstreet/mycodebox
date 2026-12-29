@@ -79,7 +79,8 @@ Mobile dashboard with sample session data:
     <td width="50%" valign="top">
       <b>An optional AI manager.</b><br>
       Sorts every stop into "safe to continue" or "needs a human", and can answer the safe ones after a countdown you
-      can cancel. It is off by default and never answers about deploys, deletes, money or credentials.
+      can cancel. Automatic answers are on by default: [turn them off](docs/INSTALL.md#two-defaults-to-know-before-the-first-start)
+      before the first start if you want every question yourself.
     </td>
   </tr>
 </table>
@@ -182,7 +183,19 @@ T40 and GL01 to GL14 are listed in the [task plan](docs/tasks/v2/MYCODEBOXV2_AGE
 
 ## Quick start
 
-You need Linux, Node.js 20+, Git, tmux and Tailscale. Follow the [installation and configuration guide](docs/INSTALL.md)
+Read [two defaults to know before the first start](docs/INSTALL.md#two-defaults-to-know-before-the-first-start) first.
+On Linux with Node.js 20+, npm, Git and tmux, this runs it on your own machine only:
+
+```bash
+git clone https://github.com/angelstreet/mycodebox.git ~/ghosty-sessions
+cd ~/ghosty-sessions
+npm ci --omit=dev
+HOST=127.0.0.1 PORT=7777 node server.js   # then open http://127.0.0.1:7777
+```
+
+Or ask your coding agent: "Install mycodebox from https://github.com/angelstreet/mycodebox, following docs/INSTALL.md".
+
+To use it from your phone you also need Tailscale. Follow the [installation and configuration guide](docs/INSTALL.md)
 as the Unix user who owns your tmux sessions. It covers the first local run, private Tailscale access, service setup,
 verification and optional features. The listener defaults to loopback and Claude/Codex sessions start with permission
 prompts skipped (owner's default, overridable). Configure private Tailscale access and review existing command overrides when upgrading.
