@@ -276,6 +276,10 @@ open in cloud"). With Codex it starts a task on **OpenAI's Codex Cloud**, not a 
   `~/.codex/cloud-env`, else `mycodebox`.
 - **Same push rule as `cloud-start`**: the task clones the checkout's current branch from GitHub as pushed; a branch
   with unpushed commits is refused.
+- **CLI version** (2026-12-29): Codex CLI 0.175.0 removed `codex cloud`; its `--cloud` flag only opens the
+  interactive UI. When the installed CLI has no `cloud` command, `codex-cloud-start` installs 0.174.0 once under
+  `~/.local/share/ghosty/codex-cloud-0.174.0` (the installed CLI is left as is). Run the commands below with
+  `npx @openai/codex@0.174.0` in place of `codex`.
 - **Track it**: `codex cloud list --json`, `codex cloud status <task>`, `codex cloud diff <task>`, `codex cloud apply
   <task>` (apply writes the task's diff into a local checkout). The start logs one line in `cloud-sessions.jsonl` with
   `kind: "codex"`, so the **Cloud** view lists it (badge `codex · <env>`, no open button: there is no claude.ai link

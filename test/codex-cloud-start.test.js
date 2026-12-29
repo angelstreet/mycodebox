@@ -9,11 +9,16 @@ import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/codex-cloud-start', import.meta.url));
 
-function run(t, args, { branch = 'b', tip = 'abc', ancestor = false, quota = false, same = false, env = {} } = {}) {
+function run(t, args, { branch = 'b', tip = 'abc', ancestor = false, quota = false, same = false, removed = false, env = {} } = {}) {
   const dir = makeTmp('codex-cloud-start-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name, body) => writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('git', `case "$1 $2" in "rev-parse --abbrev-ref") echo ${branch} ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "${tip}\\tr\\n" ;; "fetch -q") ;; "merge-base --is-ancestor") exit ${ancestor ? 0 : 1} ;; *) echo https://example.invalid/repo.git ;; esac`);
+  if (removed) {   // the installed CLI lost `cloud` (0.175.0+); the npm stub installs the older one
+    writeFileSync(join(dir, 'codex-new'), '#!/bin/sh\necho "error: unrecognized subcommand" >&2; exit 2\n', { mode: 0o755 });
+    stub('npm', `echo "$@" > "$STUB_DIR/npm-args"; while [ "$1" != --prefix ]; do shift; done; mkdir -p "$2/node_modules/.bin"; cp "$STUB_DIR/codex" "$2/node_modules/.bin/codex"`);
+    env = { CODEX_BIN: join(dir, 'codex-new'), XDG_DATA_HOME: join(dir, 'data'), ...env };
+  }
   stub('codex', `case "$1 $2" in
     "cloud list") if [ -f "$STUB_DIR/started" ] && [ "${same ? 1 : 0}" = 0 ]; then printf '{"tasks":[{"id":"task-new"},{"id":"task-old"}]}'; else printf '{"tasks":[{"id":"task-old"}]}'; fi ;;
     "cloud exec") if [ "${quota ? 1 : 0}" = 1 ]; then echo 'Error: http error: create_task failed: 429 Too Many Requests; body={"detail":"Usage limit exceeded"}' >&2; exit 1; fi
@@ -67,4 +72,10 @@ test('codex-cloud-start refuses to guess when no new task id appears', (t) => {
   const r = run(t, ['-t', 'x'], { same: true });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /no task id was found/);
+});
+test('codex-cloud-start installs the last CLI with `cloud` when the installed one dropped it', (t) => {
+  const r = run(t, ['-t', 'x'], { removed: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout.trim()).id, 'task-new');
+  assert.match(readFileSync(join(r.dir, 'npm-args'), 'utf8'), /@openai\/codex@0\.174\.0/);
 });
