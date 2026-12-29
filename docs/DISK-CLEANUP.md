@@ -46,7 +46,7 @@ Home is 75 GB; the rest of the disk is docker, `/var/log` (1.0 GB) and the syste
 the size and the reason, the total it would free, and what it skipped, and writes `$GHOSTY_STATE_DIR/disk-cleanup/last.txt`.
 
 **Hourly sweep (2026-11-26).** `systemd/ghosty-disk-sweep.timer` runs `scripts/disk-cleanup.js --sweep --above 85 --min-age-h 2 --journal ~/.local/state/ghosty/disk-sweep-journal.md`
-every hour. It exits at once while `/` is at or below 85 %; above it, only step a runs (worktrees, idle > 2 h instead of 24 h; no caches, logs or lane trees)
+every hour. It exits at once while `/` is at or below 85 %; above it, only step a runs (finished parked work first, then worktrees, idle > 2 h instead of 24 h; no caches, logs or lane trees)
 with every guard of the daily run (never dirty, never a live pane / session / lease / open request, no `--force`), and a live run appends the removed paths
 plus before / after disk use to the journal. Same owner switch (`disk-cleanup.json`), `--dry-run` wins; writes `disk-cleanup/last-sweep.txt`.
 Install like the daily timer (`ghosty-disk-sweep.{service,timer}`); rollback: `systemctl --user disable --now ghosty-disk-sweep.timer`.
@@ -61,8 +61,8 @@ no start while the MiniMax 5 h window is at `maxQuotaPct` (90 %) or more (`/api/
 
 | Step | Removes | Only when |
 |---|---|---|
-| a worktrees | worktree + merged local branch, through `worktree-prune.js` `plan` + `apply` (`git worktree remove`, never `--force`) | branch merged to `origin/main` (patch-equivalent counts), clean tree, nothing unpushed, no pane/process cwd, no live session, open request or lease, idle > 24 h, no non-cache ignored file (`.env`, keystores) |
-| b caches | `node_modules`, `.vite`, `.playwright` (depth <= 3) of worktrees that stay | worktree idle > 3 days and not busy; the dir is gitignored and holds no tracked file |
+| a worktrees | worktree + merged local branch, through `worktree-prune.js` `plan` + `apply` (`git worktree remove`, never `--force`); finished work of a parked session is prioritized as step `parked-worktree` and its parked record closed after the removal | branch merged to `origin/main` (patch-equivalent counts), clean tree, nothing unpushed, no pane/process cwd, no live session, open request or lease, idle > 24 h, no non-cache ignored file (`.env`, keystores) |
+| b caches | `node_modules`, `.vite`, `.playwright` (depth <= 3) of worktrees that stay, also under parked sessions (a parked session is not a reason to keep a regenerable cache) | worktree idle > 3 days and not busy; the dir is gitignored and holds no tracked file; still never inside the review list, `parked.json` or the `never` list |
 | c logs | the head of listed logs over their cap (keeps the tail, cut at a line) | file is named in the policy and sits directly in the state dir |
 | d lane trees (the lane itself now also drops `wt/<id>` at every final transition, 2026-11-11; this step is the safety net) | `<state>/integration/wt/<id>` (and its `-q`/`-a`/`-l`/`-live`/`-base` siblings, 2026-12-06) with `git worktree remove` (no `--force`) | request `merged`/`deployed`/`failed`/... and idle > 24 h |
 | e review exports | `<state>/integration/ui-review/reviewer/<id>` (a `git archive` copy of the reviewer, about 170 MB; the lane removes its own, a restart that kills a review leaves it) | idle > 24 h and no process cwd in it |
@@ -78,9 +78,10 @@ the generated `frontend/public/docs/api/specs/server-all.yaml`. Every other igno
 
 `--help` / `-h` prints usage; an unknown argument or a flag without its value exits 2. Neither starts a run (before 2026-11-28 `--help` ran a live cleanup).
 
-Never touched: the policy `never` list (live checkouts `~/ghosty-sessions`, `~/virtualpytest`, `~/vpt-private`, `~/vpt-backups`,
-`~/vpt-deliverables`), any path named in `parked-worktrees-review.md`, `parked-sessions.json` or `parked.json` (state dir; owner 2026-12-17: for step a, a `parked-sessions.json` entry protects a merged, clean worktree only for `worktrees.parkedMaxAgeDays` = 2 days after parking; ignored `.claude/skills/<name>` symlinks do not block step a, a real file there does), `.env` files,
-state files that are not a listed log. Each live removal is appended to `$GHOSTY_STATE_DIR/disk-cleanup.jsonl`; worktree removals also
+Never touched: the policy `never` list (live checkouts `~/ghosty-sessions`, `~/virtualpytest`, `~/evolai`, `~/mycodebox-v2`, `~/konto`, `~/losingqueue`, `~/virtualwar`, `~/voicebox`, `~/evolai_app`, `~/kozy`, `~/client-cockpit`, `~/qualiai`, `~/rg-minimax-test`, `~/vpt-private`, `~/vpt-backups`,
+`~/vpt-deliverables`), any path named in `parked-worktrees-review.md` or `parked.json` (state dir), linked worktrees under a protected `/tmp` prefix (`claude-*`, `cc-*`, dot entries ...), `.env` files,
+state files that are not a listed log. The policy covers the original four repos and the newer projects above (2026-12-29); a repo without `.git` is skipped.
+`parked-sessions.json` (state dir; owner 2026-12-29 suggestion): a finished parked worktree (clean, merged, idle, unused, no precious file) is released as `parked-worktree` before ordinary worktrees, and its parked session record is closed with it through `POST /api/sessions/<name>/forget-parked` (atomic edit of `parked-sessions.json` if the dashboard is unreachable; the conversation transcript stays). A dirty, unmerged, busy or otherwise kept parked worktree stays parked; a path named in the review list or `parked.json` is still protected even when parked, and an entry older than `worktrees.parkedMaxAgeDays` = 2 days no longer protects non-own paths. Ignored `.claude/skills/<name>` symlinks do not block step a, a real file there does. Each live removal is appended to `$GHOSTY_STATE_DIR/disk-cleanup.jsonl`; worktree removals also
 go to `worktree-prune.jsonl` with the tip sha (`git branch <name> <sha>` recreates a branch).
 A truncated log loses its head (the stall log is a diagnostic record, not a ledger).
 

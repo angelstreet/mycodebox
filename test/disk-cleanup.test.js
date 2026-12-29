@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { runCleanup, planCleanup, isLive, truncateLog, protector, report, journalText, diskUsedPct, checkArgs } from '../scripts/disk-cleanup.js';
+import { runCleanup, planCleanup, isLive, truncateLog, protector, report, journalText, diskUsedPct, checkArgs, loadPolicy, protectedTmpPath } from '../scripts/disk-cleanup.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 const OLDISO = new Date(Date.now() - 96 * 36e5).toISOString();
@@ -84,19 +84,100 @@ test('live: caches of idle worktrees go, of a busy or young one stay; logs keep 
   assert.ok(t.length < 120000 && t.endsWith('row 299999\n') && t.startsWith('row '), 'tail kept at a line boundary');
 });
 
-test('a parked session protects a merged worktree only for parkedMaxAgeDays; an unmerged one always stays', async () => {
+test('finished parked work is released first and its parked session closed; dirty, unmerged and review-listed work stays', async () => {
   const f = fixture();
-  const policy = { ...f.policy, worktrees: { minAgeH: 24, parkedMaxAgeDays: 2 }, parkedFiles: ['parked.json', 'parked-sessions.json'] };
-  const [old, fresh, both, undated, listed, ahead] = ['old', 'fresh', 'both', 'undated', 'listed', 'ahead'].map((n) => f.wt(`wt-${n}`, `feat/${n}`));
+  const policy = { ...f.policy, worktrees: { minAgeH: 24, parkedMaxAgeDays: 2 }, parkedFiles: ['parked.json', 'parked-sessions.json', 'parked-worktrees-review.md'] };
+  const [fresh, both, old, plain, reviewed, dirty, ahead, listed] = ['fresh', 'both', 'old', 'plain', 'reviewed', 'dirty', 'ahead', 'listed'].map((n) => f.wt(`wt-${n}`, `feat/${n}`));
+  fs.writeFileSync(path.join(dirty, 'w.txt'), 'w');
   fs.writeFileSync(path.join(ahead, 'b.txt'), '1'); sh(ahead, 'add', '.'); sh(ahead, ...G, 'commit', '-qm', 'unmerged');
-  for (const w of [old, fresh, both, undated, listed, ahead]) age(w);
+  for (const w of [fresh, both, old, plain, reviewed, dirty, ahead, listed]) age(w);
   const at = (days) => Date.now() - days * 864e5;
-  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: { a: { cwd: old, parkedAt: at(2.1) }, b: { cwd: fresh, parkedAt: at(1.9) },
-    c: { cwd: both, parkedAt: at(9) }, c2: { cwd: both, parkedAt: at(1) }, d: { cwd: undated }, e: { cwd: listed, parkedAt: at(9) }, g: { cwd: ahead, parkedAt: at(9) } } }));
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: {
+    a: { cwd: old, parkedAt: at(2.1) }, b: { cwd: fresh, parkedAt: at(1.9) }, c: { cwd: both, parkedAt: at(9) }, c2: { cwd: both, parkedAt: at(1) },
+    d: { cwd: dirty, parkedAt: at(9) }, e: { cwd: listed, parkedAt: at(9) }, g: { cwd: ahead, parkedAt: at(9) }, r: { cwd: reviewed, parkedAt: at(1) },
+  } }));
   fs.writeFileSync(path.join(f.state, 'parked.json'), JSON.stringify({ cwd: listed }));
-  const removed = async (p) => (await planCleanup(opts(f, { policy: p }))).items.filter((i) => i.step === 'worktree').map((i) => i.path);
-  assert.deepEqual(await removed(policy), [old]);
-  assert.deepEqual(await removed({ ...policy, worktrees: { minAgeH: 24 } }), [], 'without the limit every entry protects');
+  fs.writeFileSync(path.join(f.state, 'parked-worktrees-review.md'), `- ${reviewed}\n`);
+  const calls = [];
+  const fetchImpl = async (u, o) => { calls.push([o?.method, String(u)]); return { ok: true }; };
+  const P = await planCleanup(opts(f, { policy }));
+  assert.deepEqual(P.items.filter((i) => i.step === 'parked-worktree').map((i) => i.path).sort(), [fresh, both, old].sort());
+  assert.deepEqual(P.items.filter((i) => i.step === 'worktree').map((i) => i.path), [plain]);
+  for (const w of [dirty, ahead]) assert.ok(!P.items.some((i) => i.path === w), `${w} is not planned`);
+  for (const w of [listed, reviewed]) assert.ok(P.skipped.some((s) => s.path === w), `${w} stays protected`);
+  const text = report(P, { live: false, freed: 0, done: [], refused: [] });
+  assert.ok(text.indexOf('\nparked-worktree:') >= 0 && text.indexOf('\nparked-worktree:') < text.indexOf('\nworktree:'), 'finished parked work is reported before ordinary worktrees');
+  const res = await runCleanup({ live: true, ...opts(f, { policy, fetchImpl }) });
+  for (const w of [fresh, both, old, plain]) assert.ok(!fs.existsSync(w), `${w} removed`);
+  for (const w of [dirty, ahead, listed, reviewed]) assert.ok(fs.existsSync(w), `${w} kept`);
+  assert.deepEqual(res.parkedClosed.filter((c) => c.ok).map((c) => c.name).sort(), ['a', 'b', 'c', 'c2']);
+  assert.deepEqual(calls.map(([, u]) => new URL(u).pathname).sort(),
+    ['/api/sessions/a/forget-parked', '/api/sessions/b/forget-parked', '/api/sessions/c/forget-parked', '/api/sessions/c2/forget-parked']);
+  assert.ok(calls.every(([m]) => m === 'POST'));
+});
+
+test('closing a parked session falls back to parked-sessions.json when the dashboard is unreachable', async () => {
+  const f = fixture();
+  const policy = { ...f.policy, parkedFiles: ['parked.json', 'parked-sessions.json'] };
+  const wt = f.wt('wt-file', 'feat/file'); age(wt);
+  const file = path.join(f.state, 'parked-sessions.json');
+  fs.writeFileSync(file, JSON.stringify({ parked: { gone: { cwd: wt, parkedAt: Date.now() - 36e5, sessionId: 's1' }, keep: { cwd: '/tmp/keep', parkedAt: Date.now() } } }, null, 2) + '\n');
+  const fetchImpl = async () => { throw new Error('dashboard down'); };
+  const res = await runCleanup({ live: true, ...opts(f, { policy, fetchImpl }) });
+  assert.ok(!fs.existsSync(wt));
+  assert.deepEqual(res.parkedClosed.map((c) => [c.name, c.ok, c.via]), [['gone', true, 'file']]);
+  const out = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(out).parked), ['keep']);
+  assert.ok(out.endsWith('}\n') && out.includes('\n  "parked": {'), 'same 2-space + newline shape as parking.js');
+});
+
+test('parked-sessions entries older than parkedMaxAgeDays no longer protect non-own paths', () => {
+  const f = fixture();
+  const old = '/tmp/dcl-old/wt-old', fresh = '/tmp/dcl-fresh/wt-fresh';
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: {
+    o: { cwd: old, parkedAt: Date.now() - 3 * 864e5 }, f: { cwd: fresh, parkedAt: Date.now() - 864e5 },
+  } }));
+  const prot = protector({ ...f.policy, parkedFiles: ['parked-sessions.json'] }, f.state, { maxAgeDays: 2 });
+  assert.equal(prot(old), null);
+  assert.match(prot(fresh), /parked/);
+});
+
+test('caches of a parked worktree expire independently of its parked session; review notes still protect', async () => {
+  const f = fixture();
+  const policy = { ...f.policy, parkedFiles: ['parked.json', 'parked-sessions.json'] };
+  const parked = f.wt('wt-parked-cache', 'feat/parked-cache');
+  fs.writeFileSync(path.join(parked, 'w.txt'), 'w');   // dirty: the worktree stays, its cache does not
+  fs.mkdirSync(path.join(parked, 'node_modules')); fs.writeFileSync(path.join(parked, 'node_modules', 'x'), 'x');
+  const listed = f.wt('wt-listed-cache', 'feat/listed-cache');
+  fs.writeFileSync(path.join(listed, 'w.txt'), 'w');
+  fs.mkdirSync(path.join(listed, 'node_modules')); fs.writeFileSync(path.join(listed, 'node_modules', 'x'), 'x');
+  age(parked); age(listed);
+  fs.writeFileSync(path.join(f.state, 'parked-sessions.json'), JSON.stringify({ parked: { p: { cwd: parked, parkedAt: Date.now() - 864e5 } } }));
+  fs.writeFileSync(path.join(f.state, 'parked.json'), JSON.stringify({ cwd: listed }));
+  const res = await runCleanup({ live: true, ...opts(f, { policy }) });
+  assert.ok(!fs.existsSync(path.join(parked, 'node_modules')), 'cache under a parked session expires');
+  assert.ok(fs.existsSync(path.join(parked, 'w.txt')), 'dirty parked worktree stays');
+  assert.ok(fs.existsSync(path.join(listed, 'node_modules')), 'review notes still protect the worktree caches');
+  assert.ok(res.plan.items.some((i) => i.step === 'cache' && i.path === path.join(parked, 'node_modules')));
+});
+
+test('a worktree under a protected /tmp prefix (claude-*, cc-*, dot) follows the /tmp rule', () => {
+  const p = { tmp: { keep: ['claude-', 'cc-'] } };
+  assert.equal(protectedTmpPath(p, '/tmp/claude-1000/x/wt'), true);
+  assert.equal(protectedTmpPath(p, '/tmp/cc-abc/wt'), true);
+  assert.equal(protectedTmpPath(p, '/tmp/.hidden/wt'), true);
+  assert.equal(protectedTmpPath(p, '/tmp/ghosty-wt'), false);
+  assert.equal(protectedTmpPath(p, '/home/u/claude-1000/wt'), false);
+});
+
+test('policy covers the newer project repos and never touches every live checkout', () => {
+  const policy = loadPolicy();
+  const newer = ['~/konto', '~/losingqueue', '~/virtualwar', '~/voicebox', '~/evolai_app', '~/kozy', '~/client-cockpit', '~/qualiai', '~/rg-minimax-test'];
+  for (const r of newer) {
+    assert.ok(policy.repos.includes(r), `${r} is in repos`);
+    assert.ok(policy.never.includes(r), `${r} live checkout is never touched`);
+  }
+  for (const r of policy.repos) assert.ok(policy.never.includes(r), `${r} live checkout is never touched`);
 });
 
 test('a linked skill does not keep a merged worktree, and its target survives; a real ignored skill does', async () => {

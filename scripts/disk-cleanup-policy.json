@@ -1,6 +1,6 @@
 {
   "_doc": "Policy of scripts/disk-cleanup.js (docs/DISK-CLEANUP.md). Data only; the owner's live switch is NOT here but in $GHOSTY_STATE_DIR/disk-cleanup.json {\"live\": true}.",
-  "repos": ["~/virtualpytest", "~/ghosty-sessions", "~/evolai", "~/mycodebox-v2"],
+  "repos": ["~/virtualpytest", "~/ghosty-sessions", "~/evolai", "~/mycodebox-v2", "~/konto", "~/losingqueue", "~/virtualwar", "~/voicebox", "~/evolai_app", "~/kozy", "~/client-cockpit", "~/qualiai", "~/rg-minimax-test"],
   "worktrees": { "minAgeH": 24, "parkedMaxAgeDays": 2 },
   "caches": { "idleDays": 3, "names": ["node_modules", ".vite", ".playwright"], "maxDepth": 3 },
   "laneWorktrees": { "minAgeH": 24 },
@@ -33,6 +33,6 @@
     }
   ],
   "agent": { "atPct": 85, "cooldownH": 12, "maxQuotaPct": 90, "fallback": { "atPct": 90, "provider": "claude", "model": "sonnet" }, "provider": "minimax", "prefix": "diskclean-", "dir": "~" },
-  "never": ["~/ghosty-sessions", "~/virtualpytest", "~/evolai", "~/mycodebox-v2", "~/vpt-private", "~/vpt-backups", "~/vpt-deliverables"],
+  "never": ["~/ghosty-sessions", "~/virtualpytest", "~/evolai", "~/mycodebox-v2", "~/konto", "~/losingqueue", "~/virtualwar", "~/voicebox", "~/evolai_app", "~/kozy", "~/client-cockpit", "~/qualiai", "~/rg-minimax-test", "~/vpt-private", "~/vpt-backups", "~/vpt-deliverables"],
   "parkedFiles": ["parked-worktrees-review.md", "parked-sessions.json", "parked.json"]
 }

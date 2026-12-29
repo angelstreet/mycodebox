@@ -50,13 +50,15 @@ is cleaning. You work alone (no workers), change no code and push nothing.
 3. Find the largest consumers (\`nice du -xsm ~/* ~/.[!.]* /tmp | sort -rn | head -30\`, worktree count, \`~/.cache\`, docker if readable).
 4. You may remove only regenerable or finished by-products, each checked first:
    - git worktrees that are clean, have nothing unpushed (\`git log @{u}..\` empty, or branch merged to origin/main), no live tmux pane /
-     process with its cwd inside (\`ls -l /proc/*/cwd 2>/dev/null | grep <path>\`), not named in ~/.local/state/ghosty/parked*.{md,json}
-     (a parked-sessions.json entry whose parkedAt is over 2 days old does not count when the branch is merged to origin/main):
-     \`git worktree remove <path>\` (never --force), then \`git branch -d\`;
-   - node_modules / .vite / .playwright / __pycache__ / build caches inside worktrees idle > 3 days; \`npm cache clean --force\`;
+     process with its cwd inside (\`ls -l /proc/*/cwd 2>/dev/null | grep <path>\`), and not named in ~/.local/state/ghosty/parked-worktrees-review.md
+     or parked.json; a parked-sessions.json entry for a merged clean worktree's own path no longer protects finished work (the cleanup
+     script closes that parked record when it removes the worktree): \`git worktree remove <path>\` (never --force), then \`git branch -d\`;
+   - node_modules / .vite / .playwright / __pycache__ / build caches inside worktrees idle > 3 days, also under parked sessions; \`npm cache clean --force\`;
      \`~/.cache/ms-playwright\` versions other than the newest; pip/uv caches;
    - /tmp entries idle > 48 h that no process uses; trash entries > 14 days.
-5. NEVER delete: ${['~/ghosty-sessions', '~/virtualpytest', '~/evolai', '~/mycodebox-v2', '~/vpt-private', '~/vpt-backups', '~/vpt-deliverables'].join(', ')},
+5. NEVER delete: the policy never list (\`scripts/disk-cleanup-policy.json\`, live checkouts such as ~/ghosty-sessions, ~/virtualpytest,
+   ~/evolai, ~/mycodebox-v2, ~/konto, ~/losingqueue, ~/virtualwar, ~/voicebox, ~/evolai_app, ~/kozy, ~/client-cockpit, ~/qualiai,
+   ~/rg-minimax-test, ~/vpt-private, ~/vpt-backups, ~/vpt-deliverables),
    any .env / key / cert / database / sqlite file, ~/.claude/projects or ~/.codex transcripts, ~/.minimax history, recordings, datasets,
    docker images or volumes, anything a live session uses. No sudo. Owner-class items: list them with size, do not touch.
 6. Write the ~/CODEBOX_TROUBLESHOOTING.md entry (CODEBOX rule), then close with Summary / Verification / STATUS. If / is still at or
