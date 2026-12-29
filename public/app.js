@@ -1794,7 +1794,7 @@ function renderParking() {
       // search: a long parked list is found by name (owner 2026-11-25); the time on a row is the time since its last message, Resume shows on hover
       if (pk.parked.length > 6 || q) h += `<input id="parkQ" class="parkq" type="search" placeholder="find a session" autocomplete="off" spellcheck="false" value="${escapeHtml(state.parkQ || '')}">`;
       const ago = (p) => { const t = p.lastActivity || p.parkedAt; return t ? idleText(Math.max(0, Math.round((Date.now() - t) / 60000))) : '?'; };
-      for (const p of pk.parked) if (hit(p.session)) h += `<div class="prow park"><span class="pn" title="${escapeHtml(shortPath(p.cwd))} · ${p.rssMb || '?'} MB">${escapeHtml(p.session)}</span><span class="pm">${ago(p)}</span><button class="sbtn" data-resume="${escapeHtml(p.session)}" title="Resume ${escapeHtml(p.session)}">Resume</button><button class="pcopy" data-copy-name="${escapeHtml(p.session)}" aria-label="Copy ${escapeHtml(p.session)}" title="Copy session name">${icon('clipboard', 12)}</button><button class="pclr" data-forget="${escapeHtml(p.session)}" aria-label="Remove ${escapeHtml(p.session)} from Parked" title="Remove from Parked (the conversation file stays)">${icon('x', 12)}</button></div>`;
+      for (const p of pk.parked) if (hit(p.session)) h += `<div class="prow park"><span class="pn" role="button" tabindex="0" data-peek="${escapeHtml(p.session)}" title="Read the last messages\n${escapeHtml(shortPath(p.cwd))} · ${p.rssMb || '?'} MB">${escapeHtml(p.session)}</span><span class="pm">${ago(p)}</span><button class="sbtn" data-resume="${escapeHtml(p.session)}" title="Resume ${escapeHtml(p.session)}">Resume</button><button class="pcopy" data-copy-name="${escapeHtml(p.session)}" aria-label="Copy ${escapeHtml(p.session)}" title="Copy session name">${icon('clipboard', 12)}</button><button class="pclr" data-forget="${escapeHtml(p.session)}" aria-label="Remove ${escapeHtml(p.session)} from Parked" title="Remove from Parked (the conversation file stays)">${icon('x', 12)}</button></div>`;
     }
   }
   // the Notes section (sessions parked by hand) is not shown: the owner does not use it (2026-11-25)
@@ -1807,6 +1807,10 @@ function renderParking() {
   }
   box.querySelectorAll('[data-pfold]').forEach((b) => { b.onclick = () => { state[b.dataset.pfold] = state[b.dataset.pfold] !== true; renderParking(); }; });
   box.querySelectorAll('[data-note]').forEach((r) => { r.onclick = () => { state.noteOpen = state.noteOpen === r.dataset.note ? '' : r.dataset.note; renderParking(); }; });
+  box.querySelectorAll('[data-peek]').forEach((b) => {
+    b.onclick = () => { if (!String(window.getSelection() || '')) openParkedPreview(b.dataset.peek); };   // selecting the name to copy it is not a click
+    b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openParkedPreview(b.dataset.peek); } };
+  });
   box.querySelectorAll('[data-resume]').forEach((b) => { b.onclick = () => resumeParked(b.dataset.resume, b); });
   box.querySelectorAll('[data-forget]').forEach((b) => { b.onclick = () => forgetParked(b.dataset.forget, b); });
   box.querySelectorAll('[data-copy-name]').forEach((b) => { b.onclick = async () => { const ok = await copyText(b.dataset.copyName); toast(ok ? `copied ${b.dataset.copyName}` : 'could not copy the session name', 1400); }; });
@@ -1884,6 +1888,35 @@ async function rotateSession(name) {
     setTimeout(focus, 800);
   } catch (err) { topToast(`Can't rotate ${name}: ${err.message}`, 9000); }
   fetchParking();
+}
+// The last messages of a parked session, to see whether it is the one to resume (parked-preview.js). Nothing is started by reading.
+function openParkedPreview(name) {
+  openSheet(name, ({ body, foot, close }) => {
+    body.closest('.sheet').classList.add('parked-preview');
+    foot.classList.remove('hidden');
+    foot.innerHTML = '<span class="grow"></span><button class="sbtn" data-a="close">close</button><button class="sbtn primary" data-a="resume">Resume</button>';
+    foot.onclick = async (e) => {
+      const b = e.target.closest('[data-a]');
+      if (b?.dataset.a === 'close') close();
+      if (b?.dataset.a === 'resume') { await resumeParked(name, b); if (b.isConnected) close(); }
+    };
+    const load = async () => {
+      body.innerHTML = '<div class="sheet-empty">loading…</div>';
+      try {
+        const [d, who] = await Promise.all([
+          getJson(`/api/parked/${encodeURIComponent(name)}/messages`, 30000),
+          getJson(`/api/senders/${encodeURIComponent(name)}`, 8000).catch(() => null),   // tells the owner's prompts from an agent's
+        ]);
+        if (!d.text?.trim()) { body.innerHTML = '<div class="sheet-empty">Its conversation was not found.</div>'; return; }
+        body.innerHTML = `<div class="reader">${renderReply(d.text, Array.isArray(who?.ai) ? who.ai : [])}</div>`;
+        body.scrollTop = body.scrollHeight;
+      } catch {
+        body.innerHTML = '<div class="sheet-empty" role="alert">Could not load the messages. <button class="sbtn">Try again</button></div>';
+        body.querySelector('button').onclick = load;
+      }
+    };
+    load();
+  });
 }
 async function forgetParked(name, btn) {
   if (btn) btn.disabled = true;

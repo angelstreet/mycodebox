@@ -34,6 +34,7 @@
 //   POST /api/sessions/:name/claude-account → {account} park the Claude session and resume the same conversation on that account
 //   POST /api/sessions/:name/resume → recreate the tmux session in the same folder and run `claude --resume <id>` / `codex resume <id>` / `mcode -c`
 //   GET  /api/parking               → { cap, live, over, candidates[], parked[], manual[], ramSavedMb } (manual notes read from <STATE_DIR>/parked.json, never counted in ramSavedMb or in parked)
+//   GET  /api/parked/<name>/messages → { ok, session, text }: the newest part of a parked session's conversation ('' when it cannot be found)
 //   GET  /api/manager           → AI manager config (auto-answer settings, disabled sessions, Jev budget, today counts)
 //   POST /api/manager           → {enabled?, autoSend?, autoCases?, minConfidence?, delayMs?, maxPerSessionPerHour?}
 //                                 global settings, {session, sessionEnabled} per session
@@ -240,6 +241,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { paneClosingIsCut, closingTextFrom } from './closing-text.js';
 import { startDesktopArtifactSync, newestBuild } from './desktop-artifact.js';
 import { apkReader, withRelatedApp } from './android-apk.js';
+import { parkedText } from './parked-preview.js';
 import { timelineOf, effortOf, modelUsedOf, createTaskDocsReader, findSessionFile, findSessionFileForPane, createConversationReader, tailChars, lastReplyText, lastPromptText, prevStatusLineText, goalExchangeText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
@@ -5666,6 +5668,21 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/parking') {
     try { return json(res, 200, await parkingView()); } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
+  }
+  if (req.method === 'GET' && /^\/api\/parked\/[^/]+\/messages$/.test(p)) {   // the last messages of a parked session, read before Resume (parked-preview.js)
+    let name; try { name = decodeURIComponent(p.split('/')[3]); } catch { return json(res, 400, { ok: false, error: 'bad URL encoding' }); }
+    try {
+      const rec = await parking.get(name);
+      if (!rec) return json(res, 404, { ok: false, error: 'not parked any more' });
+      const text = await parkedText(rec, {
+        findClaude: findSessionFile, codexDir: codexSessionsDir, minimaxStore: join(STATE_DIR, 'minimax-logs.json'), maxChars: 40000,
+        read: {
+          claude: (f, maxChars) => conversationReader.read(f, { maxChars }), codex: (f, maxChars) => codexReader.read(f, { maxChars }),
+          minimax: (f, maxChars) => minimaxReader.read(f, { maxChars }), opencode: (id, maxChars) => readOpencodeLog(id, { maxChars }),
+        },
+      });
+      return json(res, 200, { ok: true, session: name, text });
+    } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'POST' && /^\/api\/sessions\/[^/]+\/forget-parked$/.test(p)) {   // the X on a Parked row: drop the record, keep the conversation file
     try {
