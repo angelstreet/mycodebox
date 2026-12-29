@@ -1749,6 +1749,8 @@ a.av-up{ display:inline-flex; align-items:center; text-decoration:none; }
 .dl-list{ display:flex; flex-wrap:wrap; gap:4px 12px; width:100%; }
 .dl-list > *{ min-height:32px; display:inline-flex; align-items:center; }
 .dl-none{ color:var(--ink-3, #888); opacity:.6; cursor:default; }
+.dl-gh{ display:inline-flex; align-items:center; justify-content:center; min-width:32px; min-height:32px; color:var(--ink-2); }
+.dl-gh:hover{ color:var(--accent); }
 @media (hover:hover) and (pointer:fine){
   .morepop .icon-btn:hover{ background:var(--bg-3); }
 }
