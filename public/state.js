@@ -118,7 +118,19 @@ export function displayState(status, statuses) {
   // 'waiting deploy' (violet) only for a deploy that is really queued or has a waiter in the lease registry; a session that merely
   // SAID it waits for one (a regex on its own text, kind 'said') keeps its real state, so it cannot flip purple <-> red
   const real = status && status.deployWait && status.deployWait.kind !== 'said';
-  return real && s !== 'waiting' && s !== 'offline' && s !== 'manager' ? 'deploy' : s;
+  if (real && s !== 'waiting' && s !== 'offline' && s !== 'manager') return 'deploy';
+  // The pane can be done while its declared wait is still open. Keep resolved waits blue,
+  // but never use blue as the fallback for a wait we didn't recognize as background work.
+  if (s === 'done' && !laneFinished && !accepted) {
+    const stall = status.stall;
+    const closing = stall?.status && stall.no_status !== true ? stall
+      : status.lastTurn && { status: status.lastTurn.status, question: status.lastTurn.info };
+    if (closing?.status === 'waiting') {
+      if (isSystemWait(closing, statuses) || stall?.escalatedTo === 'manager') return 'working';
+      return status.starter ? 'starter' : status.managerStarted ? 'manager' : 'waiting';
+    }
+  }
+  return s;
 }
 
 // Convenience wrapper used by the page: name + status map -> display state.
