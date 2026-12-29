@@ -3,7 +3,7 @@
 
 import { execFile } from 'node:child_process';
 import { readdir, readFile, readlink, statfs } from 'node:fs/promises';
-import { homedir, totalmem } from 'node:os';
+import { homedir } from 'node:os';
 import { basename, dirname } from 'node:path';
 
 const PAGE = 4096;
@@ -30,29 +30,27 @@ async function readProcs(proc) {
 }
 
 // Two readings -> the top `limit` by CPU (share of the whole machine, so it adds up to the CPU figure) and by RAM,
-// plus the other processes over 1 % of the machine's CPU or of its total RAM (the popup's "show more").
-export function rankProcs(a, b, limit = 10, totalMem = totalmem()) {
+// plus every other process, sorted the same way (the popup's "Show all"). Rows are shared between the two lists, so
+// enriching a process once covers both.
+export function rankProcs(a, b, limit = 10) {
   const dt = b.total - a.total;
   const all = [...b.rows].map(([pid, p]) => {
     const prev = a.rows.get(pid);
     const ticks = prev && prev.start === p.start ? p.ticks - prev.ticks : 0;
     return { pid, name: p.name, rss: p.rss, cpu: dt > 0 ? Math.max(0, (100 * ticks) / dt) : 0 };
   });
-  const split = (key, full) => {
+  const split = (key) => {
     const rows = [...all].sort((x, y) => y[key] - x[key]);
-    return {
-      top: rows.slice(0, limit).map((r) => ({ ...r })),
-      more: rows.slice(limit).filter((r) => full > 0 && (100 * r[key]) / full > 1).map((r) => ({ ...r })),
-    };
+    return { top: rows.slice(0, limit), more: rows.slice(limit) };
   };
-  const cpu = split('cpu', 100), ram = split('rss', totalMem);
+  const cpu = split('cpu'), ram = split('rss');
   return { cpu: cpu.top, cpuMore: cpu.more, ram: ram.top, ramMore: ram.more };
 }
 
 // An interpreter is named by the script it runs ("node server.js"); node's own name is "MainThread". Only the file name
 // of the script is taken from the command line, never another argument.
 export function procName(name, cmdline) {
-  if (!/^(MainThread|node|python[\d.]*|bash|sh)$/.test(name)) return name;
+  if (!needsCmdline(name)) return name;
   const [bin = '', ...args] = String(cmdline || '').split('\0');
   const run = name === 'MainThread' ? basename(bin.split(' ')[0]) || name : name;
   const script = args.find((a) => /^[^-\s=][^\s=]*\.(m?js|cjs|py|sh)$/.test(a));
@@ -88,17 +86,21 @@ function duRoot(depth) {
   });
 }
 
-export function createResources({ proc = '/proc', home = homedir(), du = duRoot, sampleMs = 1000, now = () => Date.now(), cwdOf = (pid) => readlink(`${proc}/${pid}/cwd`), disk = rootBytes, totalMem = totalmem() } = {}) {
+const needsCmdline = (name) => /^(MainThread|node|python[\d.]*|bash|sh)$/.test(name);
+
+export function createResources({ proc = '/proc', home = homedir(), du = duRoot, sampleMs = 1000, now = () => Date.now(), cwdOf = (pid) => readlink(`${proc}/${pid}/cwd`), disk = rootBytes } = {}) {
   let sampling = null, folders = null, scanning = null, failedAt = 0;
 
   async function processes() {
     const a = await readProcs(proc);
     await new Promise((r) => setTimeout(r, sampleMs));
-    const out = rankProcs(a, await readProcs(proc), 10, totalMem);
-    // the folder a process runs in says which session or service it is
-    await Promise.all([...out.cpu, ...out.ram, ...out.cpuMore, ...out.ramMore].map(async (r) => {
+    const out = rankProcs(a, await readProcs(proc), 10);
+    // the folder a process runs in says which session or service it is; cpuMore and ramMore share the same row objects
+    const all = [...new Set([...out.cpu, ...out.ram, ...out.cpuMore, ...out.ramMore])];
+    await Promise.all(all.map(async (r) => {
       const cwd = await cwdOf(r.pid).catch(() => '');
       r.where = cwd && cwd !== '/' && cwd !== home ? basename(cwd) : '';
+      if (!needsCmdline(r.name)) return;
       r.name = procName(r.name, await readFile(`${proc}/${r.pid}/cmdline`, 'utf8').catch(() => ''));
     }));
     return out;
