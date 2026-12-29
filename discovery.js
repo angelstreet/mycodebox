@@ -52,6 +52,9 @@ export function fingerprintOf(p) {
   return createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 16);
 }
 
+// Same proposer identity: idempotency keys are scoped per (kind, id), never shared across bots.
+const sameProposer = (a, b) => String(a?.kind || '') === String(b?.kind || '') && String(a?.id || '') === String(b?.id || '');
+
 // Calendar day in Europe/Berlin as YYYY-MM-DD (the daily cap resets at Berlin midnight).
 export function berlinDayKey(ms = Date.now()) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
@@ -300,10 +303,11 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
       return list.find((p) => p.id === id) || null;
     },
 
-    async findByIdempotencyKey(key) {
+    // An idempotency key is scoped to one proposer: another bot replaying the same key never sees this record.
+    async findByIdempotencyKey(key, proposer = null) {
       if (!key) return null;
       const list = await loadProposals();
-      return list.find((p) => p.idempotencyKey === key) || null;
+      return list.find((p) => p.idempotencyKey === key && (!proposer || sameProposer(p.proposer, proposer))) || null;
     },
 
     // Persist a new proposal record. Serialized: an idempotent replay with the same key returns the
@@ -312,7 +316,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
       return locked(async () => {
         const list = await loadProposals();
         if (record.idempotencyKey) {
-          const existing = list.find((p) => p.idempotencyKey === record.idempotencyKey);
+          const existing = list.find((p) => p.idempotencyKey === record.idempotencyKey && sameProposer(p.proposer, record.proposer));
           if (existing) return { proposal: existing, created: false };
         }
         if (list.some((p) => p.id === record.id)) throw Object.assign(new Error(`duplicate proposal id ${record.id}`), { status: 500 });

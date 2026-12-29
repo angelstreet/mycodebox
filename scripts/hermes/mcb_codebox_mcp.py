@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 KEYS = os.path.expanduser('~/hermes/shared/keys')
-STR, LIST, INT = {'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}, {'type': 'integer'}
+STR, LIST, INT, OBJ = {'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}, {'type': 'integer'}, {'type': 'object'}
 
 
 def tool(name, desc, props, required=()):
@@ -36,10 +36,24 @@ TOOLS = [
          {'name': {**STR, 'description': 'short lower-case words with dashes'}, 'brief': STR, 'done_when': STR,
           'model': {**STR, 'enum': ['haiku', 'sonnet'], 'description': 'default sonnet'}}, ['name', 'brief', 'done_when']),
     tool('close_session', 'Close a session you started yourself, once its work is done. Whoever starts a session closes it.', {'name': STR}, ['name']),
+    tool('propose', 'Propose a Discovery idea as yourself (Hermes). The six-stage gate decides; a gated-out answer names its code and stage. '
+         'Frontend ideas need a standalone HTML mockup at /p/<slug>/; backend ideas need a 5-line Proof Card.',
+         {'project': STR, 'kind': {**STR, 'enum': ['frontend', 'backend']}, 'title': STR,
+          'summary': {**STR, 'description': 'plain text, at most 600 characters'},
+          'goal': {**OBJ, 'description': '{ file, bullet, text }: a goal bullet in the project goal files (e.g. docs/GOALS.md, G1)'},
+          'artifact': {**OBJ, 'description': '{type:"mockup", mockup:{page:"/p/<slug>/", standalone:true}} for frontend, or {type:"proof_card", proofCard:{...}} for backend'},
+          'estimate': {**OBJ, 'description': '{ poolPct: number 1-100, seat?: string } (subscriptions only)'},
+          'idempotency_key': {**STR, 'description': 'replay-safe key for this proposal'}},
+         ['project', 'kind', 'title', 'summary', 'goal', 'artifact', 'estimate', 'idempotency_key']),
+    tool('propose_status', 'Read the status of your own Discovery proposals (never another bot\'s).',
+         {'id': {**STR, 'description': 'one proposal id'}, 'limit': {**INT, 'description': 'default 50, at most 200'}}),
 ]
-OPS = {'run_command': 'run', 'lease': 'lease', 'ship_branch': 'ship', 'start_session': 'session', 'close_session': 'close'}
+OPS = {'run_command': 'run', 'lease': 'lease', 'ship_branch': 'ship', 'start_session': 'session', 'close_session': 'close',
+       'propose': 'propose', 'propose_status': 'propose_status'}
 FIELDS = {'command': 'command', 'timeout_s': 'timeout', 'action': 'action', 'env': 'env', 'resources': 'resources', 'group': 'group',
-          'purpose': 'purpose', 'branch': 'branch', 'note': 'note', 'name': 'name', 'brief': 'brief', 'done_when': 'doneWhen', 'model': 'model'}
+          'purpose': 'purpose', 'branch': 'branch', 'note': 'note', 'name': 'name', 'brief': 'brief', 'done_when': 'doneWhen', 'model': 'model',
+          'project': 'project', 'kind': 'kind', 'title': 'title', 'summary': 'summary', 'goal': 'goal', 'artifact': 'artifact',
+          'estimate': 'estimate', 'idempotency_key': 'idempotencyKey', 'idempotencyKey': 'idempotencyKey', 'id': 'id', 'limit': 'limit'}
 
 
 def request(bot, name, args):

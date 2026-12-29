@@ -176,5 +176,5 @@ print(json.dumps({'text': text, 'failed': failed, **seen, 'tools': [t['name'] fo
   assert.deepEqual(out.req, { bot: 'vpt', op: 'run', command: 'git push -f', timeout: 5 });
   assert.deepEqual([out.failed, out.argv.at(-1)], [true, 'u@h']);
   assert.match(out.text, /^REFUSED \(force-push\): nothing was run\./);
-  assert.deepEqual(out.tools, ['run_command', 'lease', 'ship_branch', 'start_session', 'close_session']);
+  assert.deepEqual(out.tools, ['run_command', 'lease', 'ship_branch', 'start_session', 'close_session', 'propose', 'propose_status']);
 });

@@ -6,6 +6,9 @@
 //   {bot, op:'ship',    branch, note}              push the bot's own branch and file the integration request
 //   {bot, op:'session', name, brief, doneWhen, model?}   a visible session (cbsession), recorded as started by bot:<id>
 //   {bot, op:'close',   name}                      close a session this bot started (only the opener closes)
+//   {bot, op:'propose', project, kind, title, summary, goal, artifact, estimate, idempotencyKey}
+//                                                  a Discovery proposal, as this bot (Hermes); loopback to the live Discovery core
+//   {bot, op:'propose_status', id?, limit?}        this bot's own Discovery proposals
 // A bot has this door only when <state>/bots-gate.json lists it:
 //   {"bots": {"<id>": {"checkout": "~/<repo>", "lane": "<integrate repo key>"}}}
 // A bot is a session (owner 2026-12-06 "same everything", again 2026-12-08): no sandbox. A command runs as the owner, with
@@ -169,6 +172,57 @@ async function session(e, req, run) {
 const starterOf = (botId) => `bot:${botId}`;
 const recordedStarter = (name) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(), 'sessions.json'), 'utf8'))[name]?.startedBy || null; } catch { return null; } };
 
+// ---- Discovery proposals: the live in-process API on loopback, never a payload-supplied proposer ------------------------
+const PROPOSE_FIELDS = ['project', 'kind', 'title', 'summary', 'goal', 'artifact', 'estimate', 'idempotencyKey'];
+
+// One JSON call to the running server's loopback bridge (discovery-routes.js). The bot id is always the gate's own
+// validated entry, never the payload's; the proposer is forced there as Hermes (proposeAsBot).
+export async function discoveryBridge(pathname, payload) {
+  const url = `http://127.0.0.1:${Number(process.env.GHOSTY_PORT) || 7777}${pathname}`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(60000) });
+  } catch (e) {
+    return { status: 0, body: { ok: false, code: 'UNREACHABLE', error: `discovery core unreachable: ${e?.message || e}` } };
+  }
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  if (!body || typeof body !== 'object') return { status: res.status, body: { ok: false, code: 'BAD_GATEWAY', error: `discovery bridge answered ${res.status} without JSON` } };
+  return { status: res.status, body };
+}
+
+async function propose(e, req, bridge) {
+  const payload = { bot: e.id };
+  for (const k of PROPOSE_FIELDS) if (req[k] !== undefined) payload[k] = req[k];
+  const r = await bridge('/api/discovery/bot/propose', payload);
+  const b = r.body || {};
+  if (b.ok && b.proposal) {
+    return { rc: 0, out: JSON.stringify({ id: b.proposal.id, status: b.proposal.status, seat: b.proposal.seat ?? null }), err: '' };
+  }
+  if (b.status === 'gated_out') {
+    return { rc: 3, out: JSON.stringify({ id: b.id, status: 'gated_out', code: b.code, stage: b.stage }), err: String(b.error || '') };
+  }
+  if (r.status === 400 || b.code === 'BAD_REQUEST') return { rc: 2, out: '', err: String(b.error || 'invalid proposal') };
+  return { rc: 1, out: '', err: `propose: ${b.error || `discovery bridge answered ${r.status}`}` };
+}
+
+async function proposeStatus(e, req, bridge) {
+  const payload = { bot: e.id };
+  if (req.id !== undefined && req.id !== null) {
+    if (typeof req.id !== 'string' || !req.id.trim() || req.id.length > 100) throw bad('propose_status: invalid id');
+    payload.id = req.id.trim();
+  }
+  if (req.limit !== undefined && req.limit !== null) {
+    if (!Number.isInteger(req.limit) || req.limit < 1) throw bad('propose_status: limit must be a positive integer');
+    payload.limit = Math.min(200, req.limit);
+  }
+  const r = await bridge('/api/discovery/bot/propose-status', payload);
+  const b = r.body || {};
+  if (r.status === 200 && b.ok) return { rc: 0, out: JSON.stringify({ proposals: Array.isArray(b.proposals) ? b.proposals : [] }), err: '' };
+  if (r.status === 400 || b.code === 'BAD_REQUEST') return { rc: 2, out: '', err: String(b.error || 'invalid request') };
+  return { rc: 1, out: '', err: `propose_status: ${b.error || `discovery bridge answered ${r.status}`}` };
+}
+
 // Only the opener closes. The dashboard's delete guard lets anyone close a session with nothing pending, so the gate
 // checks the recorded starter itself before it asks.
 async function close(e, req, run, starter) {
@@ -180,7 +234,7 @@ async function close(e, req, run, starter) {
   return r.rc || !/"ok":\s*true/.test(r.out) ? { rc: r.rc || 1, out: '', err: `close: ${r.err || r.out}` } : { rc: 0, out: `closed ${name}`, err: '' };
 }
 
-export async function handle(req, { cfg = gateConfig(), run = outside, shell = shellRun, leases = liveLeases, starter = recordedStarter, laneIn = laneRegistered, ready = prepare } = {}) {
+export async function handle(req, { cfg = gateConfig(), run = outside, shell = shellRun, leases = liveLeases, starter = recordedStarter, laneIn = laneRegistered, ready = prepare, bridge = discoveryBridge } = {}) {
   const e = botEntry(cfg, req?.bot);
   if (req.op === 'run') {
     const command = String(req.command || '');
@@ -193,6 +247,8 @@ export async function handle(req, { cfg = gateConfig(), run = outside, shell = s
   if (req.op === 'ship') return ship(e, req, run, laneIn, ready);
   if (req.op === 'session') return session(e, req, run);
   if (req.op === 'close') return close(e, req, run, starter);
+  if (req.op === 'propose') return propose(e, req, bridge);
+  if (req.op === 'propose_status') return proposeStatus(e, req, bridge);
   throw bad('unknown op');
 }
 
@@ -201,7 +257,7 @@ function audit(req, res) {
   try {
     const dir = path.join(stateDir(), 'bots-gate-log');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const what = String(req.command || [req.action, req.env, req.branch, req.name].filter(Boolean).join(' ')).slice(0, 2000);
+    const what = String(req.command || [req.action, req.env, req.branch, req.name, req.title].filter(Boolean).join(' ')).slice(0, 2000);
     fs.appendFileSync(path.join(dir, `${ID_RE.test(req.bot || '') ? req.bot : 'unknown'}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), op: req.op, what, rc: res.rc, refused: res.refused || null })}\n`, { mode: 0o600 });
   } catch (e) { console.error('bot-gate audit:', e.message); }
 }
