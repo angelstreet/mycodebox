@@ -138,6 +138,46 @@ if [ "$PROV" = claude ] && [ "$BILL" = sub ] && [ -z "$SEAT" ] && command -v nod
     catch (e) { process.exit(0); }   // no state file: the default account
     const accounts = Array.isArray(j.accounts) ? j.accounts : [];
     const reserved = !owner && Array.isArray(j.reserveForOwner) ? j.reserveForOwner.map(String) : [];
+    // Holiday boost: while now < until the default account ranks first for non-owner launches, but only
+    // with a fresh reading below both guard thresholds; otherwise the default is skipped and never a fallback.
+    let boost = null;
+    if (!owner && j.holidayBoost && typeof j.holidayBoost === "object") {
+      const b = j.holidayBoost;
+      const until = typeof b.until === "string" ? Date.parse(b.until) : NaN;
+      if (Number.isFinite(until)) {
+        const now = Date.now();
+        boost = { active: now < until, eligible: false };
+        if (boost.active) {
+          const marks = j.marks && typeof j.marks === "object" ? j.marks : {};
+          const mark = marks.default;
+          const blocked = !!(mark && Number.isFinite(mark.until) && mark.until > now);
+          let fresh = false, week = null, five = null;
+          try {
+            const rj = JSON.parse(fs.readFileSync(path.join(dir, "claude-rate-limits.json"), "utf8"));
+            const at = Number(rj && rj.at);
+            if (Number.isFinite(at) && now - at < 15 * 60 * 1000) {
+              const rl = (rj && rj.rate_limits) || rj || {};
+              const read = (w) => {
+                if (!w || typeof w !== "object") return null;
+                let pct = Number.isFinite(w.used_percentage) ? w.used_percentage : w.usedPercent;
+                if (!Number.isFinite(pct)) return null;
+                const resetsAt = Number.isFinite(w.resets_at) ? w.resets_at : (Number.isFinite(w.resetsAt) ? w.resetsAt : null);
+                if (resetsAt != null && resetsAt * 1000 <= now) return 0;
+                return pct;
+              };
+              const wk = read(rl.seven_day) ?? read(rl.week) ?? read(rl.weekly);
+              const fh = read(rl.five_hour) ?? read(rl["5h"]);
+              if (wk !== null && fh !== null) { week = wk; five = fh; fresh = true; }
+            }
+          } catch (e) { /* missing/stale: fail closed */ }
+          const weekMax = Number.isFinite(b.weekMax) ? b.weekMax : 60;
+          const fiveMax = Number.isFinite(b.fiveHourMax) ? b.fiveHourMax : 50;
+          boost.eligible = fresh && !blocked && week < weekMax && five < fiveMax;
+        }
+      }
+    }
+    if (boost && boost.active && boost.eligible) process.exit(0);   // holiday boost: default first (no export)
+    if (boost && boost.active && !reserved.includes("default")) reserved.push("default");
     const logged = (a) => a && a.id !== "default" && a.configDir && fs.existsSync(path.join(a.configDir, ".credentials.json"));
     const allowed = (a) => a && typeof a.id === "string" && !reserved.includes(a.id);
     const emit = (a) => process.stdout.write(a.id + "\n" + a.configDir);

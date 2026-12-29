@@ -144,9 +144,10 @@ export function createDiscoveryRoutes({
   claudeSeatReader = null,
   handoff = null,
   v2StoreFallback = null,
+  holidayBoost = undefined,
 } = {}) {
   if (!store && !stateDir) throw new Error('createDiscoveryRoutes needs stateDir or store');
-  const dstore = store || createDiscoveryStore({ stateDir, now });
+  const dstore = store || createDiscoveryStore({ stateDir, now, holidayBoost });
   const secretsStore = secrets || createSecretsStore(stateDir);
   let fallbackTaskStore = v2StoreFallback;
 
@@ -327,6 +328,7 @@ export function createDiscoveryRoutes({
       goalFiles: files,
       approval,
       claudeSeatReader,
+      holidayBoost,
     });
     const status = result.ok ? 'boss_review' : 'gated_out';
     const record = {
@@ -445,7 +447,7 @@ export function createDiscoveryRoutes({
         const config = await dstore.config();
         const usedAt = now();
         const usedPct = await dstore.usedPoolPct(usedAt);
-        const view = budgetView({ config, quota: await readQuota(), claudeAccounts, stateDir, now: usedAt, usedPct, claudeSeatReader });
+        const view = budgetView({ config, quota: await readQuota(), claudeAccounts, stateDir, now: usedAt, usedPct, claudeSeatReader, holidayBoost });
         return sendJson(res, 200, { ok: true, ...view });
       }
 
@@ -489,6 +491,7 @@ export function createDiscoveryRoutes({
             now: at,
             approval,
             claudeSeatReader,
+            holidayBoost,
           });
           if (!recheck.ok) throw httpError(422, recheck.code, recheck.error, { stage: recheck.stage });
           const out = await dstore.promote(id, { note, gate: prop.gate, seat: recheck.seat, seatLabel: recheck.seatLabel, at });

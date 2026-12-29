@@ -2,7 +2,8 @@
 // fingerprints, lifecycle and approval statistics. Pure file store, no quota or HTTP I/O.
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { effectiveDailyCap, readHolidayBoostFile, normalizeHolidayBoost } from './holiday-boost.js';
 import { writeFileAtomic } from './config-write.js';
 import { CAP_RANGE_PCT, FILL_ORDER, DEFAULT_CLAUDE_FRESH_MS, DEFAULT_OPENCODE_MONTH_LIMIT_PCT, consumedPoolPct, seatLabel } from './discovery-budget.js';
 
@@ -229,10 +230,19 @@ export function newDiscoveryId() {
   return `dsc-${randomBytes(3).toString('hex')}`;
 }
 
-export function createDiscoveryStore({ stateDir = null, file = null, proposalsFile = null, now = () => Date.now() } = {}) {
+export function createDiscoveryStore({ stateDir = null, file = null, proposalsFile = null, holidayBoost = null, claudeAccountsFile = null, now = () => Date.now() } = {}) {
   if (!stateDir && !file && !proposalsFile) throw new Error('createDiscoveryStore needs stateDir or file paths');
   const cfgFile = file || join(stateDir, 'discovery.json');
   const propFile = proposalsFile || join(stateDir, 'discovery-proposals.json');
+  const accountsFile = claudeAccountsFile || (stateDir ? join(stateDir, 'claude-accounts.json') : join(dirname(cfgFile), 'claude-accounts.json'));
+  function currentBoost() {
+    if (typeof holidayBoost === 'function') return normalizeHolidayBoost(holidayBoost());
+    if (holidayBoost && typeof holidayBoost === 'object') return normalizeHolidayBoost(holidayBoost);
+    return readHolidayBoostFile(accountsFile);
+  }
+  function capFor(cfg, atMs) {
+    return effectiveDailyCap({ baseCap: cfg.dailyCap, boost: currentBoost(), now: atMs });
+  }
   let chain = Promise.resolve();
   const locked = (fn) => {
     const run = chain.then(fn, fn);
@@ -295,7 +305,10 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
     proposalsFile: propFile,
     now,
 
-    async config() { return loadConfig(); },
+    async config() {
+      const cfg = await loadConfig();
+      return { ...cfg, effectiveDailyCap: capFor(cfg, now()) };
+    },
     async proposals() { return loadProposals(); },
 
     async getProposal(id) {
@@ -359,7 +372,8 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
 
     async promotedToday(atMs = now()) {
       const [list, cfg] = await Promise.all([loadProposals(), loadConfig()]);
-      return { promotedToday: countPromoted(list, atMs), cap: cfg.dailyCap };
+      const cap = capFor(cfg, atMs);
+      return { promotedToday: countPromoted(list, atMs), cap, baseCap: cfg.dailyCap };
     },
 
     // Boss promotes a boss_review/held proposal: atomic status + daily cap check. Gate stages 5-6 are
@@ -375,8 +389,9 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
           return { ok: false, status: 409, code: 'CONFLICT', error: `proposal ${id} is ${p.status}, not awaiting boss review` };
         }
         const promotedToday = countPromoted(list, at);
-        if (promotedToday >= cfg.dailyCap) {
-          return { ok: false, status: 409, code: 'DAILY_CAP_REACHED', error: `daily promotion cap reached (${promotedToday}/${cfg.dailyCap} today, Europe/Berlin)`, promotedToday, cap: cfg.dailyCap };
+        const dailyCap = capFor(cfg, at);
+        if (promotedToday >= dailyCap) {
+          return { ok: false, status: 409, code: 'DAILY_CAP_REACHED', error: `daily promotion cap reached (${promotedToday}/${dailyCap} today, Europe/Berlin)`, promotedToday, cap: dailyCap };
         }
         // Pool cap is enforced atomically here too, so two concurrent promotes cannot both reserve
         // budget past the cap. Queued/approved/handed_off proposals count as reserved.
@@ -402,7 +417,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
         };
         list[i] = next;
         await writeProposals(list);
-        return { ok: true, proposal: next, queue: { promotedToday: promotedToday + 1, cap: cfg.dailyCap } };
+        return { ok: true, proposal: next, queue: { promotedToday: promotedToday + 1, cap: dailyCap } };
       });
     },
 
@@ -491,7 +506,7 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
         const cfg = normalizeConfig(await readJson(cfgFile, null));
         const approval = approvalStatsFrom(list, cfg);
         const open = list.filter((x) => OPEN_STATUSES.includes(x.status)).length;
-        return { ok: true, proposal: next, approval, queue: { open, cap: cfg.dailyCap } };
+        return { ok: true, proposal: next, approval, queue: { open, cap: capFor(cfg, at) } };
       });
     },
 
@@ -515,18 +530,19 @@ export function createDiscoveryStore({ stateDir = null, file = null, proposalsFi
       const [list, cfg, recentDecisions] = await Promise.all([loadProposals(), loadConfig(), this.recentDecisions(limit)]);
       const day = berlinDayKey(atMs);
       const promotedToday = countPromoted(list, atMs);
+      const cap = capFor(cfg, atMs);
       const openList = list.filter((p) => OPEN_STATUSES.includes(p.status));
       const queued = openList.filter((p) => p.status === 'queued').map(proposalCard);
       return {
         day,
-        queue: { cap: cfg.dailyCap, promotedToday, open: openList.length, cards: queued },
+        queue: { cap, promotedToday, open: openList.length, cards: queued },
         approval: approvalStatsFrom(list, cfg),
         boss: {
           awaitingReview: list.filter((p) => p.status === 'boss_review').length,
           held: list.filter((p) => p.status === 'held').length,
         },
         recentDecisions,
-        config: cfg,
+        config: { ...cfg, effectiveDailyCap: cap },
         usedPct: consumedPoolPct(list, atMs),
       };
     },

@@ -15,6 +15,7 @@
 import { promises as fs, existsSync, readFileSync, appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { normalizeHolidayBoost, validateHolidayBoostInput, holidayStatus, readDefaultUsage, usageFromReading, HOLIDAY_BOOST_FRESH_MS, DEFAULT_DAILY_CAP } from './holiday-boost.js';
 
 export const LIMIT_PCT = 99;                 // warning percentages are not exhaustion: 95 % still has useful room
 export const MARK_DEFAULT_MS = 60 * 60e3;    // a limit stop with no known reset blocks the account this long
@@ -101,6 +102,7 @@ export function normalize(raw, home = homedir()) {
     accounts, marks,
     earlyAlerted: cfg.earlyAlerted === true,   // the "all accounts nearly used up" alert went out and has not re-armed
     reserveForOwner,
+    holidayBoost: normalizeHolidayBoost(cfg.holidayBoost),
   };
 }
 
@@ -169,19 +171,49 @@ export function accountState({ windows = [], mark = null, now }) {
   return { exhausted: false, reset: null, why: null };
 }
 
+// Holiday boost decision for one config (non-owner callers only). The boost is active only while
+// now < until; the default account is eligible only with a fresh reading below both guard thresholds.
+export function holidayAccountDecision(cfg, { stateDir = null, now = Date.now(), freshMs = HOLIDAY_BOOST_FRESH_MS, usage = undefined, quota = null, claudeAccounts = null } = {}) {
+  const u = usage !== undefined ? usage : readDefaultUsage({ stateDir, quota, claudeAccounts, now, freshMs, marks: cfg?.marks || null });
+  return holidayStatus({ boost: cfg?.holidayBoost || null, usage: u, now });
+}
+
+// Whether a non-owner caller may use an account id under reserveForOwner + the active holiday boost.
+// While the boost is active the default account is allowed (and ranked first) only when eligible;
+// when ineligible it is excluded everywhere, so no fallback path can pick it.
+export function nonOwnerAccountAllowed(id, cfg, holiday = null) {
+  const reserved = Array.isArray(cfg?.reserveForOwner) ? cfg.reserveForOwner : [];
+  if (id === DEFAULT_ID && holiday?.active) return holiday.defaultEligible === true;
+  return !reserved.includes(id);
+}
+
 // Which account new sessions use. auto off: the chosen one. Auto: the first usable one in list order; none usable: the one
 // that frees up first (unknown reset last), so a session started anyway waits the least. A non-owner caller never gets
 // an account listed in cfg.reserveForOwner (and never falls back to one).
-export function pickAccount(cfg, states, { exclude = [], owner = true } = {}) {
+export function pickAccount(cfg, states, { exclude = [], owner = true, now = Date.now(), holiday = null, defaultUsage = undefined, stateDir = null } = {}) {
+  const hol = owner ? null : (holiday || holidayAccountDecision(cfg, { now, stateDir, ...(defaultUsage !== undefined ? { usage: defaultUsage } : {}) }));
+  const boostOn = !owner && hol?.active === true;
+  const defaultReady = boostOn && hol.defaultEligible === true && states?.[DEFAULT_ID]?.exhausted !== true;
   const reserved = owner ? [] : (cfg.reserveForOwner || []);
-  const blocked = (id) => exclude.includes(id) || reserved.includes(id);
+  const blocked = (id) => {
+    if (exclude.includes(id)) return true;
+    if (boostOn) {
+      if (id === DEFAULT_ID) return !defaultReady;
+      return reserved.includes(id);
+    }
+    if (!owner) return reserved.includes(id);
+    return false;
+  };
+  let accounts = cfg.accounts;
+  if (defaultReady) accounts = [...accounts.filter((a) => a.id === DEFAULT_ID), ...accounts.filter((a) => a.id !== DEFAULT_ID)];
   if (!cfg.auto) {
+    if (defaultReady && !exclude.includes(DEFAULT_ID) && accounts.some((a) => a.id === DEFAULT_ID)) return DEFAULT_ID;
     if (!blocked(cfg.active)) return cfg.active;
     if (owner) return cfg.active;
-    const list = cfg.accounts.filter((a) => !blocked(a.id));
+    const list = accounts.filter((a) => !blocked(a.id));
     return list.find((a) => !states[a.id]?.exhausted)?.id ?? null;
   }
-  const list = cfg.accounts.filter((a) => !blocked(a.id));
+  const list = accounts.filter((a) => !blocked(a.id));
   const free = list.find((a) => !states[a.id]?.exhausted);
   if (free) return free.id;
   if (exclude.length) return null;   // a swap needs another usable account, not the least bad one
@@ -236,14 +268,24 @@ export function nextReset(accounts, now) {
 // The account a launch outside the server starts on (the manager, scripts/manager-command.js): the ACTIVE one, the rule
 // scripts/cbsession follows. null = the default account (also for an account without a login: only the file's presence is checked).
 // Non-owner callers (the default here: the manager is background work) skip reserveForOwner accounts; throws when none is left.
-export function activeAccount(stateDir, { home = homedir(), id = null, owner = false } = {}) {
+export function activeAccount(stateDir, { home = homedir(), id = null, owner = false, now = Date.now } = {}) {
   let cfg;
   try { cfg = normalize(JSON.parse(readFileSync(join(stateDir, 'claude-accounts.json'), 'utf8')), home); } catch { cfg = normalize({}, home); }
+  const t = typeof now === 'function' ? now() : now;
   if (owner) {
     const a = cfg.accounts.find((x) => x.id === (id || cfg.active));
     return a?.configDir && hasLogin(a) ? a : null;
   }
-  const allowed = cfg.accounts.filter((a) => !cfg.reserveForOwner.includes(a.id));
+  const holiday = holidayAccountDecision(cfg, { stateDir, now: t });
+  const boostOn = holiday.active === true;
+  if (boostOn && holiday.defaultEligible === true) {
+    const mark = cfg.marks?.[DEFAULT_ID];
+    if (!(mark && Number.isFinite(mark.until) && mark.until > t)) return null;   // default account first
+  }
+  const allowed = cfg.accounts.filter((a) => {
+    if (boostOn && a.id === DEFAULT_ID) return false;   // eligible handled above; otherwise skip default
+    return !cfg.reserveForOwner.includes(a.id);
+  });
   const want = id || cfg.active;
   const order = [...allowed.filter((a) => a.id === want), ...allowed.filter((a) => a.id !== want)];
   for (const a of order) {
@@ -264,14 +306,24 @@ export function accountsHealth(stateDir, { home = homedir(), now = Date.now, exc
   let cfg;
   try { cfg = normalize(JSON.parse(readFileSync(join(stateDir, 'claude-accounts.json'), 'utf8')), home); } catch { return { total: 0, usable: [], allUsedUp: false }; }
   const t = now();
+  const holiday = owner ? null : holidayAccountDecision(cfg, { stateDir, now: t });
+  const boostOn = holiday?.active === true;
   const reserved = owner ? [] : cfg.reserveForOwner;
-  const ok = cfg.accounts.filter((a) => !exclude.includes(a.id) && !reserved.includes(a.id) && hasLogin(a)).filter((a) => {
+  const allowed = (a) => {
+    if (exclude.includes(a.id)) return false;
+    if (boostOn && a.id === DEFAULT_ID) return holiday.defaultEligible === true;
+    if (!owner && reserved.includes(a.id)) return false;
+    return true;
+  };
+  const ok = cfg.accounts.filter((a) => allowed(a) && hasLogin(a)).filter((a) => {
     let reading = { windows: [], at: null };
     try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null, expected: SEAT_WINDOWS }; } catch { /* no reading yet: usable */ }
     const mark = cfg.marks[a.id];
     return !accountState({ windows: reading.windows, mark: markClearedByReading(mark, reading, t) ? null : mark, now: t }).exhausted;
   });
-  const usable = [...ok.filter((a) => a.id === cfg.active), ...ok.filter((a) => a.id !== cfg.active)].map((a) => ({ id: a.id, configDir: a.configDir || null }));
+  const usable = (boostOn && holiday.defaultEligible === true
+    ? [...ok.filter((a) => a.id === DEFAULT_ID), ...ok.filter((a) => a.id !== DEFAULT_ID)]
+    : [...ok.filter((a) => a.id === cfg.active), ...ok.filter((a) => a.id !== cfg.active)]).map((a) => ({ id: a.id, configDir: a.configDir || null }));
   return { total: cfg.accounts.length, usable, allUsedUp: cfg.accounts.length > 0 && !usable.length };
 }
 // A switch to the next account after a limit error, as one manager-asks.jsonl row (point 'claude-account-switch'), so it can be found later.
@@ -353,6 +405,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
   };
   async function save() {
     const out = { ...cfg, accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), ...(a.configDir ? { configDir: a.configDir } : {}) })) };
+    if (!out.holidayBoost) delete out.holidayBoost;
     await fs.mkdir(dirname(file), { recursive: true });
     const tmp = `${file}.tmp.${process.pid}`;
     await fs.writeFile(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
@@ -380,6 +433,19 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
     if (to && to !== from) { c.active = to; dirty = true; }
     if (dirty) await save();
     return { changed: !!to && to !== from, from, to: c.active };
+  }
+
+  function defaultUsageNow(t) {
+    const c = load();
+    const r = readings[DEFAULT_ID];
+    const mark = c.marks?.[DEFAULT_ID];
+    const markActive = !!(mark && Number.isFinite(mark.until) && mark.until > t);
+    const st = states[DEFAULT_ID];
+    const blocked = markActive || st?.exhausted === true;
+    return usageFromReading({ windows: r?.windows || [], at: r?.at ?? null, blocked, reason: mark?.reason || st?.why || null, now: t });
+  }
+  function holidayNow(t) {
+    return holidayStatus({ boost: load().holidayBoost, usage: defaultUsageNow(t), now: t, baseDailyCap: DEFAULT_DAILY_CAP });
   }
 
   return {
@@ -423,11 +489,17 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       await save();
       return due ? { left, accounts: list, nextReset: nextReset(list, now()) } : null;
     },
-    nextFor(id, { owner = true } = {}) { return pickAccount({ ...load(), auto: true }, states, { exclude: [id], owner }); },
+    nextFor(id, { owner = true } = {}) {
+      const c = load(), t = now();
+      const holiday = owner ? null : holidayNow(t);
+      return pickAccount({ ...c, auto: true }, states, { exclude: [id], owner, now: t, holiday });
+    },
+    holiday: (at = now()) => holidayNow(at),
     view() {
-      const c = load();
+      const c = load(), t = now();
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active, reserveForOwner: [...c.reserveForOwner],
+        holidayBoost: holidayNow(t),
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
           windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
           login: loginStatus(a, { home, now: now() }), copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
@@ -464,6 +536,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
     // { reserveForOwner: [ids] }.
     async set(body = {}) {
       const c = load();
+      const nextHoliday = body.holidayBoost !== undefined ? validateHolidayBoostInput(body.holidayBoost) : undefined;
       if (Array.isArray(body.order)) {
         const pos = new Map(body.order.map((id, i) => [id, i]));
         c.accounts.sort((x, y) => (pos.get(x.id) ?? 1e9) - (pos.get(y.id) ?? 1e9));
@@ -479,6 +552,9 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
         c.reserveForOwner = list;
       }
       if (typeof body.autoSwapSessions === 'boolean') c.autoSwapSessions = body.autoSwapSessions;
+      if (nextHoliday !== undefined) {
+        if (nextHoliday === null) delete c.holidayBoost; else c.holidayBoost = nextHoliday;
+      }
       if (typeof body.clearMark === 'string') delete c.marks[body.clearMark];
       if (body.active !== undefined) {
         if (!byId(body.active)) throw httpErr(404, 'no such account');

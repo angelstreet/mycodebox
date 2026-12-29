@@ -38,9 +38,17 @@ export function createManagerRotation({ accounts, restart, alert, record = async
     if (!limitStop && !of(from)?.exhausted) { told.delete(session); toldHeld.delete(session); return { action: 'none' }; }
     if (!limitStop && !(IDLE.includes(row.state) && !row.stall?.draft)) return { action: 'busy' };
     const label = (id) => of(id)?.label || id;
+    const holiday = view.holidayBoost;
+    const boostOn = holiday?.active === true;
     const reserved = view.reserveForOwner || [];
-    const allowed = (a) => !reserved.includes(a.id);
-    const to = view.accounts.find((a) => allowed(a) && !a.exhausted && loggedIn(a))?.id || null;   // the stopped one counts again once its window reset
+    const allowed = (a) => {
+      if (boostOn && a.id === DEFAULT_ID) return holiday.defaultEligible === true;
+      return !reserved.includes(a.id);
+    };
+    const ordered = boostOn && holiday.defaultEligible === true
+      ? [...view.accounts.filter((a) => a.id === DEFAULT_ID), ...view.accounts.filter((a) => a.id !== DEFAULT_ID)]
+      : view.accounts;
+    const to = ordered.find((a) => allowed(a) && !a.exhausted && loggedIn(a))?.id || null;   // the stopped one counts again once its window reset
     const off = paused ? 'the manager is paused' : !view.autoSwapSessions ? 'automatic switch is off' : null;
     if (!to || off) {
       const reset = nextReset(view.accounts.filter(allowed), now());
