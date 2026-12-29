@@ -1,9 +1,9 @@
 // Pure parts of the single card's right panel (side-panel.js): when it shows, finding a prompt in the reader, labels.
 export const MIN_WIDTH = 1200;   // narrower, the panel leaves the card's header no room for the session name
 
-// The session whose panel is on screen, or null: a computer, one card (card view, or a grid that holds one card), not read full screen.
-export function panelTarget({ phone, width, mode, active, gridNames = [], reading = false }) {
-  if (phone || width < MIN_WIDTH || reading) return null;
+// The session whose panel is on screen, or null: a computer, one card (card view, or a grid that holds one card), not read full screen, not in the simple view.
+export function panelTarget({ phone, width, mode, active, gridNames = [], reading = false, simple = false }) {
+  if (phone || width < MIN_WIDTH || reading || simple) return null;
   if (mode === 'card') return active || null;
   return mode === 'grid' && gridNames.length === 1 ? gridNames[0] : null;
 }

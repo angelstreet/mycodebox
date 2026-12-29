@@ -177,6 +177,7 @@ test('the panel shows on a computer with exactly one card', () => {
   assert.equal(panelTarget({ ...base, phone: true }), null);
   assert.equal(panelTarget({ ...base, width: 800 }), null);
   assert.equal(panelTarget({ ...base, reading: true }), null);
+  assert.equal(panelTarget({ ...base, simple: true }), null);
   assert.equal(panelTarget({ ...base, mode: 'list' }), null);
   assert.equal(panelTarget({ ...base, mode: 'grid', gridNames: ['alpha', 'beta'] }), null);
   assert.equal(panelTarget({ ...base, mode: 'grid', gridNames: ['beta'] }), 'beta');
