@@ -24,7 +24,7 @@ test('folders never contain one another: home and its parents are opened up', ()
   assert.deepEqual(rankFolders(du, '/home/u').rows.map((r) => r.path), ['~/.local', '/usr', '/home/other']);
 });
 
-test('the rows beyond the top 10 are the ones still over 1 %', () => {
+test('the rows beyond the top 10 are every other process, sorted the same way', () => {
   const rows = new Map([
     [1, { name: 'a', ticks: 500, rss: 400, start: '1' }], [2, { name: 'b', ticks: 400, rss: 300, start: '1' }],
     [3, { name: 'c', ticks: 50, rss: 50, start: '1' }], [4, { name: 'd', ticks: 20, rss: 20, start: '1' }],
@@ -32,13 +32,12 @@ test('the rows beyond the top 10 are the ones still over 1 %', () => {
   ]);
   const a = { total: 0, rows: new Map([...rows].map(([pid, p]) => [pid, { ...p, ticks: 0 }])) };
   const b = { total: 1000, rows };
-  const r = rankProcs(a, b, 2, 1000);
+  const r = rankProcs(a, b, 2);
   assert.deepEqual(r.cpu.map((x) => x.name), ['a', 'b']);
-  assert.deepEqual(r.cpuMore.map((x) => x.name), ['c', 'd']);      // 5 % and 2 %; 1 % is not over
+  assert.deepEqual(r.cpuMore.map((x) => x.name), ['c', 'd', 'e']);   // every process below the top 2, even under 1 %
   assert.deepEqual(r.ram.map((x) => x.name), ['a', 'b']);
-  assert.deepEqual(r.ramMore.map((x) => x.name), ['c', 'd']);      // 5 % and 2 % of 1000 bytes
-  const noMem = rankProcs(a, b, 2, 0);
-  assert.deepEqual(noMem.ramMore, []);
+  assert.deepEqual(r.ramMore.map((x) => x.name), ['c', 'd', 'e']);
+  assert.equal(r.cpuMore[0], r.ramMore[0]);   // one shared row, enriched once
 });
 
 test('the folders beyond the top 10 are the ones still over 1 % of the disk', () => {
@@ -75,15 +74,20 @@ test('the popup has three columns and escapes names', () => {
   assert.doesNotMatch(html, /rs-more/);
 });
 
-test('a column shows a show more button for its rows over 1 %, and opens them in place', () => {
+test('the process columns say Show all and open every other process in place', () => {
   const row = (name, cpu) => ({ pid: 1, name, cpu, rss: 1, where: '' });
-  const d = { cpu: [row('top', 10)], cpuMore: [row('extra', 2)], ram: [], folders: null, scanning: true };
+  const d = { cpu: [row('top', 10)], cpuMore: [row('extra', 0.2), row('tiny', 0.01)], ram: [row('top', 10)], ramMore: [row('other', 0)],
+    folders: [{ path: '/usr', bytes: 5 }], foldersMore: [{ path: '/var', bytes: 2 }], scanning: false };
   const closed = resourcesHtml(d, Date.now(), {});
-  assert.match(closed, /data-rs-more="cpu"[^>]*>Show 1 more over 1%</);
-  assert.doesNotMatch(closed, /extra/);
-  const open = resourcesHtml(d, Date.now(), { cpu: true });
-  assert.match(open, /extra/);
+  assert.match(closed, /data-rs-more="cpu"[^>]*>Show all</);
+  assert.match(closed, /data-rs-more="ram"[^>]*>Show all</);
+  assert.match(closed, /data-rs-more="folders"[^>]*>Show 1 more over 1%</);
+  assert.doesNotMatch(closed, /tiny|other|\/var/);
+  const open = resourcesHtml(d, Date.now(), { cpu: true, ram: true });
+  assert.match(open, /tiny/);
+  assert.match(open, /other/);
   assert.match(open, /data-rs-more="cpu"[^>]*>Show less</);
+  assert.match(open, /data-rs-more="ram"[^>]*>Show less</);
 });
 
 test('an interpreter is named by its script; no other argument is shown', () => {
