@@ -10,6 +10,8 @@ The server address is not in the repository. You enter it on first run and it is
 
 `.github/workflows/desktop-win-linux.yml` builds an unsigned Windows installer (`mycodebox-<version>-setup.exe`, NSIS)
 and a Linux AppImage (`mycodebox-<version>.AppImage`) on GitHub runners, on the same pushes as the Mac build. The
+
+Any change under `desktop/` must raise `version` in `desktop/package.json`: an installed app only offers an update for a higher number.
 dashboard pulls them into its state folder like the .dmg (`desktop-artifact.js`, artifacts `mycodebox-desktop-win` and
 `mycodebox-desktop-linux`) and the ⋮ menu's *Download app* row links each build it has. By hand: `npm run dist:win` on
 Windows, `npm run dist:linux` on Linux. Windows warns about an unsigned installer (SmartScreen: *More info* → *Run
