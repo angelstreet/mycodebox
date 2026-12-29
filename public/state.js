@@ -26,13 +26,17 @@ const LANE_APPROVAL = /\bapproval of \S+/gi;
 // "waiting: session <name> to confirm ..." waits on another session's work, not on the owner: same peer forms as stall.js waitsOnPeer
 // (a hyphenated, non-manager name after session / worker / peer). Words like "confirm" / "review" in it name what the peer does
 // (owner 2026-12-16: the wait on table-rows-single-line read blue done because of "confirm"). A line that names the owner or asks a question stays out.
-const PEER_WAIT = /^(?:(?:on|for)\s+)?(?:the\s+)?(?:(?:other|another)\s+)?(?:(?:worker|peer)\s+session|session|worker|peer)\s+[`'"]?([\w.-]*\w)/i;
-const peerWait = (text) => {
-  const m = PEER_WAIT.exec(String(text || ''));
-  return !!m && m[1].includes('-') && !/manager/i.test(m[1]) && !/\b(?:you|your|owner)\b/i.test(text) && !/\?/.test(text);
+// Without a label such as "session", require a session in the dashboard status map, not just a hyphenated word.
+const PEER_WAIT = /^(?:(?:on|for)\s+)?(?:the\s+)?((?:(?:other|another)\s+)?(?:(?:worker|peer)\s+session|session|worker|peer)\s+)?[`'"]?([\w.-]*\w)/i;
+const peerWait = (text, statuses) => {
+  const match = PEER_WAIT.exec(text);
+  if (!match) return false;
+  const [, label, name] = match;
+  return name.includes('-') && !/manager/i.test(name) && (label || (statuses && Object.hasOwn(statuses, name)))
+    && !/\b(?:you|your|owner)\b|\?/i.test(text);
 };
-const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true
-  && (peerWait(stall.question || '') || !OWNER_WORDS.test((stall.question || '').replace(LANE_APPROVAL, '')));
+const isSystemWait = (stall, statuses) => stall.status === 'waiting' && stall.no_status !== true
+  && (peerWait(stall.question || '', statuses) || !OWNER_WORDS.test((stall.question || '').replace(LANE_APPROVAL, '')));
 
 // The routine success states a lane request ends in without waking the session (owner 2026-12-06). When the closing
 // wait names that same integration and the lane is already here, the wait is over: the card reads done with no AI turn
@@ -51,12 +55,12 @@ const STOP_STATUS = new Set(['done', 'needs-owner', 'needs-manager', 'blocked', 
 const saidStop = (status) => (STOP_STATUS.has(status.lastTurn?.status) && status.lastTurn?.source === 'reporter')
   || (STOP_STATUS.has(status.stall?.status) && status.stall.no_status === false);
 
-export function isLoopWaiting(status) {
+export function isLoopWaiting(status, statuses) {
   if (!status) return false;
   const r = status.reporter, stop = saidStop(status);
   return !!(
     (r && (r.backgroundWork > 0 || r.crons > 0) && !saidDone(status.stall) && !stop) ||
-    (!stop && status.stall && (status.stall.case === 'background_wait' || status.stall.case === 'own_job_wait' || isSystemWait(status.stall))) ||
+    (!stop && status.stall && (status.stall.case === 'background_wait' || status.stall.case === 'own_job_wait' || isSystemWait(status.stall, statuses))) ||
     status.paneBackground ||
     (status.paneShell && !saidDone(status.stall) && !stop) ||   // Claude's "1 shell" footer: a STATUS: done line outranks it (owner 2026-11-26: artifacts said done and stayed green)
     status.scriptBusy
@@ -70,7 +74,7 @@ const isOwnerStep = (st) => !!(st.managerStarted && st.ownerStep && !st.accepted
   && st.suggestions?.state !== 'open' && (st.ownerStep === 'ask' || !st.ownerStop || st.ownerStop === 'owner'));
 
 // Display state of one session given its raw status row.
-export function displayState(status) {
+export function displayState(status, statuses) {
   let s = (status && status.state) || 'offline';
   // "STATUS: needs-manager: <what the manager must do>": the turn is finished but the next step belongs to the AI manager,
   // so it reads as 'manager' (its own LED) instead of the blue 'done'. A live 'waiting' prompt and 'offline' still win.
@@ -99,7 +103,7 @@ export function displayState(status) {
   const laneFinished = laneDone && status.state !== 'working' && status.state !== 'waiting' && status.state !== 'offline';
   if (laneFinished) s = 'done';
   // A finished turn that still waits on a scheduled wakeup (/loop, ScheduleWakeup) or on background tasks is not "done": it shows as working (green)
-  if (s === 'done' && !laneFinished && isLoopWaiting(status)) s = 'working';
+  if (s === 'done' && !laneFinished && isLoopWaiting(status, statuses)) s = 'working';
   // A script-wrapped `claude -p` / `sleep` child in the pane means the pane is still doing work, even when the raw
   // state classifier marked it idle. The reporter / paneBackground signals keep the old "idle stays idle" rule
   // (a finished turn waiting on a cron is still not actively working).
@@ -119,7 +123,7 @@ export function displayState(status) {
 
 // Convenience wrapper used by the page: name + status map -> display state.
 export function displayStateOf(name, statusMap) {
-  return displayState(statusMap && statusMap[name]);
+  return displayState(statusMap && statusMap[name], statusMap);
 }
 
 // Push-feed predicate for the bell's unread badge. Routine items stay visible in the panel but don't
