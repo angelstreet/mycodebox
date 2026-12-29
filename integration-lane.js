@@ -87,6 +87,25 @@ export const DEFAULT_SETTLE_MS = 60_000;
 // A branch with no request of its own in this long is not mid-burst: its first request skips the settle window (2026-11-03,
 // median queue wait was exactly the 60 s settle). A re-request inside the window still settles, so the CI-per-commit guard holds.
 export const DEFAULT_SETTLE_QUIET_MS = 10 * 60_000;
+// The identity the lane commits as (both author and committer) unless the lane config overrides it: Vercel Hobby refuses
+// deploys of commits whose author is not a project member. A no-reply address, never a personal email.
+export const DEFAULT_LANE_IDENTITY = Object.freeze({ name: "Joachim N'DOYE", email: '405908+angelstreet@users.noreply.github.com' });
+// Accepts "Name <email>" or { name, email }; invalid input is reported, never silently used. -> { identity } | { identity: null } | { error }
+export function parseLaneIdentity(raw) {
+  if (raw == null) return { identity: null };
+  let name, email;
+  if (typeof raw === 'string') {
+    const m = /^\s*([^<>\r\n]+?)\s*<\s*([^<>\s]+@[^<>\s]+)\s*>\s*$/.exec(raw);
+    if (!m) return { error: 'must be "Name <email>" or { name, email }' };
+    name = m[1].trim(); email = m[2].trim();
+  } else if (typeof raw === 'object' && !Array.isArray(raw)) {
+    if (typeof raw.name !== 'string' || typeof raw.email !== 'string') return { error: 'must be "Name <email>" or { name, email }' };
+    name = raw.name.trim(); email = raw.email.trim();
+  } else return { error: 'must be "Name <email>" or { name, email }' };
+  if (!name || /[<>\0\r\n]/.test(name)) return { error: 'invalid name' };
+  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(email)) return { error: 'invalid email' };
+  return { identity: { name, email } };
+}
 const MAX_SETTLE_MS = 3_600_000;
 const MAX_PUSH_TRIES = 3;
 // Pushes rejected because only docs no test opens landed meanwhile (the docs side lane) re-merge without a test: at most this many more.
@@ -273,12 +292,15 @@ export function parseSettleMs(v) {
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 && n <= MAX_SETTLE_MS ? n : null;
 }
-// -> { repos: {key: normalized}, settleMs, errors: [] }. Unknown keys are ignored; an invalid repo is dropped and reported.
-// The global settleMs (top level) is the fallback for every repo without its own.
+// -> { repos: {key: normalized}, settleMs, laneIdentity, errors: [] }. Unknown keys are ignored; an invalid repo is dropped and reported.
+// The global settleMs (top level) is the fallback for every repo without its own; so is the top-level laneIdentity.
 export function validateConfig(raw) {
   const repos = {}, errors = [];
   const globalSettle = parseSettleMs(raw?.settleMs);
   if (raw?.settleMs != null && globalSettle == null) errors.push(`settleMs: must be an integer from 0 to ${MAX_SETTLE_MS} ms`);
+  const globalLane = parseLaneIdentity(raw?.laneIdentity);
+  if (globalLane.error) errors.push(`laneIdentity: ${globalLane.error}`);
+  const laneIdentity = globalLane.identity || DEFAULT_LANE_IDENTITY;
   for (const [key, c] of Object.entries(raw?.repos && typeof raw.repos === 'object' ? raw.repos : {})) {
     const bad = (m) => errors.push(`${key}: ${m}`);
     if (!KEY_RE.test(key)) { bad('invalid repo key'); continue; }
@@ -307,6 +329,8 @@ export function validateConfig(raw) {
       if (!SCOPES.has(defaultScope)) { bad(`deploy.defaultScope must be one of ${[...SCOPES].join(', ')}`); continue; }
       deploy = { env: c.deploy.env, defaultScope };
     }
+    const repoLane = c.laneIdentity == null ? { identity: null } : parseLaneIdentity(c.laneIdentity);
+    if (repoLane.error) bad(`laneIdentity: ${repoLane.error}`);
     // A convention file is a real path the lane restamps (VERSION.txt): it takes no pattern, because the restamp rule reads
     // one file by name. A pattern here is dropped, so the file behaves like any other conflict and nothing is skipped silently
     // (owner 2026-12-04, TASK-288). A pattern belongs to a regenerate or union group.
@@ -338,6 +362,7 @@ export function validateConfig(raw) {
     }
     repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(c.testAfter ? { testAfter: c.testAfter.trim() } : {}), ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
+      ...(repoLane.identity ? { laneIdentity: repoLane.identity } : {}),
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
       ...(c.docsSide === false ? { docsSide: false } : {}),
@@ -360,7 +385,7 @@ export function validateConfig(raw) {
       ...(Array.isArray(c.uiReviewKeepAlso) ? { uiReviewKeepAlso: c.uiReviewKeepAlso.filter((x) => typeof x === 'string' && x && !x.includes('*')) } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
-  return { repos, settleMs: globalSettle, errors };
+  return { repos, settleMs: globalSettle, laneIdentity, errors };
 }
 // An invalid uiReview block is reported and dropped: it must not take the whole repo out of the lane.
 function uiReviewOf(raw, bad) {
@@ -428,11 +453,12 @@ export function normalizeRemoteUrl(u) {
 }
 
 // ---- default injected pieces -------------------------------------------------------------------------------------------
-// git(args, { cwd, timeoutMs }) -> { code, out, err, timedOut? }; never throws on a non-zero exit.
+// git(args, { cwd, timeoutMs, env }) -> { code, out, err, timedOut? }; never throws on a non-zero exit. The environment is an
+// allowlist (never inherited GIT_AUTHOR_* / GIT_COMMITTER_*); per-call env overrides it.
 export function createDefaultGit() {
   const base = { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C', GIT_TERMINAL_PROMPT: '0' };   // own runner: orchestration/ must not load at server startup
-  return (args, { cwd, timeoutMs = 120_000 } = {}) => new Promise((resolve) => {
-    const child = spawn('git', ['-c', 'pack.threads=2', ...args], { cwd, env: base, stdio: ['ignore', 'pipe', 'pipe'] });   // few pack threads: the box is memory- and pid-tight
+  return (args, { cwd, timeoutMs = 120_000, env } = {}) => new Promise((resolve) => {
+    const child = spawn('git', ['-c', 'pack.threads=2', ...args], { cwd, env: { ...base, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });   // few pack threads: the box is memory- and pid-tight
     let out = '', err = '', timedOut = false;
     const t = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
     // decoded as a stream, never chunk by chunk: a character split over two pipe chunks became U+FFFD, so the union merge of a
@@ -1467,7 +1493,16 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   class BatchFallback extends Error { constructor(reason) { super(reason); this.reason = reason; } }
 
   const G = (r, c, args, o) => retryHalfWorktree(() => git(args, { cwd: c.clone, timeoutMs: 120_000, ...o }));
-  const ident = ['-c', 'user.name=mycodebox-lane', '-c', 'user.email=lane@mycodebox.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+  // Every commit the lane creates (merges, conflict resolutions, amends, reverts, release bumps) is authored AND committed
+  // under the lane identity: per command only, never the global git config. GIT_AUTHOR_* / GIT_COMMITTER_* env vars are set
+  // explicitly alongside -c so the identity wins over any inherited environment too.
+  const identityOf = (c) => c?.laneIdentity || cfgAll().laneIdentity || DEFAULT_LANE_IDENTITY;
+  const laneIdentityEnv = (id) => ({ GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email });
+  const gitAs = (c, args, opts = {}) => {
+    const id = identityOf(c);
+    return git(['-c', `user.name=${id.name}`, '-c', `user.email=${id.email}`, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args],
+      { ...opts, env: { ...opts.env, ...laneIdentityEnv(id) } });
+  };
 
   async function fetch(r, c) {
     const f = await step(r, 'fetch', async () => {
@@ -1624,7 +1659,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       files.push(f);
     }
     if (!files.length) return { ok: true, files };
-    const a = await git([...ident, 'commit', '--amend', '--no-edit'], { cwd: wt });
+    const a = await gitAs(c, ['commit', '--amend', '--no-edit'], { cwd: wt });
     return a.code === 0 ? { ok: true, files } : { ok: false, files, tail: a.err || a.out };
   }
 
@@ -1679,7 +1714,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       if (own.length && (await git(['add', '--', ...own], { cwd: wt })).code === 0) files.push(...own);
     }
     if (!files.length) return { files };
-    const a = await git([...ident, 'commit', '--amend', '--no-edit'], { cwd: wt });
+    const a = await gitAs(c, ['commit', '--amend', '--no-edit'], { cwd: wt });
     if (a.code !== 0) { await git(['reset', '-q', '--hard', 'HEAD'], { cwd: wt }); return { files: [] }; }
     return { files };
   }
@@ -1712,7 +1747,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       files.push(f);
     }
     if (!files.length) return { ok: true, files: [] };
-    const a = await git([...ident, 'commit', '--amend', '--no-edit', '-m', `${msg}; resolved ${files.join(', ')} (${c.conventionResolver})`], { cwd: wt });
+    const a = await gitAs(c, ['commit', '--amend', '--no-edit', '-m', `${msg}; resolved ${files.join(', ')} (${c.conventionResolver})`], { cwd: wt });
     return a.code === 0 ? { ok: true, files } : { ok: false, files, tail: a.err || a.out };
   }
 
@@ -2118,7 +2153,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // -> the merge step's { ok, tail, info }. Shared by the real merge and the test run while queued (same rules, same tree).
   // `resolve: false` (a prediction): no cheap model is called, a conflict is just a conflict there.
   async function mergeOnto(r, c, wt, branchSha, targetSha, msg, { resolve = true } = {}) {
-    const x = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
+    const x = await gitAs(c, ['merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
     if (x.code === 0) {
       const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
       if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
@@ -2147,7 +2182,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const labels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
         groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`,
         lists.size && `${[...lists.keys()].join(', ')} (union list)`].filter(Boolean);
-      if (fine && (await git([...ident, 'commit', '--no-edit', '-m', `${msg}; resolved ${labels.join(', ')}`], { cwd: wt })).code === 0) {
+      if (fine && (await gitAs(c, ['commit', '--no-edit', '-m', `${msg}; resolved ${labels.join(', ')}`], { cwd: wt })).code === 0) {
         const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
         if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
         const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a second convention file may have merged cleanly
@@ -2200,7 +2235,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const solved = await cheapResolve(r, c, wt, left, branchSha);
       if (solved.ok) {
         const note = `${msg}; conflict resolved by the cheap resolver (${solved.model})${ownLabels.length ? `; ${ownLabels.join(', ')}` : ''}`;
-        const cm = await git([...ident, 'commit', '--no-edit', '-m', note], { cwd: wt });
+        const cm = await gitAs(c, ['commit', '--no-edit', '-m', note], { cwd: wt });
         if (cm.code === 0) {
           const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
           if (!d.ok) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: d.tail, info: { error: true } }; }
@@ -2309,7 +2344,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     for (const name of names) fs.writeFileSync(path.join(wt, name), bumped.files[name]);
     const add = await git(['add', '--', ...names], { cwd: wt, timeoutMs: 60_000 });
     if (add.code !== 0) return { ok: false, sha: tipSha, tail: add.err || add.out };
-    const cm = await git([...ident, 'commit', '--no-edit', '-m', `release: web app ${bumped.version}`], { cwd: wt, timeoutMs: 60_000 });
+    const cm = await gitAs(c, ['commit', '--no-edit', '-m', `release: web app ${bumped.version}`], { cwd: wt, timeoutMs: 60_000 });
     if (cm.code !== 0) return { ok: false, sha: tipSha, tail: cm.err || cm.out };
     const sha = await rev(r, c, 'HEAD', wt);
     if (!sha || sha === tipSha) return { ok: false, sha: tipSha, tail: 'the release commit did not land' };
@@ -2340,7 +2375,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const msg = `Merge ${r.branch} into ${c.target} (integration ${r.id})`;
         const m = await step(r, 'merge', async () => {
           if (r.revertOf) {   // a lane revert (owner's one-tap undo): revert the merge commit on the current target, then test and push like a merge
-            const y = await git([...ident, 'revert', '-m', '1', '--no-edit', r.revertOf], { cwd: wt, timeoutMs: 120_000 });
+            const y = await gitAs(c, ['revert', '-m', '1', '--no-edit', r.revertOf], { cwd: wt, timeoutMs: 120_000 });
             if (y.code !== 0) await git(['revert', '--abort'], { cwd: wt });
             return { ok: y.code === 0, tail: y.err || y.out, info: { error: true } };
           }
@@ -3840,7 +3875,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const brought = plan.length ? await changedFiles(r, c, tips.target, stackBase, wt) : [];
       if (!brought) return;
       const aheadVisual = visualOnly(c.uiReview, brought).length > 0;
-      const m = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', `queued UI review of ${r.branch}`, tips.branch], { cwd: wt, timeoutMs: 120_000 });
+      const m = await gitAs(c, ['merge', '--no-ff', '--no-edit', '-m', `queued UI review of ${r.branch}`, tips.branch], { cwd: wt, timeoutMs: 120_000 });
       if (m.code !== 0) {
         // conflicts outside the visual paths (VERSION.txt, notes) take the target's side: only the visual files are compared later
         const u = await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
@@ -3848,7 +3883,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (!cf.length || visualOnly(c.uiReview, cf).length) return;
         if ((await git(['checkout', '--ours', '--', ...cf], { cwd: wt })).code !== 0) return;
         if ((await git(['add', '--', ...cf], { cwd: wt })).code !== 0) return;
-        if ((await git([...ident, 'commit', '--no-edit'], { cwd: wt })).code !== 0) return;
+        if ((await gitAs(c, ['commit', '--no-edit'], { cwd: wt })).code !== 0) return;
       }
       const sha = await rev(r, c, 'HEAD', wt);
       if (!sha || (r.state !== 'queued' && r.state !== 'running') || stopped) return;
