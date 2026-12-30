@@ -26,7 +26,6 @@ import { spokenSummaryOf } from './reader-summary.js';
 // The reader's texts, per session: { replyOf, summaryOf, fullOf }.
 let sources = {};
 export function setAudioSources(s) { sources = s || {}; }
-let menuSeq = 0;
 
 // SHA-256 -> 32 hex chars, must match tts.js hashText() exactly (server enforces equality).
 async function hashText(text) {
@@ -44,7 +43,7 @@ const POLL_MAX_MS = 10 * 60e3; // renders are niced, 2 threads and one at a time
 export function audioChipHtml({ text, label = 'audio', off = '', session = '' } = {}) {
   if (off) return `<span class="audio-chip off" data-wired="1" aria-label="${label}" title="${off}"><button class="ac-play" type="button" aria-label="${label}" disabled>${icon('play', 14)}</button></span>`;
   const safe = esc(text || '');
-  const id = session ? `ac-menu-${++menuSeq}` : '';
+  const id = session ? 'ac-menu-' + Array.from(String(session), (c) => c.codePointAt(0).toString(16)).join('-') : '';   // stable: the reader compares its HTML to skip a repaint
   const menu = id ? `<div id="${id}" class="rd-copy-pop ac-menu" popover="auto" role="menu" aria-label="What to read aloud">${Object.entries(SOURCE_LABELS).map(([kind, l]) => `<button type="button" role="menuitem" data-play-kind="${kind}">Play ${l}</button>`).join('')}<span class="rd-copy-note" role="status"></span></div>` : '';
   return `<span class="audio-chip" ${id ? `data-session="${esc(session)}"` : `data-text="${safe}"`} aria-label="${label}">
     <button class="ac-play" type="button" aria-label="Play audio" title="Play audio"${id ? ' aria-haspopup="menu" aria-expanded="false"' : ''}>${icon('play', 14)}</button>${menu}
@@ -73,7 +72,7 @@ export function wireAudioChip(root) {
   const audio = root.querySelector('.ac-audio');
 
   let parts = menu ? [] : [root.dataset.text || ''];
-  let at = 0, url, rate = 1, busy = false, picking = 0;
+  let at = 0, url, rate = 1, busy = false, picking = 0, failedAt = null;
   let renders = [];   // one promise of a .wav url per part
 
   async function play() {
@@ -118,7 +117,10 @@ export function wireAudioChip(root) {
   }
 
   if (menu) {
-    menu.addEventListener('beforetoggle', (e) => playBtn.setAttribute('aria-expanded', String(e.newState === 'open')));
+    menu.addEventListener('beforetoggle', (e) => {
+      playBtn.setAttribute('aria-expanded', String(e.newState === 'open'));
+      if (e.newState !== 'open') picking++;
+    });
     menu.addEventListener('click', (e) => {
       const b = e.target.closest('[data-play-kind]');
       if (!b || b.disabled) return;
@@ -131,11 +133,28 @@ export function wireAudioChip(root) {
   function openMenu() {
     for (const b of menu.querySelectorAll('[data-play-kind]')) b.disabled = b.dataset.playKind !== 'full' && !textOf(b.dataset.playKind);
     menu.querySelector('.rd-copy-note').textContent = '';
-    menu.showPopover();
+    picking++;
+    if (menu.showPopover) menu.showPopover();
+    else {   // no popover API: shown by data-open, closed by a tap elsewhere or Escape
+      menu.setAttribute('data-open', '');
+      playBtn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', outside, true);
+    }
     const a = playBtn.getBoundingClientRect(), r = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(a.left, innerWidth - r.width - 8))}px`;
     menu.style.top = `${Math.max(8, a.top >= r.height + 8 ? a.top - r.height - 6 : Math.min(a.bottom + 6, innerHeight - r.height - 8))}px`;
   }
+  const isOpen = () => (menu.showPopover ? menu.matches(':popover-open') : menu.hasAttribute('data-open'));
+  function closeMenu() {
+    if (menu.showPopover) { menu.hidePopover(); return; }
+    picking++;
+    menu.removeAttribute('data-open');
+    playBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('keydown', outside, true);
+  }
+  function outside(e) { if (e.type === 'keydown' ? e.key === 'Escape' : !root.contains(e.target)) closeMenu(); }
   async function pick(kind) {
     const turn = ++picking;
     const note = menu.querySelector('.rd-copy-note');
@@ -144,15 +163,22 @@ export function wireAudioChip(root) {
       note.textContent = 'Loading full session…';
       try { text = speakable(await sources.fullOf(session)); }
       catch { note.textContent = 'Could not load full session. Try again.'; return; }
-      if (turn !== picking || !menu.matches(':popover-open')) return;   // closed or picked again meanwhile
+      if (turn !== picking || !isOpen()) return;   // closed or picked again meanwhile
     } else text = textOf(kind);
     if (!text) { note.textContent = 'Nothing to read aloud'; return; }
-    menu.hidePopover();
+    closeMenu();
     const next = speechParts(text);
+    const same = next.join('\n') === parts.join('\n');
+    // the same text after a failed part: carry on from that part
+    if (same && failedAt !== null) {
+      root.classList.remove('failed');
+      if (await load(failedAt) && root.isConnected !== false) await audio.play().catch(() => {});
+      return;
+    }
     // the same audio again: carry on where it was paused
-    if (url && !audio.ended && next.join('\n') === parts.join('\n')) { await play(); return; }
+    if (same && url && !audio.ended) { await play(); return; }
     audio.pause();
-    parts = next; renders = []; url = undefined;
+    parts = next; renders = []; url = undefined; failedAt = null;
     root.dataset.source = kind;
     root.classList.remove('ready', 'failed');
     dlBtn.classList.add('hidden');
@@ -162,7 +188,8 @@ export function wireAudioChip(root) {
   // The .wav url of one part, rendered once.
   function renderPart(i) {
     const list = renders;
-    return list[i] ||= (async () => {
+    if (list[i]) return list[i];
+    const job = (async () => {
       const text = parts[i];
       const hash = await hashText(text);
       const post = await sendJson(`/api/tts/${hash}`, { text });
@@ -179,6 +206,8 @@ export function wireAudioChip(root) {
       }
       throw new Error('tts render timed out');
     })();
+    job.catch(() => { delete list[i]; });   // a failed part is rendered again when asked for
+    return (list[i] = job);
   }
 
   function onReady(part) {
@@ -205,7 +234,7 @@ export function wireAudioChip(root) {
     root.classList.add('loading');
     try {
       const part = await renderPart(i);
-      at = i;
+      at = i; failedAt = null;
       onReady(part);
       if (i + 1 < parts.length) renderPart(i + 1).catch(() => {});   // one part ahead, so the next one follows without a wait
       return true;
@@ -213,7 +242,7 @@ export function wireAudioChip(root) {
       console.error('[tts]', err.message);
       root.classList.remove('loading');
       root.classList.add('failed');
-      renders = []; url = undefined;
+      failedAt = i;
       if (menu) { playBtn.disabled = false; loaderBtn.classList.add('hidden'); }   // the menu can be opened again
       return false;
     } finally { busy = false; }
