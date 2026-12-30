@@ -22,19 +22,11 @@ test('paintReader wires the audio chips after every rebuild, not once per reader
   }
 });
 
-test('the reader play chip reads the Summary: lines only, never the STATUS line or the reply (owner 2026-11-28)', () => {
+test('the reader play button offers reply, full session or summary (owner 2026-12-30)', () => {
   const start = src.indexOf('function paintReader(');
   const body = src.slice(start, src.indexOf('\n}\n', start));
-  assert.match(body, /const spoken = spokenSummaryOf\(c\?\.summary\);/);
-  assert.doesNotMatch(body, /spokenStatusOf|Read status aloud/);
-  assert.match(body, /\{ text: spoken, label: 'Read summary aloud' \}/);
-});
-
-test('a reply without a summary shows a disabled play button, no text hint (owner 2026-11-29)', () => {
-  const start = src.indexOf('function paintReader(');
-  const body = src.slice(start, src.indexOf('\n}\n', start));
-  assert.match(body, /audioChipHtml\(spoken \? \{ text: spoken, label: 'Read summary aloud' \} : \{ label: 'No summary to read aloud', off: /);
-  assert.doesNotMatch(src, /no summary yet|rd-nosum/);
+  assert.match(body, /audioChipHtml\(\{ session: n, label: 'Read aloud' \}\)/);
+  assert.equal([...body.matchAll(/keepAudioChip\(el\)/g)].length, [...body.matchAll(/el\.innerHTML = [^;]+;/g)].length, 'every rebuild keeps the playing chip');
   const chip = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'audio-chip.js'), 'utf8');
   assert.match(chip, /if \(off\) return `<span class="audio-chip off" data-wired="1"[^\n]*<button class="ac-play"[^\n]* disabled>/);
 });

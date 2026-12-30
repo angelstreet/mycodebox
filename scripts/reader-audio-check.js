@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Dev-only real-browser check of the reader's play button on a running dashboard (the deployed one after a deploy, or a worktree server):
-// the chip reads the session's `Summary:` lines only (owner 2026-11-28), or is a disabled play button when the reply has none.
+// play asks what to read (reply, full session or summary, owner 2026-12-30).
 // Not part of `npm test`; playwright-core is NOT a dependency (same recipe as reader-width-check.js):
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node scripts/reader-audio-check.js <baseUrl> <session> [outDir]
 // Read-only on the dashboard: /api/tts (captured, never synthesised), /api/resize and every non-GET /api/layout are answered in the
@@ -45,19 +45,16 @@ try {
   await card.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   const chip = card.locator('.audio-chip');
-  if (expected) {
-    check('the play chip is shown', await chip.count() === 1);
-    check('its label is "Read summary aloud"', await chip.getAttribute('aria-label') === 'Read summary aloud');
-    await chip.locator('.ac-play').click();
-    for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(100);
-    check('play sends one TTS request', posts.length === 1, `${posts.length}`);
-    check('the spoken text is the summary only', posts[0] === expected, `${(posts[0] || '').length} chars`);
-  } else {
-    check('without a summary the play button is shown disabled', await chip.count() === 1 && await chip.locator('.ac-play').isDisabled());
-    await chip.locator('.ac-play').click({ force: true });
-    await page.waitForTimeout(500);
-    check('clicking it sends no TTS request', posts.length === 0, `${posts.length}`);
-  }
+  check('the play chip is shown', await chip.count() === 1);
+  await chip.locator('.ac-play').click();
+  check('play offers reply, full session and summary', (await chip.locator('[data-play-kind]').allInnerTexts()).join('|') === 'Play reply|Play full session|Play summary');
+  check('opening the menu sends no TTS request', posts.length === 0, `${posts.length}`);
+  const summary = chip.locator('[data-play-kind="summary"]');
+  check('summary is offered only when there is one', await summary.isDisabled() === !expected);
+  await (expected ? summary : chip.locator('[data-play-kind="reply"]')).click();
+  for (let i = 0; i < 50 && !posts.length; i++) await page.waitForTimeout(100);
+  check('the pick sends one TTS request', posts.length === 1, `${posts.length}`);
+  if (expected) check('the spoken text is the summary', expected.startsWith(posts[0] || '-'), `${(posts[0] || '').length} chars`);
   const shot = join(out, `reader-audio-${session}.png`);
   await page.screenshot({ path: shot });
   console.log(`url ${url}\nscreenshot ${shot}`);

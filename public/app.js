@@ -33,7 +33,7 @@ import { qLevel, OPENROUTER_LOW_USD, isAuthExpiredError } from '/quota-level.js'
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
 import { askedItems } from '/suggestion-offer.js';
 import { createRefusal } from '/new-session-error.js';
-import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
+import { audioChipHtml, wireAudioChips, setAudioSources, keepAudioChip } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt, copyText } from '/copy-prompt.js';
 import { codeBlockHtml, wireCodeCopy } from '/code-copy.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
@@ -46,7 +46,7 @@ import { renderMd } from '/md.js';
 import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
-import { spokenSummaryOf, closingKind, goalStart, repeatedStatus } from '/reader-summary.js';
+import { closingKind, goalStart, repeatedStatus } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
@@ -101,7 +101,8 @@ startDropdowns();   // every list is a dropdown that opens downwards (public/dro
 }
 wireCopyPrompt();
 wireCodeCopy();
-wireReaderCopy({
+// The texts behind the reader's clipboard menu and play menu.
+const readerSources = {
   replyOf: (n) => state.replies.get(n)?.text || '',
   summaryOf: (n) => state.replies.get(n)?.summary || [],
   fullOf: async (n, signal) => {
@@ -109,7 +110,9 @@ wireReaderCopy({
     if (d.partial) throw new Error('Incomplete session text');
     return d.text || '';
   },
-});
+};
+wireReaderCopy(readerSources);
+setAudioSources(readerSources);
 const els = {
   topbar:      $('#topbar'),
   appTitle:    $('#appTitle'),
@@ -3772,6 +3775,8 @@ async function chooseClick(cell, n, b) {
   } catch (err) { toast(`not sent: ${err.message}`, 4000); }
   all.forEach((x) => { x.disabled = false; });
 }
+// A reader menu (copy or play) is open: repaint after it closes.
+const MENU_OPEN = '.rd-copy-trigger[aria-expanded="true"], .ac-play[aria-expanded="true"]';
 function paintReader(cell, n, opts = {}) {
   const c = state.replies.get(n);
   const el = cell.querySelector('.reader');
@@ -3808,11 +3813,9 @@ function paintReader(cell, n, opts = {}) {
   const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : boxHtml ? '' : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
   // The clipboard menu selects reply, full transcript or summary independently of the current reader mode.
   const audioText = String(text || '').trim();
-  // The play button reads the agent's `Summary:` lines only (owner 2026-11-28: "has to be the summary only ... I read it then I click play"):
-  // never the reply (over tts.js MAX_TEXT, the chip spun and failed) and never the STATUS line. No summary in the turn = no play chip.
-  const spoken = spokenSummaryOf(c?.summary);
+  // The play button asks what to read, like the clipboard: reply, full session or summary (owner 2026-12-30). Never the STATUS line.
   const actions = audioText
-    ? `<div class="rd-actions">${readerCopyButtonHtml(n)}${audioChipHtml(spoken ? { text: spoken, label: 'Read summary aloud' } : { label: 'No summary to read aloud', off: 'No summary in this reply, nothing to read aloud' })}</div>`
+    ? `<div class="rd-actions">${readerCopyButtonHtml(n)}${audioChipHtml({ session: n, label: 'Read aloud' })}</div>`
     : '';
   const more = full && c.fullPartial ? '<button class="rd-more" data-act="older">\u2191 older conversation</button>' : '';
   // No "last reply only" at the top of the reader (owner 2026-11-30, phones; desktop already hid it): that switch is under the composer.
@@ -3825,11 +3828,13 @@ function paintReader(cell, n, opts = {}) {
   // same-fresh-html isn't treated as a no-op.
   const effective = el.dataset.pending || html;
   if (el.dataset.h === effective && !el.dataset.pending) return;
-  if (el.querySelector('.rd-copy-trigger[aria-expanded="true"]')) { el.dataset.pending = html; return; }
+  if (el.querySelector(MENU_OPEN)) { el.dataset.pending = html; return; }
   if (opts.keepTop && el.dataset.h !== undefined) {   // smooth scroll: newer text swapped in under the reader's position (it is added at the end)
     const top = el.scrollTop;
+    const restoreAudio = keepAudioChip(el);
     el.dataset.pending = ''; el.dataset.h = html; el.innerHTML = html;
     wireAudioChips(el);
+    restoreAudio();
     if (copyFocus) el.querySelector('.rd-copy-trigger')?.focus({ preventScroll: true });
     el.scrollTop = top;
     schedulePin(cell);
@@ -3859,14 +3864,16 @@ function paintReader(cell, n, opts = {}) {
     // thumb. paintReader now defers those rebuilds; the scroll handler below
     // drains the deferred update the moment they reach the bottom again.
     const flushPending = () => {
-      if (!el.dataset.pending || el.querySelector('.rd-copy-trigger[aria-expanded="true"]')) return;
+      if (!el.dataset.pending || el.querySelector(MENU_OPEN)) return;
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       if (!atBottom) return;
       const copyFocus = document.activeElement?.matches('.rd-copy-trigger') && el.contains(document.activeElement);
       const target = el.dataset.pending; el.dataset.pending = '';
       el.dataset.h = target;
+      const restoreAudio = keepAudioChip(el);
       el.innerHTML = target;
       wireAudioChips(el);   // every rebuild makes new chip elements: wire them each time (idempotent per chip)
+      restoreAudio();
       if (copyFocus) el.querySelector('.rd-copy-trigger')?.focus({ preventScroll: true });
       el.scrollTop = el.scrollHeight;
     };
@@ -3899,10 +3906,12 @@ function paintReader(cell, n, opts = {}) {
   // action === 'rebuild'
   el.dataset.pending = '';
   el.dataset.h = effective;
+  const restoreAudio = keepAudioChip(el);
   el.innerHTML = effective;
   // Wire the freshly-painted audio chip on EVERY rebuild: innerHTML makes new chip elements, and a chip first painted after a "no reply
   // yet" paint was never wired, so play did nothing (2026-11-28, headless check of the deployed reader). Idempotent per chip (data-wired).
   wireAudioChips(el);
+  restoreAudio();
   if (copyFocus) el.querySelector('.rd-copy-trigger')?.focus({ preventScroll: true });
   // newest content is at the bottom: jump there after each rebuild (the user
   // is at the bottom when we got here, see decideReaderPaint)
