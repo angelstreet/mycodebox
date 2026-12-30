@@ -192,6 +192,9 @@ test('a cloud session whose last STATUS is done asks for its lane hand-off once 
   assert.equal(done.length, 1);
   assert.deepEqual([done[0].session, done[0].id, done[0].branch, done[0].label, done[0].sourceUrl, done[0].repo],
     ['cloud:fix-a', 'cse_FAKE0000000001', 'claude/fix', 'fix-a', 'https://example.invalid/org/demo.git', 'demo']);
+  assert.equal(done[0].pushBranch, 'claude/fix', 'the branch cloud-start assigned goes along');
+  assert.equal(await cloud.nameOfLabel('fix-a'), 'cloud:fix-a');
+  assert.equal(await cloud.nameOfLabel('nope'), null);
   await cloud.refresh({ force: true });
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(done.length, 1, 'one hand-off per event, not per refresh');

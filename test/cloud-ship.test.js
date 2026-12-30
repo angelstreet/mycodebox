@@ -93,3 +93,22 @@ test('wiring: server hands a cloud card done to cloudShip, switched by manager.j
   assert.match(server, /onDone: \(e\) => cloudShip\.check\(e\)/);
   assert.match(server, /cloudShipModeOf\(readManagerConfig\(\)\.cloudAutoShip\)/);
 });
+
+// 2026-12-30, c-20261230-103221: the API named the VM's local branch, never pushed; the work was on the branch cloud-start assigned.
+test('the assigned branch is filed when the VM reports another name; the reported one is the fallback', async () => {
+  const f = fake();
+  assert.deepEqual(await f.ship.check(f.ev({ pushBranch: 'claude/fix-a', branch: 'claude/compact-list-ufynvh' })), { filed: 'int-9' });
+  assert.equal(f.filed[0].branch, 'claude/fix-a');
+  const g = fake();   // rev-parse knows claude/fix-a only: the assigned name is "not pushed"
+  assert.deepEqual(await g.ship.check(g.ev({ pushBranch: 'claude/other', branch: 'claude/fix-a' })), { filed: 'int-9' });
+  assert.equal(g.filed[0].branch, 'claude/fix-a');
+  const sent = fake({ reqs: [{ repo: 'mycodebox', branch: 'claude/fix-a', state: 'returned', branchSha: HEAD }] });
+  await sent.ship.check(sent.ev({ pushBranch: 'claude/fix-a', branch: 'claude/zzz' }));
+  assert.ok(!sent.calls.some((c) => c.join(' ').includes('claude/zzz')), 'already sent: the other name is not tried');
+});
+
+test('a skip is journalled with its reason and the names tried', async () => {
+  const f = fake({ pushed: false });
+  await f.ship.check(f.ev({ pushBranch: 'claude/fix-a', branch: 'claude/zzz' }));
+  assert.deepEqual(f.journal, [{ type: 'cloud_ship_skip', session: 'cloud:fix-a', id: 'cse_FAKE1', branches: ['claude/fix-a', 'claude/zzz'], reason: 'branch not pushed' }]);
+});

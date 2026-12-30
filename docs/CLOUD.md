@@ -234,8 +234,10 @@ The cloud cannot reach the lane. **Automatic** (suggestion approved 2026-12-17 f
 card's last `STATUS` is `done`, `cloud-remote.js` scan tells `cloud-ship.js`, which files the request itself:
 `{ repo, branch, external: cloud-<label>, sha: head }` through the lane — the same request as the manual command below. It files
 only when the repo is on the lane (`repoForUrl` from the API's source URL), the branch is a `claude/` branch pushed to GitHub with
-at least one commit ahead of the target, and the lane has no queued or running request for that branch and no request for that
-same head (`cloud-ship.jsonl` journal). Nothing is filed while claude.ai holds the session for the owner (the card reads
+at least one commit ahead of the target (the branch `cloud-start` told it to push is tried first, then the one the API reports: the VM's
+local branch can have another name), and the lane has no queued or running request for that branch and no request for that
+same head (`cloud-ship.jsonl` journal; a skip is written there with its reason). It works with no dashboard page open: for a day after a
+`cloud-start`, codebox reads the list every minute. Nothing is filed while claude.ai holds the session for the owner (the card reads
 `needs-owner`), nor for a session that ended on another `STATUS` or pushed nothing. When the session fixes a returned request
 and ends `done` on a new head, it is filed again. Switch: `manager.json` `cloudAutoShip` `live` (default) | `dry` | `off`.
 The session that started the cloud session (or the manager) can still queue the branch by hand:
@@ -250,9 +252,10 @@ critical path is read by the AI approver chain; the owner is asked only when no 
 cloud branch that touches a sensitive path still waits for a manager. An owner floor (destructive migration, other
 migrations, fingerprint, secrets, sudoers, systemd units) is read by the same chain; secret values are redacted first. Install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
 bubblewrap, home dir and `/tmp` hidden (python's user site-packages stay readable, read-only, on `PYTHONPATH`, so `python3 -m pytest` is the host's pytest, not the system 7.2), no network for the tests, `npm ci --ignore-scripts`; no sandbox on the host = not run (add `--deploy ...` when needed). The result is written to
-`<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
-relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a
-follow-up message to the same cloud session, which pushes the same branch again; then request it again.
+`<state>/integration/external-results/<id>.txt` and sent into the cloud session's own conversation within about a minute
+(`external-result.js` deliver, 2026-12-30); after three failed sends the owner is pushed at 10 min. On a return the session fixes it,
+pushes the same branch and ends `done`, which files it again. A Mac request, or a cancelled one, still raises the manager event
+`<id>:external-result` (acked with `integrate ack <id>`).
 
 **No separate cloud reviewer (owner 2026-12-05).** The old cloud-branch reviewer (`cloudReview` in `manager.json`) is not a
 gate: a plain cloud branch is not held, and a sensitive or critical change is read by the AI approver chain instead. A branch
