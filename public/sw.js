@@ -24,6 +24,7 @@ const SHELL_FILES = [
   '/status-line.js',
   '/reader-summary.js',
   '/reader-copy.js',
+  '/audio-source.js',
   '/code-copy.js',
   '/reader-pin.js',
   '/file-panel.js',
