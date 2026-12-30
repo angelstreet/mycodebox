@@ -1464,7 +1464,7 @@ dropped are uploaded and added as `@path`) and the name (left empty with a promp
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
 starts the CLI with the model flag and the prompt as its first message (read from `<state>/prompts/<name>-<ms>.txt`, so the
 text never meets the shell). The project list (`GET /api/dirs`) offers main checkouts under `$HOME` only (no worktrees: entries
-carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or hidden-folder ones (`new-session.js` `pickableProject`). **Favorite projects** (owner 2026-11-30): the star at the end of a row adds or removes it
+carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or hidden-folder ones, nor the folders of `NOT_PROJECTS` (bot checkouts, chip SDKs, test repos; owner 2026-12-30) (`new-session.js` `pickableProject`). **Favorite projects** (owner 2026-11-30): the star at the end of a row adds or removes it
 without picking it. Starred projects are listed first, then recently used ones, then the rest by name. They are `favDirs` in
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
