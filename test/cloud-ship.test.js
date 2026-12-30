@@ -93,3 +93,8 @@ test('wiring: server hands a cloud card done to cloudShip, switched by manager.j
   assert.match(server, /onDone: \(e\) => cloudShip\.check\(e\)/);
   assert.match(server, /cloudShipModeOf\(readManagerConfig\(\)\.cloudAutoShip\)/);
 });
+
+test('wiring: the cloud list is read on a timer with no page open', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /if \(cloudCards\) setInterval\(/);
+});
