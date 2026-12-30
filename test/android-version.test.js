@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { apkReader, withRelatedApp } from '../android-apk.js';
 import { androidVersionHtml, installedAndroidVersion } from '../public/android-version.js';
+import { tmp } from './helpers-tmp.js';
 
 // Owner 2026-12-16: the phone app shows its version at the bottom of the ⋮ menu, with an Update button when a newer APK is served.
 const u16 = (n) => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; };
@@ -31,7 +31,7 @@ function zip(name, data) {
 }
 
 test('the version is read from the APK, and again when the file is replaced; none or a broken file gives null', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'apk-')), file = join(dir, 'codebox.apk'), read = apkReader(file);
+  const dir = tmp('apk-'), file = join(dir, 'codebox.apk'), read = apkReader(file);
   try {
     assert.equal(await read(), null);
     writeFileSync(file, zip('AndroidManifest.xml', axml('com.example.app', '5', 5)));

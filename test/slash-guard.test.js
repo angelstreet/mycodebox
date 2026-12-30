@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { slashSafe } from '../slash-guard.js';
+import { tmp } from './helpers-tmp.js';
 
-const home = mkdtempSync(join(tmpdir(), 'slash-'));
+const home = tmp('slash-');
 mkdirSync(join(home, '.claude', 'skills', 'deploy'), { recursive: true });
 
 test('an unknown /word gets a space, so the message is not lost', () => {

@@ -9,10 +9,10 @@ import { attribute, flatPlan } from '../usage-window.js';
 import { buildLedger, summarize } from '../scripts/v2-ledger.js';
 import { createIntegrationLane } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp as trackedTmp } from './helpers-tmp.js';
 
 const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const tmp = () => makeTmp('v2attr-', homedir());
+const tmp = () => trackedTmp('v2attr-', homedir());
 const row = (o) => ({ usage: { input: 10, output: 5, cache_read: 100 }, ...o });
 
 test('flatPlan comes from the registry billing; flat rows have null cost and plan flat', () => {

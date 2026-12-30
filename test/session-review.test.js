@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { sessionsOf, pick, digest, parseVerdicts, patterns, run, dayOf } from '../scripts/session-review.js';
+import { tmp } from './helpers-tmp.js';
 
 const now = Date.parse('2026-12-15T06:00:00Z'), at = now - 3600e3, iso = new Date(at).toISOString();
 let n = 0;
@@ -57,7 +57,7 @@ test('patterns: 3 different sessions in 7 days; a session counts once; none and 
 });
 
 test('run: one call, masked digests, history and page written; dry-run writes nothing; a failed call still reports', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'session-review-test-')), stateDir = join(dir, 'state'), claudeDir = join(dir, 'projects');
+  const dir = tmp('session-review-test-'), stateDir = join(dir, 'state'), claudeDir = join(dir, 'projects');
   try {
     mkdirSync(stateDir); mkdirSync(join(claudeDir, 'p'), { recursive: true });
     const key = `sk-ant-${'a1'.repeat(20)}`;

@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import { join } from 'node:path';
 import { parkedText, minimaxFileOf } from '../parked-preview.js';
+import { tmp } from './helpers-tmp.js';
 
-const dir = fs.mkdtempSync(join(os.tmpdir(), 'parked-preview-'));
+const dir = tmp('parked-preview-');
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const put = (name, text, atMs) => { const f = join(dir, name); fs.mkdirSync(join(f, '..'), { recursive: true }); fs.writeFileSync(f, text); if (atMs) fs.utimesSync(f, atMs / 1000, atMs / 1000); return f; };
 const read = async (f) => fs.readFileSync(f, 'utf8');

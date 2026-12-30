@@ -11,9 +11,9 @@
 // Every day is kept: <state>/session-review/<day>.json holds the report, the verdicts and each prompt decision; the page lists the days.
 // Runs as a check of scripts/daily-checks.js (one JSON line on stdout). History: <state>/session-review.jsonl; page: /p/session-review/.
 // Both name sessions: they stay out of this public repo. Method and the fresh-start measurement: docs/TOKEN-AUDIT.md.
-import { createReadStream, appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, appendFileSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readLedgerTail } from '../usage-window.js';
 import { ctxOf } from '../usage/waste.js';
@@ -25,6 +25,7 @@ import { publishPage, markdownPage } from '../pages.js';
 import { createFallbackDecider } from '../minimax-fallback.js';
 import { ownerPrompts, decide, savedTokens } from '../prompt-gate.js';
 import { isEntry } from './is-entry.js';
+import { makeTmp } from './tmp-mark.js';
 
 const H = 3600000, TAIL = 64 * 1024 * 1024;
 export const TOP = 3, PATTERN_MIN = 3, PATTERN_DAYS = 7, MIN_COST = 2, GATE_MAX = 40;
@@ -238,7 +239,7 @@ export async function run({ stateDir, claudeDir, now = Date.now(), hours = 24, d
     mkdirSync(stateDir, { recursive: true });
     if (rows.length) appendFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     if (gate) appendFileSync(join(stateDir, 'prompt-gate.jsonl'), JSON.stringify({ at: now, ...gateCounts(gate) }) + '\n');
-    const tmp = mkdtempSync(join(tmpdir(), 'session-review-'));
+    const tmp = makeTmp('session-review-');
     const dir = join(stateDir, 'session-review'), day = dayOf(now), dayFile = join(dir, `${day}.json`); mkdirSync(dir, { recursive: true });
     // a second run of the day replaces the first, unless only the first one was judged
     if (verdicts || !readDays(dir).some((d) => d.day === day && d.judged)) writeFileSync(dayFile, JSON.stringify({ day, at: now, total, judged: !!verdicts,

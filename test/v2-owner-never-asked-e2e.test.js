@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
-const dir = makeTmp('ghosty-e2e-never-asked-', homedir());
+const dir = tmp('ghosty-e2e-never-asked-', homedir());
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000', JEV_URL: '', JEV_API_KEY: '' });
 const m = await import('../manager.js');
 const pushes = [], items = [];

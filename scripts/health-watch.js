@@ -545,6 +545,16 @@ function readDisk() {
 // tmp-mark.js, so each name starts with TMP_MARK: that mark is all the cleanup removes. No list of prefixes to keep.
 export const TMP_MAX_AGE_MS = 2 * 3600e3, TMP_MAX_REMOVALS = 2000, TMP_BUDGET_MS = 20000;
 
+// Some tests need a folder outside /tmp and make it in the home folder, so that is swept too (2026-12-30: 500 leftovers there).
+export function cleanTmpRoots(roots, opts = {}) {
+  const sum = { removed: 0, failed: 0, truncated: false };
+  for (const root of new Set(roots)) {
+    const r = cleanTmp({ ...opts, root });
+    sum.removed += r.removed; sum.failed += r.failed; sum.truncated ||= r.truncated;
+  }
+  return sum;
+}
+
 // Remove stale test dirs directly in `root`: own uid, name starting with TMP_MARK, real directory (lstat: symlinks are never followed),
 // mtime older than maxAgeMs. Bounded by count and time; the rest goes next tick. Never throws.
 export function cleanTmp({ root = tmpdir(), uid = process.getuid?.(), now = Date.now(), maxAgeMs = TMP_MAX_AGE_MS,
@@ -1235,7 +1245,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   const state = loadState(statePath);
   const cores = cpus().length, [l1, , ] = loadavg();
   const load5 = loadavg()[1];
-  const tmpClean = cleanTmp({ dryRun });   // before the inode read, so a freed backlog counts
+  const tmpClean = cleanTmpRoots([tmpdir(), home], { dryRun });   // before the inode read, so a freed backlog counts
   if (tmpClean.removed || tmpClean.failed) say(`tmp auto-clean: ${dryRun ? 'would remove' : 'removed'} ${tmpClean.removed} stale test dirs${tmpClean.truncated ? ' (budget hit, rest next tick)' : ''}${tmpClean.failed ? `, ${tmpClean.failed} failed` : ''}`);
   const mem = readMem(), disk = readDisk(), inodes = readInodes('/');
   const procs = readPs();
