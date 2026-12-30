@@ -66,3 +66,9 @@ test('a Codex Cloud task row carries kind and env, has no link, and shows its tr
   for (const s of ['codex · mycodebox', 'codex cloud status task-9', 'Fix &lt;x&gt;']) assert.ok(h.includes(s), s);
   assert.doesNotMatch(h, /data-cv-open|hand-off/);
 });
+
+test('readCloudSessions returns the logged branch, null when the line has none', () => {
+  const dir = makeTmp('cloud-');
+  writeFileSync(join(dir, CLOUD_LOG), [line({ branch: 'claude/fix-a' }), line({ id: 'session_B2', at: '2026-11-28T14:00:00Z' })].join('\n') + '\n');
+  assert.deepEqual(readCloudSessions(dir).map((c) => c.branch), ['claude/fix-a', null]);
+});
