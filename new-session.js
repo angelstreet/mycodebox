@@ -6,12 +6,14 @@ export { OPENCODE_MODELS };
 // A project the picker offers: a repo or worktree under $HOME, not a throwaway one. Test fixtures (~/tmp-tests/...), scratchpads
 // (/tmp/...), lane worktrees (~/.local/state/...) and anything else in a hidden or tmp* folder are left out.
 // ~/integration-lane holds the lane's own checkouts, never on a branch: the owner picked its "mycodebox" and the cloud start failed (2026-12-01).
+// Also not projects (owner 2026-12-30): ~/bot-work (the bots' own checkouts), ~/esp (chip SDKs), the MiniMax test repo. A typed path still works.
+const NOT_PROJECTS = new Set(['integration-lane', 'bot-work', 'esp', 'rg-minimax-test', 'rg-minimax-test-fix']);
 export function pickableProject(path, home) {
   const p = String(path || '');
   if (!home || p === home) return false;
   if (!p.startsWith(home + sep)) return false;
   const parts = p.slice(home.length + 1).split(sep);
-  if (parts[0] === 'integration-lane') return false;
+  if (NOT_PROJECTS.has(parts[0])) return false;
   return !parts.some((s) => s.startsWith('.') || /^te?mp(?:$|[-_.])/i.test(s));
 }
 

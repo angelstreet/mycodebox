@@ -5,9 +5,10 @@ import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, M
 const H = '/home/u';
 
 test('picker keeps repos under home and drops tmp, scratchpad, lane and hidden-folder ones', () => {
-  for (const p of ['/home/u/voicebox', '/home/u/voicebox-core', '/home/u/src/app', '/home/u/template']) assert.equal(pickableProject(p, H), true, p);
+  for (const p of ['/home/u/voicebox', '/home/u/voicebox-core', '/home/u/src/app', '/home/u/template', '/home/u/esp-player']) assert.equal(pickableProject(p, H), true, p);
   for (const p of ['/home/u', '/tmp/claude-1000/x/scratchpad/wt', '/home/u/tmp-tests/lane-1/dev', '/home/u/tmp/x', '/home/u/temp',
-    '/home/u/.local/state/ghosty/integration/wt/int-1', '/home/u/.local/share/game-dispatch/repo', '/home/u/.claude/worktrees/a', '/home/u/integration-lane/mycodebox', '/home/uv/x'])
+    '/home/u/.local/state/ghosty/integration/wt/int-1', '/home/u/.local/share/game-dispatch/repo', '/home/u/.claude/worktrees/a', '/home/u/integration-lane/mycodebox', '/home/uv/x',
+    '/home/u/bot-work/vpt/repo', '/home/u/esp/esp-idf-v6.1.1', '/home/u/rg-minimax-test'])
     assert.equal(pickableProject(p, H), false, p);
 });
 
