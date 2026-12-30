@@ -7,6 +7,7 @@ How to redo it (read only, a few seconds):
 
 ```bash
 scripts/owner-usage-audit.py --days 2 --bots                      # counts only, safe to paste
+# add --owner-name <first name> to also leave out bot lines that name the owner
 scripts/owner-usage-audit.py --days 2 --bots --samples /tmp/s.md  # plus real messages per use case: private
 ```
 
@@ -17,63 +18,67 @@ repo; never commit it or paste from it into a file here.
 
 - Source: the Claude Code transcripts in `~/.claude/projects/*/*.jsonl`, main thread only. With `--bots`, also the chat
   bot logs in `<state>/bots/*/messages.jsonl` (lines with `from: owner`).
-- **Owner message**: a user turn that is not a tool result and does not start like a harness message (`HARNESS` in the
-  script: done check, goal check, ship rule, task notifications, compaction summaries...). A new harness check that is
-  not in the list is counted as the owner's: add it there. A first prompt written by another agent also counts as the
-  owner's, so the numbers are a little high.
+- **Owner message**: a user turn that is not a tool result, does not start like a harness message (`HARNESS` in the
+  script) and was not written by another agent. "Another agent" is: an `AGENT` opening (a review, a brief, a relayed
+  report) or a text the send log (`<state>/stalls.jsonl`) shows was typed by somebody who is not the owner. For bots:
+  the same openings, a line naming the owner in the third person (`--owner-name`), or long edited prose. All of this is by pattern: a new
+  agent wording is counted as the owner's until it is added.
 - **Closing text**: the last assistant text before the next user turn, which is what the reader shows. It includes turns
   the owner never opened, so "words shown" is an upper bound of what was read.
-- **Use case**: first match wins, in the order of `USE_CASES`. The matching is by key words, so read the shares as
-  rough sizes, and check a use case against the samples before building on it.
+- **Use case**: first match wins, in the order of `USE_CASES`, on the words without the attached picture (a screenshot
+  is how a message is shown, not what it is for). A hand check of 40 random messages found about 5 in the wrong use
+  case, so read the shares as rough sizes.
 
-## First results (28 to 30 December 2026, 2.1 days)
+## Results (28 to 30 December 2026, 2 days)
 
-What the owner says to coding sessions: 380 messages (181 a day), 10,350 words a day (about 69 minutes of speech),
-half of the messages 14 words or fewer, 9 in 10 under 62 words.
-
-| Use case | Share | By ear? |
+| | Coding sessions | Chat bots |
 |---|---|---|
-| Short instruction | 27% | Yes: speak it |
-| Send a screenshot | 23% | No: needs the screen |
-| Long brief (26 words and more) | 15% | Yes, with a read-back before it is sent |
-| Comment on how it looks | 13% | No: needs the screen |
-| Ask where things stand | 9% | Yes: a spoken answer in one or two sentences |
-| Approve or pick an option | 7% | Yes: the only case voice mode handles today |
-| Correct the agent | 4% | Yes, when the thing corrected is not visual |
-| Ship it | 3% | Yes, with a spoken confirm |
+| Owner messages a day | 175 | 30 |
+| Owner words a day | 4,300 (about 29 min of speech) | 2,100 (about 14 min) |
+| Words per message, median / 9 in 10 under | 14 / 50 | 13 / 45 |
+| With a screenshot | 25% | 0% |
+| Lines from other agents, left out | 14 | 20 |
+| Shown to the owner a day | 691 closing texts, 131,000 words (9.5 h to read, 12.9 h to hear) | 167 replies, 15,000 words (about 1.5 h to hear), median 69 words |
 
-What the owner is shown: 720 closing texts a day, 134,570 words a day (9.8 hours to read, 13.2 hours to hear), half of
-them over 171 words. 38% end `done`, 17% `running`, 12% `needs-owner`, 10% `waiting`, 5% `failed`. 11% hold a table,
-10% a published page, 3% an image or video. A question waits 5 minutes for its answer at the median, and under 55
-minutes 9 times in 10.
+Corrections to the first pass: it counted agent-written prompts as the owner's (it said 10,350 words and 69 minutes a
+day; the real figure is under half), and it filed every message with a screenshot under "send a screenshot", hiding
+that most of them report a problem or ask for a change of looks.
 
-What the owner says to the chat bots: 81 messages (39 a day), half of them 19 words or fewer; 48% short
-instructions, 27% long briefs, 10% questions about where things stand, no approvals and no screenshots.
+The words shown are an upper bound: the dashboard keeps no record of which closing texts were opened. 253 of the 368
+sessions started in the window were started by another session, so much of that text was never addressed to the owner.
 
 ## What follows
 
-1. Speaking is cheap: about an hour of speech a day covers everything typed. Listening is the limit: nobody hears 13
-   hours a day, so a spoken result is one sentence, with "more" on request.
-2. About a third of the work is visual (screenshots, layout comments). It is parked in a "look later" list, not read.
-3. Voice mode (`docs/VOICE.md`) covers 7% of what the owner says: it only takes a choice, listens 8 seconds at most and
-   needs the screen on. On the audit day the action log held no voice answer and the speech cache one clip in 14 days.
-4. The chat bots already get the same kind of message (short instruction, long brief, status question) with no
-   screenshot at all: the bot is the closest thing to an audio front end we have, and the same use cases apply to it.
+1. Speaking is cheap (under 45 minutes a day for both). Listening is the limit: a spoken result is one sentence, with
+   "more" on request, and only for work the owner asked for, not for sessions agents started.
+2. About a quarter of what the owner tells coding sessions needs a picture. It goes to a "look later" list.
+3. The bots are the nearest thing to an audio front end: a short first reply in about 7 seconds that restates the ask,
+   a push when the answer lands, a play button per reply. What they lack is hands-free use and reliable follow-up.
 
-## Use cases for an audio front end or a bot
+## Use-case catalogue
 
-| # | The owner wants to | Says | Hears back |
-|---|---|---|---|
-| 1 | Know what needs them | "what needs me" | The open questions, oldest first, one sentence each |
-| 2 | Answer a question | "option two", "yes", or a free sentence | "Sent to <session>" |
-| 3 | Hear what finished | "what happened" | One sentence per finished session, grouped |
-| 4 | Ask where one thing stands | "what is left on <project>" | Two sentences from that session's last closing text |
-| 5 | Give a short instruction | "<project>: <instruction>" | "Sent", or a read-back when the target is unclear |
-| 6 | Give a long brief | Up to a minute of speech | A one-sentence read-back, then "send or change" |
-| 7 | Correct the agent | "no, <what was wrong>" | "Sent" |
-| 8 | Ship | "deploy it", "integrate" | "Say confirm" first: deploy, money and delete always confirm |
-| 9 | Start new work | "new session on <project>: <brief>" | The session name and "started" |
-| 10 | Park visual work | "later" | "Kept for the screen": it joins the look-later list |
-| 11 | Hear more | "more", "repeat", "skip" | The full summary, the same item, or the next one |
+Share = share of the owner's messages in coding sessions / to chat bots. "Audio today" = voice mode
+(`docs/VOICE.md`), which reads only open questions and knows no bot. "Bot today" is judged from the owner and bot
+exchanges of 28 to 30 December (examples reworded).
 
-Not for the ear: judging a mockup or a layout, sending a screenshot, signing in somewhere by hand.
+| # | Use case | Share s / b | By ear? | Audio today | bot today | Evidence |
+|---|---|---|---|---|---|---|
+| 1 | Approve or pick an option | 8% / 0% | Yes | Works for listed options (yes, a number) | Partly | Bots ask in prose, with no option to tap; the owner answers in free words. |
+| 2 | Say a step is done (login, cable, approval) | 1% / 11% | Yes | No | Partly | "Approved" resumes the work; the same approval is asked again daily and the owner complained. |
+| 3 | Ask where things stand | 5% / 10% | Yes, in two sentences | Partly: "what happened" digest, not one project | Partly | Answers are good when asked, but the owner had to ask again and again; once a promised next step had not been started overnight. |
+| 4 | Ask a question (why, how, can we) | 11% / 10% | Yes | No | Works | Direct yes or no first, then the reason. |
+| 5 | Short instruction | 36% / 39% | Yes | No | Works | Restated in one line within seconds ("Got it, I'll ..."), which is the read-back. |
+| 6 | Long brief (26+ words) | 12% / 8% | Yes, up to a minute, read back | No (8 s listening) | Works when typed | Same restatement; a pasted audit got a judged answer and a task. |
+| 7 | Correct or reject | 5% / 5% | Yes, unless visual | No | Works, after a wasted round | The fix is taken at once; "too complex" came back several times on first drafts of mockups. |
+| 8 | Report a problem | 11% / 11% | Partly: half carry a picture | No | Partly | Text reports are investigated; the owner sent the bots no picture at all. |
+| 9 | Change how something looks | 10% / 2% | No: park it | No | Partly | Builds a mockup and sends it; judging it still needs the screen. |
+| 10 | Start or hand off work | 1% / 2% | Yes | No | Works | "Send a worker to build it" starts a session and reports back. |
+| 11 | Ship | 1% / 2% | Yes, confirm first | Partly: confirm on options only | Works | Merges and deploys, then reports; no spoken confirm step. |
+| 12 | Check a fact the agent got wrong | inside 4 and 7 | Yes | No | Partly | "Check again", "double-check where I bought it": stale plan or registrar facts. |
+| 13 | Know what needs me | not typed | Yes | Works for sessions only | Partly | A bot can push "needs you" items to its panel; voice mode does not read them. |
+| 14 | Hear what finished | not typed | Yes, one sentence each | Partly: digest, sessions only | Partly | Push "replied" per reply; replies of 180 words or more are 1 in 10; no digest across bots. |
+| 15 | Park visual work for later | not typed | Yes ("later") | No | Not at all | No look-later list exists. |
+| 16 | Hear more, repeat, skip | not typed | Yes | Works inside the queue | Not at all | A play button replays one whole reply. |
+
+The ranked list of what to improve first is a published page (`/p/owner-usage-priorities/` on the dashboard); the owner
+decides from it what gets built.
