@@ -38,7 +38,7 @@ test('cbsession -p opencode follows the chain from quota-windows.json', () => {
   fs.writeFileSync(path.join(authDir, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
   fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true }, 'opencode-go:main': { enabled: true } } }));
   const snap = (oc, mm) => fs.writeFileSync(path.join(state, 'quota-windows.json'), JSON.stringify({ at: Date.now(), plans: [plan('opencode', oc), plan('minimax', mm)].map((p) => ({ ...p, windows: [{ ...p.windows[0], resetsAt: Math.floor(Date.now() / 1000) + 3600 }] })) }));
-  const go = (n) => spawnSync('bash', [SCRIPT, '-x', '-n', n, '-d', w, '-p', 'opencode', '-m', 'deepseek/deepseek-v4.1-flash', '-t', 'x'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, CBSESSION_LEGACY_PROVIDER: '1' } });
+  const go = (n) => spawnSync('bash', [SCRIPT, '-x', '-n', n, '-d', w, '-p', 'opencode', '-m', 'deepseek/deepseek-v4.1-flash', '-t', 'x'], { encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, CBSESSION_LEGACY_PROVIDER: '1' } });
   const launch = (n) => fs.readFileSync(path.join(h, 'handovers', `${n}.launch.sh`), 'utf8');
   snap(50, 10);
   let r = go('fb1'); assert.equal(r.status, 0, r.stderr); assert.match(launch('fb1'), /bin\/opencode -m deepseek\/deepseek-v4\.1-flash/);

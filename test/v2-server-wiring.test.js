@@ -378,6 +378,11 @@ test('session history: dashboard create/kill, host tick start, v2 runs, cbsessio
     assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'bad name' })).status, 400);
     assert.equal((await post({ 'x-ghosty-reporter-token': token }, body)).status, 200);
     assert.equal(recs().find((r) => r.name === 'cb-one').started_by, 'cbsession');
+    // an unattributed cbsession start is not an owner session; the owner mark (-O / --owner) keeps it one
+    const meta = (n) => JSON.parse(fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'))[n];
+    await until(() => meta('cb-one')?.nonOwnerStart === true, 5_000, () => JSON.stringify(meta('cb-one')));
+    assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'cb-one', owner: true })).status, 200);
+    await until(() => meta('cb-one')?.startedBy === 'cbsession' && meta('cb-one').nonOwnerStart === undefined, 5_000, () => JSON.stringify(meta('cb-one')));
     // cbsession -O: the owner asked for it, so the owner closes it (owner 2026-11-29); a plain start records no requester
     assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'cb-own', started_by: 'mm-manager', requested_by: 'owner' })).status, 200);
     assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'cb-mine', started_by: 'mm-manager', requested_by: 'someone' })).status, 200);

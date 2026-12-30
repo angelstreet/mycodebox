@@ -10,7 +10,7 @@ const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const home = tmp('cbs-');
 const work = path.join(home, 'work'); fs.mkdirSync(work);
 fs.writeFileSync(path.join(home, 'handover.md'), '# h\nGoal: do it.\nDone when:\n1. the check passes with a run id\n');
-const runEnv = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home, MCODE_NODE_DIR: '/opt/fake-node/bin', GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra } });
+const runEnv = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, MCODE_NODE_DIR: '/opt/fake-node/bin', GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra } });
 const run = (...args) => runEnv({}, ...args);
 const API_OK = { CBSESSION_API_INTERACTIVE: '1' };   // -b NAME is refused without it (interactive Claude Code on an API key)
 const launch = (name) => fs.readFileSync(path.join(home, 'handovers', `${name}.launch.sh`), 'utf8');
@@ -97,7 +97,7 @@ test('the script has no host name or hard-coded node dir without the override', 
 
 test('minimax: the newest ~/.local/node-v24* wins, MCODE_NODE_DIR overrides, a missing mcode fails loudly', () => {
   for (const v of ['v24.9.0', 'v24.22.1', 'v24.21.0']) fs.mkdirSync(path.join(home, '.local', `node-${v}-linux-x64`, 'bin'), { recursive: true });
-  const env = { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
+  const env = { CBSESSION_LEGACY_PROVIDER: '1', CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
   let r = spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-mm2', '-d', work, '-p', 'minimax', '-t', 'x'], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(launch('cb-mm2'), /node-v24\.22\.1-linux-x64\/bin:\S+\/\.local\/bin:\$PATH/);
@@ -128,7 +128,7 @@ test('no workers by default: prompt rule, -K opt-in, refusal from a session with
   assert.match(fs.readFileSync(path.join(home, 'handovers', 'cb-w.prompt.md'), 'utf8'), /\*\*Workers\*\*/);
   assert.match(launch('cb-w'), /export CBSESSION_WORKERS_OK=1\ncd /);
   // TMUX_TMPDIR: if the refusal ever broke, the real start below could not reach the host's tmux server
-  const env = (extra) => ({ PATH: process.env.PATH, HOME: home, TMUX_TMPDIR: home, GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra });
+  const env = (extra) => ({ CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, TMUX_TMPDIR: home, GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra });
   const go = (extra, ...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: env(extra) });
   r = go({ CBSESSION_PARENT: 'boss', CBSESSION_CAP: 'off' }, '-n', 'cb-c0', '-d', work, '-t', 'x');
   assert.equal(r.status, 2); assert.match(r.stderr, /was not started with workers allowed/);
@@ -207,9 +207,9 @@ test('a bot/background cbsession skips reserveForOwner accounts; owner starts ke
   assert.match(launchText('res-bot'), new RegExp(`export CLAUDE_CONFIG_DIR=${t1}\n`));
   assert.match(launchText('res-bot'), /export GHOSTY_CLAUDE_ACCOUNT=team1\n/);
 
-  // owner starts (manual terminal default, -O, --owner, CBSESSION_OWNER, GHOSTY_STARTED_BY) keep the reserved default active account
+  // owner starts (a terminal's -O or --owner, CBSESSION_OWNER, GHOSTY_STARTED_BY) keep the reserved default active account
   for (const [name, env, args] of [
-    ['res-manual', {}, []],
+    ['res-terminal-O', {}, ['-O']],
     ['res-by-owner', { CBSESSION_BY: 'owner' }, []],
     ['res-owner-env', { CBSESSION_OWNER: '1' }, []],
     ['res-started-env', { GHOSTY_STARTED_BY: 'owner' }, []],
@@ -220,6 +220,11 @@ test('a bot/background cbsession skips reserveForOwner accounts; owner starts ke
     assert.ok(!launchText(name).includes('CLAUDE_CONFIG_DIR'), `${name} uses the default account`);
     assert.ok(!launchText(name).includes('GHOSTY_CLAUDE_ACCOUNT'), `${name} sets no account env`);
   }
+
+  // an unattributed run (outside tmux, no CBSESSION_BY) is a bot start: the reserved default is skipped
+  r = go({}, '-n', 'res-unattributed');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launchText('res-unattributed'), /export GHOSTY_CLAUDE_ACCOUNT=team1\n/);
 
   // -O only marks the request as the owner's: a bot-started owner-requested session still skips the reserved default
   r = go({ CBSESSION_BY: 'bot:discovery' }, '-n', 'res-O', '-O');
@@ -290,7 +295,7 @@ test('token audit: -m fable starts on opus unless -F, subagents on sonnet unless
   assert.match(launch('cb-fable-ok'), /--model fable/);
   r = run('-x', '-n', 'cb-haiku-sub', '-d', work, '-m', 'haiku', '-t', 'x');
   assert.doesNotMatch(launch('cb-haiku-sub'), /CLAUDE_CODE_SUBAGENT_MODEL/);
-  r = spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-inherit', '-d', work, '-t', 'x'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), CBSESSION_SUBAGENT_MODEL: 'inherit' } });
+  r = spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-inherit', '-d', work, '-t', 'x'], { encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), CBSESSION_SUBAGENT_MODEL: 'inherit' } });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(launch('cb-inherit'), /CLAUDE_CODE_SUBAGENT_MODEL/);
 });
@@ -333,7 +338,7 @@ test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat n
   const state = path.join(h, 'state'); fs.mkdirSync(state);
   const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });
   fs.writeFileSync(path.join(authDir, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
-  const go = (extra, ...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, ...extra } });
+  const go = (extra, ...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, ...extra } });
   // feature off: refused with the reason, nothing silently falls back to the mcode CLI
   let r = go({}, '-x', '-n', 'cb-seat0', '-d', w, '-p', 'minimax', '-t', 'x');
   assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /unified Claude Code sessions are turned off/);
@@ -374,7 +379,7 @@ test('cbsession -S ai-gateway:main and -p ai-gateway launch Claude Code through 
     total_used: '0',
   });
   const go = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, AI_GATEWAY_CREDITS_FIXTURE: credits(5, 5), ...extra },
+    encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, AI_GATEWAY_CREDITS_FIXTURE: credits(5, 5), ...extra },
   });
   const launchOf = (name) => fs.readFileSync(path.join(h, 'handovers', `${name}.launch.sh`), 'utf8');
 
@@ -446,7 +451,7 @@ test('cbsession -p minimax without -m resolves to MiniMax-M3[1m] with a 1000000 
   const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });
   fs.writeFileSync(path.join(authDir, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
   fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true } } }));
-  const go = (...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state } });
+  const go = (...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state } });
   const r = go('-x', '-n', 'cb-m3def', '-d', w, '-p', 'minimax', '-t', 'x');
   assert.equal(r.status, 0, r.stderr);
   const l = fs.readFileSync(path.join(h, 'handovers', 'cb-m3def.launch.sh'), 'utf8');

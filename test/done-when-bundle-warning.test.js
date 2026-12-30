@@ -48,7 +48,7 @@ test('cbsession says it to whoever starts the session (-x), and not for a plain 
     const file = join(home, 'brief.md');
     writeFileSync(file, text);
     return spawnSync('bash', [join(ROOT, 'scripts/cbsession'), '-n', 'zz-bundle', '-d', work, '-f', file, '-x'],
-      { env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CBSESSION_CAP: 'off' }, encoding: 'utf8' });
+      { env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, TMPDIR: home, CBSESSION_CAP: 'off' }, encoding: 'utf8' });
   };
   const bundled = run(brief(THREE));
   assert.equal(bundled.status, 0, bundled.stderr);
