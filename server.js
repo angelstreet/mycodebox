@@ -3019,6 +3019,10 @@ const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => cla
   // a cloud session's own `STATUS: done` (not held for the owner) asks codebox to file its lane request (cloud-ship.js)
   onDone: (e) => cloudShip.check(e) });
 const cloudCards = process.env.GHOSTY_CLOUD_CARDS !== '0' && !process.env.NODE_TEST_CONTEXT;   // a test server never reads the real account
+// The hand-off must not wait for someone to open the dashboard: while a cloud session started in the last day, the list is read every minute.
+if (cloudCards) setInterval(() => {
+  if (readCloudSessions(STATE_DIR, { limit: 1 }).some((c) => Date.now() - Date.parse(c.at) < 864e5)) cloudRemote.refresh();
+}, 60000).unref();
 const pageStatus = (status) => (cloudCards ? { ...status, ...cloudRemote.rows() } : status);
 const quotaCfg = quotaDefaults();
 const defaultClaudeRateFile = quotaCfg.claudeFile;
@@ -6483,8 +6487,14 @@ const progressWatch = createProgressWatch({
   log: console,
 });
 const integrationDeploys = createIntegrationDeploys({ registry: leaseSource.deployRegistry(), onRequested: () => { deployRunner.tick().catch(() => {}); } });
-const externalResult = createExternalResult({ stateDir: STATE_DIR, managerEvent: (e) => managerEvents.record(e), ownerPush: (item) => push.record(item), log: (r) => logEvent(r) });
-setInterval(() => { try { externalResult.sweep(); } catch { /* best effort */ } }, 60000).unref();
+const externalResult = createExternalResult({ stateDir: STATE_DIR, managerEvent: (e) => managerEvents.record(e), ownerPush: (item) => push.record(item), log: (r) => logEvent(r),
+  // a cloud session reads its lane result in its own conversation (docs/CLOUD.md)
+  cloudSend: cloudCards ? async (label, text) => {
+    const name = await cloudRemote.nameOfLabel(label);
+    if (!name) throw new Error(`no cloud card for ${label}`);
+    await cloudRemote.send(name, text);
+  } : null });
+setInterval(() => { externalResult.deliver().catch(() => {}); try { externalResult.sweep(); } catch { /* best effort */ } }, 60000).unref();
 integrationHooks.notify = async (r, e) => { const out = await integrationNotify(r, e); await externalResult.relay(r); return out; };
 integrationHooks.deploys = integrationDeploys;
 integrationLane.start();   // after the hooks: a request resumed at boot (pushed, mid-deploy) must find notify and deploys wired

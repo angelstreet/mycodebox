@@ -168,7 +168,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     }));
     const labels = new Map(readCloudSessions(stateDir, { limit: 500 }).map((c) => [String(c.id).replace(/^session_/, 'cse_'), c]));
     const found = new Map();
-    for (const { account, rows } of perAccount.values()) for (const r of rows) if (!found.has(r.id) && !hiddenIds().has(r.id)) found.set(r.id, { ...r, account, label: labels.get(r.id)?.label || null });
+    for (const { account, rows } of perAccount.values()) for (const r of rows) if (!found.has(r.id) && !hiddenIds().has(r.id)) found.set(r.id, { ...r, account, label: labels.get(r.id)?.label || null, pushBranch: labels.get(r.id)?.branch || null });
     const next = new Map();
     for (const item of [...found.values()].sort((a, b) => a.createdAt - b.createdAt)) next.set(nameFor(item, labels), item);   // oldest first: it keeps the plain name
     items = next;
@@ -214,7 +214,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
         if (s.done && s.at === i.at && stateNow(i) !== 'waiting' && toldDone.get(i.id) !== i.at) {
           toldDone.set(i.id, i.at);
           try {
-            const p = onDone({ session: name, id: i.id, at: i.at, repo: i.repo, sourceUrl: i.sourceUrl, branch: i.branch, label: i.label, title: i.title });
+            const p = onDone({ session: name, id: i.id, at: i.at, repo: i.repo, sourceUrl: i.sourceUrl, pushBranch: i.pushBranch, branch: i.branch, label: i.label, title: i.title });
             if (p && typeof p.catch === 'function') p.catch((e) => log(`[cloud] done hand-off: ${String(e?.message || e).slice(0, 120)}`));
           } catch (e) { log(`[cloud] done hand-off: ${e.message}`); }
         }
@@ -355,6 +355,12 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
       return r.status === 404 ? askToShare(i, path, base, c.incomingPictures) || r : r;
     },
     names: () => [...items.keys()],
+    // The card a lane request `--mac cloud-<label>` belongs to: the label cloud-start logged, else the branch word (cloud-ship.js cloudLabelOf).
+    async nameOfLabel(label) {
+      await refresh({ force: true });
+      for (const [name, i] of items) if (i.label ? i.label === label : i.branch === `claude/${label}`) return name;
+      return null;
+    },
     // the usage line under the dock input, the shape session-usage.js gives a local session; null before the first reply
     async usage(name) {
       const i = await need(name);

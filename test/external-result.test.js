@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createExternalResult, externalResultText } from '../external-result.js';
+import { createExternalResult, externalResultText, cloudResultText, SEND_TRIES } from '../external-result.js';
 import { classifyKey } from '../manager-events.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -40,4 +40,39 @@ test('sweep: owner push after 10 min without ack, once; ack stops it', async () 
   assert.equal(pushes.length, 1); assert.equal(pushes[0].priority, 'high');
   assert.equal(x.ack('nope'), false);
   assert.ok(existsSync(join(x.dir, 'int-abc1.pushed')));
+});
+
+const cloudReq = (o = {}) => req({ externalLabel: 'cloud-fix-a', branch: 'claude/fix-a', ...o });
+
+test('cloud text: the state and what to do; a return carries reason and output; none for a Mac or a cancelled request', () => {
+  assert.match(cloudResultText(cloudReq()), /claude\/fix-a: deployed at aaaaaaaaaaaa[\s\S]*Nothing left to do/);
+  const back = cloudResultText(cloudReq({ state: 'returned', reason: 'tests red', tail: 'not ok 3' }));
+  assert.match(back, /tests red[\s\S]*not ok 3[\s\S]*push the same branch/);
+  assert.doesNotMatch(back, /integrate request/);
+  assert.equal(cloudResultText(req()), null);
+  assert.equal(cloudResultText(cloudReq({ state: 'cancelled' })), null);
+});
+
+test('a cloud result goes to its session once, also after a restart, and not to the manager', async () => {
+  const stateDir = tmp('extres-'); const events = [], sends = [];
+  const make = () => createExternalResult({ stateDir, managerEvent: (e) => events.push(e), cloudSend: async (label, text) => { sends.push([label, text]); } });
+  await make().relay(cloudReq());
+  const x = make();   // the deploy restarted the service before anything was sent
+  assert.deepEqual(await x.deliver(), ['int-abc1']);
+  assert.deepEqual(await x.deliver(), []);
+  assert.equal(sends.length, 1); assert.equal(sends[0][0], 'fix-a');
+  assert.equal(events.length, 0);
+  await x.relay(req({ id: 'int-mac1' }));
+  assert.deepEqual(await x.deliver(), []);
+  assert.equal(events.length, 1, 'a Mac result still goes to the manager');
+});
+
+test('a cloud send that keeps failing stops after a few tries and the owner is pushed', async () => {
+  const stateDir = tmp('extres-'); let t = Date.now(), n = 0; const pushes = [];
+  const x = createExternalResult({ stateDir, now: () => t, ownerPush: (i) => pushes.push(i), cloudSend: async () => { n++; throw new Error('no cloud card'); } });
+  await x.relay(cloudReq());
+  for (let i = 0; i < SEND_TRIES + 2; i++) await x.deliver();
+  assert.equal(n, SEND_TRIES);
+  t += 11 * 60000;
+  assert.deepEqual(x.sweep(), ['int-abc1']);
 });
