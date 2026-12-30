@@ -32,7 +32,7 @@ test('cbsession dry run: the launch file exports the switches only for a selecte
   const home = tmp('c1h-cbs-'), work = path.join(home, 'w'), state = path.join(home, 'state');
   fs.mkdirSync(work); fs.mkdirSync(state);
   fs.writeFileSync(path.join(state, 'cache-1h.json'), JSON.stringify({ sessions: ['c1h-on'] }));
-  const run = (name, extra = {}) => spawnSync('bash', [path.join(ROOT, 'scripts', 'cbsession'), '-x', '-n', name, '-d', work, '-t', 'x'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: state, ...extra } });
+  const run = (name, extra = {}) => spawnSync('bash', [path.join(ROOT, 'scripts', 'cbsession'), '-x', '-n', name, '-d', work, '-t', 'x'], { encoding: 'utf8', env: { CBSESSION_BY: 'owner', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: state, ...extra } });
   const launch = (n) => fs.readFileSync(path.join(home, 'handovers', `${n}.launch.sh`), 'utf8');
   let r = run('c1h-on'); assert.equal(r.status, 0, r.stderr);
   assert.match(launch('c1h-on'), /\nexport CLAUDE_CODE_PROMPT_CACHE_TTL=1h\nexport ENABLE_PROMPT_CACHING_1H=1\n/);

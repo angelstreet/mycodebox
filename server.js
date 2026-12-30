@@ -5024,6 +5024,8 @@ async function handleHttp(req, res) {
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
+        // 'cbsession' without the owner mark is an unattributed bot start: never an owner session (launch-route.js)
+        try { sessionMeta.setNonOwnerStart(b.name, sb === 'cbsession' && b.owner !== true); } catch (e) { console.error('[history] setNonOwnerStart', e.message); }
         // the owner explicitly asked for it (cbsession -O): the owner closes it, not the starter (owner 2026-11-29)
         try { sessionMeta.setRequestedBy(b.name, b.requested_by === 'owner' ? 'owner' : null); } catch (e) { console.error('[history] setRequestedBy', e.message); }   // a reused name without -O clears the old mark
       }

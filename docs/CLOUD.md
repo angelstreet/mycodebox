@@ -12,8 +12,12 @@ reason is kept in the session history (`local_reason`). `-x` prints the route. A
 the VM cannot read codebox paths. `POST /api/sessions` without a browser behind it follows the same rule
 (`local: true, localReason`).
 
-**Owner starts** (`-O`, `--owner`, a hand-run terminal, the dashboard) stay local as before, never wait for the cap
+**Owner starts** (`-O`, `--owner`, the dashboard) stay local as before, never wait for the cap
 and are never auto-parked. They still count as working sessions for bots. An `-A` automation is not the owner.
+
+**Unattributed launches.** `cbsession` run outside tmux without `CBSESSION_BY` (a hand-run terminal too) is a bot's
+start: cloud by default, `--local` needs a reason and waits for the cap, and it is not recorded as an owner session.
+From a terminal the owner adds `-O` or `--owner`.
 
 **Local cap.** A bot's local start waits while 4 local sessions work or the 5-minute load is 6 or more, checking every
 30 s, with no time limit. `manager.json` `sessionCap: { "max": 4, "load": 6 }` or `"off"`; env

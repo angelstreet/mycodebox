@@ -24,7 +24,7 @@ const bin = path.join(home, 'bin'); fs.mkdirSync(bin);
 const tmuxLog = path.join(home, 'tmux.log');
 fs.writeFileSync(path.join(bin, 'tmux'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${tmuxLog}"\nexit 1\n`, { mode: 0o755 });
 
-const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
+const env = { CBSESSION_BY: 'owner', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
 const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env });
 const promptOf = (name) => fs.readFileSync(path.join(home, 'handovers', `${name}.prompt.md`), 'utf8');
 

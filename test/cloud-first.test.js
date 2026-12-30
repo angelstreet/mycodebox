@@ -27,7 +27,9 @@ test('route: a bot goes to the cloud; this host needs a reason; the owner stays 
   assert.equal(decideRoute({ local: true, reason: 'USB device' }).route, 'local');
   assert.match(decideRoute({ localOnly: ['-S'] }).error, /-S exists only on codebox/);
   assert.equal(decideRoute({ owner: true }).route, 'local');
-  assert.equal(isOwnerLaunch({ startedBy: 'cbsession' }), true);
+  assert.equal(isOwnerLaunch({ startedBy: 'cbsession' }), false);
+  assert.equal(isOwnerLaunch({ startedBy: 'cbsession', ownerFlag: true }), true);
+  assert.equal(isOwnerLaunch({ startedBy: 'dashboard' }), true);
   assert.equal(isOwnerLaunch({ startedBy: 'cbsession', automation: true }), false);
 });
 
@@ -43,6 +45,18 @@ test('cbsession: -x shows the cloud path; a local start without a reason is refu
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /^route: local \(needs the USB board\)$/m);
   r = run(['-x', '-n', 'cf-own', '-t', 'x', '-O']);
   assert.match(r.stdout, /^route: local \(owner\)$/m);
+});
+
+test('cbsession: outside tmux without CBSESSION_BY is a bot start; -O and --owner stay local', () => {
+  const bare = (...args) => run(['-x', '-t', 'x', ...args], { CBSESSION_BY: '' });
+  let r = bare('-n', 'cf-un');
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /^route: cloud /);
+  r = bare('-n', 'cf-un-local', '--local');
+  assert.equal(r.status, 2); assert.match(r.stderr, /needs a reason/);
+  for (const flag of ['-O', '--owner']) {
+    r = bare('-n', 'cf-un-own', flag);
+    assert.match(r.stdout, /^route: local \(owner\)$/m, flag + r.stderr);
+  }
 });
 
 test('cbsession: a real cloud start hands cloud-start the label, the starter and the bot; a brief with no Done when is refused', () => {

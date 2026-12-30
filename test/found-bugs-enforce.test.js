@@ -80,7 +80,7 @@ const handover = join(home, 'h.md'); fs.writeFileSync(handover, '# h\nGoal: do i
 const bin = join(home, 'bin'); fs.mkdirSync(bin); for (const c of ['tmux', 'mcode']) fs.writeFileSync(join(bin, c), '#!/usr/bin/env bash\nexit 1\n', { mode: 0o755 });   // mcode stub: the minimax dry run looks for it
 // The provider gate (owner 2026-12-03) sends every new session to Claude Code; the legacy CLIs still render a prompt with
 // CBSESSION_LEGACY_PROVIDER=1, which is what this test checks (the bug rule in every provider's brief).
-const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: join(home, 'state'), CBSESSION_LEGACY_PROVIDER: '1' };
+const env = { CBSESSION_BY: 'owner', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: join(home, 'state'), CBSESSION_LEGACY_PROVIDER: '1' };
 const prompt = (name, ...a) => { const r = spawnSync('bash', [join(ROOT, 'scripts', 'cbsession'), '-x', '-n', name, '-d', work, ...a], { encoding: 'utf8', env }); assert.equal(r.status, 0, name + ': ' + r.stderr + r.stdout); return fs.readFileSync(join(home, 'handovers', `${name}.prompt.md`), 'utf8'); };
 
 test('cbsession: every provider and every prompt source (-H, -f, -t) gets the bug rule and names the bugs field as optional', () => {

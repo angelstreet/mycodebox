@@ -49,7 +49,8 @@
 #   -F  allow Fable: without it `-m fable` starts on Opus (token audit 2026-11-28: Fable by exception, manager-approved;
 #       CBSESSION_ALLOW_FABLE=1 does the same). Claude sessions also get CLAUDE_CODE_SUBAGENT_MODEL=sonnet (subagents on
 #       Sonnet) unless the model is Haiku or CBSESSION_SUBAGENT_MODEL says otherwise (empty or "inherit" = leave unset).
-# Cloud first (docs/CLOUD.md "Cloud first"): a bot's start (any caller but the owner) goes to scripts/cloud-start, or
+# Cloud first (docs/CLOUD.md "Cloud first"): a bot's start (any caller but the owner, including a run outside tmux
+#   without CBSESSION_BY) goes to scripts/cloud-start, or
 #   codex-cloud-start for -p codex. --local --local-reason "<why>" keeps it on this host; without the reason it is refused.
 # Session cap: a bot's local start waits while this host is full (GET /api/session-cap: 4 working sessions or load5 >= 6,
 #   manager.json sessionCap) and keeps waiting; owner starts never wait. CBSESSION_CAP=off skips.
@@ -81,7 +82,7 @@ while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOCFxWhB" o; do case $o in
 DIR=$(cd "$DIR" && pwd)
 # Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
 # name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
-# session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
+# session is recorded as that session; else 'cbsession' (unattributed: a bot start, not the owner's).
 STARTED_BY="${CBSESSION_BY:-}"
 if [ -z "$STARTED_BY" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null; then
   STARTED_BY=$(tmux display -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)
@@ -90,13 +91,14 @@ fi
 export STARTED_BY
 # Owner-started launches may use reserveForOwner accounts; bot/background/agent-spawned launches never do.
 OWNER_START=0
-case "$STARTED_BY" in cbsession|owner|dashboard) OWNER_START=1;; esac
+case "$STARTED_BY" in owner|dashboard) OWNER_START=1;; cbsession) [ "$FOROWNER" = 1 ] && OWNER_START=1;; esac
 if [ "$OWNER_FLAG" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ]; then OWNER_START=1; fi
 # Cloud first (owner 2026-12-30, launch-route.js): a bot's session starts in the cloud; this host needs --local plus
-# --local-reason. The owner's own starts (-O, --owner, a hand-run terminal, the dashboard) stay local as before.
+# --local-reason. The owner's own starts (-O, --owner, the dashboard) stay local; an unattributed run (outside tmux, no
+# CBSESSION_BY) is a bot's.
 IS_OWNER=0
 if [ "$OWNER_FLAG" = 1 ] || [ "$FOROWNER" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ] \
-   || { [ "$AUTOMATION" = 0 ] && [[ $STARTED_BY =~ ^(cbsession|owner|dashboard)$ ]]; }; then IS_OWNER=1; fi
+   || { [ "$AUTOMATION" = 0 ] && [[ $STARTED_BY =~ ^(owner|dashboard)$ ]]; }; then IS_OWNER=1; fi
 LOCAL_ONLY=
 [ -n "$SEAT" ] && LOCAL_ONLY="$LOCAL_ONLY -S"
 [ "$BATCH" = 1 ] && LOCAL_ONLY="$LOCAL_ONLY -B"

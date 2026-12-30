@@ -5,9 +5,10 @@ export const LOCAL_REASON_MAX = 200;
 const CLAUDE_MODEL = /^(haiku|sonnet|opus|fable|claude-[a-z0-9.-]+)$/i;
 export const CLOUD_DEFAULT_MODEL = 'sonnet';
 
-// The owner's own launch: -O / --owner, or a hand-run terminal or dashboard. An -A automation is never the owner.
+// The owner's own launch: -O / --owner, or the dashboard. An unattributed 'cbsession' run (outside tmux, no
+// CBSESSION_BY) is a bot's. An -A automation is never the owner.
 export function isOwnerLaunch({ ownerFlag = false, startedBy = '', automation = false } = {}) {
-  return ownerFlag || (!automation && ['owner', 'dashboard', 'cbsession'].includes(startedBy));
+  return ownerFlag || (!automation && ['owner', 'dashboard'].includes(startedBy));
 }
 
 export const cleanReason = (r) => String(r ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LOCAL_REASON_MAX);
