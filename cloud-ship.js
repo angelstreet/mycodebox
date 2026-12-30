@@ -5,10 +5,13 @@
 // the owner), and the result still goes to `<state>/integration/external-results/<id>.txt` plus the manager relay.
 // Switch: manager.json `cloudAutoShip` "live" (default) | "dry" | "off". Journal: cloud-ship.jsonl.
 // Only the session's own pushed branch is filed: a branch not pushed yet, already on the target, or a head already in
-// the lane is skipped. The external label is `cloud-<label>`, the same cloud-sessions.js History matches.
+// the lane is skipped, with the reason in the journal. The branch codebox told the session to push (cloud-start's log, `pushBranch`) comes
+// first: the API reports the VM's own local branch, which can have another name and never be pushed (2026-12-30, c-20261230-103221: a
+// finished change sat unmerged and nothing said why). The external label is `cloud-<label>`, the same cloud-sessions.js History matches.
 export const cloudShipModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 
 const SHA_RE = /^[0-9a-f]{40,64}$/;
+const NEXT_BRANCH = new Set(['no cloud branch', 'not a claude/ branch', 'branch not pushed', 'nothing ahead of the target']);
 const BRANCH_RE = /^claude\/[A-Za-z0-9._/-]{1,120}$/;
 
 // Pure. One lane label from a cloud-start label (or the branch word), safe for `externalLabel` (the lane sanitises to 60).
@@ -24,12 +27,24 @@ export function cloudLabelOf(label, branch) {
 export function createCloudShip({ repoForUrl, cloneOf, targetOf, remoteOf = () => 'origin', git, requests = () => [], enqueue, labelOf = () => null, mode = () => 'live', record = () => {}, log = () => {}, now = Date.now } = {}) {
   const tried = new Map();   // `${repo}:${branch}:${head}` -> at: one attempt per pushed head per process
 
-  // event: { session (cloud:<label> card), id (cse_...), at, repo, sourceUrl, branch, label } from cloud-remote.js scan.
+  // event: { session (cloud:<label> card), id (cse_...), at, repo, sourceUrl, pushBranch, branch, label } from cloud-remote.js scan.
   // -> { filed: id } | { skipped: reason } ; never throws
   async function check(event = {}) {
     const m = mode();
     if (m === 'off') return { skipped: 'off' };
-    const branch = String(event.branch || '').trim();
+    const branches = [...new Set([event.pushBranch, event.branch].map((b) => String(b || '').trim()).filter(Boolean))];
+    let out = { skipped: 'no cloud branch' }, first = null;
+    for (const branch of branches.length ? branches : ['']) {
+      out = await checkBranch(event, branch, m);
+      first ||= out;
+      if (!NEXT_BRANCH.has(out.skipped)) break;   // filed, in the lane, or a reason the other name cannot change
+      out = first;
+    }
+    if (out.skipped && out.skipped !== 'dry') record({ type: 'cloud_ship_skip', session: event.session || null, id: event.id || null, branches, reason: out.skipped });
+    return out;
+  }
+
+  async function checkBranch(event, branch, m) {
     if (!branch || branch === 'main' || branch === 'master' || branch === 'HEAD') return { skipped: 'no cloud branch' };
     if (!BRANCH_RE.test(branch) || branch.includes('..') || branch.endsWith('/') || branch.endsWith('.lock')) return { skipped: 'not a claude/ branch' };
     if (!event.sourceUrl) return { skipped: 'no repo url' };

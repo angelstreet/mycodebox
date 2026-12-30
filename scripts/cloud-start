@@ -31,7 +31,7 @@ TASK="$TASK
 Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name.
 Codebox shows only files you share: send every file you link in a reply (docs, handovers, pages with their assets, screenshots) with SendUserFile, and again after each change.
 Run the checks yourself (type-check, lint, the tests of what you touched) before you push. A missing node_modules or Python package is not a blocker: if the repository has scripts/cloud-setup.sh, run it once before the first check (bash scripts/cloud-setup.sh, 1 to 3 minutes, give it a 10 minute timeout); it installs what they need. Use the repository's own tools after it, not npx downloads.
-The integrate command, deploys and checks on a live service do not exist in this VM and are not yours: integration is requested on codebox after your push. Do not try them and never end blocked over them: with the work pushed and the checks passing, end STATUS: done."
+The integrate command, deploys and checks on a live service do not exist in this VM and are not yours: integration is requested on codebox after your push, once you end STATUS: done. Codebox then merges and deploys it as for a local session and writes the result in this conversation; asked before that, say it is on its way. If the result says returned, fix it, push the same branch and end STATUS: done again. Do not try them and never end blocked over them: with the work pushed and the checks passing, end STATUS: done."
 # The dashboard service's PATH has no ~/.local/bin (2026-12-01: every start from New session said "claude: command not found").
 CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
