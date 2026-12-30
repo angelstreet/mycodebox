@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmp } from './helpers-tmp.js';
 
 // Owner 2026-12-29 (suggestion from dark-theme-windows-fix): any change under desktop/ must raise `version` in
 // desktop/package.json, because an installed app is only offered an update for a higher number. 310daddf's dark-theme
@@ -102,7 +102,7 @@ test('the repository raises desktop/package.json version when desktop/ changes',
 });
 
 function tempRepo(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'desktop-bump-'));
+  const dir = tmp('desktop-bump-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const g = (...a) => git(dir, ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a]);
   g('init', '-q', '-b', 'main');

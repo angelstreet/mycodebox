@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { modelUsedOf } from '../conversation.js';
+import { tmp } from './helpers-tmp.js';
 
 const fileWith = async (...models) => {
-  const f = join(await mkdtemp(join(tmpdir(), 'bare-model-')), 's.jsonl');
+  const f = join(tmp('bare-model-'), 's.jsonl');
   await writeFile(f, models.map((model) => JSON.stringify({ message: { model } })).join('\n'));
   return f;
 };

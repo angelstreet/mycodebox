@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isSmallRead, advise, adviceFor, RUN, QUIET_CALLS, RUN_GAP_MS, BATCH_NOTE, LANE_STATE_NOTE } from '../scripts/session-advice.js';
+import { tmp } from './helpers-tmp.js';
 
 test('isSmallRead: one or two read steps per call, a leading cd set aside; a batch, an edit or a test run is not one', () => {
   for (const c of ['grep -n foo a.js', 'cd /w/repo; sed -n 1,50p src/a.ts', 'cd /w && grep -rn x src | head -5', 'ls src; wc -l src/a.js', 'git log --oneline -5', 'cat a.md | cut -c1-200'])
@@ -35,7 +34,7 @@ test('advise: a read of the lane state files points at integrate status; a test 
 });
 
 test('adviceFor keeps the count per session in its own file; the hook prints the note as additionalContext and lets the call run', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'advice-'));
+  const dir = tmp('advice-');
   const got = [];
   for (let i = 0; i < RUN; i++) got.push(adviceFor('ls', 'sess-a', { dir, now: 1000 + i }));
   assert.equal(got[RUN - 1], BATCH_NOTE);

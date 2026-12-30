@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -9,9 +8,9 @@ import * as L from '../bots-ladder.js';
 import * as M from '../bots-model.js';
 import * as S from '../bots-shared.js';
 import { createBotsService } from '../bots-service.js';
+import { tmp } from './helpers-tmp.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const NOW = Date.parse('2026-01-01T00:00:00Z');
 const chain = {
   main: { provider: 'minimax', model: 'MiniMax-M3' },

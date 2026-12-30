@@ -1,7 +1,7 @@
 // Pure parts of scripts/health-watch.js: thresholds, owner resolution, scratch eligibility, worktree class, debounce, event shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, recordManagerEvent, managerEventUrl, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
+import { cleanTmp, cleanTmpRoots, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, recordManagerEvent, managerEventUrl, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
 
 const cfg = DEFAULT_CONFIG;
 const base = { diskPct: 50, diskFreeGB: 30, load1: 0.5, load5: 0.5, cores: 6, ramAvailPct: 50, runaways: [], stuck: [], defunct: 0 };
@@ -373,6 +373,13 @@ test('cleanTmp: removes only old, own, marked real dirs; never follows symlinks;
     assert.ok(existsSync(join(root, m('old3'))), 'dry run deletes nothing');
     assert.doesNotThrow(() => cleanTmp({ root: join(root, 'missing'), uid }));
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cleanTmpRoots: sweeps the temp and the home folder, marked names only', () => {
+  const box = tmp('roots-'), a = join(box, 'tmp'), b = join(box, 'home');
+  for (const d of [a, b]) for (const n of [`${TMP_MARK}old`, 'project']) mkdirSync(join(d, n), { recursive: true });
+  assert.deepEqual(cleanTmpRoots([a, b, b], { now: Date.now() + 3 * 3600e3 }), { removed: 2, failed: 0, truncated: false });
+  assert.deepEqual([readdirSync(a), readdirSync(b)], [['project'], ['project']]);
 });
 
 test('readInodes + evaluate: inode % from statfs, alert at the 85% threshold like the bytes check', () => {
