@@ -1,24 +1,40 @@
 // Session cap (manager 2026-11-28): the held decision, the config and the working count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capState, sessionCapConfig, countWorking, DEFAULT_SESSION_CAP } from '../session-cap.js';
+import { capState, sessionCapConfig, countWorking, createStartSlots, waitForRoom, cbsessionStartTimeoutMs, DEFAULT_SESSION_CAP } from '../session-cap.js';
 
-test('defaults from the load data: 8 working sessions, 3 load per core; "off" turns it off; bad values fall back', () => {
-  assert.deepEqual(sessionCapConfig(undefined), { ...DEFAULT_SESSION_CAP });
-  assert.deepEqual(sessionCapConfig({ max: 5, loadPerCore: 2.5 }), { max: 5, loadPerCore: 2.5 });
-  assert.deepEqual(sessionCapConfig({ max: 0, loadPerCore: 'x' }), { max: 8, loadPerCore: 3 });
+test('defaults: 4 working sessions, load5 6 absolute; manager.json and env; "off" turns it off; bad values fall back', () => {
+  assert.deepEqual(sessionCapConfig(undefined), { max: 4, load: 6 });
+  assert.deepEqual({ ...DEFAULT_SESSION_CAP }, { max: 4, load: 6 });
+  assert.deepEqual(sessionCapConfig({ max: 5, load: 9 }), { max: 5, load: 9 });
+  assert.deepEqual(sessionCapConfig({ max: 0, load: 'x', loadPerCore: 3 }), { max: 4, load: 6 });
+  assert.deepEqual(sessionCapConfig({ max: 5 }, { GHOSTY_SESSION_CAP_MAX: '2', GHOSTY_SESSION_CAP_LOAD: '12' }), { max: 2, load: 12 });
+  assert.equal(sessionCapConfig({}, { GHOSTY_SESSION_CAP: 'off' }), null);
   assert.equal(sessionCapConfig('off'), null); assert.equal(sessionCapConfig({ mode: 'off' }), null);
 });
 
-test('held at the session count or at the load, each with its reason; off is never held', () => {
+test('held at 4 working sessions or load5 >= 6, each with its reason; off is never held', () => {
   const cfg = sessionCapConfig();
-  assert.equal(capState({ working: 7, load5: 10, cores: 6, cfg }).held, false);
-  const full = capState({ working: 8, load5: 4, cores: 6, cfg });
-  assert.equal(full.held, true); assert.deepEqual(full.reasons, ['8 sessions working (cap 8)']);
-  const hot = capState({ working: 2, load5: 18.04, cores: 6, cfg });
-  assert.equal(hot.held, true); assert.match(hot.reasons[0], /^load 18\.0 on 6 cores/);
-  const off = capState({ working: 30, load5: 50, cores: 6, cfg: null });
-  assert.equal(off.held, false); assert.equal(off.off, true);
+  assert.equal(capState({ working: 3, load5: 5.9, cfg }).held, false);
+  assert.deepEqual(capState({ working: 4, load5: 1, cfg }).reasons, ['4 sessions working (cap 4)']);
+  assert.deepEqual(capState({ working: 0, load5: 6, cfg }).reasons, ['load 6.0 (cap 6)']);
+  assert.equal(capState({ working: 30, load5: 50, cfg: null }).held, false);
+});
+
+test('a let-through start holds its slot until it shows as working or the claim runs out', () => {
+  let t = 0;
+  const slots = createStartSlots({ ttlMs: 10, now: () => t });
+  slots.claim('a'); slots.claim('b');
+  assert.equal(slots.pending([]), 2);
+  assert.equal(slots.pending(['a']), 1);
+  t = 11; assert.equal(slots.pending([]), 0);
+});
+
+test('waitForRoom waits as long as it takes; a caller that leaves starts nothing', async () => {
+  let n = 0;
+  assert.equal(await waitForRoom({ check: () => ({ held: ++n < 500 }), sleep: async () => {} }), true);
+  assert.equal(n, 500);
+  assert.equal(await waitForRoom({ check: () => ({ held: true }), aborted: () => ++n > 505, sleep: async () => {} }), false);
 });
 
 test('only local working sessions count: not the manager, not a Mac or cloud row', () => {
@@ -27,10 +43,7 @@ test('only local working sessions count: not the manager, not a Mac or cloud row
   assert.equal(countWorking(null), 0);
 });
 
-test('cbsessionStartTimeoutMs: the exec outlives cbsession\'s cap wait', async () => {
-  const { cbsessionStartTimeoutMs } = await import('../session-cap.js');
-  assert.equal(cbsessionStartTimeoutMs({}), 180_000 + 3_600_000);
-  assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP_WAIT: '600' }), 780_000);
+test('cbsessionStartTimeoutMs: the exec outlives a long cap wait', () => {
+  assert.equal(cbsessionStartTimeoutMs({}), 180_000 + 86_400_000);
   assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP: 'off' }), 180_000);
-  assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP_WAIT: 'x' }), 3_780_000);
 });

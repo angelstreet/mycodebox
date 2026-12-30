@@ -136,7 +136,7 @@ test('cbsession: a handover / prompt file with no checkable Done-when line is re
   assert.equal(r.status, 0, r.stderr);
   const p = promptOf('cbg-3');
   assert.match(p, /\nDone when:\n1\. run 7 passes with a report link\n2\. bug-1 is resolved\n/); assert.match(p, /\nTime box: 90 min\n/);
-  r = run('-x', '-n', 'cbg-4', '-d', work, '-f', bare, '-A');
+  r = run('-x', '-n', 'cbg-4', '-d', work, '-f', bare, '-A', '--local', '--local-reason', 'test');
   assert.equal(r.status, 0, r.stderr); assert.match(promptOf('cbg-4'), /1\. The goal is reached, and the result carries evidence another party can open/);
   r = run('-x', '-n', 'cbg-5', '-d', work, '-t', 'Fix the lease thing');
   assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /a -t one-liner has no Done-when line/);
@@ -265,7 +265,7 @@ test('cbsession: the mycodebox AGENTS.md itself is recognised whatever the word 
 
 test('a brief for a session the manager started says needs-manager; an owner-started one does not (manager-owned.js)', () => {
   const brief = (name, by) => {
-    const r = spawnSync('bash', [SCRIPT, '-x', '-n', name, '-d', work, '-H', handover], { encoding: 'utf8', env: { ...env, CBSESSION_BY: by } });
+    const r = spawnSync('bash', [SCRIPT, '-x', '-n', name, '-d', work, '-H', handover, '--local', '--local-reason', 'test'], { encoding: 'utf8', env: { ...env, CBSESSION_BY: by } });
     assert.equal(r.status, 0, r.stderr);
     return promptOf(name);
   };

@@ -52,7 +52,7 @@ async function boot() {
   const fake = path.join(TMP, `fake-claude-${id}.sh`);
   const logFile = path.join(out, 'claude.log');
   fs.writeFileSync(fake, `#!/bin/sh\nprintf 'account=%s config=%s args=%s\\n' "\${GHOSTY_CLAUDE_ACCOUNT-}" "\${CLAUDE_CONFIG_DIR-}" "$*" >> ${logFile}\nexec sleep 3000\n`, { mode: 0o755 });
-  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_SESSION_CAP: 'off', GHOSTY_STATE_DIR: state,
     TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'), AGENT_CMD_CLAUDE: fake };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
@@ -116,13 +116,13 @@ test('server HTTP: holidayBoost settings persist, GET views expose effective sta
   assert.deepEqual(JSON.parse(fs.readFileSync(s.cfgFile, 'utf8')).holidayBoost, BOOST);
 
   // If no fresh usage exists, default cannot be used (fail closed) -> normal account
-  r = await s.api('POST', '/api/sessions', { name: 'hb-stale', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-stale', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'team1');
 
   // fresh synthetic reading below both guards: default ranks first for non-owner background session
   writeDefaultRate(s.state, { five: 20, week: 30 });
-  r = await s.api('POST', '/api/sessions', { name: 'hb-default', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-default', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'default');
   assert.ok(await s.lineFor('hb-default'));
@@ -150,19 +150,19 @@ test('server HTTP: holidayBoost settings persist, GET views expose effective sta
 
   // week >= 60: default skipped for non-owner session, explicit request refused, owner unchanged
   writeDefaultRate(s.state, { five: 20, week: 60 });
-  r = await s.api('POST', '/api/sessions', { name: 'hb-week', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-week', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'team1');
-  r = await s.api('POST', '/api/sessions', { name: 'hb-exp', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-exp', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, false);
   assert.equal(r.status, 403);
   assert.match(r.body.error, /reserved for the owner/);
-  r = await s.api('POST', '/api/sessions', { name: 'hb-owner', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, true);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-owner', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, true);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'default');
 
   // 5h >= 50: same guard
   writeDefaultRate(s.state, { five: 50, week: 10 });
-  r = await s.api('POST', '/api/sessions', { name: 'hb-5h', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-5h', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'team1');
 
@@ -172,7 +172,7 @@ test('server HTTP: holidayBoost settings persist, GET views expose effective sta
   r = await s.api('POST', '/api/claude-accounts/settings', { holidayBoost: EXPIRED }, true);
   assert.equal(r.status, 200);
   assert.equal(r.body.holidayBoost.active, false);
-  r = await s.api('POST', '/api/sessions', { name: 'hb-after', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'hb-after', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'team1');
   r = await s.api('GET', '/api/discovery/budget', null, true);

@@ -183,7 +183,9 @@ export function renderDetail(data, selectedId = '') {
   const d = wk.detail || {};
   const s = num(wk.score);
   const pillar = (v, max) => `<b>${v == null ? DASH : esc(v)}/${max}</b>`;
-  const cloud = d.cloudFirst === true ? 'yes' : d.cloudFirst === false ? 'no' : DASH;
+  const share = d.cloudShare;
+  const claimed = d.cloudFirst === true ? 'yes' : d.cloudFirst === false ? 'no' : DASH;
+  const cloud = num(share?.pct) == null ? claimed : `${esc(share.pct)}% (${esc(share.cloud)}/${esc(share.total)})`;
   return `
     <div class="detail-head">
       <div class="detail-name">${esc(b.name)}</div>

@@ -196,8 +196,8 @@ test('a bot/background cbsession skips reserveForOwner accounts; owner starts ke
   }
   const file = path.join(state, 'claude-accounts.json');
   fs.writeFileSync(file, JSON.stringify({ auto: true, autoSwapSessions: true, active: 'default', accounts, marks: {}, earlyAlerted: false, reserveForOwner: ['default'] }));
-  const go = (extra, ...args) => spawnSync('bash', [SCRIPT, '-x', '-d', work2, '-t', 'x', ...args], { encoding: 'utf8',
-    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home2, GHOSTY_STATE_DIR: state, ...extra } });
+  const go = (extra, ...args) => spawnSync('bash', [SCRIPT, '-x', '-d', work2, '-t', 'x', '--local', '--local-reason', 'test', ...args], { encoding: 'utf8',
+    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home2, GHOSTY_STATE_DIR: state, ...extra } });   // bot starts here ask for this host: the account lookup of a local launch is under test
   const launchText = (name) => fs.readFileSync(path.join(home2, 'handovers', `${name}.launch.sh`), 'utf8');
   const t1 = path.join(home2, '.claude-accounts', 'team1');
 
@@ -262,7 +262,7 @@ test('a manager start is on record before the tmux session exists; an owner star
   const bin = path.join(home, 'shim'); fs.mkdirSync(bin, { recursive: true });
   const seen = path.join(home, 'at-new-session.jsonl'), state = path.join(home, 'state-early'), children = path.join(state, 'manager-children.jsonl');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && cat "${children}" > "${seen}" 2>/dev/null\nexit 1\n`, { mode: 0o755 });
-  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by, CBSESSION_CAP: 'off' } });
+  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x', '--local', '--local-reason', 'test'], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by, CBSESSION_CAP: 'off' } });
   start('cb-early', 'manager');
   assert.match(fs.readFileSync(seen, 'utf8'), /"session":"cb-early","by":"manager"/);
   start('cb-early-own', 'dashboard');
@@ -295,33 +295,33 @@ test('token audit: -m fable starts on opus unless -F, subagents on sonnet unless
   assert.doesNotMatch(launch('cb-inherit'), /CLAUDE_CODE_SUBAGENT_MODEL/);
 });
 
-// Session cap (manager 2026-11-28): a start waits while the server says the box is full, then goes; nothing is closed.
-test('a start waits while /api/session-cap says held, then starts; off and an unreachable server never hold', () => {
+// Session cap: a bot's local start waits while the server says the box is full, for as long as it takes.
+test('a bot start waits while /api/session-cap says held, keeps waiting past CAP_WAIT; owner, off and no server never hold', () => {
   const bin = path.join(home, 'shim-cap'); fs.mkdirSync(bin, { recursive: true });
   const n = path.join(home, 'cap-calls'), log = path.join(home, 'cap-order');
-  fs.writeFileSync(n, '');
-  // the first two answers say held, the third has room
-  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\ncase "$*" in *session-cap*) echo x >> "${n}"; echo cap >> "${log}"\n  if [ "$(wc -l < "${n}")" -le 2 ]; then echo '{"held":true,"reasons":["9 sessions working (cap 8)"]}'; else echo '{"held":false,"reasons":[]}'; fi; exit 0;; esac\nexit 7\n`, { mode: 0o755 });
+  const held = (free) => fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\ncase "$*" in *session-cap*) echo x >> "${n}"; echo cap >> "${log}"\n  if [ "$(wc -l < "${n}")" -le ${free} ]; then echo '{"held":true,"reasons":["4 sessions working (cap 4)"]}'; else echo '{"held":false,"reasons":[]}'; fi; exit 0;; esac\nexit 7\n`, { mode: 0o755 });
+  const reset = () => { fs.writeFileSync(log, ''); fs.writeFileSync(n, ''); };
+  const order = () => fs.readFileSync(log, 'utf8').trim().split('\n');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && echo tmux >> "${log}"\nexit 1\n`, { mode: 0o755 });
-  const start = (name, extra = {}) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8',
-    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state-cap'), CBSESSION_CAP_POLL: '0', ...extra } });
+  const start = (name, extra = {}) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x', '--local', '--local-reason=test'], { encoding: 'utf8',
+    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state-cap'), CBSESSION_BY: 'bot:kozy', CBSESSION_CAP_POLL: '0', ...extra } });
+  held(2); reset();
   let r = start('cb-cap');
-  assert.match(r.stderr, /this host is full \(9 sessions working \(cap 8\)\): cb-cap waits for room/);
+  assert.match(r.stderr, /this host is full \(4 sessions working \(cap 4\)\): cb-cap waits for room/);
   assert.equal(r.stderr.match(/waits for room/g).length, 1, 'said once while the reason stays the same');
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cap', 'cap', 'cap', 'tmux']);
-  fs.writeFileSync(log, ''); fs.writeFileSync(n, '');
-  r = start('cb-cap-off', { CBSESSION_CAP: 'off' });
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['tmux']);
-  // held for good: the wait is bounded, then it starts with a warning
-  fs.writeFileSync(log, ''); fs.writeFileSync(n, '');
-  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho '{"held":true,"reasons":["load 20.0 on 6 cores (cap 3 per core)"]}'\n`, { mode: 0o755 });
-  r = start('cb-cap-max', { CBSESSION_CAP_WAIT: '0' });
-  assert.match(r.stderr, /still full after 0 s .*starting cb-cap-max anyway/);
-  assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
-  // server down: curl fails, the start goes
-  fs.writeFileSync(log, '');
+  assert.deepEqual(order(), ['cap', 'cap', 'cap', 'tmux']);
+  held(3); reset();   // past CAP_WAIT it says so and keeps waiting: it does not start anyway
+  r = start('cb-cap-long', { CBSESSION_CAP_WAIT: '0' });
+  assert.match(r.stderr, /still full after 0 s .*cb-cap-long keeps waiting/);
+  assert.doesNotMatch(r.stderr, /anyway/);
+  assert.deepEqual(order(), ['cap', 'cap', 'cap', 'cap', 'tmux']);
+  held(99);
+  for (const extra of [{ CBSESSION_BY: 'owner' }, { CBSESSION_CAP: 'off' }]) {
+    reset(); start('cb-cap-skip', extra);
+    assert.deepEqual(order(), ['tmux']);
+  }
   fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 7\n', { mode: 0o755 });
-  r = start('cb-cap-down');
+  reset(); r = start('cb-cap-down');
   assert.doesNotMatch(r.stderr, /full/); assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
 });
 
