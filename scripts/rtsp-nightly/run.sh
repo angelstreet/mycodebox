@@ -24,4 +24,4 @@ PROMPT=$(mktemp "$STATE/prompt-XXXXXX.md")
 # refused to start ("tmux session ... already exists").
 # Model (audit 2026-12-01): Flash, like coc-daily. The night runs one script and reads a report; on M3 it was 1673 calls in 7 days and the
 # plan window ran out at 07:19 after 308 M3 calls, while 859 Flash calls in a window did not. RTSP_NIGHTLY_MODEL=MiniMax-M3 puts it back.
-exec cbsession -n "rtsp-nightly-$(date -u +%Y%m%d-%H%M)" -d "$HOME/virtualpytest" -p minimax -m "${RTSP_NIGHTLY_MODEL:-MiniMax-M3.1-Flash}" -A -f "$PROMPT"
+exec cbsession -n "rtsp-nightly-$(date -u +%Y%m%d-%H%M)" -d "$HOME/virtualpytest" -p minimax -m "${RTSP_NIGHTLY_MODEL:-MiniMax-M3.1-Flash}" -A --local --local-reason "the nightly run needs the RTSP devices reached from codebox" -f "$PROMPT"

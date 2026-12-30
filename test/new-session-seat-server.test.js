@@ -55,7 +55,7 @@ async function boot({ signedIn }) {
     fs.writeFileSync(f, `#!/bin/sh\nprintf 'seat=%s account=%s args=%s\\n' "$GHOSTY_UNIFIED_SEAT" "$GHOSTY_CLAUDE_ACCOUNT" "$*" > ${out}/${who}.txt\nexec sleep 3000\n`, { mode: 0o755 });
     return f;
   };
-  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_SESSION_CAP: 'off', GHOSTY_STATE_DIR: state,
     TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'),
     AGENT_CMD_CLAUDE: fake('claude'), AGENT_CMD_MINIMAX: fake('minimax'), AGENT_CMD_OPENROUTER: fake('openrouter') };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -74,12 +74,12 @@ async function boot({ signedIn }) {
     for (let i = 0; i < 50 && !fs.existsSync(f); i++) await sleep(100);
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null;
   };
-  return { api, home, state, ran, log: () => log };
+  return { api, base, home, state, ran, log: () => log };
 }
 
 test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the seat and carrying the prompt', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
-  const r = await s.api('POST', '/api/sessions', { name: 'seat-mm', agent: 'minimax', model: 'MiniMax-M3', cwd: s.home, prompt: 'hello seat' });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'seat-mm', agent: 'minimax', model: 'MiniMax-M3', cwd: s.home, prompt: 'hello seat' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.agent, 'claude');
   assert.equal(r.body.seat, 'minimax:main');
@@ -97,11 +97,11 @@ test('a MiniMax start runs Claude Code on the minimax:main seat, tagged with the
 
 test('a seat that is not ready refuses the start with its reason; legacyAgent keeps the MiniMax CLI', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
-  const r = await s.api('POST', '/api/sessions', { name: 'seat-off', agent: 'minimax', cwd: s.home });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'seat-off', agent: 'minimax', cwd: s.home });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /minimax starts on Claude Code \(seat minimax:main\), and seat minimax:main is not ready/);
   assert.equal(await s.ran('claude'), null, 'nothing started');
-  const legacy = await s.api('POST', '/api/sessions', { name: 'seat-legacy', agent: 'minimax', cwd: s.home, legacyAgent: true });
+  const legacy = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'seat-legacy', agent: 'minimax', cwd: s.home, legacyAgent: true });
   assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
   assert.equal(legacy.body.agent, 'minimax');
   assert.equal(legacy.body.seat, undefined);
@@ -110,7 +110,7 @@ test('a seat that is not ready refuses the start with its reason; legacyAgent ke
 
 test('an OpenRouter start runs Claude Code on the openrouter:main seat with the chosen model; no key file refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
-  const r = await s.api('POST', '/api/sessions', { name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'hello router' });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'seat-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'hello router' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.agent, 'claude');
   assert.equal(r.body.seat, 'openrouter:main');
@@ -121,30 +121,30 @@ test('an OpenRouter start runs Claude Code on the openrouter:main seat with the 
   assert.match(got, /--model deepseek\/deepseek-v4\.1-flash-1214 hello router/);
   assert.equal(await s.ran('openrouter'), null, 'the OpenRouter CLI is not started');
   const off = await boot({ signedIn: false });
-  const no = await off.api('POST', '/api/sessions', { name: 'seat-or-off', agent: 'openrouter', cwd: off.home });
+  const no = await off.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'seat-or-off', agent: 'openrouter', cwd: off.home });
   assert.equal(no.status, 409);
   assert.match(no.body.error, /openrouter starts on Claude Code \(seat openrouter:main\), and seat openrouter:main is not ready/);
 });
 
 test('the harness tick: harness:false starts the light Claude Code and marks the session; another CLI refuses it', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
-  const r = await s.api('POST', '/api/sessions', { name: 'bare-cc', agent: 'claude', cwd: s.home, prompt: 'no harness', harness: false });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'bare-cc', agent: 'claude', cwd: s.home, prompt: 'no harness', harness: false });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.harness, false);
   const got = await s.ran('claude');
   assert.ok(got, `the fake claude never ran\n${s.log()}`);
   assert.match(got, /--safe-mode --tools Bash --system-prompt-file \S*bare-mode\.md/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.state, 'sessions.json'), 'utf8'))['bare-cc'].noHarness, true);
-  const legacy = await s.api('POST', '/api/sessions', { name: 'bare-mm', agent: 'minimax', cwd: s.home, legacyAgent: true, harness: false });
+  const legacy = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'bare-mm', agent: 'minimax', cwd: s.home, legacyAgent: true, harness: false });
   assert.equal(legacy.status, 400);
   assert.match(legacy.body.error, /Claude Code only/);
-  const bad = await s.api('POST', '/api/sessions', { name: 'bare-bad', agent: 'claude', cwd: s.home, harness: 'no' });
+  const bad = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'bare-bad', agent: 'claude', cwd: s.home, harness: 'no' });
   assert.equal(bad.status, 400);
 });
 
 test('the harness tick on a seat: an OpenRouter start without the harness is the light Claude Code on its seat', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: true });
-  const r = await s.api('POST', '/api/sessions', { name: 'bare-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'no harness', harness: false });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'bare-or', agent: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1214', cwd: s.home, prompt: 'no harness', harness: false });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.seat, 'openrouter:main');
   assert.equal(r.body.harness, false);
@@ -157,11 +157,23 @@ test('the harness tick on a seat: an OpenRouter start without the harness is the
 
 test('a default start keeps the harness: no --safe-mode, no mark', { skip: !hasTmux && 'no tmux' }, async () => {
   const s = await boot({ signedIn: false });
-  const r = await s.api('POST', '/api/sessions', { name: 'with-cc', agent: 'claude', cwd: s.home });
+  const r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'with-cc', agent: 'claude', cwd: s.home });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.harness, undefined);
   const got = await s.ran('claude');
   assert.ok(got);
   assert.doesNotMatch(got, /--safe-mode|--system-prompt-file/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(s.state, 'sessions.json'), 'utf8'))['with-cc'].noHarness, undefined);
+});
+
+test('an API start without a browser behind it goes to the cloud; a local one needs a reason', { skip: !hasTmux && 'no tmux' }, async () => {
+  const s = await boot({ signedIn: true });
+  const bot = async (body) => {
+    const r = await fetch(`${s.base}/api/sessions`, { method: 'POST', headers: { 'user-agent': 'curl/8.5.0', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  let r = await bot({ name: 'bot-cloud', agent: 'claude', cwd: s.home });
+  assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, /goes to the cloud/);
+  r = await bot({ name: 'bot-local', agent: 'claude', cwd: s.home, local: true });
+  assert.equal(r.status, 400); assert.match(r.body.error, /needs a reason/);
 });

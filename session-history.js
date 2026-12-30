@@ -12,6 +12,7 @@
 import { promises as fsp, readFileSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { homedir } from 'node:os';
+import { launchingBot, BOT_ID_RE } from './launching-bot.js';
 
 export const SCHEMA_VERSION = 1;
 export const KINDS = ['session.started', 'session.ended'];
@@ -55,6 +56,8 @@ export function validateRecord(r, now = Date.now()) {
     cwd: strOrNull(r.cwd), started_by: r.started_by, prompt_ref: sanitizePromptRef(r.prompt_ref), handover_ref: strOrNull(r.handover_ref), ts };
   if (typeof r.parent === 'string' && NAME_RE.test(r.parent)) out.parent = r.parent;   // the session that started it (manager-owned.js follows the chain)
   if (Number.isFinite(Number(r.tmux_created)) && Number(r.tmux_created) > 0) out.tmux_created = Number(r.tmux_created);   // tmux #{session_created}: tells a reused name from the same session
+  if (typeof r.bot === 'string' && BOT_ID_RE.test(r.bot)) out.bot = r.bot;   // the launching bot, or 'owner' (launching-bot.js)
+  if (strOrNull(r.local_reason, 200)) out.local_reason = strOrNull(r.local_reason, 200);   // why a bot's session runs on this host
   const rc = strOrNull(r.remote_control_url, 300);
   if (rc && /^https:\/\/[^\s]+$/.test(rc)) out.remote_control_url = rc;
   return out;
@@ -78,12 +81,15 @@ export function createFolder() {
           prompt_ref: r.prompt_ref, handover_ref: r.handover_ref, remote_control_url: r.remote_control_url ?? cur.remote_control_url ?? null,
           tmux_created: cur.tmux_created ?? r.tmux_created ?? null, start: Math.min(cur.start, r.ts) });
         if (r.parent) cur.parent = r.parent;
+        if (r.bot) cur.bot = r.bot;
+        if (r.local_reason) cur.local_reason = r.local_reason;
         return;
       }
       if (cur) { cur.end = r.ts; cur.end_reason = 'superseded'; }
       const inst = { name: r.name, provider: r.provider ?? null, model: r.model ?? null, cwd: r.cwd ?? null, started_by,
         prompt_ref: r.prompt_ref ?? null, handover_ref: r.handover_ref ?? null, remote_control_url: r.remote_control_url ?? null, tmux_created: r.tmux_created ?? null,
-        start: r.ts, end: null, end_reason: null, ...(r.parent ? { parent: r.parent } : {}) };
+        start: r.ts, end: null, end_reason: null, ...(r.parent ? { parent: r.parent } : {}),
+        ...(r.bot ? { bot: r.bot } : {}), ...(r.local_reason ? { local_reason: r.local_reason } : {}) };
       open.set(r.name, inst); out.push(inst);
     } else if (r.kind === 'session.ended') {
       const cur = open.get(r.name);
@@ -201,12 +207,13 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
       } else if (cur) continue;
       else if (meta?.created != null && killedAs(name, meta.created)) continue;   // listed before the kill, synced after it
       const parent = typeof meta?.parent === 'string' && NAME_RE.test(meta.parent) && meta.parent !== name ? meta.parent : null;
+      const bot = launchingBot({ startedBy: parent || '', parentBot: parent ? folder.open.get(parent)?.bot : null, name, cwd: meta?.cwd || '' });
       if (parent) {
         await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: 'cbsession', parent,
-          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
+          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null, bot });
       } else {
         await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: UNOWNED_STARTED_BY,
-          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
+          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null, bot });
         adopted.push(name);
       }
     }

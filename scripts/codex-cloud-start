@@ -48,7 +48,7 @@ repo=$(basename "$(git remote get-url origin)" .git)
 mkdir -p "$STATE"
 # One JSON line, encoded by node (every field escaped); the file is private to the user (umask 077 on creation).
 (umask 077; AT=$(date -u +%FT%TZ) ID=$ID ENV=$ENV REPO=$repo BASE=$BR LABEL=$LABEL \
-  BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
-  node -e 'var e=process.env;console.log(JSON.stringify({kind:"codex",at:e.AT,id:e.ID,url:null,env:e.ENV,repo:e.REPO,base:e.BASE,label:e.LABEL||e.ID,by:e.BY,task:e.TASK1}))' \
+  BOT=${MYCODEBOX_BOT:-} BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
+  node -e 'var e=process.env;console.log(JSON.stringify({kind:"codex",at:e.AT,id:e.ID,url:null,env:e.ENV,repo:e.REPO,base:e.BASE,label:e.LABEL||e.ID,by:e.BY,bot:e.BOT||undefined,task:e.TASK1}))' \
   >> "$STATE/cloud-sessions.jsonl"; chmod 600 "$STATE/cloud-sessions.jsonl")
 ID=$ID ENV=$ENV BR=$BR node -e 'var e=process.env;console.log(JSON.stringify({ok:true,id:e.ID,env:e.ENV,branch:e.BR}))'

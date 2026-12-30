@@ -6,6 +6,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { writeFileAtomic } from './config-write.js';
+import { cloudShare } from './cloud-first.js';
 
 export const BOTS = [
   { id: 'boss', name: 'Boss' },
@@ -411,12 +412,13 @@ function quotaCards(quota, grokbot, pausable, now) {
 
 const inWindow = (iso, from) => { const t = finiteAt(iso); return t != null && t >= from; };
 
-export function buildScoringView({ stored, quota, grokbot, liveStatus, instances, now = Date.now() } = {}) {
+export function buildScoringView({ stored, quota, grokbot, liveStatus, instances, cloudStarts, now = Date.now() } = {}) {
   const state = normalizeState(stored);
   const periods = { day: dayKey(now), week: weekKey(now), month: monthKey(now) };
   const todayStart = startOfDay(now), weekStart = startOfWeek(now), monthStart = startOfMonth(now);
   const quotas = quotaCards(quota, grokbot, state.pausable, now);
   const real = realStats(instances, liveStatus, now);
+  const shares = cloudShare({ instances: Array.isArray(instances) ? instances : [], cloudStarts: Array.isArray(cloudStarts) ? cloudStarts : [], from: weekStart, match: matchBot });
   const pcts = quotas.map((q) => q.pct).filter((v) => v != null);
   const meanQuota = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
 
@@ -465,7 +467,8 @@ export function buildScoringView({ stored, quota, grokbot, liveStatus, instances
         bg: finiteNum(weeklyRaw.bg) ?? weekBg,
         overrides: finiteNum(weeklyRaw.overrides) ?? 0,
         archivedPct: finiteNum(weeklyRaw.archivedPct) ?? r.archived.week.pct,
-        cloudFirst: typeof weeklyRaw.cloudFirst === 'boolean' ? weeklyRaw.cloudFirst : null,
+        cloudFirst: typeof weeklyRaw.cloudFirst === 'boolean' ? weeklyRaw.cloudFirst : null,   // the bot's own claim, shown only with no session data
+        cloudShare: shares[id] ?? null,   // cloud-first.js: { cloud, total, pct } of this week's sessions
         approved: finiteNum(weeklyRaw.approved) ?? weekAlign.approved,
         refused: finiteNum(weeklyRaw.refused) ?? weekAlign.refused,
         refusalReason: latestRefusal ?? (typeof weeklyRaw.refusalReason === 'string' ? weeklyRaw.refusalReason : null),

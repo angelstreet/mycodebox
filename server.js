@@ -183,7 +183,11 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
-import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
+import { sessionCapConfig, capState, workingNames, createStartSlots, waitForRoom, cbsessionStartTimeoutMs } from './session-cap.js';
+import { idleParkConfig, idleParkPass } from './idle-park.js';
+import { decideRoute, isOwnerLaunch } from './launch-route.js';
+import { launchingBot } from './launching-bot.js';
+import { readCloudStarts } from './cloud-first.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
 import { builderChain, startOnChain, builderHint, onCheapBuilder, claimItems, builderBrief } from './suggestion-builder.js';
@@ -297,7 +301,7 @@ import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter
 import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
 import { managerAvailable as managerAvailableFn } from './manager-available.js';
 import { createApproverChain, approverRuntimes } from './ai-approver.js';
-import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
+import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig, FINAL as LANE_FINAL } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
 import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integration-routes.js';
@@ -1723,7 +1727,7 @@ const ciWatch = createCiWatch({
   },
   startSession: async ({ name, cwd, provider, model, promptFile }) => {
     if (await sessionExists(name)) await exec(TMUX, ['kill-session', '-t', `=${name}`]);   // only reached with no live agent in it
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'ci-watch' } });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', '--local', '--local-reason', 'ci-watch tracks and nudges this fixer session on codebox', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'ci-watch' } });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   record: (e) => managerEvents.record(e),
@@ -1777,7 +1781,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'tester-worker' } });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '--local', '--local-reason', 'the tester checks the deployed change on codebox', '-f', promptFile], { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'tester-worker' } });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
@@ -2018,7 +2022,7 @@ async function startFreshForSuggestions(name, items) {
   const cbsession = join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession');
   let builder, tried;
   try {
-    ({ builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '-f', promptFile],
+    ({ builder, tried } = await startOnChain({ chain: suggestionBuilders(), baseArgs: ['-n', fresh, '-d', repo, '-A', '--local', '--local-reason', 'the builder is tracked and closed by the harness on codebox', '-f', promptFile],
       run: (args) => exec(cbsession, args, { timeout: cbsessionStartTimeoutMs(), env: { ...process.env, CBSESSION_BY: 'suggestion-builder' } }), log: (m) => console.error(m) }));
   } catch (e) {
     for (const it of taken) suggestions.releaseItem(name, Number(it.n));   // no builder started: the items are free again
@@ -2621,7 +2625,7 @@ let taskDocsCache = { at: 0, docs: [] };
 async function unfinishedNow() {
   if (Date.now() - taskDocsCache.at > 60000) taskDocsCache = { at: Date.now(), docs: await scanTaskDocs(await withHomeDirs(await collectDirs(), HOME)) };
   const live = new Set([...(await listPanes()).entries()].filter(([, p]) => !p.dead).map(([n]) => n));
-  return computeUnfinished({ docs: taskDocsCache.docs, instances: history.instances(), live });
+  return computeUnfinished({ docs: taskDocsCache.docs, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), live });
 }
 const unfinished = createUnfinished({
   compute: unfinishedNow,
@@ -3720,7 +3724,7 @@ async function readJsonBody(req) {
 const botsLf = { langfuseUrl: (process.env.LANGFUSE_URL || 'http://127.0.0.1:3100').replace(/\/+$/, ''), publicKey: process.env.LANGFUSE_PUBLIC_KEY || '', secretKey: process.env.LANGFUSE_SECRET_KEY || '' };
 const boardsBotsRoutes = createBoardsBotsRoutes({ quota: () => quota.get(), stateDir: STATE_DIR, publicUrl: PUBLIC_URL,
   json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
-  scoring: async () => buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() }),
+  scoring: async () => buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), now: Date.now() }),
   projectRoot: (project) => projectRootFor(project),
   onBotsChange: (ev) => broadcastStatus({ type: 'bots', ...ev }),   // a webhook bot's reply: open dashboards repaint at once
   notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
@@ -3827,7 +3831,40 @@ function initialClaudeAccount(accountCfg, { owner, claudeAccount, holiday }) {
   return alt.id;
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }, { owner = false } = {}) {
+const startSlots = createStartSlots();
+function localCapState() {
+  const names = workingNames((latest || lastPolled)?.status, { managers: loadManagerSessions(), working: (n) => !!reporter.activityOf(n)?.working });
+  return capState({ working: names.length + startSlots.pending(names), load5: loadavg()[1], cfg: sessionCapConfig(managerConfig().sessionCap, process.env) });
+}
+
+// A start through the API that is not the owner's (no browser behind it) follows cbsession's rule (launch-route.js):
+// cloud unless { local: true, localReason }, and a local one waits for room. -> { done: answer } | { createSession input }
+async function botStart(req, res, body) {
+  const { local, localReason, ...b } = body || {};
+  if (b.agent === 'bash') return { input: b };   // a shell, not a coding session
+  const bot = launchingBot({ explicit: b.bot, startedBy: typeof b.by === 'string' ? b.by : '', name: typeof b.name === 'string' ? b.name : '', cwd: b.cwd || '' });
+  const route = decideRoute({ local: local === true, reason: localReason, provider: b.agent === 'codex' ? 'codex' : 'claude', model: b.model || '' });
+  if (route.error) throw httpError(400, route.error);
+  if (route.route === 'local') {
+    let gone = false; res.on('close', () => { gone = true; });
+    if (!(await waitForRoom({ check: localCapState, aborted: () => gone }))) throw httpError(499, 'the caller left while the start waited for room: nothing was started');
+    startSlots.claim(b.name);
+    return { input: b, bot, localReason: route.reason };
+  }
+  const codex = route.agent === 'codex';
+  const c = (codex ? checkCodexCloudStart : checkCloudStart)({ cwd: b.cwd, prompt: b.prompt, label: b.name, model: route.model });
+  if (!c.ok) throw httpError(c.status, `this start goes to the cloud (add local: true and localReason to run it on codebox): ${c.error}`);
+  c.bot = bot;
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'scripts', codex ? 'codex-cloud-start' : 'cloud-start');
+  const r = codex ? await startCodexCloud(c, { script, run: exec })
+    : await startCloud(c, { script, run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });
+  if (!r.ok) throw httpError(r.status, r.error);
+  return { done: { ...r, cloud: true } };
+}
+
+const cloudBotOf = (req, b) => launchingBot({ explicit: b.bot, startedBy: typeof b.by === 'string' ? b.by : '', owner: fromOwnerScreen(req) || fromDashboard(req.headers), name: typeof b.label === 'string' ? b.label : '', cwd: b.cwd || '' });
+
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent, keepDir = false, harness = true }, { owner = false, bot = null, localReason = '' } = {}) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
@@ -3927,7 +3964,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   }
   try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${real}:`, e.message); }   // logged, not hidden: a swallowed failure hid bug-c4485fab (suggestion 1)   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
-  await historyLog({ kind: 'session.started', name: real, provider: agent, ...(seat ? { seat: seat.id, requested } : {}), model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
+  await historyLog({ kind: 'session.started', name: real, provider: agent, ...(seat ? { seat: seat.id, requested } : {}), model: chosen ?? null, cwd: dir, started_by: 'dashboard', bot: owner ? 'owner' : bot, local_reason: localReason || null, prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
   goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (!bare && (prompt || handover)) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
   sessionMeta.reset(real);
@@ -4188,6 +4225,33 @@ async function autoParkTick() {
     park: async (n) => { const out = await withSessionGate(n, () => parkSession(n)); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
+}
+
+// Done and idle sessions are parked (idle-park.js, owner 2026-12-30); the worktree stays and Resume brings them back.
+const idleParkSeen = new Map();
+async function idleParkTick() {
+  let raw;
+  try { raw = readManagerConfig().autoParkDone; } catch { return; }   // unreadable settings: park nothing
+  const cfg = idleParkConfig(raw, process.env);
+  const status = (latest || lastPolled)?.status;
+  if (!cfg || !status) return;
+  const managers = new Set(loadManagerSessions());
+  let lane = [];
+  try { lane = integrationLane.list({ limit: 500 }).filter((r) => !LANE_FINAL.includes(r.state)); } catch { return; }
+  const pending = new Set(lane.map((r) => r.forSession || r.session));
+  const rows = Object.entries(status).filter(([name, st]) => !name.includes(':') && st?.state === 'done').map(([name, st]) => {
+    const starter = sessionMeta.startedBy(name);
+    const activity = reporter.activityOf(name);
+    return { name, state: st.state, statusKind: lastStatus(closingTextOf(st.stall) || '')?.kind || null,
+      // a resume or restart opens a new history instance: the idle clock starts no earlier than that
+      idleSince: Math.max(Date.parse(st.doneAt) || Number(st.doneAt) || 0, Number(st.changeAt) || 0, history.openOf(name)?.start || 0),
+      starter, ownerStarted: isOwnerStarted(name) || sessionMeta.requestedBy(name) === 'owner' || history.openOf(name)?.bot === 'owner',
+      manager: managers.has(name), waitingInput: reporter.waitingNow(name, 0) || !!st.stall?.draft, working: !!activity?.working,
+      pendingLane: pending.has(name) };
+  });
+  await idleParkPass({ rows, cfg, seen: idleParkSeen, log: (m) => console.error(m),
+    park: (n) => withSessionGate(n, () => parkSession(n)),
+    parked: async (n) => { await dropAsksOfStopped(n, 'archived'); logEvent({ type: 'idle-parked', session: n, idleMin: cfg.idleMin }); } });
 }
 
 // claudeAccount: the Claude account to resume on (default: the active one, so a session parked on a used-up account comes back on one with headroom).
@@ -4963,7 +5027,8 @@ async function handleHttp(req, res) {
       // records 'owner' itself; cbsession is the default when the caller forgot both (legacy cbsession, manual run).
       const sb = typeof b.started_by === 'string' && b.started_by ? b.started_by : 'cbsession';
       // a starter that is a session name is kept as `parent` (manager-owned.js follows it: what a manager's session starts is the manager's too)
-      const r = await history.append({ ...b, kind: 'session.started', ...(STARTED_BY.includes(sb) ? { started_by: sb } : { started_by: 'cbsession', parent: sb }), tmux_created: typeof b.name === 'string' ? await tmuxCreated(b.name) : null });
+      const bot = launchingBot({ explicit: b.bot, startedBy: sb, owner: b.owner === true, parentBot: history.openOf(sb)?.bot, name: typeof b.name === 'string' ? b.name : '', cwd: typeof b.cwd === 'string' ? b.cwd : '' });
+      const r = await history.append({ ...b, bot, kind: 'session.started', ...(STARTED_BY.includes(sb) ? { started_by: sb } : { started_by: 'cbsession', parent: sb }), tmux_created: typeof b.name === 'string' ? await tmuxCreated(b.name) : null });
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
@@ -5021,8 +5086,10 @@ async function handleHttp(req, res) {
   // --- API ---
   // Session cap (manager 2026-11-28): scripts/cbsession waits while held; nothing is closed (session-cap.js).
   if (req.method === 'GET' && p === '/api/session-cap') {
-    const working = countWorking((latest || lastPolled)?.status, { managers: loadManagerSessions(), working: (n) => !!reporter.activityOf(n)?.working });
-    return json(res, 200, capState({ working, load5: loadavg()[1], cores: cpus().length, cfg: sessionCapConfig(managerConfig().sessionCap) }));
+    const claim = url.searchParams.get('claim');   // the start that asks: let through, it holds a slot until it shows as working
+    const state = localCapState();
+    if (!state.held && claim && NAME_RE.test(claim)) startSlots.claim(claim);
+    return json(res, 200, state);
   }
   if (req.method === 'GET' && p === '/api/sessions') {
     const r = (latest && Date.now() - latest.at < 1500) ? latest : await poll();
@@ -5160,11 +5227,13 @@ async function handleHttp(req, res) {
     if (b.agent === 'codex') {
       const c = checkCodexCloudStart(b);
       if (!c.ok) return json(res, c.status, c);
+      c.bot = cloudBotOf(req, b);
       const r = await startCodexCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'codex-cloud-start'), run: exec });
       return json(res, r.ok ? 200 : r.status, r);
     }
     const c = checkCloudStart(b);
     if (!c.ok) return json(res, c.status, c);
+    c.bot = cloudBotOf(req, b);
     const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });
     return json(res, r.ok ? 200 : r.status, r);
   }
@@ -5540,7 +5609,13 @@ async function handleHttp(req, res) {
     try {
       // Disk low: refuse to start new work (409 `disk_low`). Running sessions are not affected.
       await diskGuard.assertStart('Starting a new session');
-      return json(res, 200, await createSession(await readJsonBody(req), { owner: fromOwnerScreen(req) }));
+      const owner = fromOwnerScreen(req);
+      const body = await readJsonBody(req);
+      // a browser that is not (yet) an approved owner device is still a person at the dashboard, not a bot
+      if (owner || fromDashboard(req.headers)) return json(res, 200, await createSession(body, { owner, bot: 'owner' }));
+      const start = await botStart(req, res, body);
+      if (start.done) return json(res, 200, start.done);
+      return json(res, 200, await createSession(start.input, { owner, bot: start.bot, localReason: start.localReason }));
     }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, ...(err.reason ? { reason: err.reason } : {}) }); }
   }
@@ -5890,7 +5965,7 @@ async function handleHttp(req, res) {
   if (p === '/api/bot-scoring' || p.startsWith('/api/bot-scoring/')) {
     if (req.method === 'GET' && p === '/api/bot-scoring') {
       try {
-        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), now: Date.now() });
+        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), now: Date.now() });
         return json(res, 200, { ok: true, ...view });
       } catch (err) { return json(res, 500, { ok: false, error: err.message }); }
     }
@@ -6799,6 +6874,7 @@ server.listen(PORT, HOST, async () => {
   leaseTick();
   setInterval(leaseTick, 15000);
   setInterval(() => autoParkTick().catch((e) => console.error('[auto-park]', e.message)), 30000).unref?.();
+  setInterval(() => idleParkTick().catch((e) => console.error('[idle-park]', e.message)), 60000).unref?.();
   setInterval(() => archiveSyncTick().catch((e) => console.error('[archive-sync]', e.message)), 60000).unref?.();
   setInterval(() => leaseService.tick().catch((e) => console.error('[lease-service] tick', e.message)), 5000).unref?.();
   setInterval(() => askGuard.sweep().catch((e) => console.error('[ask-guard] sweep', e.message)), 30000).unref?.();

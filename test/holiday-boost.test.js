@@ -431,7 +431,7 @@ test('cbsession lookup: default first while active/eligible, skipped at guard/st
   }
   const file = path.join(state, 'claude-accounts.json');
   const run = (name, extra = {}) => { const pathFile = path.join(home, 'handovers', `${name}.launch.sh`);
-    const r = spawnSync('bash', [SCRIPT, '-x', '-d', work, '-t', 'x', '-n', name], { encoding: 'utf8',
+    const r = spawnSync('bash', [SCRIPT, '-x', '-d', work, '-t', 'x', '-n', name, '--local', '--local-reason', 'test'], { encoding: 'utf8',
       env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: 'bot:discovery', ...extra } });
     return { ...r, launch: fs.existsSync(pathFile) ? fs.readFileSync(pathFile, 'utf8') : null };
   };

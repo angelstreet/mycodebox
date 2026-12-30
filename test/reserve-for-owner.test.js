@@ -192,7 +192,7 @@ async function boot() {
   const fake = path.join(TMP, `fake-claude-${id}.sh`);
   const logFile = path.join(out, 'claude.log');
   fs.writeFileSync(fake, `#!/bin/sh\nprintf 'account=%s config=%s args=%s\\n' "\${GHOSTY_CLAUDE_ACCOUNT-}" "\${CLAUDE_CONFIG_DIR-}" "$*" >> ${logFile}\nexec sleep 3000\n`, { mode: 0o755 });
-  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state,
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, SHELL: '/bin/sh', LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_SESSION_CAP: 'off', GHOSTY_STATE_DIR: state,
     TMUX_BIN: TMUX_WRAPPER, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem'), AGENT_CMD_CLAUDE: fake };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   children.add(child);
@@ -239,7 +239,7 @@ test('server POST /api/sessions: non-owner skips reserved active, explicit reser
   assert.deepEqual(saved.accounts.map((a) => a.id), ['default', 'team1', 'team2']);
 
   // non-owner (no dashboard headers): active default is reserved, so the launch moves to the first non-reserved usable account
-  r = await s.api('POST', '/api/sessions', { name: 'res-ownercloak', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'res-ownercloak', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'team1');
   let line = await s.lineFor('res-ownercloak');
@@ -248,21 +248,21 @@ test('server POST /api/sessions: non-owner skips reserved active, explicit reser
   assert.ok(line.includes(`config=${s.accounts[1].configDir}`));
 
   // non-owner explicit reserved account -> 403, nothing starts
-  r = await s.api('POST', '/api/sessions', { name: 'res-explicit', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'res-explicit', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, false);
   assert.equal(r.status, 403);
   assert.match(r.body.error, /reserved for the owner/);
   await sleep(300);
   assert.equal(await s.lineFor('res-explicit'), null);
 
   // owner dashboard start on default (reserved) stays on default
-  r = await s.api('POST', '/api/sessions', { name: 'res-owner', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, true);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'res-owner', agent: 'claude', cwd: s.home, claudeAccount: 'default' }, true);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'default');
   line = await s.lineFor('res-owner');
   assert.ok(line, `the fake claude never ran\n${s.log()}`);
   assert.match(line, /^account= config= /, 'default account has no GHOSTY_CLAUDE_ACCOUNT/CLAUDE_CONFIG_DIR');
   // owner implicit active also default
-  r = await s.api('POST', '/api/sessions', { name: 'res-owner2', agent: 'claude', cwd: s.home }, true);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'res-owner2', agent: 'claude', cwd: s.home }, true);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.claudeAccount, 'default');
   assert.match(await s.lineFor('res-owner2'), /^account= config= /);
@@ -270,7 +270,7 @@ test('server POST /api/sessions: non-owner skips reserved active, explicit reser
   // no non-reserved account usable: non-owner implicit fails safely with 409 instead of falling back to default
   r = await s.api('POST', '/api/claude-accounts/settings', { reserveForOwner: ['default', 'team1', 'team2'] }, true);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  r = await s.api('POST', '/api/sessions', { name: 'res-none', agent: 'claude', cwd: s.home }, false);
+  r = await s.api('POST', '/api/sessions', { local: true, localReason: 'test', name: 'res-none', agent: 'claude', cwd: s.home }, false);
   assert.equal(r.status, 409);
   assert.match(r.body.error, /reserved for the owner and no other account is available/);
   await sleep(300);

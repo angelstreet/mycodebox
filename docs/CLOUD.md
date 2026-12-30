@@ -3,6 +3,29 @@
 Owner request 2026-11-28: code fixes for mycodebox and VirtualPyTest can run in Claude Code cloud sessions
 (claude.ai/code, `claude --cloud`) instead of on the codebox VM, several in parallel. This page is the runbook.
 
+## Cloud first (owner 2026-12-30)
+
+**Routing.** A bot's coding session starts in the cloud: `cbsession` sends it to `cloud-start` (Claude Sonnet, or the
+Claude model asked with `-m`), `-p codex` to `codex-cloud-start`. It stays on codebox only with
+`--local --local-reason "<why>"`; `--local` without a reason is refused, and `-S`, `-B`, `-b`, `-R` need it too. The
+reason is kept in the session history (`local_reason`). `-x` prints the route. A handover or prompt file is inlined:
+the VM cannot read codebox paths. `POST /api/sessions` without a browser behind it follows the same rule
+(`local: true, localReason`).
+
+**Owner starts** (`-O`, `--owner`, a hand-run terminal, the dashboard) stay local as before, never wait for the cap
+and are never auto-parked. They still count as working sessions for bots. An `-A` automation is not the owner.
+
+**Local cap.** A bot's local start waits while 4 local sessions work or the 5-minute load is 6 or more, checking every
+30 s, with no time limit. `manager.json` `sessionCap: { "max": 4, "load": 6 }` or `"off"`; env
+`GHOSTY_SESSION_CAP_MAX`, `GHOSTY_SESSION_CAP_LOAD`, `GHOSTY_SESSION_CAP=off`. The older key `loadPerCore` is ignored.
+
+**Auto-park.** A session whose last status is `done` and that stayed idle 45 minutes is parked (worktree kept, Resume
+brings it back). Never owner sessions, sessions waiting on input, working ones, ones with an open lane request or no
+recorded starter. `manager.json` `autoParkDone: { "idleMin": 45 }` or `"off"`; env `GHOSTY_AUTO_PARK_IDLE_MIN`.
+
+**Launching bot.** Each start records `bot` (history, `cloud-sessions.jsonl`). The Bot scoring page shows Cloud-first
+as this week's cloud share of a bot's sessions; the bot's own weekly yes / no shows only when there is no session.
+
 ## How it works
 
 ```

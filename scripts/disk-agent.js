@@ -96,7 +96,7 @@ export function maybeStartDiskAgent({ pct, cfg = {}, live, quotaPct = null, stat
       const stamp = new Date(now).toISOString().slice(5, 16).replace(/[-T:]/g, '');
       const name = `${c.prefix}${stamp}`, brief = path.join(dir, `brief-${name}.md`);
       fs.writeFileSync(brief, agentBrief({ pct, atPct: c.atPct, repo }));
-      const r = run(cbsession, ['-n', name, '-d', expand(c.dir), '-N', '-p', d.provider || c.provider, ...(d.model ? ['-m', d.model] : []), '-g', `free codebox disk below ${c.atPct}%`, '-A', '-f', brief], { CBSESSION_BY: 'disk-sweep' });
+      const r = run(cbsession, ['-n', name, '-d', expand(c.dir), '-N', '-p', d.provider || c.provider, ...(d.model ? ['-m', d.model] : []), '-g', `free codebox disk below ${c.atPct}%`, '-A', '--local', '--local-reason', 'it frees disk space on codebox', '-f', brief], { CBSESSION_BY: 'disk-sweep' });
       rec.session = name;
       if (r.status !== 0) { rec.start = false; rec.error = `cbsession exit ${r.status}: ${String(r.stderr || r.stdout || '').trim().slice(-200)}`; }
       else fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify({ at: now, session: name, pct }) + '\n');

@@ -49,8 +49,10 @@
 #   -F  allow Fable: without it `-m fable` starts on Opus (token audit 2026-11-28: Fable by exception, manager-approved;
 #       CBSESSION_ALLOW_FABLE=1 does the same). Claude sessions also get CLAUDE_CODE_SUBAGENT_MODEL=sonnet (subagents on
 #       Sonnet) unless the model is Haiku or CBSESSION_SUBAGENT_MODEL says otherwise (empty or "inherit" = leave unset).
-# Session cap: a start waits while this host is full (GET /api/session-cap: 8 working sessions or load5 >= 3 per core by
-#   default, manager.json sessionCap); nothing is closed. CBSESSION_CAP=off skips; CBSESSION_CAP_WAIT (s, default 3600) bounds it.
+# Cloud first (docs/CLOUD.md "Cloud first"): a bot's start (any caller but the owner) goes to scripts/cloud-start, or
+#   codex-cloud-start for -p codex. --local --local-reason "<why>" keeps it on this host; without the reason it is refused.
+# Session cap: a bot's local start waits while this host is full (GET /api/session-cap: 4 working sessions or load5 >= 6,
+#   manager.json sessionCap) and keeps waiting; owner starts never wait. CBSESSION_CAP=off skips.
 # Worktree (before the first prompt): when DIR is the main checkout of a git repo (not a linked worktree) and is not
 #   listed in ~/.config/cbsession/no-worktree (one path per line: live checkouts of services), cbsession runs
 #   `git worktree add ~/<repo>-<name> -b <branch> main` (origin/main when it exists) and starts the session there.
@@ -60,9 +62,14 @@ set -euo pipefail
 q() { printf '%q' "$1"; }
 NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 OWNER_FLAG=0 COMPLEX=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
 _OWNER_ARGS=()
+LOCAL=0 LOCAL_REASON= _WANT_REASON=0
 for _a in "$@"; do
-  if [ "$_a" = "--owner" ]; then OWNER_FLAG=1
+  if [ "$_WANT_REASON" = 1 ]; then LOCAL_REASON=$_a; _WANT_REASON=0
+  elif [ "$_a" = "--owner" ]; then OWNER_FLAG=1
   elif [ "$_a" = "--complex" ] || [ "$_a" = "--reviewer" ]; then COMPLEX=1
+  elif [ "$_a" = "--local" ]; then LOCAL=1
+  elif [ "$_a" = "--local-reason" ]; then _WANT_REASON=1
+  elif [[ $_a == --local-reason=* ]]; then LOCAL_REASON=${_a#*=}
   else _OWNER_ARGS+=("$_a"); fi
 done
 set -- ${_OWNER_ARGS[@]+"${_OWNER_ARGS[@]}"}
@@ -72,19 +79,53 @@ while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOCFxWhB" o; do case $o in
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
-# Fallback (owner 2026-12-06, seat-fallback.js): OpenCode full -> MiniMax M3.1-Flash seat -> Sonnet. Only for -p opencode without -S; CBSESSION_NO_FALLBACK=1 skips.
-if [ -z "$SEAT" ] && [ "$PROV" = opencode ] && [ "${CBSESSION_NO_FALLBACK:-}" != 1 ] && FB=$(node "$(dirname "$(readlink -f "$0")")/seat-fallback.js" 2>/dev/null); then
-  eval "$FB"
-  if [ "$FB_SEAT" != opencode-go:main ]; then
-    echo "cbsession: $FB_REASON" >&2
-    MODEL=$FB_MODEL   # the asked OpenCode model does not exist on the fallback
-    SEAT=$FB_SEAT; [ -z "$SEAT" ] && PROV=claude   # no seat = plain Claude Code (Sonnet)
-  fi
+# Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
+# name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
+# session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
+STARTED_BY="${CBSESSION_BY:-}"
+if [ -z "$STARTED_BY" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null; then
+  STARTED_BY=$(tmux display -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)
 fi
-# Every new session starts on Claude Code (owner 2026-12-03): another provider becomes Claude Code on its unified seat.
-if [ -z "$SEAT" ] && [ "${CBSESSION_LEGACY_PROVIDER:-}" != 1 ]; then
-  case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; ai-gateway) SEAT=ai-gateway:main;; esac
-  [ -n "$SEAT" ] && echo "cbsession: -p $PROV starts Claude Code on seat $SEAT (owner 2026-12-03: every new session starts on Claude Code; CBSESSION_LEGACY_PROVIDER=1 keeps the $PROV CLI)" >&2
+[ -n "$STARTED_BY" ] || STARTED_BY=cbsession
+export STARTED_BY
+# Owner-started launches may use reserveForOwner accounts; bot/background/agent-spawned launches never do.
+OWNER_START=0
+case "$STARTED_BY" in cbsession|owner|dashboard) OWNER_START=1;; esac
+if [ "$OWNER_FLAG" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ]; then OWNER_START=1; fi
+# Cloud first (owner 2026-12-30, launch-route.js): a bot's session starts in the cloud; this host needs --local plus
+# --local-reason. The owner's own starts (-O, --owner, a hand-run terminal, the dashboard) stay local as before.
+IS_OWNER=0
+if [ "$OWNER_FLAG" = 1 ] || [ "$FOROWNER" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ] \
+   || { [ "$AUTOMATION" = 0 ] && [[ $STARTED_BY =~ ^(cbsession|owner|dashboard)$ ]]; }; then IS_OWNER=1; fi
+LOCAL_ONLY=
+[ -n "$SEAT" ] && LOCAL_ONLY="$LOCAL_ONLY -S"
+[ "$BATCH" = 1 ] && LOCAL_ONLY="$LOCAL_ONLY -B"
+[ "$BILL" != sub ] && LOCAL_ONLY="$LOCAL_ONLY -b"
+[ -n "$REOPENS" ] && LOCAL_ONLY="$LOCAL_ONLY -R"
+if ! command -v node >/dev/null 2>&1; then   # no node: only the owner's own start can go on (locally, as before)
+  [ "$IS_OWNER" = 1 ] || { echo "cbsession: refused: node is needed to route a bot's start" >&2; exit 2; }
+  ROUTE_OUT=local
+else ROUTE_OUT=$(IS_OWNER=$IS_OWNER LOCAL=$LOCAL LOCAL_REASON=$LOCAL_REASON ASKED_PROV=$PROV MODEL=$MODEL LOCAL_ONLY=$LOCAL_ONLY \
+  node "$(dirname "$(readlink -f "$0")")/launch-route.js") || exit 2
+fi
+read -r ROUTE CLOUD_AGENT CLOUD_MODEL <<<"$ROUTE_OUT"
+if [ "$ROUTE" = cloud ]; then
+  PROV=$CLOUD_AGENT; MODEL=$CLOUD_MODEL; SEAT=
+else
+  # Fallback (owner 2026-12-06, seat-fallback.js): OpenCode full -> MiniMax M3.1-Flash seat -> Sonnet. Only for -p opencode without -S; CBSESSION_NO_FALLBACK=1 skips.
+  if [ -z "$SEAT" ] && [ "$PROV" = opencode ] && [ "${CBSESSION_NO_FALLBACK:-}" != 1 ] && FB=$(node "$(dirname "$(readlink -f "$0")")/seat-fallback.js" 2>/dev/null); then
+    eval "$FB"
+    if [ "$FB_SEAT" != opencode-go:main ]; then
+      echo "cbsession: $FB_REASON" >&2
+      MODEL=$FB_MODEL   # the asked OpenCode model does not exist on the fallback
+      SEAT=$FB_SEAT; [ -z "$SEAT" ] && PROV=claude   # no seat = plain Claude Code (Sonnet)
+    fi
+  fi
+  # Every new session starts on Claude Code (owner 2026-12-03): another provider becomes Claude Code on its unified seat.
+  if [ -z "$SEAT" ] && [ "${CBSESSION_LEGACY_PROVIDER:-}" != 1 ]; then
+    case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; ai-gateway) SEAT=ai-gateway:main;; esac
+    [ -n "$SEAT" ] && echo "cbsession: -p $PROV starts Claude Code on seat $SEAT (owner 2026-12-03: every new session starts on Claude Code; CBSESSION_LEGACY_PROVIDER=1 keeps the $PROV CLI)" >&2
+  fi
 fi
 if [ -n "$SEAT" ]; then
   [[ $SEAT =~ ^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$ ]] || { echo "cbsession: -S SEAT must look like provider:name" >&2; exit 2; }
@@ -116,19 +157,6 @@ if [ "$BILL" != sub ]; then
     echo "cbsession: refused: -b $BILL would start an INTERACTIVE Claude Code session on an API key, and the API refuses that (\"Credit balance too low\" on the first turn); only headless claude -p works on the key. Run the job with claude -p instead, use the subscription (-b sub), or set CBSESSION_API_INTERACTIVE=1 if this key is known to allow interactive Claude Code." >&2; exit 2
   fi
 fi
-# Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
-# name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
-# session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
-STARTED_BY="${CBSESSION_BY:-}"
-if [ -z "$STARTED_BY" ] && [ -n "${TMUX_PANE:-}" ] && command -v tmux >/dev/null; then
-  STARTED_BY=$(tmux display -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)
-fi
-[ -n "$STARTED_BY" ] || STARTED_BY=cbsession
-export STARTED_BY
-# Owner-started launches may use reserveForOwner accounts; bot/background/agent-spawned launches never do.
-OWNER_START=0
-case "$STARTED_BY" in cbsession|owner|dashboard) OWNER_START=1;; esac
-if [ "$OWNER_FLAG" = 1 ] || [ "${CBSESSION_OWNER:-}" = 1 ] || [ "${GHOSTY_STARTED_BY:-}" = owner ]; then OWNER_START=1; fi
 # Claude account rotation (claude-accounts.js, owner 2026-11-06): a new Claude session starts on the ACTIVE account, like the
 # dashboard's create path does (CLAUDE_CONFIG_DIR + GHOSTY_CLAUDE_ACCOUNT). Without it every session started here ran on the
 # default account and burned its quota while the other seats sat idle (bug-6434d8a9).
@@ -212,6 +240,16 @@ if [ "$PROV" = claude ] && [ "$BILL" = sub ] && [ -z "$SEAT" ] && command -v nod
 export CLAUDE_CONFIG_DIR=$(q "$ACC_DIR")
 export GHOSTY_CLAUDE_ACCOUNT=$(q "$ACC_ID")"
   fi
+fi
+if [ "$ROUTE" = cloud ]; then
+  # no worktree, tmux or cap: the cloud VM clones the checkout's pushed branch
+  if [ -n "${CBSESSION_PARENT:-}" ] && [ "${CBSESSION_WORKERS_OK:-}" != 1 ] && [ "$AUTOMATION" = 0 ] && [ "$DRY" != 1 ]; then
+    echo "cbsession: refused: session '$CBSESSION_PARENT' was not started with workers allowed (cbsession -K)" >&2; exit 2
+  fi
+  [ -n "$ACC_DIR" ] && export CLAUDE_CONFIG_DIR="$ACC_DIR" GHOSTY_CLAUDE_ACCOUNT="$ACC_ID"
+  NAME=$NAME DIR=$DIR AGENT=$CLOUD_AGENT MODEL=$MODEL HANDOVER=$HANDOVER PFILE=$PFILE TEXT=$TEXT GOAL=$GOAL TIMEBOX=$TIMEBOX \
+    DONEWHEN=$(printf '%s\n' ${DONEWHEN[@]+"${DONEWHEN[@]}"}) AUTOMATION=$AUTOMATION REVIEW=$WAIT STARTED_BY=$STARTED_BY DRY=$DRY \
+    exec node "$(dirname "$(readlink -f "$0")")/cbsession-cloud.js"
 fi
 # Closing guard (owner 2026-12-05): every Claude account on this machine runs the Stop hook that checks STATUS + Summary in the same
 # turn (scripts/closing-guard-hook.js), so no done-check message is needed later. Idempotent, quiet, never blocks the launch.
@@ -572,18 +610,19 @@ esac
 # VPT_AGENT_NAME = the lease agent name (<host>:<session>, the vpt-lease agent): the virtualpytest MCP entry sends it as X-Agent-Name, so the host
 # lease guard knows which agent drives a device (bug-c6a65805). Same name as the agent's vpt-lease claims.
 printf '#!/usr/bin/env bash\nexport PATH="$HOME/.local/bin:$PATH"\n[ -r "$HOME/.config/agent-home/secrets.env" ] && . "$HOME/.config/agent-home/secrets.env"\nexport VPT_AGENT_NAME=%s:%s\nexport CBSESSION_PARENT=%s\nexport CBSESSION_WORKERS_OK=%s%s\ncd %s\n%s\n' "${VPT_AGENT_PREFIX:-$(hostname -s)}" "$NAME" "$NAME" "$([ "$WORKERS" = 1 ] && echo 1 || echo '')" "$ACC_EXPORT" "$(q "$DIR")" "$CMD" > "$L"; chmod +x "$L"
-if [ "$DRY" = 1 ]; then [ -n "$WTCMD" ] && echo "worktree: $WTCMD"; echo "prompt: $P"; echo "launch: $L"; cat "$L"; exit 0; fi
+if [ "$DRY" = 1 ]; then echo "route: local (${LOCAL_REASON:-owner})"; [ -n "$WTCMD" ] && echo "worktree: $WTCMD"; echo "prompt: $P"; echo "launch: $L"; cat "$L"; exit 0; fi
 
-# Session cap (manager 2026-11-28, session-cap.js): while the box is full (8 working sessions, or load5 >= 3 per core by default)
-# a new start waits here, checking every 30 s; nothing is closed. CBSESSION_CAP=off skips it; after CBSESSION_CAP_WAIT seconds
-# (default 3600) it starts anyway with a warning, and a server that does not answer never holds a start.
-if [ "${CBSESSION_CAP:-on}" != off ] && command -v curl >/dev/null && command -v node >/dev/null; then
-  CAPURL="http://127.0.0.1:${GHOSTY_PORT:-${PORT:-7777}}/api/session-cap" CAPEND=$(( $(date +%s) + ${CBSESSION_CAP_WAIT:-3600} )) CAPSAID=
+# Session cap (session-cap.js, owner 2026-12-30): while 4 local sessions work, or load5 >= 6 (defaults), a bot's start
+# waits here, checking every 30 s, for as long as it takes; nothing is closed. The owner's own starts never wait.
+# CBSESSION_CAP=off skips it; after CBSESSION_CAP_WAIT seconds (default 3600) it says so and keeps waiting.
+# A server that does not answer never holds a start.
+if [ "$IS_OWNER" != 1 ] && [ "${CBSESSION_CAP:-on}" != off ] && command -v curl >/dev/null && command -v node >/dev/null; then
+  CAPURL="http://127.0.0.1:${GHOSTY_PORT:-${PORT:-7777}}/api/session-cap?claim=$NAME" CAPEND=$(( $(date +%s) + ${CBSESSION_CAP_WAIT:-3600} )) CAPSAID= CAPLATE=0
   while :; do
     CAPWHY=$(curl -fsS -m 5 "$CAPURL" 2>/dev/null | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{try{const o=JSON.parse(s);if(o.held)process.stdout.write((o.reasons||[]).join("; ")||"held")}catch{}})' 2>/dev/null) || CAPWHY=
     [ -z "$CAPWHY" ] && break
-    if [ "$(date +%s)" -ge "$CAPEND" ]; then echo "cbsession: warning: this host is still full after ${CBSESSION_CAP_WAIT:-3600} s ($CAPWHY); starting $NAME anyway" >&2; break; fi
-    [ "$CAPWHY" != "$CAPSAID" ] && echo "cbsession: this host is full ($CAPWHY): $NAME waits for room, checking every 30 s (CBSESSION_CAP=off skips)" >&2
+    if [ "$CAPLATE" = 0 ] && [ "$(date +%s)" -ge "$CAPEND" ]; then echo "cbsession: this host is still full after ${CBSESSION_CAP_WAIT:-3600} s ($CAPWHY): $NAME keeps waiting" >&2; CAPLATE=1; fi
+    [ "$CAPWHY" != "$CAPSAID" ] && echo "cbsession: this host is full ($CAPWHY): $NAME waits for room, checking every 30 s" >&2
     CAPSAID=$CAPWHY; sleep "${CBSESSION_CAP_POLL:-30}"
   done
 fi
@@ -633,9 +672,11 @@ echo "prompt: $P"
 {
   TOKF="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/reporter.token"
   if [ -r "$TOKF" ] && command -v curl >/dev/null && command -v node >/dev/null; then
-    BODY=$(NAME=$NAME PROV=$PROV SEAT=$SEAT REQPROV=$REQPROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER node -e '
+    BODY=$(IS_OWNER=$IS_OWNER LOCAL_REASON=$LOCAL_REASON NAME=$NAME PROV=$PROV SEAT=$SEAT REQPROV=$REQPROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER node -e '
       const e = process.env, o = { name: e.NAME, provider: e.PROV, model: e.MODEL || null, cwd: e.DIR, prompt_ref: e.P, handover_ref: e.HANDOVER || null, started_by: e.STARTED_BY };
       if (e.FOROWNER === "1") o.requested_by = "owner";
+      if (e.IS_OWNER === "1") o.owner = true; else if (e.LOCAL_REASON) o.local_reason = e.LOCAL_REASON;
+      if (e.CBSESSION_BOT) o.bot = e.CBSESSION_BOT;
       if (e.SEAT) { o.seat = e.SEAT; if (e.REQPROV && e.REQPROV !== "claude") o.requested = e.REQPROV; }
       if (e.URL) o.remote_control_url = e.URL; process.stdout.write(JSON.stringify(o));' 2>/dev/null) || BODY=
     [ -n "$BODY" ] && curl -fsS -m 5 -o /dev/null -X POST -H 'content-type: application/json' --config - \

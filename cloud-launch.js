@@ -66,7 +66,7 @@ export async function startCloud(c, { script, run, accounts = [], onFail = () =>
     for (const a of list) {
       const login = a?.id || 'default';
       // by=dialog in cloud-sessions.jsonl: the left panel lists the cloud sessions started from the dialog (not probes or scripted starts)
-      const env = { ...(a ? envFor(a) : process.env), MYCODEBOX_SESSION: 'dialog', GHOSTY_CLAUDE_ACCOUNT: login };
+      const env = { ...(a ? envFor(a) : process.env), MYCODEBOX_SESSION: 'dialog', MYCODEBOX_BOT: c.bot || '', GHOSTY_CLAUDE_ACCOUNT: login };
       try {
         const { stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env });
         const url = (String(stdout).match(/https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/) || [])[0];
@@ -92,7 +92,7 @@ export async function startCodexCloud(c, { script, run }) {
     writeFileSync(f, c.prompt, { mode: 0o600 });
     const args = ['-C', c.cwd, '-f', f, ...(c.env ? ['-e', c.env] : []), ...(c.label ? ['-l', c.label] : [])];
     let stdout, stderr;
-    try { ({ stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env: { ...process.env, MYCODEBOX_SESSION: 'dialog' } })); }
+    try { ({ stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env: { ...process.env, MYCODEBOX_SESSION: 'dialog', MYCODEBOX_BOT: c.bot || '' } })); }
     catch (e) {
       const msg = String(e.stderr || e.message || 'codex-cloud-start failed').trim().split('\n').filter(Boolean).at(-1) || 'codex-cloud-start failed';
       return { ok: false, status: 502, error: msg.replace(/^codex-cloud-start: /, '').slice(0, 300) };
