@@ -15,22 +15,40 @@ HARNESS = re.compile(
     r'^(?:<pasted_content[^>]*>\s*)?(?:This session is being contin|<task-notification|Ship rule \(owner|Done check|'
     r'Goal check|Plain-words check|<command-|<local-command|Your improvement sugg|Time box reached|You are picking up|'
     r'Status check|harness:|\[mycodebox:|Merges are not yours|Integration int-|Read /home/\S+/\.local|'
-    r'\[Request interrupted|Caveat:|<system-reminder|UI review \(run by|Follow-up review|\[note from )')
+    r'nothing you wait on is still running|\[Request interrupted|Caveat:|<system-reminder|UI review \(run by|Follow-up review|\[note from )')
 APPROVE = re.compile(r'(?:\d|yes|ok(?: go| do it)?|go|resume|continue|yes, continue\.?|no|ok)\W*', re.I)
 LOOKS = re.compile(r'spacing|layout|colou?r|bold|icon|button|compact|\bui\b|\bux\b|mockup|looks?\b|design|navbar|'
-                   r'pop ?up|screen|\bsee\b|font|align|dark|light mode', re.I)
+                   r'pop ?up|screen|font|align|dark|light mode', re.I)
 FRENCH = re.compile(r"\b(?:est|les|des|une|pour|avec|dans|quel(?:le)?|nous|pas|sur|faut)\b", re.I)
-# Use cases, first match wins. Each one is a different job for an audio or chat front end.
+# A turn another agent wrote that reaches the log as the owner's: a prompt typed into a session, a report relayed to a bot.
+# The send log (read_agent_sends) catches the rest for sessions.
+AGENT = re.compile(r'^(?:<pasted_content[^>]*>\s*)?(?:You are (?:a |an |the |review)|Goal: |Review feedback for |Review of PR |'
+                   r'Improvement request from |Good work\. Please|origin/main just merged)|runningCommit|mycodebox 0\.\d')
+IMAGE = re.compile(r'@?/home/\S+/uploads/\S+|\[image[^\]]*\]', re.I)
+
+
+def has(pattern):
+    rx = re.compile(pattern, re.I)
+    return lambda s, w: bool(rx.search(s))
+
+
+# Use cases, first match wins, on the text without the attached picture: a screenshot is how the message is shown, not
+# what it is for. Each one is a different job for an audio or chat front end.
 USE_CASES = [
-    ('approve or pick an option', lambda s, w, img: bool(APPROVE.fullmatch(s))),
-    ('send a screenshot', lambda s, w, img: img),
-    ('give a link to look at', lambda s, w, img: bool(re.fullmatch(r'https?://\S+', s))),
-    ('correct the agent', lambda s, w, img: bool(re.match(r'(?:no\b|revert|not\b|i said|still\b|wrong|i (?:dont|don.t) (?:like|see|under))', s, re.I))),
-    ('ask where things stand', lambda s, w, img: w <= 25 and bool(s.endswith('?') or re.match(r'(?:did|is|are|what|why|how|where|can|do|does|so)\b', s, re.I))),
-    ('comment on how it looks', lambda s, w, img: bool(LOOKS.search(s))),
-    ('ship it', lambda s, w, img: w <= 25 and bool(re.search(r'deploy|integrat|merge|publish|release|ship', s, re.I))),
-    ('short instruction', lambda s, w, img: w <= 25),
-    ('long brief (26+ words)', lambda s, w, img: True),
+    ('approve or pick an option', lambda s, w: bool(APPROVE.fullmatch(s))),
+    ('show something, no words', lambda s, w: w <= 3 and (not s or 'http' in s)),
+    ('say a step is done', lambda s, w: w <= 15 and has(r'^(?:done\b|approved\b|i (?:did|approved|added|created))|\b(?:reconnected|approved)\b')(s, w)),
+    ('correct or reject', has(r'^(?:no\b|revert|not\b(?! (?:loading|working|showing))|i said|wrong|i (?:dont|don.t) (?:like|under))|too (?:complex|scary)|seems? (?:too )?complex')),
+    ('ask where things stand', lambda s, w: w <= 30 and has(
+        r'^status\b|(?:what is|full|final) status|status (?:report|progress)|progress (?:state|status|report)|what is (?:left|leftover)|is it (?:fixed|deployed|done)|^did (?:you|yo|yopu|we)\b|why so long')(s, w)),
+    ('report a problem', has(r'not (?:working|showing|displayed|shown|opening|loading)|(?:dont|don.t|do not) see|i (?:still |stil \w+ )?se+ |'
+                             r'\bstill\b|missi|missign|regression|error|broken|pixeli|\bslow\b|why (?:do|od|is|are)\b.*\b(?:see|stale|show)')),
+    ('start or hand off work', has(r'new (?:\w+ )?(?:session|sesion|seszsion)|send (?:a )?(?:\w+ )?(?:agent|worker)|handover to|split (?:the )?work')),
+    ('ship it', lambda s, w: w <= 15 and has(r'deploy|\bmerge|publish|release|\bship')(s, w)),
+    ('ask a question', lambda s, w: s.endswith('?') or has(r'^(?:why|how|what|where|can|do|does|is|are|so|should|which|quel)\b')(s, w)),
+    ('change how it looks', lambda s, w: bool(LOOKS.search(s))),
+    ('short instruction', lambda s, w: w <= 25),
+    ('long brief (26+ words)', lambda s, w: True),
 ]
 
 
@@ -42,9 +60,33 @@ def text_of(content):
     return '\n'.join(b.get('text', '') for b in content if isinstance(b, dict) and b.get('type') == 'text')
 
 
-def read_transcripts(cut):
-    """-> (owner [(ts, text)], harness count, shown [(ts, text)], delays in seconds from a needs-owner turn to the reply)."""
-    owner, shown, delays, harness = [], [], [], 0
+def squash(s):
+    return re.sub(r'\s+|</?pasted_content[^>]*>', '', s)[:40]
+
+
+def read_agent_sends(state):
+    """Openings of the texts the dashboard typed for somebody who is not the owner (send log, stalls.jsonl)."""
+    mine, other = set(), set()
+    try:
+        with open(os.path.join(state, 'stalls.jsonl'), errors='replace') as fh:
+            for line in fh:
+                if '"type":"send"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                key = squash(str(d.get('text') or ''))
+                if len(key) >= 20:  # "1", "yes": anybody types those
+                    (mine if d.get('ownerScreen') or str(d.get('by', '')).startswith('owner') else other).add(key)
+    except OSError:
+        pass
+    return other - mine
+
+
+def read_transcripts(cut, agent_sends=frozenset()):
+    """-> (owner [(ts, text)], harness count, other agents' count, shown [(ts, text)], delays in seconds from a needs-owner turn to the reply)."""
+    owner, shown, delays, harness, agent = [], [], [], 0, 0
     cut_iso = dt.datetime.fromtimestamp(cut, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
     for path in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')):
         if os.path.getmtime(path) < cut:
@@ -74,6 +116,8 @@ def read_transcripts(cut):
                     shown.append(last)
                 if HARNESS.match(s):
                     harness += 1
+                elif AGENT.search(s) or squash(s) in agent_sends:
+                    agent += 1
                 else:
                     owner.append((ts, s))
                     if last and re.search(r'STATUS:\W*needs-owner', last[1]):
@@ -81,15 +125,15 @@ def read_transcripts(cut):
                 last = None
         if last:
             shown.append(last)
-    return owner, harness, shown, delays
+    return owner, harness, agent, shown, delays
 
 
 def stamp(ts):
     return dt.datetime.fromisoformat(ts.replace('Z', '+00:00'))
 
 
-def read_bots(cut, state):
-    out = []
+def read_bots(cut, state, name=None):
+    out, agent = [], 0
     cut_iso = dt.datetime.fromtimestamp(cut, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
     for path in glob.glob(os.path.join(state, 'bots', '*', 'messages.jsonl')):
         with open(path, errors='replace') as fh:
@@ -99,8 +143,14 @@ def read_bots(cut, state):
                 except ValueError:
                     continue
                 if str(d.get('at', '')) >= cut_iso and d.get('from') in ('owner', 'user') and d.get('text'):
-                    out.append((d['at'], str(d['text']).strip()))
-    return out
+                    t = str(d['text']).strip()
+                    # a bot gets other bots' reports as "owner" lines: they name the owner, or are long edited prose
+                    prose = t[:1].isupper() and len(t.split()) > 25 and len(re.findall(r'[a-z)]\. [A-Z]', t)) >= 2
+                    if AGENT.search(t) or prose or (name and re.search(rf"\b{re.escape(name)}\b", t)):
+                        agent += 1
+                    else:
+                        out.append((d['at'], t))
+    return out, agent
 
 
 def words(s):
@@ -108,9 +158,9 @@ def words(s):
 
 
 def classify(s):
-    img = '/upload' in s or '[image' in s.lower()
-    w = words(s)
-    return next(name for name, test in USE_CASES if test(s, w, img))
+    t = re.sub(r'</?pasted_content[^>]*>', '', IMAGE.sub('', s)).strip()
+    w = words(t)
+    return next(name for name, test in USE_CASES if test(t, w))
 
 
 def pct(n, total):
@@ -129,11 +179,12 @@ def said_table(msgs, days, title):
            f'| Words | {sum(lens)} ({round(sum(lens) / days)} a day, about {round(sum(lens) / days / 150)} min of speech) |',
            f'| Words per message | median {round(st.median(lens))}, 9 in 10 under {sorted(lens)[int(n * .9)]} |',
            f'| Hours with at least one message | {hours} |',
-           f'| With a screenshot | {pct(sum("/upload" in s for _, s in msgs), n)} |',
+           f'| With a screenshot | {pct(sum(bool(IMAGE.search(s)) for _, s in msgs), n)} |',
            f'| About how something looks | {pct(sum(bool(LOOKS.search(s)) for _, s in msgs), n)} |',
            f'| Probably French | {pct(sum(len(FRENCH.findall(s)) >= 3 for _, s in msgs), n)} |', '',
-           '| Use case | Messages | Share |', '|---|---|---|']
-    out += [f'| {name} | {cases[name]} | {pct(cases[name], n)} |' for name, _ in USE_CASES]
+           '| Use case | Messages | Share | Of which with a screenshot |', '|---|---|---|---|']
+    shots = collections.Counter(classify(s) for _, s in msgs if IMAGE.search(s))
+    out += [f'| {name} | {cases[name]} | {pct(cases[name], n)} | {shots[name]} |' for name, _ in USE_CASES]
     return out + ['']
 
 
@@ -143,13 +194,15 @@ def main():
     ap.add_argument('--bots', action='store_true', help='also the chat-bot logs in the state dir')
     ap.add_argument('--samples', help='write real messages per use case to this file (private, outside the repo)')
     ap.add_argument('--state', default=os.environ.get('GHOSTY_STATE_DIR') or os.path.expanduser('~/.local/state/ghosty'))
+    ap.add_argument('--owner-name', default=os.environ.get('OWNER_NAME'),
+                    help='first name of the owner: a bot line that names them was written by another agent')
     a = ap.parse_args()
     if a.samples and os.path.realpath(a.samples).startswith(os.path.realpath(os.path.join(os.path.dirname(__file__), '..')) + os.sep):
         sys.exit('--samples must be outside this repo: it holds private text')
     cut = dt.datetime.now().timestamp() - a.days * 86400
-    owner, harness, shown, delays = read_transcripts(cut)
+    owner, harness, agent, shown, delays = read_transcripts(cut, read_agent_sends(a.state))
     out = [f'# Owner usage audit, last {a.days:g} days', '',
-           f'{len(owner)} owner messages, {harness} harness messages left out, {len(shown)} closing texts shown.', '']
+           f'{len(owner)} owner messages; left out {harness} harness messages and {agent} from other agents. {len(shown)} closing texts shown.', '']
     out += said_table(owner, a.days, 'What the owner says to coding sessions')
     if shown:
         lens = [len(t.split()) for _, t in shown]
@@ -167,8 +220,9 @@ def main():
             d = sorted(delays)
             out += [f'| Time from a question to the answer | median {round(st.median(d) / 60)} min, 9 in 10 under {round(d[int(len(d) * .9)] / 60)} min ({len(d)} answered) |']
         out += ['']
-    bots = read_bots(cut, a.state) if a.bots else []
+    bots, relayed = read_bots(cut, a.state, a.owner_name) if a.bots else ([], 0)
     if a.bots:
+        out += [f'Chat bots: {relayed} lines marked as the owner\'s were relayed by other agents and left out.', '']
         out += said_table(bots, a.days, 'What the owner says to the chat bots')
     print('\n'.join(out))
     if a.samples:
