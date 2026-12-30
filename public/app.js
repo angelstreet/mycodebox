@@ -6866,10 +6866,23 @@ function openNewSession(want) {
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
+      // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03); the same for a local and a cloud
+      // session, so a cloud card reads `cloud:<name>` like a local one (owner 2026-12-30)
+      const nameFromPrompt = async () => {
+        const j = prompt ? await sendJson('/api/new-session/name', { prompt }).then(jsonOrNull).catch(() => null) : null;
+        return safeName(j?.name || '') || safeName(baseName(cwd)) || agent;   // no answer: never "undefined", the project
+      };
+      const unique = (b, isTaken) => { let n = b; for (let i = 2; isTaken(n); i++) n = safeName(`${b.slice(0, 28)}-${i}`); return n; };
       if (inCloud()) {   // cloud-start takes up to 2 min: no 20 s abort here
         if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
         go.disabled = true; go.textContent = 'starting in cloud…';
         try {
+          if (!name) {
+            go.textContent = 'naming…';
+            const takenCloud = (n) => Object.keys(state.status).some((k) => k === `cloud:${n}`);
+            name = unique(await nameFromPrompt(), takenCloud);
+            nameIn.value = name;
+          }
           const r = await sendJson('/api/cloud-sessions', { agent, cwd, ...(agent === 'claude' ? { model } : {}), prompt, label: name });
           const j = await readJson(r);
           if (!r.ok || !j.ok) { toast(`cloud start failed: ${j.error || r.status}`, 8000); return; }
@@ -6889,9 +6902,8 @@ function openNewSession(want) {
       go.disabled = true; go.textContent = name || !prompt ? 'creating…' : 'naming…';
       try {
         if (!name) {   // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03)
-          const j = prompt ? await sendJson('/api/new-session/name', { prompt }).then(jsonOrNull).catch(() => null) : null;
-          const b = safeName(j?.name || '') || safeName(baseName(cwd)) || agent;   // no answer: never "undefined", the project
-          name = b; for (let i = 2; taken(name); i++) name = safeName(`${b.slice(0, 28)}-${i}`);
+          const b = await nameFromPrompt();
+          name = unique(b, taken);
           nameIn.value = name; go.textContent = 'creating…';
         }
         // The answer can get lost on a slow or relayed link (the session is made, the button stays "creating…" until a reload, owner

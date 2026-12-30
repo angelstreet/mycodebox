@@ -61,3 +61,13 @@ test('cloud and harness ticks sit on the model row; an unticked harness sends ha
   assert.match(app, /\.\.\.\(agent !== 'bash' && !harness \? \{ harness: false \} : \{\}\)/);
   assert.match(app, /#nsHarness'\)\.classList\.toggle\('hidden', agent === 'bash' \|\| on\)/);
 });
+
+test('a cloud session left unnamed is named from its prompt like a local one; its card reads cloud:<name>', () => {
+  // the same name helper feeds both starts (prompt name, else the project); the cloud branch passes it as the label
+  assert.match(app, /const nameFromPrompt = async \(\) => \{\n\s+const j = prompt \? await sendJson\('\/api\/new-session\/name', \{ prompt \}\)\.then\(jsonOrNull\)\.catch\(\(\) => null\) : null;\n\s+return safeName\(j\?\.name \|\| ''\) \|\| safeName\(baseName\(cwd\)\) \|\| agent;/);
+  const cloud = app.match(/if \(inCloud\(\)\) \{[\s\S]*?return;\n\s+\}/)[0];
+  assert.match(cloud, /if \(!name\) \{\n\s+go\.textContent = 'naming…';\n\s+const takenCloud = \(n\) => Object\.keys\(state\.status\)\.some\(\(k\) => k === `cloud:\$\{n\}`\);\n\s+name = unique\(await nameFromPrompt\(\), takenCloud\);/);
+  assert.match(cloud, /sendJson\('\/api\/cloud-sessions', \{ agent, cwd, .*?prompt, label: name \}\)/);
+  const local = app.slice(app.indexOf('if (inCloud()) {'));
+  assert.match(local, /if \(!name\) \{\s*\/\/ left empty: a prompt names it[\s\S]*?const b = await nameFromPrompt\(\);\n\s+name = unique\(b, taken\);/);
+});
