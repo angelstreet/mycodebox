@@ -112,3 +112,8 @@ test('a skip is journalled with its reason and the names tried', async () => {
   await f.ship.check(f.ev({ pushBranch: 'claude/fix-a', branch: 'claude/zzz' }));
   assert.deepEqual(f.journal, [{ type: 'cloud_ship_skip', session: 'cloud:fix-a', id: 'cse_FAKE1', branches: ['claude/fix-a', 'claude/zzz'], reason: 'branch not pushed' }]);
 });
+
+test('wiring: the cloud list is read on a timer with no page open', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /if \(cloudCards\) setInterval\(/);
+});
