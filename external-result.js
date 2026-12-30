@@ -61,7 +61,10 @@ export function createExternalResult({ stateDir, managerEvent = async () => {}, 
       const cloud = cloudSend ? cloudResultText(request) : null;
       if (cloud) fsMod.writeFileSync(p(request.id, 'cloud'), JSON.stringify({ label: one(request.externalLabel).replace(/^cloud-/, ''), text: cloud }));
       else fsMod.rmSync(p(request.id, 'cloud'), { force: true });
-      if (!cloud) await Promise.resolve(managerEvent({ key: `${request.id}:external-result`, title: `External result ${request.id}: ${request.state} (${one(request.externalLabel) || 'external'})`, body: text, url: '/?integration=1', priority: request.state === 'merged_ci_red' || request.state === 'deploy_failed' || request.state === 'returned' ? 'high' : 'default', session: String(request.id) }));
+      // The lane closes a returned request as cancelled once its fix merged under a new one: the session was told, so nobody is (no alert either).
+      const closed = !!cloudSend && request.state === 'cancelled' && /^cloud-./.test(one(request.externalLabel));
+      if (closed) touch(p(request.id, 'ack'), Math.max(now(), mtime(p(request.id, 'txt'))));
+      if (!cloud && !closed) await Promise.resolve(managerEvent({ key: `${request.id}:external-result`, title: `External result ${request.id}: ${request.state} (${one(request.externalLabel) || 'external'})`, body: text, url: '/?integration=1', priority: request.state === 'merged_ci_red' || request.state === 'deploy_failed' || request.state === 'returned' ? 'high' : 'default', session: String(request.id) }));
       log({ type: 'external_result', id: request.id, state: request.state, key });
       return { relayed: true, text, file: p(request.id, 'txt') };
     } catch (e) { log({ type: 'external_result_failed', id: request?.id, error: String(e?.message || e).slice(0, 200) }); return { relayed: false, error: e.message }; }

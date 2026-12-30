@@ -254,7 +254,7 @@ migrations, fingerprint, secrets, sudoers, systemd units) is read by the same ch
 bubblewrap, home dir and `/tmp` hidden (python's user site-packages stay readable, read-only, on `PYTHONPATH`, so `python3 -m pytest` is the host's pytest, not the system 7.2), no network for the tests, `npm ci --ignore-scripts`; no sandbox on the host = not run (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and sent into the cloud session's own conversation within about a minute
 (`external-result.js` deliver, 2026-12-30); after three failed sends the owner is pushed at 10 min. On a return the session fixes it,
-pushes the same branch and ends `done`, which files it again. A Mac request, or a cancelled one, still raises the manager event
+pushes the same branch and ends `done`, which files it again. A cancelled cloud request tells nobody. A Mac request still raises the manager event
 `<id>:external-result` (acked with `integrate ack <id>`).
 
 **No separate cloud reviewer (owner 2026-12-05).** The old cloud-branch reviewer (`cloudReview` in `manager.json`) is not a

@@ -76,3 +76,15 @@ test('a cloud send that keeps failing stops after a few tries and the owner is p
   t += 11 * 60000;
   assert.deepEqual(x.sweep(), ['int-abc1']);
 });
+
+test('a returned cloud request the lane closes as cancelled after its fix merged alerts nobody', async () => {
+  const stateDir = tmp('extres-'); let t = Date.now(); const events = [], pushes = [], sends = [];
+  const x = createExternalResult({ stateDir, now: () => t, managerEvent: (e) => events.push(e), ownerPush: (i) => pushes.push(i), cloudSend: async (l) => { sends.push(l); } });
+  await x.relay(cloudReq({ state: 'returned', reason: 'conflict' }));
+  await x.deliver();
+  await x.relay(cloudReq({ state: 'cancelled' }));
+  await x.deliver();
+  t += 11 * 60000;
+  assert.deepEqual(x.sweep(), []);
+  assert.deepEqual([sends.length, events.length, pushes.length], [1, 0, 0]);
+});
