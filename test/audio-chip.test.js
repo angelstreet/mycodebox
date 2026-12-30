@@ -69,6 +69,7 @@ test('the reader chip reads what is picked, and a long text plays part after par
   await parts['.ac-audio'].on.ended();
   assert.equal(played, 2);
   assert.equal(parts['.ac-audio'].src, '/2.wav');
+  for (let i = 0; i < 400 && posted.length < 3; i++) await new Promise((r) => setTimeout(r, 10));   // the next read-ahead, or it lands in the next test's fetch
 });
 
 test('the reader chip HTML is the same on every paint', () => {
