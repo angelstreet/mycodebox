@@ -184,7 +184,7 @@ import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, workingNames, createStartSlots, waitForRoom, cbsessionStartTimeoutMs } from './session-cap.js';
-import { idleParkConfig, idleParkPass } from './idle-park.js';
+import { idleParkConfig, idleParkRows, idleParkPass } from './idle-park.js';
 import { decideRoute, isOwnerLaunch } from './launch-route.js';
 import { launchingBot } from './launching-bot.js';
 import { readCloudStarts } from './cloud-first.js';
@@ -4235,20 +4235,12 @@ async function idleParkTick() {
   const cfg = idleParkConfig(raw, process.env);
   const status = (latest || lastPolled)?.status;
   if (!cfg || !status) return;
-  const managers = new Set(loadManagerSessions());
   let lane = [];
   try { lane = integrationLane.list({ limit: 500 }).filter((r) => !LANE_FINAL.includes(r.state)); } catch { return; }
-  const pending = new Set(lane.map((r) => r.forSession || r.session));
-  const rows = Object.entries(status).filter(([name, st]) => !name.includes(':') && st?.state === 'done').map(([name, st]) => {
-    const starter = sessionMeta.startedBy(name);
-    const activity = reporter.activityOf(name);
-    return { name, state: st.state, statusKind: lastStatus(closingTextOf(st.stall) || '')?.kind || null,
-      // a resume or restart opens a new history instance: the idle clock starts no earlier than that
-      idleSince: Math.max(Date.parse(st.doneAt) || Number(st.doneAt) || 0, Number(st.changeAt) || 0, history.openOf(name)?.start || 0),
-      starter, ownerStarted: isOwnerStarted(name) || sessionMeta.requestedBy(name) === 'owner' || history.openOf(name)?.bot === 'owner',
-      manager: managers.has(name), waitingInput: reporter.waitingNow(name, 0) || !!st.stall?.draft, working: !!activity?.working,
-      pendingLane: pending.has(name) };
-  });
+  const rows = idleParkRows(status, { managers: loadManagerSessions(), pendingLane: lane.map((r) => r.forSession || r.session),
+    starterOf: (n) => sessionMeta.startedBy(n), ownerStarted: (n) => isOwnerStarted(n) || sessionMeta.requestedBy(n) === 'owner' || history.openOf(n)?.bot === 'owner',
+    startOf: (n) => history.openOf(n)?.start || 0, waiting: (n) => reporter.waitingNow(n, 0), working: (n) => !!reporter.activityOf(n)?.working,
+    statusKind: (st) => lastStatus(closingTextOf(st.stall) || '')?.kind || null });
   await idleParkPass({ rows, cfg, seen: idleParkSeen, log: (m) => console.error(m),
     park: (n) => withSessionGate(n, () => parkSession(n)),
     parked: async (n) => { await dropAsksOfStopped(n, 'archived'); logEvent({ type: 'idle-parked', session: n, idleMin: cfg.idleMin }); } });

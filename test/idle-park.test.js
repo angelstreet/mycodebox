@@ -1,7 +1,7 @@
 // Auto-park of done, idle sessions (owner 2026-12-30): what is parked, and what never is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idleParkConfig, idleParkPass, keepReason } from '../idle-park.js';
+import { idleParkConfig, idleParkRows, idleParkPass, keepReason } from '../idle-park.js';
 
 const now = 10_000_000;
 const row = (over = {}) => ({ name: 's', state: 'done', statusKind: 'done', idleSince: now - 46 * 60_000, starter: 'bot:kozy', ...over });
@@ -39,4 +39,14 @@ test('a refused park is logged once and tried again later', async () => {
   const pass = () => idleParkPass({ rows: [row()], now, cfg: { idleMin: 45 }, seen, log: (m) => logs.push(m), park: async () => { throw new Error('holds a lease'); } });
   await pass(); await pass();
   assert.equal(logs.length, 1);
+});
+
+test('rows: only local done sessions; the idle clock starts no earlier than a resume; a draft or open lane request shows', () => {
+  const status = { a: { state: 'done', doneAt: 100, changeAt: 200 }, d: { state: 'done', stall: { draft: true } }, w: { state: 'working' }, 'mac:x': { state: 'done' } };
+  const rows = idleParkRows(status, { pendingLane: ['d'], starterOf: () => 'bot:kozy', ownerStarted: () => false, startOf: (n) => (n === 'a' ? 500 : 0),
+    waiting: () => false, working: () => false, statusKind: () => 'done' });
+  assert.deepEqual(rows.map((r) => r.name), ['a', 'd']);
+  assert.equal(rows[0].idleSince, 500);
+  assert.equal(rows[1].waitingInput, true);
+  assert.equal(rows[1].pendingLane, true);
 });

@@ -26,6 +26,17 @@ export function keepReason(row, { idleMin, now }) {
   return '';
 }
 
+// The dashboard's status map -> the rows of one pass (local sessions whose turn is done). The deps are server.js's readers.
+export function idleParkRows(status, { managers = [], pendingLane = [], starterOf, ownerStarted, startOf, waiting, working, statusKind }) {
+  return Object.entries(status || {}).filter(([name, st]) => !name.includes(':') && st?.state === 'done').map(([name, st]) => ({
+    name, state: st.state, statusKind: statusKind(st),
+    // a resume or restart opens a new history instance: the idle clock starts no earlier than that
+    idleSince: Math.max(Date.parse(st.doneAt) || Number(st.doneAt) || 0, Number(st.changeAt) || 0, startOf(name)),
+    starter: starterOf(name), ownerStarted: ownerStarted(name), manager: managers.includes(name),
+    waitingInput: waiting(name) || !!st.stall?.draft, working: working(name), pendingLane: pendingLane.includes(name),
+  }));
+}
+
 // One pass. park(name) throws when parking.js refuses; the refusal is logged once per reason.
 export async function idleParkPass({ rows, park, cfg, seen = new Map(), now = Date.now(), log = () => {}, parked = () => {} }) {
   const out = [];
