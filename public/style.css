@@ -1995,6 +1995,11 @@ a.av-up{ display:inline-flex; align-items:center; text-decoration:none; }
 .nsproj .nsfav:hover{ background:var(--bg-3); color:var(--ink); }
 .nsproj .nsfav.on{ color:var(--accent); }
 .nsproj .nsfav.on svg{ fill:currentColor; }
+@media (min-width: 721px){   /* wide screen: one compact line per project, the path takes what is left (owner 2026-12-30) */
+  .nsproj .nsitem .uci{ flex-wrap:nowrap; white-space:nowrap; overflow:hidden; padding-top:5px; padding-bottom:5px; }
+  .nsproj .nsitem .uci > *{ flex-shrink:0; }
+  .nsproj .nsitem .uci small{ flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:right; }
+}
 
 /* usage sheet keeps one height on every tab (no jump when switching Today / 14 days / Jev) */
 .sheet.usage{ height:min(86dvh, 780px); }
