@@ -157,19 +157,24 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   // the session speech and text go to: the open card, else the big question
   const target = () => (open ? { card: openRow(), kind: open.kind } : tab === 'need' && needCard() ? { card: needCard(), kind: 'need' } : null);
 
-  const who = (name, right, cls = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="${cls}">${right}</span></div>`;
+  const who = (name, right, cls = '', acts = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="cm-who-r">${acts}<span class="${cls}">${right}</span></span></div>`;
   const line = (r, attr, ic, cls, label) => `<button type="button" class="cm-row" ${attr}="${esc(r.id)}"><span class="${cls}" title="${label}">${icon(ic, 20)}</span><span class="cm-line"><strong>${esc(r.name)}</strong> <span>${esc(r.say)}</span></span></button>`;
 
   // shut until tapped; read here, the full session only for what does not fit
   const canLog = (r) => !!r?.session && !r.closed && !r.note;
-  function logHtml(r) {
+  // small header icons: replay the card's audio, and open or close its log
+  const replayBtn = () => `<button type="button" class="cm-mini" data-act="again" aria-label="Replay audio" title="Replay audio">${icon('rotate-ccw', 18)}</button>`;
+  function logToggle(r) {
     if (!canLog(r)) return '';
     const on = log?.session === r.session;
-    const toggle = `<button type="button" data-act="log" aria-expanded="${on}">${icon(on ? 'chevron-down' : 'chevron-right', 18)} Log</button>`;
-    if (!on) return `<div class="cm-choices">${toggle}</div>`;
+    const label = on ? 'Hide log' : 'Show log';
+    return `<button type="button" class="cm-mini" data-act="log" aria-expanded="${on}" aria-label="${label}" title="${label}">${icon(on ? 'chevron-down' : 'chevron-right', 18)}</button>`;
+  }
+  function logHtml(r) {
+    if (!canLog(r) || log?.session !== r.session) return '';
     const t = log.tail;
     const body = t?.lines.length ? `<pre class="cm-log" tabindex="0">${esc(t.lines.join('\n'))}</pre>` : `<p class="cm-hint">${log.error ? 'Log unavailable' : t ? 'The log is empty' : 'Loading'}</p>`;
-    return `<div class="cm-choices">${toggle}</div>${body}${t?.more && onOpenSession ? `<div class="cm-choices"><button type="button" data-act="session">${icon('external', 18)} More</button></div>` : ''}`;
+    return `${body}${t?.more && onOpenSession ? `<div class="cm-choices"><button type="button" data-act="session">${icon('external', 18)} More</button></div>` : ''}`;
   }
   // the More under an open log is the way to the session: no second button for it
   const logMore = (r) => log?.session === r.session && !!log.tail?.more;
@@ -213,8 +218,8 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (task) return `<div class="cm-card">${who(`New task · ${task.project}`, '')}<p class="cm-say">Say or type the task.</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="rec">${icon('mic', 18)} Speak</button><button type="button" data-act="cancel">Back</button></div></div>`;
     if (open) {
       const r = openRow(), done = open.kind === 'done';
-      return `<div class="cm-card">${who(r.name, done ? (r.failed ? 'Failed' : 'Done') : 'Running', done ? (r.failed ? 'need' : 'done') : 'run')}<p class="cm-say">${esc(r.say)}</p>${r.more ? `<p class="cm-hint">${esc(r.more)}</p>` : ''}${logHtml(r)}
-        <div class="cm-choices two">${done ? '<button type="button" class="cm-primary" data-act="clear">Clear</button>' : '<button type="button" data-act="back">Back</button>'}<button type="button" data-act="again">${icon('volume', 18)} Again</button></div>
+      return `<div class="cm-card">${who(r.name, done ? (r.failed ? 'Failed' : 'Done') : 'Running', done ? (r.failed ? 'need' : 'done') : 'run', replayBtn() + logToggle(r))}<p class="cm-say">${esc(r.say)}</p>${r.more ? `<p class="cm-hint">${esc(r.more)}</p>` : ''}${logHtml(r)}
+        <div class="cm-choices two">${done ? '<button type="button" class="cm-primary" data-act="clear">Clear</button>' : '<button type="button" data-act="back">Back</button>'}</div>
         <div class="cm-choices two">${done ? '<button type="button" data-act="back">Back</button>' : ''}${onOpenSession && canLog(r) && !logMore(r) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}</div></div>`;
     }
     if (tab !== 'need') {
@@ -234,7 +239,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       : `${c.options.length ? `<div class="cm-choices${c.options.length === 2 && c.options.every((o) => o.label.length <= 16) ? ' two' : ''}">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}</div>` : ''}
         <div class="cm-choices two">${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('eye', 18)} Open</a>` : onOpenSession && (c.draft || c.menu) && !logMore(c) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
-    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)))}<p class="cm-say">${esc(c.say)}</p>${c.hint ? `<p class="cm-hint">${esc(c.hint)}</p>` : ''}${choices}${logHtml(c)}</div>`
+    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)), '', replayBtn() + logToggle(c))}<p class="cm-say">${esc(c.say)}</p>${c.hint ? `<p class="cm-hint">${esc(c.hint)}</p>` : ''}${choices}${logHtml(c)}</div>`
       + (others.length ? `<div class="cm-list">${others.map((r) => line(r, 'data-pick', r.link ? 'eye' : 'bell', 'need', 'Needs you')).join('')}</div>` : '');
   }
 
@@ -564,7 +569,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (d.act === 'change') { draft.typing = true; paint(); return $('#cmText')?.focus(); }
     if (d.act === 'send') return sendDraft();
     if (d.act === 'back') { open = null; io.stopSpeaking(); return paint(); }
-    if (d.act === 'again') return say(cardSpeech(openRow()));
+    if (d.act === 'again') { const t = target(); return t?.card && say(cardSpeech(t.card)); }
     if (d.act === 'clear') { io.stopSpeaking(); return mark('clear', open.id); }
     if (d.act === 'later') { io.stopSpeaking(); const c = needCard(); return c && mark('later', c.id); }
     if (d.act === 'confirm') { const c = needCard(); return c && confirm && choose(c, confirm.n, true); }
