@@ -5,7 +5,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
-import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX } from '../public/companion-view.js';
+import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget } from '../public/companion-view.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -164,6 +164,19 @@ test('wiring: the More menu, ?companion=1, the service worker and the server rou
   for (const f of ['companion-view.js', 'companion.css', 'speech-io.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
   assert.match(rd('server.js'), /companion\.route\(/);
   assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
+});
+
+test('swipe left/right: the next/previous card, wrapping around; a vertical scroll is no swipe', () => {
+  assert.equal(swipeDir(-80, 10), 1); assert.equal(swipeDir(80, -10), -1);
+  assert.equal(swipeDir(20, 0), 0); assert.equal(swipeDir(80, 100), 0);
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.equal(swipeTarget(list, 'b', 1), 'c'); assert.equal(swipeTarget(list, 'c', 1), 'a');
+  assert.equal(swipeTarget(list, 'a', -1), 'c'); assert.equal(swipeTarget(list, 'b', -1), 'a');
+  assert.equal(swipeTarget(list.slice(0, 1), 'a', 1), null, 'one card: nothing to swipe to');
+  assert.equal(swipeTarget(list, 'gone', 1), null);
+  const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(rd('public/companion.css'), /\.cm-main\{[^}]*touch-action:pan-y/);
+  assert.match(rd('public/companion-view.js'), /addEventListener\('pointerup'/);
 });
 
 test('new task projects: favorites, then the last 5 used, 10 at most', () => {
