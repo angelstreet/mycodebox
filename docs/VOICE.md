@@ -60,7 +60,7 @@ The whole fleet on one phone screen: Needs you, Running and Done, one big Speak 
 
 - A question shows its choices as buttons. Speech and typed text are answers too; spoken text is shown with Send and Change first.
 - Text never goes into a live menu on the terminal, a session with an unsent draft, or a closed session.
-- A Done or Running line opens as a card: Clear (Done), Again, and Ask (the big button) talks to that session.
+- A Done or Running line opens as a card: Clear (Done), and Ask (the big button) talks to that session. Small icons beside the status or time replay the card's audio and open or close its log.
 - **Always listening** (headphones): no tap needed. An exact choice is sent at once; other words are read back and wait for "yes".
   Spoken words: next, later, again, clear, back, open, needs you, running, done, brainstorm, stop.
 - **New task** (+): pick a project chip (starred ones first, then the last 5 used, 10 at most; More shows all), then say or type the task.
