@@ -61,7 +61,7 @@ The top bar starts something new (+ and the lightning) and holds the settings; t
 
 - A question shows its choices as buttons. Speech and typed text are answers too; spoken text is shown with Send and Change first.
 - Text never goes into a live menu on the terminal, a session with an unsent draft, or a closed session.
-- A Done or Running line opens as a card: Clear (Done), and Ask (the big button) talks to that session. Small icons beside the status or time replay the card's audio and open or close its log.
+- A Done or Running line opens as a card: Clear (Done), and Ask (the big button) talks to that session. Small icons beside the status or time replay the card's audio, open or close its log, and open the session in the normal dashboard view (questions have these icons too).
 - **Always listening** (headphones): no tap needed. An exact choice is sent at once; other words are read back and wait for "yes".
   What you can say (`public/voice-commands.js`; only a whole phrase counts, anything else is words for the card):
 
