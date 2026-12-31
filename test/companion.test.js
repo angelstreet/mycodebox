@@ -1,0 +1,145 @@
+// Companion mode: the three lists (companion.js) and the page's decisions (public/companion-view.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName } from '../companion.js';
+import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix } from '../public/companion-view.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'companion-'));
+test.after(() => rmSync(dir, { recursive: true, force: true }));
+
+const CLOSING = 'Summary:\n- Header is fixed.\n- Checked on a phone.\n\nSTATUS: done: header fixed';
+const doneSt = (at = 1000) => ({ state: 'done', doneAt: at, stall: { id: 's1', case: 'done', status: 'done' }, lastTurn: { status: 'done' } });
+const stopItem = (over = {}) => ({ id: 'stop:alpha-web:s2:0000abcd', kind: 'stop', session: 'alpha-web', question: 'Ship the new header?', questionKind: 'question', at: 5, options: [{ n: 1, label: 'Yes', recommended: true }, { n: 2, label: 'No' }], ...over });
+
+test('resultLines: the summary, else the status headline, else the first line', () => {
+  assert.deepEqual(resultLines(CLOSING), ['Header is fixed.', 'Checked on a phone.']);
+  assert.match(resultLines('All good.\n\nSTATUS: done: header fixed')[0], /header fixed/);
+  assert.deepEqual(resultLines('Just a sentence.'), ['Just a sentence.']);
+  assert.deepEqual(resultLines(''), []);
+});
+
+test('needCard: one sentence, the advice, the choices; a live menu takes no free text', () => {
+  const c = needCard(stopItem(), { state: 'waiting' }, '');
+  assert.equal(c.name, 'alpha web'); assert.equal(c.say, 'Ship the new header?'); assert.equal(c.hint, 'Advice: Yes.');
+  assert.equal(c.options.length, 2); assert.equal(c.menu, true, 'a prompt on screen takes no free text'); assert.equal(c.link, null);
+  assert.equal(needCard(stopItem(), { state: 'done' }, '').menu, undefined);
+  assert.equal(needCard({ id: 'ask:A-1', kind: 'ask', session: 'boss', question: 'Which?' }, { state: 'waiting' }, '').menu, true);
+  assert.doesNotMatch(needCard(stopItem({ question: 'Ship it? STATUS: needs-owner: ship' }), null, '').say, /STATUS/);
+});
+
+test('lookLink: a published page gets an Open button', () => {
+  assert.equal(lookLink('The mockup is ready: /p/pricing/'), '/p/pricing/');
+  assert.equal(lookLink('See /p/pricing/ for the numbers'), '/p/pricing/', 'a /p/ address is a page');
+  assert.equal(lookLink('Ship it?'), null);
+  assert.equal(lookLink('edit src/p/thing.js'), null);
+});
+
+test('running and done rows', () => {
+  assert.equal(isRunning({ state: 'working' }), true);
+  assert.equal(isRunning({ state: 'done', stall: { case: 'background_wait' } }), true);
+  assert.equal(isDone(doneSt()), true);
+  assert.equal(isDone({ state: 'working', doneAt: 1 }), false);
+  assert.equal(runRow('beta', { state: 'working', workingSinceMs: 0 + 1 }, 'Rewrite the page', 14 * 60000 + 1).more, '14 min in.');
+  const r = doneRecord('beta', { ...doneSt(), lastTurn: { status: 'failed' } }, CLOSING);
+  assert.equal(r.id, 'done:beta:1000'); assert.equal(r.say, 'Failed: Header is fixed.'); assert.equal(r.failed, true);
+});
+
+function world({ status, items = [], reply = CLOSING, file = join(dir, `${Math.random()}.json`), ask, now } = {}) {
+  const started = [];
+  const c = createCompanion({
+    file, now: now || (() => 10_000), status: async () => status, queue: async () => items, managerSessions: () => ['boss'],
+    goalOf: () => '', replyText: async () => reply, projects: async () => ['demo'], ask: ask || (async () => ({ ok: true, text: 'What is on your mind?' })),
+    startTask: async (project, text) => { started.push([project, text]); return 'new-one'; },
+  });
+  const post = (path, body, owner = true) => c.route({ method: 'POST', path, readBody: async () => body, owner });
+  return { c, post, started, file };
+}
+
+test('lists: need, running and done; the manager is left out; Clear and Later stick across a restart', async () => {
+  const status = { 'alpha-web': { state: 'waiting' }, beta: { state: 'working' }, gamma: doneSt(), boss: doneSt() };
+  const w = world({ status, items: [stopItem()] });
+  let v = await w.c.view();
+  assert.deepEqual([v.need.length, v.run.map((r) => r.session), v.done.map((r) => r.session)], [1, ['beta'], ['gamma']]);
+  assert.equal(v.done[0].more, 'Checked on a phone.');
+  await w.post('/api/companion/clear', { id: v.done[0].id });
+  await w.post('/api/companion/later', { id: v.need[0].id });
+  v = await world({ status, items: [stopItem()], file: w.file }).c.view();
+  assert.deepEqual([v.need.length, v.later.length, v.done.length], [0, 1, 0]);
+  await w.post('/api/companion/unlater', { id: v.later[0].id });
+  assert.equal((await world({ status, items: [stopItem()], file: w.file }).c.view()).need.length, 1);
+});
+
+test('a finished result stays in Done after its session is closed, and hides while it works again', async () => {
+  const status = { gamma: doneSt() };
+  const w = world({ status });
+  assert.equal((await w.c.view()).done.length, 1);
+  status.gamma = { state: 'working', doneAt: 1000 };
+  assert.equal((await w.c.view()).done.length, 0);
+  delete status.gamma;
+  const v = await w.c.view();
+  assert.equal(v.done[0].closed, true);
+});
+
+test('brainstorm: the bot answers, the kept ideas become a note in Done', async () => {
+  const w = world({ status: {}, ask: async (p, { system }) => ({ ok: true, text: /worth keeping/.test(system) ? '- Read results aloud\n- Keep mockups for later' : 'Which part matters most?' }) });
+  assert.equal((await w.post('/api/companion/brainstorm', { turns: [] })).body.say, 'Which part matters most?');
+  assert.deepEqual((await w.post('/api/companion/brainstorm/end', { turns: [{ who: 'bot', text: 'hi' }] })).body.note, [], 'nothing said, nothing kept');
+  assert.equal((await w.post('/api/companion/brainstorm/end', { turns: [{ who: 'you', text: 'voice first' }] })).body.note.length, 2);
+  const v = await w.c.view();
+  assert.equal(v.done[0].note, true); assert.equal(v.done[0].say, '2 ideas kept as a note');
+  const broken = world({ status: {}, ask: async () => ({ ok: false, error: 'down' }) });
+  assert.equal((await broken.post('/api/companion/brainstorm', { turns: [] })).status, 502);
+});
+
+test('writes need the dashboard; an old result does not come back', async () => {
+  const w = world({ status: { gamma: doneSt(1000) }, now: () => 1000 + 25 * 3600 * 1000 });
+  for (const p of ['clear', 'later', 'brainstorm', 'brainstorm/end']) assert.equal((await w.post(`/api/companion/${p}`, { id: 'x', turns: [] }, false)).status, 403, p);
+  assert.equal((await w.c.view()).done.length, 0);
+});
+
+test('new task: from the dashboard, with a project and a text', async () => {
+  const w = world({ status: {} });
+  assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' }, false)).status, 403, 'not from a dashboard');
+  assert.equal((await w.post('/api/companion/task', { project: 'demo' })).status, 400);
+  assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' })).body.name, 'new-one');
+  assert.deepEqual(w.started, [['demo', 'fix it']]);
+  assert.equal(taskName('Please fix the header on the page', new Set(['fix-header-page'])), 'fix-header-page-2');
+});
+
+test('page: only an exact phrase is a command, anything else is an answer', () => {
+  assert.equal(localCommand('Skip.'), 'next'); assert.equal(localCommand('yes send it'), 'yes'); assert.equal(localCommand('Stop'), 'stop');
+  assert.equal(localCommand('stop the deploy and check the logs'), null);
+  const o = [{ n: 1, label: 'Yes, install it' }, { n: 2, label: 'No' }];
+  assert.equal(matchChoice(o, 'yes').n, 1); assert.equal(matchChoice(o, 'No thanks').n, 2); assert.equal(matchChoice(o, 'option two').n, 2);
+  assert.equal(matchChoice(o, 'maybe tomorrow'), null);
+});
+
+test('page: a card that reads itself starts with the project, a tapped one is content only', () => {
+  const card = { name: 'alpha web', say: 'Ship the header?', hint: 'Advice: yes' };
+  assert.equal(cardSpeech(card, { auto: true }), 'alpha web. Ship the header? Advice: yes.');
+  assert.equal(cardSpeech(card), 'Ship the header? Advice: yes.');
+});
+
+test('page: free text never goes into a live menu, a draft or a closed session', () => {
+  assert.ok(sendPlan({ menu: true }, 'need').refuse);
+  assert.ok(sendPlan({}, 'need', 'waiting').refuse);
+  assert.ok(sendPlan({ draft: true }, 'need').refuse);
+  assert.ok(sendPlan({ closed: true }, 'done').refuse);
+  assert.ok(sendPlan({}, 'run', 'waiting').refuse);
+  assert.deepEqual(sendPlan({}, 'need', 'done').body, { when: 'idle' });
+  assert.deepEqual(sendPlan({}, 'done').body, { when: 'idle' });
+  assert.equal(askPrefix({ id: 'ask:A-3' }), 'About A-3: ');
+  assert.equal(silenceLabel(65000), 'Silence 1:05 of 2:00'); assert.equal(ageText(0 + 60000, 13 * 60000), '12 min');
+});
+
+test('wiring: the More menu, ?companion=1, the service worker and the server routes', () => {
+  const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(rd('public/index.html'), /id="companionBtn"/);
+  assert.match(rd('public/app.js'), /get\('companion'\)\) openCompanionMode\(\)/);
+  for (const f of ['companion-view.js', 'companion.css', 'speech-io.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
+  assert.match(rd('server.js'), /companion\.route\(/);
+  assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
+});
