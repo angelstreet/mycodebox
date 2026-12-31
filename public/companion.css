@@ -11,6 +11,7 @@
 .cm button:focus-visible,.cm .cm-btn:focus-visible,.cm textarea:focus-visible{outline:2px solid var(--cm-accent);outline-offset:2px}
 .cm button:disabled{opacity:.5;cursor:default}
 .cm .cm-ico{flex:none;width:44px;min-height:44px;padding:0}
+.cm .cm-speed{font-size:var(--cm-f-small);font-weight:600}
 .cm .cm-ico[aria-pressed=true]{border-color:var(--cm-accent);color:var(--cm-accent)}
 .cm-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--cm-s1)}
 .cm .cm-tab{flex-direction:column;gap:2px;padding:var(--cm-s1) 0;color:var(--cm-muted)}

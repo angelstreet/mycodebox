@@ -6,6 +6,8 @@ import { esc } from './escape.js';
 import { icon } from './icons.js';
 import { sendJson, readJson, getOkJson } from './http.js';
 import { createSpeechIo } from './speech-io.js';
+import { speedOf, nextSpeed } from './voice-speed.js';
+import { speedButtonHtml, paintSpeedButton } from './speed-button.js';
 
 export const BRAIN_SILENCE_MS = 120000;
 const SPEAK_VAD = { silenceMs: 1600, maxMs: 30000 };
@@ -96,13 +98,13 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const root = document.createElement('div');
   root.id = 'companionView'; root.className = 'cm'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Companion mode');
   const btn = (id, ic, label, extra = '') => `<button type="button" class="cm-ico" id="${id}" aria-label="${label}" title="${label}"${extra}>${icon(ic, 22)}</button>`;
-  root.innerHTML = `<div class="cm-app"><header class="cm-head"><h1>Companion mode</h1>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
+  root.innerHTML = `<div class="cm-app"><header class="cm-head"><h1>Companion mode</h1>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${speedButtonHtml('cmSpeed')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
     <nav class="cm-tabs" role="tablist"></nav><main class="cm-main" id="cmMain" aria-live="polite"></main>
     <footer class="cm-foot">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Brainstorm')}<button type="button" class="cm-mic" id="cmMic">${icon('mic', 24)}<span>Speak</span></button>${btn('cmKey', 'keyboard', 'Type')}</footer>
     <div class="cm-snack" id="cmSnack" role="status"></div></div>`;
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
-  const io = createSpeechIo({ level: (lv) => $('#cmMic')?.style.setProperty('--level', String(Math.min(1, lv * 6))) });
+  const io = createSpeechIo({ rate: () => speedOf(prefs.rate), level: (lv) => $('#cmMic')?.style.setProperty('--level', String(Math.min(1, lv * 6))) });
 
   // the + / Speak / keyboard row steps out of the way while the soft keyboard is up (no room on a phone)
   let baseH = 0;
@@ -203,6 +205,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     mic.disabled = !!brain || task?.phase === 'process' || task?.phase === 'start';
     $('#cmHands').setAttribute('aria-pressed', String(prefs.hands));
     $('#cmRead').setAttribute('aria-pressed', String(prefs.read));
+    paintSpeedButton($('#cmSpeed'), prefs.rate);
   }
 
   async function refresh() {
@@ -452,6 +455,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmClose') return close();
     if (b.id === 'cmHands') return setHands(!prefs.hands);
     if (b.id === 'cmRead') { prefs.read = !prefs.read; savePrefs(); if (prefs.read) readCurrent(); else io.stopSpeaking(); return paint(); }
+    if (b.id === 'cmSpeed') { prefs.rate = nextSpeed(prefs.rate); savePrefs(); io.audio.playbackRate = prefs.rate; return paint(); }
     if (b.id === 'cmTheme') { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; savePrefs(); return paint(); }
     if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
     if (b.id === 'cmNew') { if (brain) return; reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }

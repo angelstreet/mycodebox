@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
 import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown } from '../public/companion-view.js';
+import { speedOf, nextSpeed } from '../public/voice-speed.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -149,7 +150,7 @@ test('wiring: the More menu, ?companion=1, the service worker and the server rou
   const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.match(rd('public/index.html'), /id="companionBtn"/);
   assert.match(rd('public/app.js'), /get\('companion'\)\) openCompanionMode\(\)/);
-  for (const f of ['companion-view.js', 'companion.css', 'speech-io.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
+  for (const f of ['companion-view.js', 'companion.css', 'speech-io.js', 'voice-speed.js', 'speed-button.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
   assert.match(rd('server.js'), /companion\.route\(/);
   assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
 });
@@ -164,4 +165,9 @@ test('new task projects: favorites, then the last 5 used, 10 at most', () => {
   assert.equal(r.favProjects, 2); assert.equal(r.topProjects, 7); assert.equal(r.projects.length, 17);
   assert.equal(orderProjects({ roots, favDirs: [...roots.values()].slice(0, 12) }).topProjects, 10);
   assert.equal(orderProjects({ roots }).topProjects, 10);
+});
+
+test('voice speed: 1, 1.2, 1.5, 2 and back to 1; anything else is 1', () => {
+  assert.deepEqual([1, 1.2, 1.5, 2].map(nextSpeed), [1.2, 1.5, 2, 1]);
+  assert.equal(speedOf(undefined), 1); assert.equal(speedOf(1.25), 1);
 });
