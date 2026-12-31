@@ -1,11 +1,9 @@
 // Companion mode (owner 2026-12-31): the light screen + audio view of the dashboard. This module is the server side: the three lists
-// (Needs you, Running, Done), what was Cleared or kept for Later, the Brainstorm bot and "new task". Pure functions first (unit
+// (Needs you, Running, Done), what was Cleared or kept for Later, and "new task". Pure functions first (unit
 // tested), then createCompanion(deps). Answers never go through here: they use /api/voice/answer and /api/send, with their guards.
 //   GET  /api/companion                     -> { need, later, run, done, projects, favProjects, topProjects }
 //   POST /api/companion/clear { id }        -> { ok }
 //   POST /api/companion/later { id }        -> { ok }     (unlater { id }: back to Needs you)
-//   POST /api/companion/brainstorm { turns: [{ who: 'you'|'bot', text }] }       -> { say }
-//   POST /api/companion/brainstorm/end { turns }                                 -> { ok, note: [lines] }
 //   POST /api/companion/task { project, text }                                   -> { ok, name }
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { plainSpeech, trimTo } from './voice.js';
@@ -14,7 +12,7 @@ import { lastStatus, headlineOf } from './public/status-line.js';
 
 export const DONE_TTL_MS = 24 * 3600 * 1000;   // a finished result stays in Done this long unless it is cleared
 export const MARK_TTL_MS = 7 * 24 * 3600 * 1000;
-const SAY_MAX = 140, MORE_MAX = 260;
+const SAY_MAX = 140, MORE_MAX = 260, TEXT_MAX = 2000;
 const WAIT_CASES = new Set(['background_wait', 'own_job_wait', 'needs_manager']);
 
 export const spokenName = (session) => String(session || '').replace(/[-_]+/g, ' ').trim();
@@ -31,6 +29,14 @@ export function resultLines(text) {
   return first ? [plainSpeech(first)] : [];
 }
 
+// The longer text a card shows and never reads aloud: the whole question when the title cut it, then the Summary lines, else the reply itself.
+export function cardText(text, say, question = '') {
+  const sum = summaryOf(text)?.lines || [];
+  const src = [question, ...(sum.length ? sum : String(text || '').replace(/^\W*STATUS\s*:[\s\S]*$/im, '').split('\n'))];
+  const out = [...new Set(src.map((l) => plainSpeech(String(l || '')).trim()))].filter((l) => /[\p{L}\p{N}]/u.test(l) && l !== say).join('\n');
+  return out.length > TEXT_MAX ? `${out.slice(0, TEXT_MAX).trimEnd()}…` : out;
+}
+
 // A published page in the text (/p/<slug>/) needs eyes: the card offers Open and Later. -> the path on this dashboard, or null.
 export const lookLink = (text) => /(?<![\w.])\/p\/[a-z0-9][a-z0-9_-]*\/?/i.exec(String(text || ''))?.[0] || null;
 
@@ -43,11 +49,10 @@ export function needCard(item, st = null, text = '') {
   const info = st?.lastTurn?.info;
   if (item.kind === 'stop' && statusKind(st) === 'needs-owner' && info && String(info).length > say.length / 2 && /^\W*[-*]|\bSTATUS\s*:/.test(st?.stall?.question || '')) say = clean(info, SAY_MAX);
   if (!say) say = clean(lines[0] || 'Waiting for you', SAY_MAX);
-  const rec = (item.options || []).find((o) => o.recommended);
   const context = lines.find((l) => l && !say.startsWith(l.slice(0, 40))) || '';
-  const hint = rec ? `Advice: ${trimTo(rec.label, 80)}.` : trimTo(context, MORE_MAX);
+  const hint = trimTo(context, MORE_MAX);
   return {
-    id: item.id, session: item.session, name: spokenName(item.session), kind: item.kind, at: item.at || 0, say, hint,
+    id: item.id, session: item.session, name: spokenName(item.session), kind: item.kind, at: item.at || 0, say, hint, text: cardText(text, say, String(item.question || '').replace(/\bSTATUS\s*:[\s\S]*$/i, '')),
     options: (item.options || []).map((o) => ({ n: o.n, label: o.label, recommended: !!o.recommended })),
     link: lookLink(`${text}\n${st?.stall?.excerpt || ''}`),
     ...(item.draft ? { draft: true } : {}),
@@ -80,7 +85,7 @@ export function doneRecord(name, st, text) {
   const lines = resultLines(text);
   const failed = ['failed', 'blocked'].includes(statusKind(st));
   const say = trimTo(`${failed ? 'Failed: ' : ''}${lines[0] || clean(st.stall?.question, SAY_MAX) || 'Finished'}`, SAY_MAX);
-  return { id: `done:${name}:${at}`, session: name, name: spokenName(name), at, say, more: trimTo(lines.slice(1, 4).join(' '), MORE_MAX), ...(failed ? { failed: true } : {}) };
+  return { id: `done:${name}:${at}`, session: name, name: spokenName(name), at, say, more: trimTo(lines.slice(1, 4).join(' '), MORE_MAX), text: cardText(text, say), ...(failed ? { failed: true } : {}) };
 }
 
 // A session with a finished turn that is neither running nor waiting for the owner.
@@ -145,9 +150,9 @@ export function createCompanion(deps) {
     const done = Object.values(s.done)
       .filter((r) => !s.cleared[r.id] && now() - r.at <= DONE_TTL_MS)
       // a live session shows only its latest result, and none while it works again or asks something
-      .filter((r) => { const st = status[r.session]; return r.note || !st || (!asking.has(r.session) && isDone(st) && r.id === `done:${r.session}:${st.doneAt || st.lastActivity || 0}`); })
+      .filter((r) => { const st = status[r.session]; return !st || (!asking.has(r.session) && isDone(st) && r.id === `done:${r.session}:${st.doneAt || st.lastActivity || 0}`); })
       .sort((a, b) => b.at - a.at)
-      .map((r) => ({ ...r, ...(!r.note && !status[r.session] ? { closed: true } : {}) }));
+      .map((r) => ({ ...r, ...(!status[r.session] ? { closed: true } : {}) }));
     const states = Object.fromEntries(Object.entries(status).map(([name, st]) => [name, st.state]));
     return { need, later, run, done, states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
   }
@@ -155,28 +160,6 @@ export function createCompanion(deps) {
   function mark(kind, id) {
     load()[kind][String(id)] = now();
     save();
-  }
-
-  const turnsText = (turns) => (Array.isArray(turns) ? turns : []).slice(-40)
-    .map((t) => `${t?.who === 'bot' ? 'You (the bot)' : 'Owner'}: ${String(t?.text || '').slice(0, 1500)}`).join('\n');
-
-  async function brainstorm(turns) {
-    const r = await deps.ask(`${turnsText(turns)}\n\nYour next line:`, { system: BRAINSTORM_SYSTEM });
-    if (!r.ok) throw Object.assign(new Error(`the bot did not answer: ${r.error}`), { status: 502 });
-    return trimTo(plainSpeech(r.text), 500);
-  }
-
-  async function endBrainstorm(turns) {
-    if (!(turns || []).some((t) => t?.who === 'you' && String(t.text || '').trim())) return [];
-    const r = await deps.ask(turnsText(turns), { system: NOTE_SYSTEM });
-    // the owner's words are kept even when the note cannot be written
-    const lines = r.ok ? r.text.split('\n').map((l) => plainSpeech(l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, ''))).filter(Boolean).slice(0, 8)
-      : turns.filter((t) => t.who === 'you').map((t) => trimTo(t.text, 200)).slice(-8);
-    if (!lines.length || /^none\.?$/i.test(lines[0])) return [];
-    const at = now(), id = `note:${at}`;
-    load().done[id] = { id, note: true, session: 'brainstorm', name: 'Brainstorm', at, say: `${lines.length} ${lines.length === 1 ? 'idea' : 'ideas'} kept as a note`, more: lines.join(' ') };
-    save();
-    return lines;
   }
 
   // Handled here: everything under /api/companion. -> { status, body } | null
@@ -194,8 +177,6 @@ export function createCompanion(deps) {
         return ok({});
       }
       if (path === '/api/companion/unlater') { delete load().later[String(body.id)]; save(); return ok({}); }
-      if (path === '/api/companion/brainstorm') return ok({ say: await brainstorm(body.turns) });
-      if (path === '/api/companion/brainstorm/end') return ok({ note: await endBrainstorm(body.turns) });
       if (path === '/api/companion/task') {
         const text = String(body.text || '').trim();
         if (!text || !body.project) return bad(400, 'project and text required');
@@ -208,12 +189,6 @@ export function createCompanion(deps) {
 
   return { view, observe, route };
 }
-
-const BRAINSTORM_SYSTEM = `You brainstorm aloud with the owner of a software fleet who is walking or driving. Everything you write is read out by a voice.
-Answer with one to three short plain sentences: react to what was said, add one idea or one doubt, and end with one question.
-No lists, no markdown, no links, no talk about how to answer or stop. With no conversation yet, ask what is on their mind.`;
-const NOTE_SYSTEM = `From this brainstorm, write the ideas and decisions worth keeping, one per line, plain short sentences, at most 8 lines, no heading.
-If there is nothing worth keeping, write: none`;
 
 // The New task picker: favorite projects first, then by last session started there, then the rest by name.
 // roots = Map(name -> checkout); favDirs = the starred paths of the New session picker; sessions = session history.
