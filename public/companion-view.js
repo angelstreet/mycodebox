@@ -198,7 +198,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   function taskBusy(phase) {
     const listen = phase === 'listen';
     const anim = listen ? `<div class="cm-wave" aria-hidden="true">${'<i></i>'.repeat(5)}</div>` : '<div class="cm-spin" aria-hidden="true"></div>';
-    return `<div class="cm-card">${who(taskTitle(), '')}${anim}<p class="cm-busy" role="status">${listen ? 'Listening' : phase === 'start' ? 'Starting' : 'Processing'}</p><div class="cm-choices">${listen ? '<button type="button" class="cm-primary" data-act="rec-stop">Stop</button>' : ''}${phase === 'start' ? '' : '<button type="button" data-act="cancel">Cancel</button>'}</div></div>`;
+    return `<div class="cm-card">${who(taskTitle(), '')}${anim}<p class="cm-busy" role="status">${listen ? 'Listening' : phase === 'start' ? 'Starting' : 'Processing'}</p><div class="cm-choices">${listen ? '<button type="button" class="cm-primary" data-act="rec-stop">Stop</button>' : ''}${phase === 'start' ? '' : `<button type="button" data-act="cancel">Cancel</button>${btn('cmCardKey', 'keyboard', 'Type', ' data-act="key"')}`}</div></div>`;
   }
 
   function mainHtml() {
@@ -249,6 +249,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       const box = $('.cm-log');
       if (box) box.scrollTop = box.scrollHeight;   // newest line in view
     }
+    root.classList.toggle('rec', !!task?.phase);   // the recording card has its own Stop, Cancel and keyboard
     const mic = $('#cmMic');
     mic.classList.toggle('on', listening || prefs.hands);
     mic.querySelector('span').textContent = task?.phase === 'listen' ? 'Stop' : listening && !prefs.hands ? 'Stop' : prefs.hands ? (speaking ? 'Reading' : 'Listening') : open ? 'Ask' : 'Speak';
@@ -582,7 +583,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
     if (b.id === 'cmNew') { reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
     if (b.id === 'cmBrain') return startBrainstorm();
-    if (b.id === 'cmKey') {
+    if (b.id === 'cmKey' || d.act === 'key') {
       if (task?.phase === 'start') return;
       if (task?.phase) { io.cancelListening(); listening = false; task = { project: task.project }; }   // type it instead of dictating
       const t = draft ? { card: draft.card, kind: draft.kind } : target();
