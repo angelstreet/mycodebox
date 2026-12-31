@@ -54,6 +54,22 @@ Goal: hear what needs you, answer by voice, keep the fleet moving without lookin
 **At the gym:** same, with the phone in your pocket and a headset. If you lock the screen the loop pauses (see limits); the notification buttons
 still work: "Do recommended", "Wait", or "Speak it" when you pick the phone up.
 
+## Companion mode (`/?companion=1`, More menu)
+
+The whole fleet on one phone screen: Needs you, Running and Done, one big Speak button and a keyboard.
+
+- A question shows its choices as buttons. Speech and typed text are answers too; spoken text is shown with Send and Change first.
+- Text never goes into a live menu on the terminal, a session with an unsent draft, or a closed session.
+- A Done or Running line opens as a card: Clear (Done), Again, and Ask (the big button) talks to that session.
+- **Always listening** (headphones): no tap needed. An exact choice is sent at once; other words are read back and wait for "yes".
+  Spoken words: next, later, again, clear, back, open, needs you, running, done, brainstorm, stop.
+- **Brainstorm** (+): a bot (one `claude -p` call per turn, no tools) talks with you; Stop or 2 minutes of silence ends it and the
+  ideas worth keeping become a note in Done.
+- The voice reads content only: project, question, result. A tapped card does not repeat the project.
+- It works with the screen on (the page holds a wake lock). It is not a call: with the phone locked it stops listening.
+
+Server: `companion.js`. Page: `public/companion-view.js`, speech in and out in `public/speech-io.js` (shared with Voice mode).
+
 ## Honest limits
 
 - iOS Safari and the iOS PWA cannot record the microphone with the screen locked, and suspend page scripts in the background.

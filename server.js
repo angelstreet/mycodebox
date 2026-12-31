@@ -53,6 +53,8 @@
 //   GET  /api/voice/queue       → {items}: open needs-you stops + ledger asks, P0 first then oldest, each with a spoken `script` and options (voice.js)
 //   POST /api/voice/answer      → {id, transcript?|option?, confirm?, pending?, via?}: map a spoken answer to an option of the still-open item and send it (from the dashboard as 'owner-voice'; from a script as 'unnamed', 409 on a draft)
 //   GET  /api/voice/digest?minutes=60 → {text, parts}: deterministic spoken summary (<= 900 chars) of what happened
+//   GET  /api/companion         → {need, later, run, done, projects}: the Companion mode lists (companion.js)
+//   POST /api/companion/clear|later|unlater {id} · /brainstorm {turns} → {say} · /brainstorm/end {turns} → {note} · /task {project, text} → {name} (dashboard only)
 //   GET  /api/manager/log?limit → last stall / outcome records (stalls.jsonl)
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
@@ -361,6 +363,7 @@ import { createDiscoveryRoutes } from './discovery-routes.js';
 import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
 import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
+import { createCompanion, taskName } from './companion.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -5103,6 +5106,10 @@ async function handleHttp(req, res) {
     res.end(JSON.stringify({ sessions, status, links: LINKS }));
     return;
   }
+  if (p === '/api/companion' || p.startsWith('/api/companion/')) {
+    const r = await companion.route({ method: req.method, path: p, readBody: () => readJsonBody(req), owner: fromOwnerScreen(req), screen: fromDashboard(req.headers) });
+    if (r) return json(res, r.status, r.body);
+  }
   if (p.startsWith('/api/voice/')) {
     const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromOwnerScreen(req) });
     if (r) return json(res, r.status, r.body);
@@ -6373,6 +6380,34 @@ const voice = createVoice({
     return { stalls: stalls.filter((r) => !(r?.case === 'done' && r.session && heldDone(r.session))), history: hist.sessions || [], decided, deploys: deployRunner.snapshot().deploys || [], quota: quota.get() };
   },
 });
+
+// Companion mode (companion.js): the three lists, Brainstorm and "new task". Answers go through /api/voice/answer and /api/send.
+const companion = createCompanion({
+  file: join(STATE_DIR, 'companion.json'),
+  status: async () => ((latest && Date.now() - latest.at < 1500) ? latest : await poll()).status,
+  queue: async () => (await voice.route({ method: 'GET', path: '/api/voice/queue', query: new URLSearchParams() })).body.items,
+  managerSessions: loadOwnerHiddenSessions,
+  goalOf: (name) => goals.get(name)?.goal || '',
+  replyText: async (name, st) => {
+    if (remote.owns(name)) return remote.lastText(name) || '';
+    if (cloudRemote.owns(name)) return await cloudRemote.lastReply(name).catch(() => '');
+    const log = await codexLogOf(name).catch(() => null);
+    if (log) return await lastCodexReply(log.file).catch(() => '');
+    return await transcriptReplyOf(name).catch(() => '') || closingTextOf(st?.stall) || '';
+  },
+  projects: async () => [...(await projectRoots()).keys()].sort(),
+  ask: (prompt, { system }) => askOpusOnAccounts(prompt, { system, model: 'sonnet', timeoutMs: 60000, accounts: () => usableAccounts(STATE_DIR),
+    onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'brainstorm'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in a brainstorm' }).catch(() => {}); } }),
+  startTask: async (project, text, { owner }) => {
+    const root = (await projectRoots()).get(project);
+    if (!root) throw httpError(404, 'no such project');
+    await diskGuard.assertStart('Starting a new session');
+    const name = taskName(text, new Set(Object.keys((latest || lastPolled)?.status || {})));
+    await createSession({ name, agent: 'claude', cwd: root, prompt: text }, { owner, bot: 'owner' });
+    return name;
+  },
+});
+setInterval(() => { const st = (latest || lastPolled)?.status; if (st) companion.observe(st).catch((e) => console.error('[companion]', e.message)); }, 30000).unref?.();
 
 const leaseRoutes = createLeaseRoutes({ service: leaseService, dir: join(STATE_DIR, 'leases'),
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // same proxy test as requestIdentity: only a Serve-proxied request may name a tailnet login

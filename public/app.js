@@ -5913,6 +5913,18 @@ async function openVoiceMode() {
   } catch (e) { toast(`voice mode unavailable: ${e.message}`); }
 }
 
+// ----- Companion mode (More menu and /?companion=1, owner 2026-12-31): companion-view.js is loaded when first opened. -----
+async function openCompanionMode() {
+  try {
+    const m = await import('/companion-view.js');
+    m.openCompanion({
+      onClose: () => { if (new URLSearchParams(location.search).get('companion')) history.replaceState(null, '', '/'); },
+      onOpenSession: (n) => { if (state.status[n]) { focusSession(n); openCard(n); } else toast('session is not running'); },
+    });
+  } catch (e) { toast(`Companion mode unavailable: ${e.message}`); }
+}
+$('#companionBtn').onclick = openCompanionMode;
+
 // A dialog title with the Langfuse link at its top right (owner 2026-12-07). The title element is a flex row
 // (style.css .sheet-title), so the text and the link sit at the two ends.
 function titleLink(titleEl, url) {
@@ -7756,6 +7768,8 @@ wireImageViewer();
 const drawerIsHome = () => phoneView.matches && !dockMQ.matches;
 function handleBack() {
   if (closeImageViewer()) return true;
+  const cm = $('#cmClose');
+  if (cm) { cm.click(); return true; }
   if (closeFilePanel()) return true;
   if (sheetEl) { closeSheet(); return true; }
   const mp = $('#morePop');
@@ -7946,6 +7960,7 @@ if ('serviceWorker' in navigator) {
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
+  if (new URLSearchParams(location.search).get('companion')) openCompanionMode();
   // the bot icon of the list header cycles a filter (TASK-280, owner 2026-12-12): only the bots and their threads, then the
   // bots hidden, then all; kept in this browser
   $('#sideBotsBtn')?.addEventListener('click', () => setBotsFilter(BOT_FILTER_NEXT[state.fBots] || 'only'));

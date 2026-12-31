@@ -1,11 +1,12 @@
 // Voice mode (round 8, hands-free): a full-screen page that reads what needs the owner, listens for the answer, sends it, moves on.
 // Loop: GET /api/voice/queue -> speak the item (piper via /api/tts, speechSynthesis as the fallback) -> listen (mic, auto-stop on
 // silence) -> POST /api/transcribe -> POST /api/voice/answer -> speak the reply -> next. Empty queue: poll every 20 s.
-// The logic (endOfSpeech, createVoiceLoop, settings, media session) is pure or takes its I/O as arguments, so it is unit tested;
-// only openVoice() touches the DOM, the mic and the speaker.
+// The logic (createVoiceLoop, settings, media session) is pure or takes its I/O as arguments, so it is unit tested; speech in and
+// out is speech-io.js, shared with Companion mode; only openVoice() touches the DOM.
 import { icon } from './icons.js';
 import { esc } from './escape.js';
 import { sendJson, readJson, getOkJson } from './http.js';
+import { VAD, endOfSpeech, rms, createSpeechIo } from './speech-io.js';
 
 // ---------- settings (rate, auto-listen), remembered in localStorage; every access is in try/catch ----------
 export const RATES = [1, 1.25, 1.5];
@@ -21,27 +22,7 @@ export function saveSettings(storage, s) {
   try { storage.setItem(SETTINGS_KEY, JSON.stringify({ rate: s.rate, autoListen: !!s.autoListen })); return true; } catch { return false; }
 }
 
-// ---------- end-of-speech detection ----------
-// `levels` = RMS (0..1) sampled every intervalMs since listening started. Done when: about silenceMs of quiet after speech, maxMs in
-// total, or noSpeechMs without any speech. The threshold follows the room: 3x the quiet part of the first 300 ms, between floor and cap.
-export const VAD = { intervalMs: 50, silenceMs: 1200, maxMs: 8000, noSpeechMs: 5000, minSpeechMs: 200, floor: 0.015, factor: 3, cap: 0.06, calibMs: 300 };
-export function endOfSpeech(levels, opts = {}) {
-  const c = { ...VAD, ...opts };
-  const calibN = Math.max(1, Math.round(c.calibMs / c.intervalMs));
-  const head = levels.slice(0, calibN).filter(Number.isFinite).sort((a, b) => a - b);
-  const noise = head.length ? head[Math.floor((head.length - 1) * 0.2)] : 0;
-  const threshold = Math.min(c.cap, Math.max(c.floor, noise * c.factor));
-  let speechMs = 0, lastSpeechAt = 0, started = false;
-  for (let i = 0; i < levels.length; i++) {
-    const t = (i + 1) * c.intervalMs;
-    if (levels[i] > threshold) { speechMs += c.intervalMs; lastSpeechAt = t; if (speechMs >= c.minSpeechMs) started = true; }
-    if (started && t - lastSpeechAt >= c.silenceMs) return { done: true, reason: 'silence', speechMs, started, threshold };
-    if (t >= c.maxMs) return { done: true, reason: 'max', speechMs, started, threshold };
-    if (!started && t >= c.noSpeechMs) return { done: true, reason: 'no-speech', speechMs, started, threshold };
-  }
-  return { done: false, reason: null, speechMs, started, threshold };
-}
-export const rms = (buf) => { let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return buf.length ? Math.sqrt(s / buf.length) : 0; };
+export { VAD, endOfSpeech, rms };
 
 // ---------- the loop ----------
 // deps: api { queue(), answer(body), digest() }, speak(text) (resolves when done), listen() -> transcript string ('' = heard nothing),
@@ -163,10 +144,6 @@ const STATE_TEXT = { starting: 'Starting', item: 'Reading', speaking: 'Speaking'
 export const stateText = (s) => STATE_TEXT[s] || '';
 
 // ---------- the page (browser only) ----------
-async function hashText(text) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '').trim() + '|' + String(text || '').length));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-}
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 const jpost = async (url, body) => { const r = await sendJson(url, body); const j = await readJson(r); return { ...j, _http: r.status }; };
 const api = {
@@ -196,95 +173,10 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
     <div class="vv-hint" id="vvHint"></div>`;
   document.body.appendChild(root);
   const $ = (id) => root.querySelector(id);
-  const audio = new Audio(); audio.preload = 'auto';
-  let shown = null, touchPending = null, tapResolve = null, cancelSpeak = null, listenCancel = null, wakeLock = null, stream = null;
-
-  // --- speaking: piper first, speechSynthesis when it is not available or too slow ---
-  async function ttsUrl(text) {
-    const hash = await hashText(text);
-    const r = await sendJson(`/api/tts/${hash}`, { text });
-    if (r.status === 200) return (await r.json()).url;
-    if (r.status !== 202) throw new Error(`tts HTTP ${r.status}`);
-    const end = Date.now() + 15000;
-    while (Date.now() < end) {
-      await sleepMs(400);
-      const s = await (await fetch(`/api/tts/${hash}/status`)).json();
-      if (s.state === 'ready') return s.url;
-      if (s.state === 'failed') throw new Error(s.error || 'tts failed');
-    }
-    throw new Error('tts timeout');
-  }
-  const prefetch = (text) => { hashText(text).then((h) => sendJson(`/api/tts/${h}`, { text })).catch(() => {}); };
-  function browserSpeak(text) {
-    return new Promise((resolve) => {
-      const ss = globalThis.speechSynthesis;
-      if (!ss || typeof SpeechSynthesisUtterance === 'undefined') return resolve();
-      const u = new SpeechSynthesisUtterance(text); u.rate = settings.rate; u.onend = u.onerror = () => resolve();
-      cancelSpeak = () => { try { ss.cancel(); } catch {} resolve(); };
-      ss.speak(u);
-    });
-  }
-  async function speak(text) {
-    let url = null;
-    try { url = await ttsUrl(text); } catch { url = null; }
-    if (url) {
-      const ok = await new Promise((resolve) => {
-        audio.src = url; audio.playbackRate = settings.rate;
-        const done = (v) => { audio.onended = audio.onerror = null; cancelSpeak = null; resolve(v); };
-        audio.onended = () => done(true); audio.onerror = () => done(false);
-        cancelSpeak = () => { try { audio.pause(); } catch {} done(true); };
-        audio.play().catch(() => done(false));
-      });
-      if (ok) return;
-    }
-    await browserSpeak(text);
-    cancelSpeak = null;
-  }
-  async function chime() {
-    try {
-      const ac = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.25, ac.currentTime + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.35);
-      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.4);
-      await sleepMs(450); ac.close().catch(() => {});
-    } catch { /* no audio context: the spoken line follows anyway */ }
-  }
-
-  // --- listening: getUserMedia + MediaRecorder, the level decides when to stop ---
-  async function listen() {
-    if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => globalThis.MediaRecorder?.isTypeSupported?.(m)) || '';
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    const chunks = [];
-    rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-    const ac = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
-    const an = ac.createAnalyser(); an.fftSize = 1024;
-    const src = ac.createMediaStreamSource(stream); src.connect(an);
-    const buf = new Float32Array(an.fftSize), levels = [];
-    const stopped = new Promise((r) => { rec.onstop = r; });
-    rec.start();
-    let cancelled = false;
-    listenCancel = () => { cancelled = true; };
-    while (!cancelled) {
-      await sleepMs(VAD.intervalMs);
-      an.getFloatTimeDomainData(buf);
-      const lv = rms(buf); levels.push(lv);
-      const m = $('#vvMeter'); if (m) m.style.width = `${Math.min(100, Math.round(lv * 600))}%`;
-      if (endOfSpeech(levels).done) break;
-    }
-    listenCancel = null;
-    try { rec.stop(); } catch {}
-    await stopped; try { src.disconnect(); ac.close(); } catch {}
-    const m = $('#vvMeter'); if (m) m.style.width = '0';
-    if (cancelled) return '';
-    const heard = endOfSpeech(levels);
-    if (!heard.started) return '';
-    const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
-    if (!blob.size) return '';
-    const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
-    const j = await readJson(r);
-    return r.ok ? String(j.text || '') : '';
-  }
+  const io = createSpeechIo({ rate: () => settings.rate, level: (lv) => { const m = $('#vvMeter'); if (m) m.style.width = `${Math.min(100, Math.round(lv * 600))}%`; } });
+  const { speak, chime, prefetch, audio } = io;
+  const listen = () => io.listen().catch(() => '');
+  let shown = null, touchPending = null, tapResolve = null, wakeLock = null;
 
   // --- wake lock: the screen stays on while the loop runs ---
   async function lock() { try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); } } catch { wakeLock = null; } }
@@ -294,7 +186,7 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
 
   const loop = createVoiceLoop({
     api, speak, listen, chime, sleep: sleepMs,
-    cancel: () => { try { cancelSpeak?.(); } catch {} try { listenCancel?.(); } catch {} },
+    cancel: () => { io.stopSpeaking(); io.cancelListening(); },
     autoListen: () => settings.autoListen,
     waitTap: () => new Promise((r) => { tapResolve = r; }),
     onState: (s, item) => {
@@ -303,7 +195,7 @@ export function openVoice({ onClose = () => {}, storage = globalThis.localStorag
       if (s === 'item' || s === 'empty') { shown = item; touchPending = null; $('#vvItem').innerHTML = itemHtml(item); setMediaMetadata(navigator, globalThis.MediaMetadata, item); }
       const go = $('#vvGo'); const on = loop.running && s !== 'stopped';
       go.classList.toggle('on', on); go.querySelector('span').textContent = on ? 'Stop' : 'Start'; go.querySelector('svg').outerHTML = icon(on ? 'pause' : 'play', 34);
-      if (s === 'stopped') { unlock(); try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; } catch {} stream?.getTracks().forEach((t) => t.stop()); stream = null; }
+      if (s === 'stopped') { unlock(); try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; } catch {} io.release(); }
     },
   });
   setupMediaSession(navigator, loop);
