@@ -29,11 +29,18 @@ const truncText = (s, n) => { s = String(s); return s.length > n ? `${s.slice(0,
 // 'auto'  = mm-manager can do it itself, no owner action (green); 'fyi' = everything else (blue).
 const SEV_LABEL = { owner: 'you', money: 'money', auto: 'auto', fyi: 'fyi' };
 
-export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmThen, onAnswer, openLane, decideLane }) {
+export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmThen, onAnswer, openLane, decideLane, onShow }) {
   const el = document.getElementById('askPopup');
   const pill = document.getElementById('askPopupPill');
   const body = el?.querySelector('.ap-body');
   if (!el || !pill || !body) return null;
+  // The popup came on screen (not the tucked-away pill): the page can clear what it would cover, e.g. the phone's Sessions drawer.
+  let wasShown = false;
+  const syncShown = () => {
+    const now = !el.classList.contains('hidden');
+    if (now && !wasShown && onShow) { try { onShow(); } catch {} }
+    wasShown = now;
+  };
   // The reader's copy + audio row steps left of the pill: CSS needs its real width (it grows with the count),
   // and 0 while the pill is hidden (owner 2026-12-05: with the side panel open the pill sat over the two buttons).
   const syncPillWidth = () => {
@@ -261,6 +268,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     document.body.classList.toggle('has-ask-pill', minimised && !pill.classList.contains('hidden'));
     el.classList.toggle('hidden', minimised);
     el.classList.toggle('ap-big', expanded);
+    syncShown();
     const mopts = askOptions(a), loose = looseRecommendation(a);
     // What the owner reads, in the order he asked for (2026-10-25): the id, the one-line what, why it is his,
     // the recommendation. The options below them are how he answers.
@@ -296,6 +304,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     document.body.classList.toggle('has-ask-pill', minimised);
     el.classList.toggle('hidden', minimised);
     el.classList.toggle('ap-big', expanded);
+    syncShown();
     const story = storyOf(n), why = holdWhy(n);
     const fresh = r.added.filter((it) => !known.has(it.id));
     for (const it of r.added) known.add(it.id);
@@ -360,6 +369,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
       pill.querySelector('.ap-pill-n').textContent = String(hiddenN);
       pill.classList.toggle('hidden', !hiddenN);
       document.body.classList.toggle('has-ask-pill', hiddenN > 0);
+      syncShown();
       return;
     }
     if (!q.items.some((i) => i.key === curKey)) {
@@ -379,6 +389,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const wasHidden = el.classList.contains('hidden');
     el.classList.toggle('hidden', minimised);
     el.classList.toggle('ap-big', expanded);
+    syncShown();
     const sig = JSON.stringify([item.key, state.rename?.[item.name] || '', idx, q.items.length, v.question, v.questions, v.offer && v.offer.map((i) => [i.n, i.text]), v.prio, v.details, detOpen, expanded, [...exOpen].join(','), v.form && [JSON.stringify(picks.get(item.key) || {}), [...fqOpen].join(','), v.form.questions.map((fq) => [fq.n, fq.label, fq.aiPick, fq.options.map((o) => [o.n, o.short, o.recommended])])], v.suggestion, v.buttons.map((b) => [b.id, b.label, b.hl, b.sug, b.confirm, b.muted, b.rec, b.desc]), metaText(v), v.items && v.items.map((it) => [it.letter, it.severity, it.title, (it.body || '').slice(0, 80)]), v.recommendation && [v.recommendation.n, v.recommendation.text.slice(0, 120)], v.why && { ai: { present: v.why.ai.present, conf: v.why.ai.conf, reasoning: v.why.ai.reasoning, source: v.why.ai.source, missing: v.why.ai.missing }, jev: { present: v.why.jev.present, choice: v.why.jev.choice, probs: v.why.jev.probs, source: v.why.jev.source, missing: v.why.jev.missing } }]);
     if (sig !== renderedKey || force) {
       renderedKey = sig;
@@ -587,5 +598,6 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
       render();
     },
     isOpen: () => !minimised && !el.classList.contains('hidden'),
+    minimise: () => setMin(true),   // the page tucks the popup into its pill (e.g. the phone's Sessions drawer asks for the screen)
   };
 }

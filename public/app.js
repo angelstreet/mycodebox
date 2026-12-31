@@ -3456,7 +3456,8 @@ function ownerChoicePost({ name, id, kind, button, text, aiButtonId, aiConfidenc
   sendJson('/api/manager/choice', body).catch(() => {});
 }
 function mountPopup() {
-  popupApi = mountAskPopup({ state, openCard: (n, qs) => { closeSide(); openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))); }, prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost, openLane: (id) => { closeSide(); openIntegrationView(id); }, decideLane });
+  popupApi = mountAskPopup({ state, openCard: (n, qs) => { closeSide(); openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))); }, prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost, openLane: (id) => { closeSide(); openIntegrationView(id); }, decideLane,
+    onShow: () => { if (!dockMQ.matches) closeSide(); } });   // phones: the popup hides the Sessions drawer under it
 }
 
 function syncCell(cell) {
@@ -4594,6 +4595,7 @@ function setDock(on) { state.sideDock = on; lsSet('ghosty.sideDock', on ? '1' : 
 dockMQ.addEventListener('change', applyDock);
 function openSide() {
   if (dockMQ.matches) { setDock(!state.sideDock); return; }     // desktop: the hamburger folds / unfolds the docked list
+  if (popupApi && popupApi.isOpen()) popupApi.minimise();   // phones: the drawer never sits under the answer popup; tuck it into its pill first
   if (state.side) return;
   state.side = true;
   els.side.classList.add('on');
