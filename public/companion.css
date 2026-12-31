@@ -24,6 +24,7 @@
 .cm-who{display:flex;justify-content:space-between;gap:var(--cm-s2);font-size:var(--cm-f-small);color:var(--cm-muted)}
 .cm-say{margin:0;font-size:var(--cm-f-title);font-weight:600;line-height:1.25;text-wrap:balance;overflow-wrap:anywhere}
 .cm-hint{margin:0;font-size:var(--cm-f-small);color:var(--cm-muted);overflow-wrap:anywhere}
+.cm-log{margin:0;max-height:40vh;overflow:auto;padding:var(--cm-s1);background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:var(--cm-r);font:400 var(--cm-f-small)/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .cm-num{font-variant-numeric:tabular-nums}
 .cm-choices{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--cm-s1);margin-top:var(--cm-s1)}
 .cm-choices.two{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
