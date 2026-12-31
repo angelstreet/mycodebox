@@ -66,6 +66,8 @@
 .cm-foot{display:grid;grid-template-columns:minmax(0,1fr) 56px;gap:var(--cm-s2);align-items:center}
 .cm .cm-foot .cm-ico{width:56px;min-height:56px}
 .cm.kb .cm-foot{display:none}   /* soft keyboard up: the Speak / keyboard row would sit over the typing card */
+.cm.rec .cm-foot{display:none}  /* one of each button: the card's */
+.cm .cm-choices .cm-ico{flex:0 0 auto}
 .cm .cm-mic{height:56px;border-radius:28px;font-weight:600}
 .cm .cm-mic.on{background:var(--cm-need);border-color:var(--cm-need);color:var(--cm-card);box-shadow:0 0 0 calc(var(--level,0) * 8px) var(--cm-tint)}
 .cm-snack{position:absolute;left:50%;bottom:88px;transform:translateX(-50%);width:max-content;max-width:90%;padding:var(--cm-s1) var(--cm-s2);background:var(--cm-ink);color:var(--cm-bg);border-radius:var(--cm-r);font-size:var(--cm-f-small);opacity:0;pointer-events:none;transition:opacity .2s}
