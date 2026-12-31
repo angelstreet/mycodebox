@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName } from '../companion.js';
+import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
 import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix } from '../public/companion-view.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
@@ -51,7 +51,7 @@ function world({ status, items = [], reply = CLOSING, file = join(dir, `${Math.r
   const started = [];
   const c = createCompanion({
     file, now: now || (() => 10_000), status: async () => status, queue: async () => items, managerSessions: () => ['boss'],
-    goalOf: () => '', replyText: async () => reply, projects: async () => ['demo'], ask: ask || (async () => ({ ok: true, text: 'What is on your mind?' })),
+    goalOf: () => '', replyText: async () => reply, projects: async () => ({ projects: ['demo'], favProjects: 0, topProjects: 1 }), ask: ask || (async () => ({ ok: true, text: 'What is on your mind?' })),
     startTask: async (project, text) => { started.push([project, text]); return 'new-one'; },
   });
   const post = (path, body, owner = true) => c.route({ method: 'POST', path, readBody: async () => body, owner });
@@ -142,4 +142,16 @@ test('wiring: the More menu, ?companion=1, the service worker and the server rou
   for (const f of ['companion-view.js', 'companion.css', 'speech-io.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
   assert.match(rd('server.js'), /companion\.route\(/);
   assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
+});
+
+test('new task projects: favorites, then the last 5 used, 10 at most', () => {
+  const roots = new Map('abcdefghijklmnop'.split('').map((n) => [n, `/h/${n}`]));
+  roots.set('a-web', '/h/a-web');
+  const sessions = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((n, i) => ({ cwd: `/h/${n}`, start: i }));
+  sessions.push({ cwd: '/h/a-web-fix/src', start: 99 }, { cwd: '/elsewhere', start: 100 });
+  const r = orderProjects({ roots, favDirs: ['/h/p', '/h/h', '/gone'], sessions });
+  assert.deepEqual(r.projects.slice(0, 7), ['p', 'h', 'a-web', 'g', 'f', 'e', 'd']);
+  assert.equal(r.favProjects, 2); assert.equal(r.topProjects, 7); assert.equal(r.projects.length, 17);
+  assert.equal(orderProjects({ roots, favDirs: [...roots.values()].slice(0, 12) }).topProjects, 10);
+  assert.equal(orderProjects({ roots }).topProjects, 10);
 });

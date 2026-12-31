@@ -1,7 +1,7 @@
 // Companion mode (owner 2026-12-31): the light screen + audio view of the dashboard. This module is the server side: the three lists
 // (Needs you, Running, Done), what was Cleared or kept for Later, the Brainstorm bot and "new task". Pure functions first (unit
 // tested), then createCompanion(deps). Answers never go through here: they use /api/voice/answer and /api/send, with their guards.
-//   GET  /api/companion                     -> { need, later, run, done, projects }
+//   GET  /api/companion                     -> { need, later, run, done, projects, favProjects, topProjects }
 //   POST /api/companion/clear { id }        -> { ok }
 //   POST /api/companion/later { id }        -> { ok }     (unlater { id }: back to Needs you)
 //   POST /api/companion/brainstorm { turns: [{ who: 'you'|'bot', text }] }       -> { say }
@@ -149,7 +149,7 @@ export function createCompanion(deps) {
       .sort((a, b) => b.at - a.at)
       .map((r) => ({ ...r, ...(!r.note && !status[r.session] ? { closed: true } : {}) }));
     const states = Object.fromEntries(Object.entries(status).map(([name, st]) => [name, st.state]));
-    return { need, later, run, done, states, projects: await deps.projects?.() || [] };
+    return { need, later, run, done, states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
   }
 
   function mark(kind, id) {
@@ -214,6 +214,20 @@ Answer with one to three short plain sentences: react to what was said, add one 
 No lists, no markdown, no links, no talk about how to answer or stop. With no conversation yet, ask what is on their mind.`;
 const NOTE_SYSTEM = `From this brainstorm, write the ideas and decisions worth keeping, one per line, plain short sentences, at most 8 lines, no heading.
 If there is nothing worth keeping, write: none`;
+
+// The New task picker: favorite projects first, then by last session started there, then the rest by name.
+// roots = Map(name -> checkout); favDirs = the starred paths of the New session picker; sessions = session history.
+export function orderProjects({ roots, favDirs = [], sessions = [], top = 10, recent = 5 }) {
+  const names = [...roots.keys()].sort();
+  // the checkout a folder belongs to: itself, inside it, or a "<checkout>-branch" worktree beside it (longest wins)
+  const projectOf = (cwd) => names.filter((n) => { const r = roots.get(n); return cwd === r || cwd?.startsWith(`${r}/`) || cwd?.startsWith(`${r}-`); })
+    .sort((a, b) => roots.get(b).length - roots.get(a).length)[0];
+  const favs = [...new Set(favDirs.map((d) => names.find((n) => roots.get(n) === d)).filter(Boolean))];
+  const used = [...new Set([...sessions].sort((a, b) => b.start - a.start).map((s) => projectOf(s.cwd)).filter(Boolean))].filter((n) => !favs.includes(n));
+  const projects = [...new Set([...favs, ...used, ...names])];
+  const lead = favs.length + Math.min(recent, used.length);
+  return { projects, favProjects: favs.length, topProjects: Math.min(top, lead || top) };
+}
 
 // A session name from the task's first words, not taken yet.
 export function taskName(text, taken = new Set()) {

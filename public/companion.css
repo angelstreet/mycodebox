@@ -28,6 +28,17 @@
 .cm-choices{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--cm-s1);margin-top:var(--cm-s1)}
 .cm-choices.two{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .cm-choices:empty{display:none}
+.cm-projects{display:flex;flex-wrap:wrap;gap:var(--cm-s1)}
+.cm .cm-projects button{min-height:44px;max-width:100%;padding:0 12px;border-radius:22px;font-size:var(--cm-f-small);font-weight:600;overflow-wrap:anywhere}
+.cm .cm-projects .cm-more{color:var(--cm-muted);border-style:dashed}
+.cm-busy{margin:0;text-align:center;font-weight:600;color:var(--cm-muted)}
+.cm-wave{display:flex;align-items:center;justify-content:center;gap:6px;height:56px}
+.cm-wave i{width:6px;height:48px;border-radius:3px;background:var(--cm-need);animation:cm-wave 1s ease-in-out infinite}
+.cm-wave i:nth-child(2),.cm-wave i:nth-child(4){animation-delay:.15s}.cm-wave i:nth-child(3){animation-delay:.3s}
+.cm-spin{width:48px;height:48px;margin:4px auto;border-radius:50%;border:5px solid var(--cm-line);border-top-color:var(--cm-accent);animation:cm-spin .9s linear infinite}
+@keyframes cm-wave{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+@keyframes cm-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cm-wave i,.cm-spin{animation-duration:3s}}
 .cm-choices button,.cm-choices .cm-btn{font-weight:600;overflow-wrap:anywhere}
 .cm .cm-choices .cm-primary{background:var(--cm-accent);border-color:var(--cm-accent);color:var(--cm-accent-ink)}
 .cm textarea{width:100%;min-height:var(--cm-touch);padding:var(--cm-s2);font:inherit;color:inherit;background:var(--cm-bg);border:1px solid var(--cm-line);border-radius:var(--cm-r)}
@@ -36,7 +47,7 @@
 .cm-row>span:first-child{flex:none;display:flex}
 .cm-line{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cm-line strong{font-weight:600}.cm-line span{font-size:var(--cm-f-small);color:var(--cm-muted)}
-.cm-foot{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:var(--cm-s2);align-items:center}
+.cm-foot{display:grid;grid-template-columns:56px 56px minmax(0,1fr) 56px;gap:var(--cm-s2);align-items:center}
 .cm .cm-foot .cm-ico{width:56px;min-height:56px}
 .cm .cm-mic{height:72px;border-radius:36px;font-weight:600}
 .cm .cm-mic.on{background:var(--cm-need);border-color:var(--cm-need);color:var(--cm-card);box-shadow:0 0 0 calc(var(--level,0) * 8px) var(--cm-tint)}

@@ -10,6 +10,7 @@ import { createSpeechIo } from './speech-io.js';
 export const BRAIN_SILENCE_MS = 120000;
 const SPEAK_VAD = { silenceMs: 1600, maxMs: 30000 };
 const BRAIN_VAD = { silenceMs: 2500, maxMs: 90000 };
+const TASK_VAD = { silenceMs: 20000, noSpeechMs: 20000, maxMs: 180000 };   // a task is dictated with pauses
 const POLL_MS = 5000;
 
 // ---------- pure ----------
@@ -84,7 +85,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   prefs.theme ||= globalThis.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   const savePrefs = () => { try { storage?.setItem(PREFS, JSON.stringify(prefs)); } catch { /* private window */ } };
 
-  let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, brain = null, task = null, sheet = false;
+  let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, brain = null, task = null, more = false;
   let listening = false, speaking = 0, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
 
   const root = document.createElement('div');
@@ -92,7 +93,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const btn = (id, ic, label, extra = '') => `<button type="button" class="cm-ico" id="${id}" aria-label="${label}" title="${label}"${extra}>${icon(ic, 22)}</button>`;
   root.innerHTML = `<div class="cm-app"><header class="cm-head"><h1>Companion mode</h1>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
     <nav class="cm-tabs" role="tablist"></nav><main class="cm-main" id="cmMain" aria-live="polite"></main>
-    <footer class="cm-foot">${btn('cmNew', 'plus', 'New task or brainstorm')}<button type="button" class="cm-mic" id="cmMic">${icon('mic', 24)}<span>Speak</span></button>${btn('cmKey', 'keyboard', 'Type')}</footer>
+    <footer class="cm-foot">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Brainstorm')}<button type="button" class="cm-mic" id="cmMic">${icon('mic', 24)}<span>Speak</span></button>${btn('cmKey', 'keyboard', 'Type')}</footer>
     <div class="cm-snack" id="cmSnack" role="status"></div></div>`;
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
@@ -119,18 +120,32 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const who = (name, right, cls = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="${cls}">${right}</span></div>`;
   const line = (r, attr, ic, cls, label) => `<button type="button" class="cm-row" ${attr}="${esc(r.id)}"><span class="${cls}" title="${label}">${icon(ic, 20)}</span><span class="cm-line"><strong>${esc(r.name)}</strong> <span>${esc(r.say)}</span></span></button>`;
 
+  // favorites first, then the last used: only the top ones until More
+  function projectHtml() {
+    const all = data.projects || [], shown = more ? all : all.slice(0, data.topProjects || 10);
+    const chips = shown.map((p, i) => `<button type="button" data-project="${esc(p)}">${i < (data.favProjects || 0) ? icon('star', 16) : ''}${esc(p)}</button>`).join('');
+    return `<div class="cm-card">${who('New task', 'Project')}<div class="cm-projects">${chips}${all.length > shown.length ? `<button type="button" class="cm-more" data-act="more">More (${all.length - shown.length})</button>` : ''}</div><div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
+  }
+
+  // dictating a task: listening until Stop or 20 s of quiet, then the text is made
+  function taskBusy(phase) {
+    const listen = phase === 'listen';
+    const anim = listen ? `<div class="cm-wave" aria-hidden="true">${'<i></i>'.repeat(5)}</div>` : '<div class="cm-spin" aria-hidden="true"></div>';
+    return `<div class="cm-card">${who(`New task · ${task.project}`, '')}${anim}<p class="cm-busy" role="status">${listen ? 'Listening' : phase === 'start' ? 'Starting' : 'Processing'}</p><div class="cm-choices${listen ? ' two' : ''}">${listen ? '<button type="button" class="cm-primary" data-act="rec-stop">Stop</button>' : ''}${phase === 'start' ? '' : '<button type="button" data-act="cancel">Cancel</button>'}</div></div>`;
+  }
+
   function mainHtml() {
     if (!data) return `<div class="cm-card"><p class="cm-say">${offline ? 'Server unreachable' : 'Loading'}</p></div>`;
     if (brain) return `<div class="cm-card">${who('Brainstorm', brain.phase)}<p class="cm-say">${esc(brain.last || 'Starting')}</p><p class="cm-hint cm-num" id="cmSilence">${silenceLabel(brain.quietSince ? Date.now() - brain.quietSince : 0)}</p><div class="cm-choices"><button type="button" class="cm-primary" data-act="brain-stop">Stop</button></div></div>`;
-    if (sheet) return `<div class="cm-card"><div class="cm-choices"><button type="button" data-act="task">New task</button><button type="button" data-act="brain">Brainstorm</button><button type="button" data-act="cancel">Back</button></div></div>`;
-    if (task && !task.project) return `<div class="cm-card">${who('New task', 'Project')}<div class="cm-choices">${(data.projects || []).map((p) => `<button type="button" data-project="${esc(p)}">${esc(p)}</button>`).join('')}<button type="button" data-act="cancel">Back</button></div></div>`;
+    if (task && !task.project) return projectHtml();
+    if (task?.phase) return taskBusy(task.phase);
     if (draft) {
       const head = who(task ? `New task · ${task.project}` : draft.card.name, draft.typing ? 'Type' : 'Heard');
       return draft.typing
         ? `<div class="cm-card">${head}<textarea id="cmText" rows="4" aria-label="Your message">${esc(draft.text)}</textarea><div class="cm-choices two"><button type="button" class="cm-primary" data-act="send">Send</button><button type="button" data-act="cancel">Cancel</button></div></div>`
         : `<div class="cm-card">${head}<p class="cm-say">${esc(draft.text)}</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="send">Send</button><button type="button" data-act="change">Change</button></div></div>`;
     }
-    if (task) return `<div class="cm-card">${who(`New task · ${task.project}`, '')}<p class="cm-say">Say or type the task.</p><div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
+    if (task) return `<div class="cm-card">${who(`New task · ${task.project}`, '')}<p class="cm-say">Say or type the task.</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="rec">${icon('mic', 18)} Speak</button><button type="button" data-act="cancel">Back</button></div></div>`;
     if (open) {
       const r = openRow(), done = open.kind === 'done';
       return `<div class="cm-card">${who(r.name, done ? (r.failed ? 'Failed' : 'Done') : 'Running', done ? (r.failed ? 'need' : 'done') : 'run')}<p class="cm-say">${esc(r.say)}</p>${r.more ? `<p class="cm-hint">${esc(r.more)}</p>` : ''}
@@ -169,8 +184,8 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (html !== lastMain && !(draft?.typing && $('#cmText'))) $('#cmMain').innerHTML = lastMain = html;
     const mic = $('#cmMic');
     mic.classList.toggle('on', !brain && (listening || prefs.hands));
-    mic.querySelector('span').textContent = brain ? 'Speak' : listening && !prefs.hands ? 'Stop' : prefs.hands ? (speaking ? 'Reading' : 'Listening') : open ? 'Ask' : 'Speak';
-    mic.disabled = !!brain;
+    mic.querySelector('span').textContent = brain ? 'Speak' : task?.phase === 'listen' ? 'Stop' : listening && !prefs.hands ? 'Stop' : prefs.hands ? (speaking ? 'Reading' : 'Listening') : open ? 'Ask' : 'Speak';
+    mic.disabled = !!brain || task?.phase === 'process' || task?.phase === 'start';
     $('#cmHands').setAttribute('aria-pressed', String(prefs.hands));
     $('#cmRead').setAttribute('aria-pressed', String(prefs.read));
   }
@@ -193,7 +208,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   // a new question reads itself, as soon as the owner is not in the middle of something
   async function announce() {
-    if (!unread || open || draft || confirm || brain || task || sheet || sending || speaking || tab !== 'need') return;
+    if (!unread || open || draft || confirm || brain || task || sending || speaking || tab !== 'need') return;
     const c = rows('need').find((x) => x.id === unread);
     unread = null;
     if (!c) return;
@@ -203,7 +218,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   }
 
   const readCurrent = () => { const t = target(); if (t?.card) say(cardSpeech(t.card)); else if (tab === 'need') say('Nothing needs you.'); };
-  const reset = () => { open = null; draft = null; confirm = null; task = null; sheet = false; };
+  const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; };
 
   // ----- answering -----
   async function choose(card, n, confirmed = false) {
@@ -249,12 +264,13 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (!task) return deliver(draft.card, draft.kind, text);
     if (sending) return;
     sending = true;
+    const me = task; me.phase = 'start'; paint();
     try {
-      const r = await post('/api/companion/task', { project: task.project, text });
+      const r = await post('/api/companion/task', { project: me.project, text });
       if (!r._ok) return snack(r.error || 'Not started');
       snack(`Started ${r.name}`); reset(); tab = 'run';
     } catch (e) { snack(`Not sure it started: ${e.message}`); }
-    finally { sending = false; paint(); refresh(); }
+    finally { me.phase = null; sending = false; paint(); refresh(); }
   }
 
   async function mark(kind, id) {
@@ -309,8 +325,26 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     listening = true; paint();
     try { return await io.listen(vad); } finally { listening = false; paint(); }
   }
+  async function recordTask() {
+    const me = task;
+    if (!me?.project || me.phase) return;
+    io.stopSpeaking(); draft = null; lastMain = ''; $('#cmText')?.remove();
+    me.phase = 'listen'; listening = true; paint(); awake();
+    const on = () => alive && task === me;
+    try {
+      const heard = await io.listen(TASK_VAD, { trim: true, onRecorded: () => { if (on()) { me.phase = 'process'; listening = false; paint(); } } });
+      if (!on()) return;
+      me.phase = null; listening = false;
+      if (heard) { draft = { text: heard, typing: false }; paint(); read(heard); } else { paint(); snack('Heard nothing'); }
+    } catch (e) { if (on()) { me.phase = null; listening = false; paint(); snack(`Microphone: ${e.message}`); } }
+    finally {
+      if (!task?.phase) { if (!prefs.hands && !brain) io.closeMic(); }
+      awake();
+    }
+  }
   async function speakOnce() {
     if (listening) return io.finishListening();
+    if (task?.project) return recordTask();
     io.stopSpeaking();
     const aimed = focus();
     try { const heard = await hear(SPEAK_VAD); if (!prefs.hands && !brain) io.closeMic(); if (heard) await onHeard(heard, aimed); else if (alive) snack('Heard nothing'); }
@@ -320,7 +354,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (handsRunning) return;
     handsRunning = true;
     while (alive && prefs.hands) {
-      if (speaking || sending || brain || draft?.typing || document.visibilityState === 'hidden') { await sleep(300); continue; }
+      if (speaking || sending || brain || task?.phase || draft?.typing || document.visibilityState === 'hidden') { await sleep(300); continue; }
       await announce();
       if (speaking) continue;
       const aimed = focus();
@@ -335,11 +369,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     handsRunning = false;
   }
   async function awake() {
-    const want = alive && (prefs.hands || !!brain);
+    const want = alive && (prefs.hands || !!brain || task?.phase === 'listen');
     try {
       if (want && !wakeLock && navigator.wakeLock) {
         const got = await navigator.wakeLock.request('screen');
-        if (!(alive && (prefs.hands || brain))) return void await got.release();
+        if (!(alive && (prefs.hands || brain || task?.phase === 'listen'))) return void await got.release();
         wakeLock = got; got.addEventListener?.('release', () => { wakeLock = null; });
       }
       if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
@@ -404,8 +438,9 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmHands') return setHands(!prefs.hands);
     if (b.id === 'cmRead') { prefs.read = !prefs.read; savePrefs(); if (prefs.read) readCurrent(); else io.stopSpeaking(); return paint(); }
     if (b.id === 'cmTheme') { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; savePrefs(); return paint(); }
-    if (b.id === 'cmMic') { if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
-    if (b.id === 'cmNew') { if (brain) return; reset(); sheet = true; io.stopSpeaking(); return paint(); }
+    if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
+    if (b.id === 'cmNew') { if (brain) return; reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
+    if (b.id === 'cmBrain') { if (!brain) startBrain(); return; }
     if (b.id === 'cmKey') {
       if (brain) return;
       const t = draft ? { card: draft.card, kind: draft.kind } : target();
@@ -418,9 +453,10 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (d.later) return mark('unlater', d.later).then(() => { pick = d.later; paint(); read(cardSpeech(needCard())); });
     if (d.open) { open = { kind: tab, id: d.open, row: rows(tab).find((r) => r.id === d.open) }; draft = null; paint(); return read(cardSpeech(openRow())); }
     if (d.choice) { const c = needCard(); return c && choose(c, Number(d.choice)); }
-    if (d.project) { task = { project: d.project }; return paint(); }
-    if (d.act === 'task') { sheet = false; task = {}; return paint(); }
-    if (d.act === 'brain') return startBrain();
+    if (d.project) { task = { project: d.project }; return recordTask(); }
+    if (d.act === 'rec') return recordTask();
+    if (d.act === 'rec-stop') return io.finishListening();
+    if (d.act === 'more') { more = true; return paint(); }
     if (d.act === 'brain-stop') return endBrain();
     if (d.act === 'cancel') { if (draft) { draft = null; lastMain = ''; $('#cmText')?.remove(); } else if (confirm) confirm = null; else reset(); return paint(); }
     if (d.act === 'change') { draft.typing = true; paint(); return $('#cmText')?.focus(); }

@@ -63,7 +63,10 @@ The whole fleet on one phone screen: Needs you, Running and Done, one big Speak 
 - A Done or Running line opens as a card: Clear (Done), Again, and Ask (the big button) talks to that session.
 - **Always listening** (headphones): no tap needed. An exact choice is sent at once; other words are read back and wait for "yes".
   Spoken words: next, later, again, clear, back, open, needs you, running, done, brainstorm, stop.
-- **Brainstorm** (+): a bot (one `claude -p` call per turn, no tools) talks with you; Stop or 2 minutes of silence ends it and the
+- **New task** (+): pick a project chip (starred ones first, then the last 5 used, 10 at most; More shows all), then say or type the task.
+  Picking a project starts listening at once: Stop, or 20 s of quiet, ends it (3 minutes at most). The server cuts the silence
+  before and after the speech and stores it as small Opus (`/api/transcribe?trim=1`), then the text shows with Send or Change.
+- **Brainstorm** (lightning button): a bot (one `claude -p` call per turn, no tools) talks with you; Stop or 2 minutes of silence ends it and the
   ideas worth keeping become a note in Done.
 - The voice reads content only: project, question, result. A tapped card does not repeat the project.
 - It works with the screen on (the page holds a wake lock). It is not a call: with the phone locked it stops listening.
