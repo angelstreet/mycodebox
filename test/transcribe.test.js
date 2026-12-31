@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { extFor } from '../transcribe.js';
+import { spawnSync, execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { extFor, trimSilence } from '../transcribe.js';
 
 test('extFor maps recorder mime types to extensions ffmpeg knows', () => {
   assert.equal(extFor('audio/webm;codecs=opus'), 'webm');
@@ -51,4 +55,17 @@ test('worker: TinyASR first, whisper for other languages, unheard words and fail
 
 test('worker: whisper takes everything when TinyASR is not installed', () => {
   assert.deepEqual(runWorker('none', ['en']), [['whisper heard', 'auto', 'whisper']]);
+});
+
+test('trimSilence cuts the quiet before and after the speech', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'trim-'));
+  try {
+    const run = promisify(execFile), input = join(dir, 'in.wav'), out = join(dir, 'out.ogg');
+    await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=1', '-af', 'adelay=3000,apad=pad_dur=20', input]);
+    assert.equal(await trimSilence(input, out), true);
+    const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', out]);
+    assert.ok(Number(stdout) > 0.9 && Number(stdout) < 2, stdout);
+    await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'anullsrc=duration=2', input]);
+    assert.equal(await trimSilence(input, out), false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -107,7 +107,7 @@ export function createSpeechIo({ rate = () => 1, level = () => {} } = {}) {
 
   // Record until the speaker stops -> the transcript ('' = heard nothing, or cancelled). finishListening() keeps what was
   // said so far, cancelListening() drops it. Throws when the microphone cannot be opened or the server cannot transcribe.
-  async function listen(vad = {}) {
+  async function listen(vad = {}, { trim = false, onRecorded } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('the microphone needs https');
     listenStop?.(true);
     let stop = null;   // null: keep going; false: end now and transcribe; true: drop
@@ -116,7 +116,7 @@ export function createSpeechIo({ rate = () => 1, level = () => {} } = {}) {
     const mic = await openMic();
     if (!mic || stop === true) return '';
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => globalThis.MediaRecorder?.isTypeSupported?.(m)) || '';
-    const rec = new MediaRecorder(mic, mime ? { mimeType: mime } : undefined);
+    const rec = new MediaRecorder(mic, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
     const ac = new (globalThis.AudioContext || globalThis.webkitAudioContext)();
@@ -138,7 +138,8 @@ export function createSpeechIo({ rate = () => 1, level = () => {} } = {}) {
     if (stop === true || !endOfSpeech(levels, vad).started) return '';
     const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
     if (!blob.size) return '';
-    const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
+    onRecorded?.();
+    const r = await fetch(trim ? '/api/transcribe?trim=1' : '/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
     const j = await readJson(r);
     if (stop === true) return '';
     if (!r.ok) throw new Error(j?.error || `transcribe HTTP ${r.status}`);

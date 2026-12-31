@@ -363,7 +363,7 @@ import { createDiscoveryRoutes } from './discovery-routes.js';
 import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
 import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
-import { createCompanion, taskName } from './companion.js';
+import { createCompanion, orderProjects, taskName } from './companion.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -4954,7 +4954,7 @@ async function handleHttp(req, res) {
     try {
       const audio = await readRawBody(req, MAX_AUDIO);
       if (!audio.length) return json(res, 400, { ok: false, error: 'empty recording' });
-      const r = await transcriber.transcribe(audio, { ext: extFor(req.headers['content-type']), lang: url.searchParams.get('lang') || null });
+      const r = await transcriber.transcribe(audio, { ext: extFor(req.headers['content-type']), lang: url.searchParams.get('lang') || null, trim: url.searchParams.get('trim') === '1' });
       return json(res, 200, { ok: true, ...r });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
@@ -6382,6 +6382,13 @@ const voice = createVoice({
 });
 
 // Companion mode (companion.js): the three lists, Brainstorm and "new task". Answers go through /api/voice/answer and /api/send.
+// The projects of Companion's New task: the checkouts, plus a starred folder that is none of them
+async function companionProjects() {
+  const roots = await projectRoots(), { favDirs = [] } = await layoutStore.get();
+  const paths = new Set(roots.values());
+  for (const d of favDirs) if (!paths.has(d) && !roots.has(basename(d)) && existsSync(join(d, '.git'))) roots.set(basename(d), d);
+  return { roots, favDirs };
+}
 const companion = createCompanion({
   file: join(STATE_DIR, 'companion.json'),
   status: async () => ((latest && Date.now() - latest.at < 1500) ? latest : await poll()).status,
@@ -6395,11 +6402,11 @@ const companion = createCompanion({
     if (log) return await lastCodexReply(log.file).catch(() => '');
     return await transcriptReplyOf(name).catch(() => '') || closingTextOf(st?.stall) || '';
   },
-  projects: async () => [...(await projectRoots()).keys()].sort(),
+  projects: async () => orderProjects({ ...(await companionProjects()), sessions: history.instances() }),
   ask: (prompt, { system }) => askOpusOnAccounts(prompt, { system, model: 'sonnet', timeoutMs: 60000, accounts: () => usableAccounts(STATE_DIR),
     onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'brainstorm'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in a brainstorm' }).catch(() => {}); } }),
   startTask: async (project, text, { owner }) => {
-    const root = (await projectRoots()).get(project);
+    const root = (await companionProjects()).roots.get(project);
     if (!root) throw httpError(404, 'no such project');
     await diskGuard.assertStart('Starting a new session');
     const name = taskName(text, new Set(Object.keys((latest || lastPolled)?.status || {})));
