@@ -49,9 +49,8 @@ export function needCard(item, st = null, text = '') {
   const info = st?.lastTurn?.info;
   if (item.kind === 'stop' && statusKind(st) === 'needs-owner' && info && String(info).length > say.length / 2 && /^\W*[-*]|\bSTATUS\s*:/.test(st?.stall?.question || '')) say = clean(info, SAY_MAX);
   if (!say) say = clean(lines[0] || 'Waiting for you', SAY_MAX);
-  const rec = (item.options || []).find((o) => o.recommended);
   const context = lines.find((l) => l && !say.startsWith(l.slice(0, 40))) || '';
-  const hint = rec ? `Advice: ${trimTo(rec.label, 80)}.` : trimTo(context, MORE_MAX);
+  const hint = trimTo(context, MORE_MAX);
   return {
     id: item.id, session: item.session, name: spokenName(item.session), kind: item.kind, at: item.at || 0, say, hint, text: cardText(text, say, String(item.question || '').replace(/\bSTATUS\s*:[\s\S]*$/i, '')),
     options: (item.options || []).map((o) => ({ n: o.n, label: o.label, recommended: !!o.recommended })),

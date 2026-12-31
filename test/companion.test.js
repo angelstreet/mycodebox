@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, cardText, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
 import { ensureBrainstormFolder } from '../brainstorm-folder.js';
-import { localCommand, matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown } from '../public/companion-view.js';
+import { localCommand, matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget } from '../public/companion-view.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -23,9 +23,10 @@ test('resultLines: the summary, else the status headline, else the first line', 
   assert.deepEqual(resultLines(''), []);
 });
 
-test('needCard: one sentence, the advice, the choices; a live menu takes no free text', () => {
+test('needCard: one sentence, the context, the choices; a live menu takes no free text', () => {
   const c = needCard(stopItem(), { state: 'waiting' }, '');
-  assert.equal(c.name, 'alpha web'); assert.equal(c.say, 'Ship the new header?'); assert.equal(c.hint, 'Advice: Yes.');
+  assert.equal(c.name, 'alpha web'); assert.equal(c.say, 'Ship the new header?'); assert.equal(c.hint, '', 'the highlighted choice needs no Advice label');
+  assert.equal(needCard(stopItem(), { state: 'waiting' }, 'Summary:\n- Checked on a phone.').hint, 'Checked on a phone.');
   assert.equal(c.options.length, 2); assert.equal(c.menu, true, 'a prompt on screen takes no free text'); assert.equal(c.link, null);
   assert.equal(needCard(stopItem(), { state: 'done' }, '').menu, undefined);
   assert.equal(needCard({ id: 'ask:A-1', kind: 'ask', session: 'boss', question: 'Which?' }, { state: 'waiting' }, '').menu, true);
@@ -130,9 +131,9 @@ test('page: only an exact phrase is a command, anything else is an answer', () =
 });
 
 test('page: a card that reads itself starts with the project, a tapped one is content only', () => {
-  const card = { name: 'alpha web', say: 'Ship the header?', hint: 'Advice: yes' };
-  assert.equal(cardSpeech(card, { auto: true }), 'alpha web. Ship the header? Advice: yes.');
-  assert.equal(cardSpeech(card), 'Ship the header? Advice: yes.');
+  const card = { name: 'alpha web', say: 'Ship the header?', hint: 'Checked on a phone.' };
+  assert.equal(cardSpeech(card, { auto: true }), 'alpha web. Ship the header? Checked on a phone.');
+  assert.equal(cardSpeech(card), 'Ship the header? Checked on a phone.');
 });
 
 test('page: free text never goes into a live menu, a draft or a closed session', () => {
@@ -145,6 +146,17 @@ test('page: free text never goes into a live menu, a draft or a closed session',
   assert.deepEqual(sendPlan({}, 'done').body, { when: 'idle' });
   assert.equal(askPrefix({ id: 'ask:A-3' }), 'About A-3: ');
   assert.equal(ageText(0 + 60000, 13 * 60000), '12 min');
+});
+
+test('card log: the last lines only, More when the session holds more', () => {
+  assert.deepEqual(logTail('> hi\n\n```\ndone\n```\n'), { lines: ['> hi', 'done'], more: false });
+  const long = Array.from({ length: LOG_LINES + 3 }, (_, i) => `l${i}`).join('\n');
+  assert.equal(logTail(long).lines.length, LOG_LINES);
+  assert.equal(logTail(long).lines.at(-1), `l${LOG_LINES + 2}`);
+  assert.equal(logTail(long).more, true);
+  assert.equal(logTail('a', true).more, true, 'the server sent only the end');
+  assert.equal(logTail('x'.repeat(LOG_LINE_MAX + 1)).more, true, 'a clipped line');
+  assert.deepEqual(logTail(''), { lines: [], more: false });
 });
 
 test('soft keyboard: the Speak / keyboard row hides while it is up', () => {
@@ -164,6 +176,19 @@ test('wiring: the More menu, ?companion=1, the service worker and the server rou
   for (const f of ['companion-view.js', 'companion.css', 'speech-io.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
   assert.match(rd('server.js'), /companion\.route\(/);
   assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
+});
+
+test('swipe left/right: the next/previous card, wrapping around; a vertical scroll is no swipe', () => {
+  assert.equal(swipeDir(-80, 10), 1); assert.equal(swipeDir(80, -10), -1);
+  assert.equal(swipeDir(20, 0), 0); assert.equal(swipeDir(80, 100), 0);
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.equal(swipeTarget(list, 'b', 1), 'c'); assert.equal(swipeTarget(list, 'c', 1), 'a');
+  assert.equal(swipeTarget(list, 'a', -1), 'c'); assert.equal(swipeTarget(list, 'b', -1), 'a');
+  assert.equal(swipeTarget(list.slice(0, 1), 'a', 1), null, 'one card: nothing to swipe to');
+  assert.equal(swipeTarget(list, 'gone', 1), null);
+  const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(rd('public/companion.css'), /\.cm-main\{[^}]*touch-action:pan-y/);
+  assert.match(rd('public/companion-view.js'), /addEventListener\('pointerup'/);
 });
 
 test('new task projects: favorites, then the last 5 used, 10 at most', () => {
