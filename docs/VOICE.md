@@ -63,11 +63,30 @@ The top bar starts something new (+ and the lightning) and holds the settings; t
 - Text never goes into a live menu on the terminal, a session with an unsent draft, or a closed session.
 - A Done or Running line opens as a card: Clear (Done), and Ask (the big button) talks to that session. Small icons beside the status or time replay the card's audio and open or close its log.
 - **Always listening** (headphones): no tap needed. An exact choice is sent at once; other words are read back and wait for "yes".
-  Spoken words: next, later, again, clear, back, open, needs you, running, done, brainstorm, stop.
+  What you can say (`public/voice-commands.js`; only a whole phrase counts, anything else is words for the card):
+
+  | Say | It does |
+  | --- | --- |
+  | "read needs you", "read running", "read done" (or the word alone) | opens that list and reads the first 5 with their line |
+  | "list needs you", "list running", "list done", "list" | the same, names only (10) |
+  | "last done", "read done 2", "second running" | opens and reads that one |
+  | "read 1", "select 2", "first item" | that item of the list on screen |
+  | "select session deploy", "read deploy" | the session with that name, in any list |
+  | "next", "previous" | the card after or before, in the same list |
+  | "replay", "reread", "again" | reads it again |
+  | "speed up", "speed down", "speed 1.25" | the voice speed (0.5 to 3) |
+  | "create new for project X with prompt Y" | shows and reads the task; "send" starts it, "cancel" drops the words so you can say them again, "back" leaves |
+  | "new task", "new task for X" | the project picker (say its name), or dictation for X |
+  | "option 2", "yes", "no", or the choice's words | answers the question on screen |
+  | "later", "clear", "back", "open", "brainstorm", "stop" | as the buttons; "stop" ends listening |
+
+  It does not listen while it reads: tap the big button to cut a reading short.
 - **New task** (+): pick a project chip (starred ones first, then the last 5 used, 10 at most; More shows all), then say or type the task.
   Picking a project starts listening at once: Stop, or 20 s of quiet, ends it (3 minutes at most). The server cuts the silence
   before and after the speech and stores it as small Opus (`/api/transcribe?trim=1`), then the text shows with Send or Change.
-- **Brainstorm** (lightning button): a new task without the project choice. Say the idea, then Send: a normal session starts in
+- **Lightning button**: say a command from the table and it runs after about a second of quiet; from then on it keeps listening, without another
+  tap, until "stop" (not remembered for the next visit). Any other words are an idea for a brainstorm.
+- **Brainstorm** (lightning button, then an idea): a new task without the project choice. Say the idea, then Send: a normal session starts in
   `~/brainstorm`, one local git folder shared by every brainstorm (notes, rules and memory; `brainstorm-folder.js` creates it at the
   first use). No worktree, no remote, and a hook refuses a push. Its questions and results come back as cards like any session's.
 - The voice reads content only: project, question, result. A tapped card does not repeat the project.
