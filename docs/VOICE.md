@@ -76,14 +76,42 @@ Server: `companion.js`. Page: `public/companion-view.js`, speech in and out in `
 - Android also suspends page scripts when the screen is off unless audio is playing. The loop therefore needs the screen on (wake lock keeps
   it on while the page is visible), or you rely on notifications and their buttons. Between spoken lines no audio plays, so headset buttons may
   go to another app; keep the page in front.
-- Speech recognition is whisper on the server (`/api/transcribe`), not the browser's Web Speech API. It needs the optional `faster-whisper`
-  install and a secure context (https) for the microphone. Short answers can be misheard; anything not understood is asked again, never guessed.
+- Speech recognition runs on the server (`/api/transcribe`: TinyASR or whisper, see [Speech models](#speech-models)), not the browser's Web
+  Speech API. It needs the optional `faster-whisper` install and a secure context (https) for the microphone. Short answers can be misheard; anything not understood is asked again, never guessed.
 - No wake word: the loop listens after each question, not all the time.
 - Server renders are niced (10), limited to 2 cores and run one at a time (`tts.js`; `tts-piper-shim.py` sets the onnxruntime thread
   count, `GHOSTY_TTS_THREADS`). 8000 characters, the most one render accepts, take about 1 minute on codebox; later renders wait their turn,
   so voice mode can fall back to the browser voice (15 s) while a long one runs. The read-aloud chip waits up to 10 minutes.
 - Piper is English only, one voice. The first rendering of a new sentence takes a moment; the browser voice speaks when piper is missing.
 - A notification button needs the service worker to reach the server; if the phone is offline it shows "Not answered".
+
+## Speech models
+
+Tested on codebox on 2026-12-31 (6 cores, no GPU, no AVX2). Both newcomers are better than what we had: TinyASR by measurement, NeuTTS by the
+owner's ear. Only TinyASR can run here.
+
+| | Before | Newcomer | Decision |
+|---|---|---|---|
+| Speech to text | faster-whisper `base` | [TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0) | **Switched** for English and French |
+| Text to speech | piper, `en_US-amy-low` | [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1) | **Better voice, but piper stays**: NeuTTS needs a processor with AVX2 |
+
+**TinyASR**, 120 clips (60 clips, each quiet and with street noise), 4 threads:
+
+| | whisper `base` | TinyASR |
+|---|---|---|
+| Words wrong, English, quiet / noisy | 4.3 % / 7.5 % | 3.2 % / 5.5 % (may be chance) |
+| Words wrong, French, quiet / noisy | 27.2 % / 39.5 % | 6.4 % / 10.2 % |
+| Time per clip of about 5 s | 2.6 to 2.9 s | 1.0 to 1.3 s |
+| Peak memory | 362 MB | 211 MB |
+
+How it is used (`scripts/transcribe.py`): a detector picks the language. English and French go to TinyASR. Whisper is loaded only when needed:
+for another language, when TinyASR hears no words (it misses some one-word answers such as "yes" or "two"), or when TinyASR is not installed.
+Then both models are in memory until the worker stops (10 idle minutes). Install with `scripts/install-tinyasr.sh`; `STT_ENGINE=whisper` in
+the service environment switches back.
+
+**NeuTTS Mini 1**: the owner's choice for the voice (2026-12-31), heard on the vendor's demo. Its speed and memory on codebox are not measured:
+the engine refuses to start ("this processor has no AVX2"). To switch later: give the virtual machine a processor type with AVX2 (it restarts
+the machine), accept the licence on Hugging Face (paid for commercial use from $1M yearly revenue), then measure speed before replacing piper.
 
 ## MANUAL checks on the phone
 

@@ -7575,7 +7575,7 @@ for (const b of els.keys.querySelectorAll('button')) {
 els.sendBtn.onpointerdown = (e) => e.preventDefault();
 els.sendBtn.onclick   = send;
 
-// ----- voice input: tap the mic to record, tap again -> /api/transcribe (faster-whisper on codebox) -> sent like typed text -----
+// ----- voice input: tap the mic to record, tap again -> /api/transcribe (TinyASR or whisper on codebox) -> sent like typed text -----
 const voice = { rec: null, stream: null, chunks: [], busy: false, cap: null };
 const VOICE_MAX_MS = 120e3;
 function voiceUi() {

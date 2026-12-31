@@ -1,6 +1,7 @@
-// Voice input: the dock's mic button uploads a recording, a faster-whisper worker (scripts/transcribe.py) turns it into
-// text. One worker, started on first use and stopped after IDLE_MS without a job (the model holds a few hundred MB).
-// WHISPER_MODEL picks the model (default base: ~3 s for a 7 s clip on this CPU; small is ~3x slower).
+// Voice input: the dock's mic button uploads a recording, a worker (scripts/transcribe.py) turns it into
+// text: TinyASR for English and French, faster-whisper for the rest and whenever TinyASR is not installed (docs/VOICE.md).
+// One worker, started on first use and stopped after IDLE_MS without a job (the models hold a few hundred MB).
+// WHISPER_MODEL picks the whisper model (default base); STT_ENGINE=whisper turns TinyASR off.
 import { spawn } from 'node:child_process';
 import { writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -42,7 +43,7 @@ export function createTranscriber({ script = path.join(HERE, 'scripts', 'transcr
         const j = jobs.get(m.id);
         if (!j) continue;
         jobs.delete(m.id); clearTimeout(j.timer);
-        if (m.error) j.reject(new Error(m.error)); else j.resolve({ text: m.text || '', lang: m.lang || null, ms: m.ms });
+        if (m.error) j.reject(new Error(m.error)); else j.resolve({ text: m.text || '', lang: m.lang || null, ms: m.ms, engine: m.engine });
       }
     });
     proc.on('exit', (code) => {
@@ -78,7 +79,7 @@ export function createTranscriber({ script = path.join(HERE, 'scripts', 'transcr
   return { transcribe, stop };
 }
 
-// recording mime type -> file extension ffmpeg (inside faster-whisper) recognises
+// recording mime type -> file extension ffmpeg recognises
 export function extFor(type) {
   const t = String(type || '').toLowerCase();
   if (t.includes('mp4') || t.includes('m4a') || t.includes('aac')) return 'm4a';
