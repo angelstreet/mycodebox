@@ -5,7 +5,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
-import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown } from '../public/companion-view.js';
+import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX } from '../public/companion-view.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -133,6 +133,17 @@ test('page: free text never goes into a live menu, a draft or a closed session',
   assert.deepEqual(sendPlan({}, 'done').body, { when: 'idle' });
   assert.equal(askPrefix({ id: 'ask:A-3' }), 'About A-3: ');
   assert.equal(silenceLabel(65000), 'Silence 1:05 of 2:00'); assert.equal(ageText(0 + 60000, 13 * 60000), '12 min');
+});
+
+test('card log: the last lines only, More when the session holds more', () => {
+  assert.deepEqual(logTail('> hi\n\n```\ndone\n```\n'), { lines: ['> hi', 'done'], more: false });
+  const long = Array.from({ length: LOG_LINES + 3 }, (_, i) => `l${i}`).join('\n');
+  assert.equal(logTail(long).lines.length, LOG_LINES);
+  assert.equal(logTail(long).lines.at(-1), `l${LOG_LINES + 2}`);
+  assert.equal(logTail(long).more, true);
+  assert.equal(logTail('a', true).more, true, 'the server sent only the end');
+  assert.equal(logTail('x'.repeat(LOG_LINE_MAX + 1)).more, true, 'a clipped line');
+  assert.deepEqual(logTail(''), { lines: [], more: false });
 });
 
 test('soft keyboard: the + / Speak / keyboard row hides while it is up', () => {

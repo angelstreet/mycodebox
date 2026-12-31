@@ -72,6 +72,17 @@ export function sendPlan(card, kind, status) {
   return { body: { when: 'idle' } };
 }
 
+// The card's collapsible log: the newest lines of the session reader's text. more = the full session holds more than this.
+export const LOG_LINES = 15, LOG_LINE_MAX = 300, LOG_CHARS = 6000;
+export function logTail(text, partial = false) {
+  const all = String(text || '').split('\n').filter((l) => l.trim() && !/^\s*```/.test(l));
+  const lines = all.slice(-LOG_LINES);
+  return {
+    lines: lines.map((l) => (l.length > LOG_LINE_MAX ? `${l.slice(0, LOG_LINE_MAX)}…` : l)),
+    more: !!partial || all.length > lines.length || lines.some((l) => l.length > LOG_LINE_MAX),
+  };
+}
+
 export const askPrefix = (card) => (String(card?.id || '').startsWith('ask:') ? `About ${card.id.slice(4)}: ` : '');
 
 // ---------- the page (browser only) ----------
@@ -92,6 +103,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, brain = null, task = null, more = false;
   let listening = false, speaking = 0, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
+  let log = null;   // the open log: { session, hash, tail, error }
 
   const root = document.createElement('div');
   root.id = 'companionView'; root.className = 'cm'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Companion mode');
@@ -135,6 +147,31 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const who = (name, right, cls = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="${cls}">${right}</span></div>`;
   const line = (r, attr, ic, cls, label) => `<button type="button" class="cm-row" ${attr}="${esc(r.id)}"><span class="${cls}" title="${label}">${icon(ic, 20)}</span><span class="cm-line"><strong>${esc(r.name)}</strong> <span>${esc(r.say)}</span></span></button>`;
 
+  // shut until tapped; read here, the full session only for what does not fit
+  const canLog = (r) => !!r?.session && !r.closed && !r.note;
+  function logHtml(r) {
+    if (!canLog(r)) return '';
+    const on = log?.session === r.session;
+    const toggle = `<button type="button" data-act="log" aria-expanded="${on}">${icon(on ? 'chevron-down' : 'chevron-right', 18)} Log</button>`;
+    if (!on) return `<div class="cm-choices">${toggle}</div>`;
+    const t = log.tail;
+    const body = t?.lines.length ? `<pre class="cm-log" tabindex="0">${esc(t.lines.join('\n'))}</pre>` : `<p class="cm-hint">${log.error ? 'Log unavailable' : t ? 'The log is empty' : 'Loading'}</p>`;
+    return `<div class="cm-choices">${toggle}</div>${body}${t?.more && onOpenSession ? `<div class="cm-choices"><button type="button" data-act="session">${icon('external', 18)} More</button></div>` : ''}`;
+  }
+  // the More under an open log is the way to the session: no second button for it
+  const logMore = (r) => log?.session === r.session && !!log.tail?.more;
+  async function loadLog() {
+    const me = log;
+    if (!me || me.busy) return;
+    me.busy = true;
+    try {
+      const d = await getOkJson(`/api/transcript/${encodeURIComponent(me.session)}?max=${LOG_CHARS}${me.hash ? `&since=${me.hash}` : ''}`, { cache: 'no-store' });
+      if (!d.unchanged) { me.tail = logTail(d.text, d.partial); me.hash = d.hash; }
+      me.error = false;
+    } catch { me.error = true; }
+    finally { me.busy = false; if (log === me) paint(); }
+  }
+
   // favorites first, then the last used: only the top ones until More
   function projectHtml() {
     const all = data.projects || [], shown = more ? all : all.slice(0, data.topProjects || 10);
@@ -163,9 +200,9 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (task) return `<div class="cm-card">${who(`New task · ${task.project}`, '')}<p class="cm-say">Say or type the task.</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="rec">${icon('mic', 18)} Speak</button><button type="button" data-act="cancel">Back</button></div></div>`;
     if (open) {
       const r = openRow(), done = open.kind === 'done';
-      return `<div class="cm-card">${who(r.name, done ? (r.failed ? 'Failed' : 'Done') : 'Running', done ? (r.failed ? 'need' : 'done') : 'run')}<p class="cm-say">${esc(r.say)}</p>${r.more ? `<p class="cm-hint">${esc(r.more)}</p>` : ''}
+      return `<div class="cm-card">${who(r.name, done ? (r.failed ? 'Failed' : 'Done') : 'Running', done ? (r.failed ? 'need' : 'done') : 'run')}<p class="cm-say">${esc(r.say)}</p>${r.more ? `<p class="cm-hint">${esc(r.more)}</p>` : ''}${logHtml(r)}
         <div class="cm-choices two">${done ? '<button type="button" class="cm-primary" data-act="clear">Clear</button>' : '<button type="button" data-act="back">Back</button>'}<button type="button" data-act="again">${icon('volume', 18)} Again</button></div>
-        <div class="cm-choices two">${done ? '<button type="button" data-act="back">Back</button>' : ''}${onOpenSession && !r.closed && !r.note ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}</div></div>`;
+        <div class="cm-choices two">${done ? '<button type="button" data-act="back">Back</button>' : ''}${onOpenSession && canLog(r) && !logMore(r) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}</div></div>`;
     }
     if (tab !== 'need') {
       const [, , ic] = TABS.find((t) => t[0] === tab);
@@ -182,9 +219,9 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     const choices = ask
       ? `<p class="cm-hint">${esc(ask.label)}?</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="confirm">Confirm</button><button type="button" data-act="cancel">Cancel</button></div>`
       : `${c.options.length ? `<div class="cm-choices${c.options.length === 2 && c.options.every((o) => o.label.length <= 16) ? ' two' : ''}">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}</div>` : ''}
-        <div class="cm-choices two">${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('eye', 18)} Open</a>` : onOpenSession && (c.draft || c.menu) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}<button type="button" data-act="later">Later</button></div>`;
+        <div class="cm-choices two">${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('eye', 18)} Open</a>` : onOpenSession && (c.draft || c.menu) && !logMore(c) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
-    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)))}<p class="cm-say">${esc(c.say)}</p>${c.hint ? `<p class="cm-hint">${esc(c.hint)}</p>` : ''}${choices}</div>`
+    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)))}<p class="cm-say">${esc(c.say)}</p>${c.hint ? `<p class="cm-hint">${esc(c.hint)}</p>` : ''}${choices}${logHtml(c)}</div>`
       + (others.length ? `<div class="cm-list">${others.map((r) => line(r, 'data-pick', r.link ? 'eye' : 'bell', 'need', 'Needs you')).join('')}</div>` : '');
   }
 
@@ -196,7 +233,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (tabs !== lastTabs) $('.cm-tabs').innerHTML = lastTabs = tabs;
     const html = mainHtml();
     // while the owner types, the box is never redrawn under the keyboard
-    if (html !== lastMain && !(draft?.typing && $('#cmText'))) $('#cmMain').innerHTML = lastMain = html;
+    if (html !== lastMain && !(draft?.typing && $('#cmText'))) {
+      $('#cmMain').innerHTML = lastMain = html;
+      const box = $('.cm-log');
+      if (box) box.scrollTop = box.scrollHeight;   // newest line in view
+    }
     const mic = $('#cmMic');
     mic.classList.toggle('on', !brain && (listening || prefs.hands));
     mic.querySelector('span').textContent = brain ? 'Speak' : task?.phase === 'listen' ? 'Stop' : listening && !prefs.hands ? 'Stop' : prefs.hands ? (speaking ? 'Reading' : 'Listening') : open ? 'Ask' : 'Speak';
@@ -218,6 +259,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     // the big question stays put until it is answered or another one is picked or announced
     if (!rows('need').some((c) => c.id === pick)) pick = rows('need')[0]?.id || null;
     paint();
+    loadLog();
     if (!listening) await announce();
   }
 
@@ -233,7 +275,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   }
 
   const readCurrent = () => { const t = target(); if (t?.card) say(cardSpeech(t.card)); else if (tab === 'need') say('Nothing needs you.'); };
-  const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; };
+  const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; log = null; };
 
   // ----- answering -----
   async function choose(card, n, confirmed = false) {
@@ -471,6 +513,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (d.project) { task = { project: d.project }; return recordTask(); }
     if (d.act === 'rec') return recordTask();
     if (d.act === 'rec-stop') return io.finishListening();
+    if (d.act === 'log') { const s = (openRow() || needCard())?.session; log = log?.session === s ? null : { session: s }; paint(); return loadLog(); }
     if (d.act === 'more') { more = true; return paint(); }
     if (d.act === 'brain-stop') return endBrain();
     if (d.act === 'cancel') { if (draft) { draft = null; lastMain = ''; $('#cmText')?.remove(); } else if (confirm) confirm = null; else reset(); return paint(); }
