@@ -151,7 +151,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     const ask = confirm?.id === c.id ? confirm : null;
     const choices = ask
       ? `<p class="cm-hint">${esc(ask.label)}?</p><div class="cm-choices two"><button type="button" class="cm-primary" data-act="confirm">Confirm</button><button type="button" data-act="cancel">Cancel</button></div>`
-      : `${c.options.length ? `<div class="cm-choices${c.options.length === 2 ? ' two' : ''}">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}</div>` : ''}
+      : `${c.options.length ? `<div class="cm-choices${c.options.length === 2 && c.options.every((o) => o.label.length <= 16) ? ' two' : ''}">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}</div>` : ''}
         <div class="cm-choices two">${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('eye', 18)} Open</a>` : onOpenSession && (c.draft || c.menu) ? `<button type="button" data-act="session">${icon('external', 18)} Session</button>` : ''}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
     return `<div class="cm-card">${who(c.name, esc(ageText(c.at)))}<p class="cm-say">${esc(c.say)}</p>${c.hint ? `<p class="cm-hint">${esc(c.hint)}</p>` : ''}${choices}</div>`
