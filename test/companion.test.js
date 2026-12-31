@@ -5,7 +5,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, lookLink, runRow, doneRecord, isDone, isRunning, taskName } from '../companion.js';
-import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix } from '../public/companion-view.js';
+import { localCommand, matchChoice, cardSpeech, sendPlan, silenceLabel, ageText, askPrefix, keyboardShown } from '../public/companion-view.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -133,6 +133,16 @@ test('page: free text never goes into a live menu, a draft or a closed session',
   assert.deepEqual(sendPlan({}, 'done').body, { when: 'idle' });
   assert.equal(askPrefix({ id: 'ask:A-3' }), 'About A-3: ');
   assert.equal(silenceLabel(65000), 'Silence 1:05 of 2:00'); assert.equal(ageText(0 + 60000, 13 * 60000), '12 min');
+});
+
+test('soft keyboard: the + / Speak / keyboard row hides while it is up', () => {
+  assert.equal(keyboardShown({ focused: true, base: 800, height: 480 }), true);
+  assert.equal(keyboardShown({ focused: true, base: 800, height: 740 }), false, 'URL bar hiding is not a keyboard');
+  assert.equal(keyboardShown({ focused: false, base: 800, height: 480 }), false, 'no focus, no keyboard');
+  assert.equal(keyboardShown({ focused: true, base: 0, height: 480 }), false, 'no baseline yet');
+  const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(rd('public/companion.css'), /\.cm\.kb \.cm-foot\{display:none\}/);
+  assert.match(rd('public/companion-view.js'), /root\.classList\.toggle\('kb', shown\)/);
 });
 
 test('wiring: the More menu, ?companion=1, the service worker and the server routes', () => {
