@@ -85,6 +85,19 @@ export function logTail(text, partial = false) {
 
 export const askPrefix = (card) => (String(card?.id || '').startsWith('ask:') ? `About ${card.id.slice(4)}: ` : '');
 
+// Swipe left (next, +1) or right (previous, -1) across several cards; vertical scroll or a short drag is no swipe.
+export const SWIPE_MIN = 48;
+export function swipeDir(dx, dy) {
+  if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+  return dx < 0 ? 1 : -1;
+}
+export function swipeTarget(list = [], currentId, dir) {
+  if (!dir || list.length < 2) return null;
+  const i = list.findIndex((r) => r.id === currentId);
+  if (i < 0) return null;
+  return list[(i + dir + list.length) % list.length].id;
+}
+
 // ---------- the page (browser only) ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = async (url, body) => { const r = await sendJson(url, body); const j = await readJson(r); return { ...j, _ok: r.ok }; };
@@ -276,6 +289,21 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   const readCurrent = () => { const t = target(); if (t?.card) say(cardSpeech(t.card)); else if (tab === 'need') say('Nothing needs you.'); };
   const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; log = null; };
+
+  // swipe left/right: the next/previous card of the same list (wrap around); a single card or a draft stays put
+  function stepCard(dir) {
+    if (!dir || !data || brain || task || draft) return;
+    if (open) {
+      const id = swipeTarget(rows(open.kind), open.id, dir);
+      if (!id) return;
+      open = { kind: open.kind, id, row: rows(open.kind).find((r) => r.id === id) }; log = null;
+      paint(); $('#cmMain').scrollTop = 0; return read(cardSpeech(openRow()));
+    }
+    if (tab !== 'need' || confirm) return;
+    const id = swipeTarget(rows('need'), needCard()?.id, dir);
+    if (!id) return;
+    pick = id; paint(); $('#cmMain').scrollTop = 0; read(cardSpeech(needCard()));
+  }
 
   // ----- answering -----
   async function choose(card, n, confirmed = false) {
@@ -486,8 +514,24 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     refresh();
   }
 
-  // ----- taps -----
+  // ----- taps and swipes -----
+  const mainEl = $('#cmMain');
+  let sx = 0, sy = 0, swipeId = null, swipedAt = 0;
+  mainEl.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('textarea,input,select')) return;
+    sx = e.clientX; sy = e.clientY; swipeId = e.pointerId;
+  });
+  mainEl.addEventListener('pointercancel', () => { swipeId = null; });
+  mainEl.addEventListener('pointerup', (e) => {
+    if (swipeId !== e.pointerId) return;
+    swipeId = null;
+    const dir = swipeDir(e.clientX - sx, e.clientY - sy);
+    if (!dir) return;
+    swipedAt = performance.now();
+    stepCard(dir);
+  });
   root.addEventListener('click', (e) => {
+    if (swipedAt && performance.now() - swipedAt < 500) { swipedAt = 0; e.preventDefault(); e.stopPropagation(); return; }
     const b = e.target.closest('button');
     if (!b || !root.contains(b)) return;
     const d = b.dataset;
