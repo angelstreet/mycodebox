@@ -71,6 +71,7 @@ const SHELL_FILES = [
   '/voice-view.js',
   '/speech-io.js',
   '/voice-speed.js',
+  '/voice-commands.js',
   '/speed-button.js',
   '/companion-view.js',
   '/companion.css',

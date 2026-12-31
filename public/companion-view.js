@@ -6,29 +6,17 @@ import { esc } from './escape.js';
 import { icon } from './icons.js';
 import { sendJson, readJson, getOkJson } from './http.js';
 import { createSpeechIo } from './speech-io.js';
-import { speedOf, nextSpeed } from './voice-speed.js';
+import { speedOf, nextSpeed, stepSpeed } from './voice-speed.js';
+import { norm, understand, matchName, listSpeech } from './voice-commands.js';
 import { speedButtonHtml, paintSpeedButton } from './speed-button.js';
 
 const BRAINSTORM = 'brainstorm';   // the project of the lightning button (brainstorm-folder.js)
 const SPEAK_VAD = { silenceMs: 1600, maxMs: 30000 };
 const TASK_VAD = { silenceMs: 20000, noSpeechMs: 20000, maxMs: 180000 };   // a task is dictated with pauses
+const CREATE_QUIET_MS = 4000;   // a spoken "create new ... with prompt ..." ends after this much quiet
 const POLL_MS = 5000;
 
 // ---------- pure ----------
-const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-const COMMANDS = [
-  ['yes', /^(?:yes|yes send|yes send it|send|send it|confirm|yes confirm|ok send)$/],
-  ['no', /^(?:no|no thanks|cancel|change|change it|never mind|nevermind|do not send|don't send)$/],
-  ['next', /^(?:next|next one|skip|skip it)$/], ['later', /^(?:later|not now|keep it for later)$/],
-  ['again', /^(?:again|repeat|say it again|read it again)$/], ['clear', /^(?:clear|clear it|got it)$/],
-  ['back', /^(?:back|go back|close|close it)$/], ['open', /^(?:open|open it|show it|show me)$/],
-  ['need', /^(?:needs? (?:you|me)|what needs me|questions)$/], ['run', /^(?:running|what is running|what's running)$/],
-  ['done', /^(?:done|what is done|what's done|results)$/], ['brainstorm', /^(?:brainstorm|let's brainstorm)$/],
-  ['stop', /^(?:stop|stop listening|goodbye)$/],
-];
-// Only an exact command phrase: anything else is an answer or a question for the session.
-export const localCommand = (heard) => COMMANDS.find(([, re]) => re.test(norm(heard)))?.[0] || null;
-
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, first: 1, second: 2, third: 3 };
 // The choice the words name exactly: its label, "option two", or yes/no for a label that starts with it.
 export function matchChoice(options = [], heard) {
@@ -112,17 +100,19 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   let prefs = { read: true, hands: false, theme: null };
   try { prefs = { ...prefs, ...JSON.parse(storage?.getItem(PREFS) || '{}') }; } catch { /* first visit */ }
   prefs.theme ||= globalThis.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  const savePrefs = () => { try { storage?.setItem(PREFS, JSON.stringify(prefs)); } catch { /* private window */ } };
+  const savePrefs = () => { try { storage?.setItem(PREFS, JSON.stringify({ ...prefs, hands: prefs.hands && !handsOnce })); } catch { /* private window */ } };
 
   let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, task = null, more = false;
   let listening = false, speaking = 0, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
+  let handsOnce = false;   // listening was started by a lightning command: not remembered for the next visit
+  let lastSaid = '';
   let log = null;   // the open log: { session, hash, tail, error }
 
   const root = document.createElement('div');
   root.id = 'companionView'; root.className = 'cm'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Companion mode');
   const btn = (id, ic, label, extra = '') => `<button type="button" class="cm-ico" id="${id}" aria-label="${label}" title="${label}"${extra}>${icon(ic, 22)}</button>`;
   // top: start something new, and the settings; bottom: talk to the card on screen (owner 2026-12-31)
-  root.innerHTML = `<div class="cm-app"><header class="cm-head">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Brainstorm')}<span class="cm-gap"></span>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${speedButtonHtml('cmSpeed')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
+  root.innerHTML = `<div class="cm-app"><header class="cm-head">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Voice command or brainstorm')}<span class="cm-gap"></span>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${speedButtonHtml('cmSpeed')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
     <nav class="cm-tabs" role="tablist"></nav><main class="cm-main" id="cmMain" aria-live="polite"></main>
     <footer class="cm-foot"><button type="button" class="cm-mic" id="cmMic">${icon('mic', 24)}<span>Speak</span></button>${btn('cmKey', 'keyboard', 'Type')}</footer>
     <div class="cm-snack" id="cmSnack" role="status"></div></div>`;
@@ -145,7 +135,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   async function say(text) {
     if (!text || !alive) return;
-    speaking++;
+    speaking++; lastSaid = text;
     io.cancelListening();   // never listen to our own voice
     try { await io.speak(text); } finally { speaking--; }
   }
@@ -298,18 +288,18 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; log = null; };
 
   // swipe left/right: the next/previous card of the same list (wrap around); a single card or a draft stays put
-  function stepCard(dir) {
+  function stepCard(dir, tell = read) {
     if (!dir || !data || task || draft) return;
     if (open) {
       const id = swipeTarget(rows(open.kind), open.id, dir);
       if (!id) return;
       open = { kind: open.kind, id, row: rows(open.kind).find((r) => r.id === id) }; log = null;
-      paint(); $('#cmMain').scrollTop = 0; return read(cardSpeech(openRow()));
+      paint(); $('#cmMain').scrollTop = 0; return tell(cardSpeech(openRow()));
     }
     if (tab !== 'need' || confirm) return;
     const id = swipeTarget(rows('need'), needCard()?.id, dir);
     if (!id) return;
-    pick = id; paint(); $('#cmMain').scrollTop = 0; read(cardSpeech(needCard()));
+    pick = id; paint(); $('#cmMain').scrollTop = 0; tell(cardSpeech(needCard()));
   }
 
   // ----- answering -----
@@ -376,15 +366,24 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   // what speech is aimed at; words heard for another focus are dropped
   const focus = () => `${tab}|${open?.id || (tab === 'need' && needCard()?.id) || ''}|${task?.project || ''}|${confirm?.id || ''}`;
 
+  const commandOf = (heard) => understand(heard, data, { bare: !target() && !task });
+  function accept() {
+    if (!confirm) return sendDraft();
+    const c = rows('need').find((x) => x.id === confirm.id);
+    return c && choose(c, confirm.n, true);
+  }
+
   // words heard for the card in focus
   async function onHeard(heard, aimed) {
     if (aimed !== focus()) return snack('The screen changed. Say it again');
-    const cmd = prefs.hands ? localCommand(heard) : null;
-    if (confirm && cmd === 'yes') { const c = rows('need').find((x) => x.id === confirm.id); return c && choose(c, confirm.n, true); }
+    const c = prefs.hands ? commandOf(heard) : null, cmd = c?.do;
+    if (cmd === 'yes' && (confirm || draft)) return accept();
     if (cmd === 'no' && (confirm || draft)) { confirm = null; draft = null; return paint(); }
-    if (draft && cmd === 'yes') return sendDraft();
-    if (cmd && cmd !== 'yes' && cmd !== 'no') return command(cmd);
-    if (task) { if (!task.project) return; draft = { text: heard, typing: false }; paint(); return read(heard); }
+    if (c && cmd !== 'yes' && cmd !== 'no') return command(c);
+    if (task) {
+      if (!task.project) return pickSpokenProject(heard);
+      draft = { text: heard, typing: false }; paint(); return read(heard);
+    }
     const t = target();
     if (!t?.card) return prefs.hands ? undefined : snack('Open a session first');
     if (prefs.hands && t.kind === 'need') {
@@ -396,16 +395,62 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     read(heard);
   }
 
-  async function command(cmd) {
-    const t = target();
-    if (cmd === 'stop') return setHands(false);
+  function showRow(list, row) {
+    reset();
+    if (list === 'need') { tab = 'need'; pick = row.id; }
+    else { tab = list; open = { kind: list, id: row.id, row }; }
+    paint(); $('#cmMain').scrollTop = 0;
+    return say(cardSpeech(row, { auto: true }));
+  }
+  // a new task whose words may be known already: they show with Send, else they are dictated now
+  function startTask(project, text = '') {
+    reset(); io.stopSpeaking(); task = { project };
+    if (!text) return recordTask();
+    draft = { text, typing: false }; paint();
+    return say(`${project}. ${text}`);
+  }
+  function pickSpokenProject(heard) {
+    const names = data?.projects || [], p = names[matchName(names, heard)];
+    return p ? startTask(p, task.text) : snack(`No project called ${heard}`);
+  }
+  const setRate = (v) => { prefs.rate = speedOf(v); savePrefs(); io.audio.playbackRate = prefs.rate; paint(); };
+
+  async function command(c) {
+    const cmd = c.do, t = target();
+    if (cmd === 'stop') { io.stopSpeaking(); return setHands(false); }
     if (cmd === 'brainstorm') return startBrainstorm();
-    if (cmd === 'need' || cmd === 'run' || cmd === 'done') { reset(); tab = cmd; paint(); return say(rows(cmd).length ? rows(cmd).map((r) => `${r.name}. ${r.say}.`).join(' ') : 'Nothing.'); }
-    if (cmd === 'again') return readCurrent();
+    if (cmd === 'faster' || cmd === 'slower') return setRate(stepSpeed(prefs.rate, cmd === 'faster' ? 1 : -1));
+    if (cmd === 'speed') return setRate(Math.min(3, Math.max(0.5, c.value)));
+    if (cmd === 'list' || cmd === 'read') {
+      const list = c.list || tab;
+      reset(); tab = list; paint();
+      return say(listSpeech(rows(list), cmd === 'read'));
+    }
+    if (cmd === 'item') {
+      const list = c.list || (open ? open.kind : tab), row = rows(list).at(c.n > 0 ? c.n - 1 : c.n);
+      return row ? showRow(list, row) : say('Nothing.');
+    }
+    if (cmd === 'session') {
+      if (!c.row) return say(`No session called ${c.name}.`);
+      if (c.list === 'later') { await mark('unlater', c.row.id); return showRow('need', c.row); }
+      return showRow(c.list, c.row);
+    }
+    if (cmd === 'create') {
+      if (c.project) return startTask(c.project, c.text);
+      reset(); io.stopSpeaking(); task = { text: c.text }; paint();   // the project picker, keeping the words
+      return c.asked ? say(`No project called ${c.asked}.`) : undefined;
+    }
+    if (cmd === 'again') return t?.card ? readCurrent() : say(lastSaid || (tab === 'need' ? 'Nothing needs you.' : listSpeech(rows(tab), true)));
     if (cmd === 'back') { reset(); paint(); return; }
-    if (cmd === 'next') {
-      const list = rows('need'), i = list.findIndex((c) => c.id === needCard()?.id);
-      reset(); tab = 'need'; pick = list[(i + 1) % (list.length || 1)]?.id || null; paint(); return say(cardSpeech(needCard(), { auto: true }));
+    if (cmd === 'next' || cmd === 'previous') {
+      const dir = cmd === 'next' ? 1 : -1;
+      if (task) reset();
+      draft = null; confirm = null;
+      const list = rows(tab);
+      if (!list.length) { paint(); return say('Nothing.'); }
+      if (!open && tab !== 'need') return showRow(tab, list.at(dir > 0 ? 0 : -1));   // from the list: its first or last item
+      if (list.length < 2) { paint(); return readCurrent(); }
+      return stepCard(dir, say);
     }
     if (cmd === 'later' && t?.kind === 'need') return mark('later', t.card.id);
     if (cmd === 'clear' && t?.kind === 'done') return mark('clear', t.card.id);
@@ -417,16 +462,19 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     listening = true; paint();
     try { return await io.listen(vad); } finally { if (task?.phase !== 'listen') listening = false; paint(); }   // a task dictation may have taken the microphone over
   }
-  async function recordTask() {
+  // spoken(text, ended): the lightning's words may be a command. During the recording it returns the quiet that ends it, or null;
+  // once ended it runs the command and returns true.
+  async function recordTask(spoken = null) {
     const me = task;
     if (!me?.project || me.phase) return;
     io.stopSpeaking(); draft = null; lastMain = ''; $('#cmText')?.remove();
     me.phase = 'listen'; listening = true; paint(); awake();
     const on = () => alive && task === me;
     try {
-      const heard = await io.listen(TASK_VAD, { trim: true, onRecorded: () => { if (on()) { me.phase = 'process'; listening = false; paint(); } } });
+      const heard = await io.listen(TASK_VAD, { trim: true, early: spoken && ((text) => (on() ? spoken(text) : null)), onRecorded: () => { if (on()) { me.phase = 'process'; listening = false; paint(); } } });
       if (!on()) return;
       me.phase = null; listening = false;
+      if (heard && spoken?.(heard, true)) return;
       if (heard) { draft = { text: heard, typing: false }; paint(); read(heard); } else { paint(); snack('Heard nothing'); }
     } catch (e) { if (on()) { me.phase = null; listening = false; paint(); snack(`Microphone: ${e.message}`); } }
     finally {
@@ -471,18 +519,36 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
     } catch { wakeLock = null; }
   }
-  function setHands(on) {
-    prefs.hands = on; savePrefs();
+  function setHands(on, once = false) {
+    prefs.hands = on; handsOnce = on && once; savePrefs();
     if (!on) { io.cancelListening(); io.release(); }
     awake(); paint();
     if (on) handsLoop();
   }
 
-  // ----- brainstorm: a new task in the brainstorm folder, dictated at once -----
+  // ----- the lightning: a spoken command for what is on screen, else an idea for a new task in the brainstorm folder -----
   function startBrainstorm() {
     if (task?.phase === 'start') return;
+    const before = task?.phase ? null : { open, draft, confirm, task, log, more };
     reset(); task = { project: BRAINSTORM };
-    return recordTask();
+    const back = () => { task = null; if (before) ({ open, draft, confirm, task, log, more } = before); };
+    return recordTask((heard, ended) => {
+      const asked = before?.confirm || before?.draft, card = !before?.task && (before?.open ? null : tab === 'need' && needCard());
+      const c = understand(heard, data, { bare: !card && !before?.open && !before?.task });
+      const option = !asked && card ? matchChoice(card.options, heard) : null;
+      const yesNo = c?.do === 'yes' || c?.do === 'no';
+      if (!option && (!c || (c.do === 'yes' && !asked))) return ended ? false : null;
+      if (!ended) return c?.do === 'create' ? CREATE_QUIET_MS : 0;
+      back();
+      if (option) choose(card, option.n);
+      else if (c.do === 'yes') accept();
+      else if (yesNo) { if (asked) { confirm = null; draft = null; } }
+      else command(c);
+      // go on by voice without another tap, until "stop"
+      if (c?.do !== 'stop' && !prefs.hands) setHands(true, true);
+      paint();
+      return true;
+    });
   }
 
   // ----- taps and swipes -----
@@ -509,7 +575,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmClose') return close();
     if (b.id === 'cmHands') return setHands(!prefs.hands);
     if (b.id === 'cmRead') { prefs.read = !prefs.read; savePrefs(); if (prefs.read) readCurrent(); else io.stopSpeaking(); return paint(); }
-    if (b.id === 'cmSpeed') { prefs.rate = nextSpeed(prefs.rate); savePrefs(); io.audio.playbackRate = prefs.rate; return paint(); }
+    if (b.id === 'cmSpeed') return setRate(nextSpeed(prefs.rate));
     if (b.id === 'cmTheme') { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; savePrefs(); return paint(); }
     if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
     if (b.id === 'cmNew') { reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
@@ -527,7 +593,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (d.later) return mark('unlater', d.later).then(() => { pick = d.later; paint(); read(cardSpeech(needCard())); });
     if (d.open) { open = { kind: tab, id: d.open, row: rows(tab).find((r) => r.id === d.open) }; draft = null; paint(); return read(cardSpeech(openRow())); }
     if (d.choice) { const c = needCard(); return c && choose(c, Number(d.choice)); }
-    if (d.project) { task = { project: d.project }; return recordTask(); }
+    if (d.project) return startTask(d.project, task?.text);
     if (d.act === 'rec') return recordTask();
     if (d.act === 'rec-stop') return io.finishListening();
     if (d.act === 'log') { const s = (openRow() || needCard())?.session; log = log?.session === s ? null : { session: s }; paint(); return loadLog(); }

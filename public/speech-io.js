@@ -6,6 +6,7 @@ import { sendJson, readJson } from './http.js';
 // `levels` = RMS (0..1) sampled every intervalMs since listening started. Done when: about silenceMs of quiet after speech, maxMs in
 // total, or noSpeechMs without any speech. The threshold follows the room: 3x the quiet part of the first 300 ms, between floor and cap.
 export const VAD = { intervalMs: 50, silenceMs: 1200, maxMs: 8000, noSpeechMs: 5000, minSpeechMs: 200, floor: 0.015, factor: 3, cap: 0.06, calibMs: 300 };
+export const EARLY = { quietMs: 1000, speechMs: 15000 };
 export function endOfSpeech(levels, opts = {}) {
   const c = { ...VAD, ...opts };
   const calibN = Math.max(1, Math.round(c.calibMs / c.intervalMs));
@@ -20,7 +21,7 @@ export function endOfSpeech(levels, opts = {}) {
     if (t >= c.maxMs) return { done: true, reason: 'max', speechMs, started, threshold };
     if (!started && t >= c.noSpeechMs) return { done: true, reason: 'no-speech', speechMs, started, threshold };
   }
-  return { done: false, reason: null, speechMs, started, threshold };
+  return { done: false, reason: null, speechMs, started, threshold, quietMs: started ? levels.length * c.intervalMs - lastSpeechAt : 0 };
 }
 export const rms = (buf) => { let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return buf.length ? Math.sqrt(s / buf.length) : 0; };
 
@@ -105,9 +106,18 @@ export function createSpeechIo({ rate = () => 1, level = () => {} } = {}) {
   }
   function closeMic() { micGen++; listenStop?.(true); stream?.getTracks().forEach((t) => t.stop()); stream = null; }
 
+  async function transcribe(blob, trim) {
+    const r = await fetch(trim ? '/api/transcribe?trim=1' : '/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
+    const j = await readJson(r);
+    if (!r.ok) throw new Error(j?.error || `transcribe HTTP ${r.status}`);
+    return String(j.text || '');
+  }
+
   // Record until the speaker stops -> the transcript ('' = heard nothing, or cancelled). finishListening() keeps what was
   // said so far, cancelListening() drops it. Throws when the microphone cannot be opened or the server cannot transcribe.
-  async function listen(vad = {}, { trim = false, onRecorded } = {}) {
+  // early(text): asked with the words so far at each short pause of the first EARLY.speechMs of speech. It returns the quiet (ms) that now
+  // ends the recording (0: these words are complete, end at once), or null to go on as before.
+  async function listen(vad = {}, { trim = false, onRecorded, early = null } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('the microphone needs https');
     listenStop?.(true);
     let stop = null;   // null: keep going; false: end now and transcribe; true: drop
@@ -124,26 +134,44 @@ export function createSpeechIo({ rate = () => 1, level = () => {} } = {}) {
     const src = ac.createMediaStreamSource(mic); src.connect(an);
     const buf = new Float32Array(an.fftSize), levels = [];
     const stopped = new Promise((r) => { rec.onstop = r; });
+    const type = () => rec.mimeType || mime || 'audio/webm';
+    let peeking = false, peeked = false, quietLimit = null, whole = null;
+    async function peek() {
+      peeking = peeked = true;
+      try {
+        const flushed = new Promise((r) => rec.addEventListener('dataavailable', r, { once: true }));
+        rec.requestData();
+        await flushed;
+        const text = await transcribe(new Blob(chunks, { type: type() }), false);
+        if (stop !== null || !peeked) return;   // ended, or the speaker went on
+        quietLimit = early(text);
+        if (quietLimit === 0) whole = text;
+      } catch { /* the whole recording is transcribed at its end */ }
+      finally { peeking = false; }
+    }
     rec.start();
     while (stop === null) {
       await sleepMs(VAD.intervalMs);
       an.getFloatTimeDomainData(buf);
       const lv = rms(buf); levels.push(lv);
       level(lv);
-      if (endOfSpeech(levels, vad).done) break;
+      const end = endOfSpeech(levels, vad);
+      if (end.done || whole !== null || (quietLimit && end.quietMs >= quietLimit)) break;
+      if (early && end.started) {
+        if (end.quietMs < VAD.intervalMs * 2) peeked = false;
+        else if (!peeked && !peeking && end.quietMs >= EARLY.quietMs && end.speechMs <= EARLY.speechMs) peek();
+      }
     }
     try { rec.stop(); } catch {}
     await stopped; try { src.disconnect(); ac.close(); } catch {}
     level(0);
     if (stop === true || !endOfSpeech(levels, vad).started) return '';
-    const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
+    if (whole !== null) return whole;
+    const blob = new Blob(chunks, { type: type() });
     if (!blob.size) return '';
     onRecorded?.();
-    const r = await fetch(trim ? '/api/transcribe?trim=1' : '/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob });
-    const j = await readJson(r);
-    if (stop === true) return '';
-    if (!r.ok) throw new Error(j?.error || `transcribe HTTP ${r.status}`);
-    return String(j.text || '');
+    const text = await transcribe(blob, trim);
+    return stop === true ? '' : text;
   }
   const cancelListening = () => { listenStop?.(true); };
   const finishListening = () => { listenStop?.(false); };

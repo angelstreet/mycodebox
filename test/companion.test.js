@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, cardText, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
 import { ensureBrainstormFolder } from '../brainstorm-folder.js';
-import { localCommand, matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget } from '../public/companion-view.js';
-import { speedOf, nextSpeed } from '../public/voice-speed.js';
+import { matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget } from '../public/companion-view.js';
+import { parseCommand, understand, matchName, listSpeech } from '../public/voice-commands.js';
+import { speedOf, nextSpeed, stepSpeed } from '../public/voice-speed.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'companion-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -124,8 +125,8 @@ test('new task: from the dashboard, with a project and a text', async () => {
 });
 
 test('page: only an exact phrase is a command, anything else is an answer', () => {
-  assert.equal(localCommand('Skip.'), 'next'); assert.equal(localCommand('yes send it'), 'yes'); assert.equal(localCommand('Stop'), 'stop');
-  assert.equal(localCommand('stop the deploy and check the logs'), null);
+  assert.equal(parseCommand('Skip.').do, 'next'); assert.equal(parseCommand('yes send it').do, 'yes'); assert.equal(parseCommand('Stop').do, 'stop');
+  assert.equal(parseCommand('stop the deploy and check the logs'), null);
   const o = [{ n: 1, label: 'Yes, install it' }, { n: 2, label: 'No' }];
   assert.equal(matchChoice(o, 'yes').n, 1); assert.equal(matchChoice(o, 'No thanks').n, 2); assert.equal(matchChoice(o, 'option two').n, 2);
   assert.equal(matchChoice(o, 'maybe tomorrow'), null);
@@ -174,7 +175,7 @@ test('wiring: the More menu, ?companion=1, the service worker and the server rou
   const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.match(rd('public/index.html'), /id="companionBtn"/);
   assert.match(rd('public/app.js'), /get\('companion'\)\) openCompanionMode\(\)/);
-  for (const f of ['companion-view.js', 'companion.css', 'speech-io.js', 'voice-speed.js', 'speed-button.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
+  for (const f of ['companion-view.js', 'companion.css', 'speech-io.js', 'voice-speed.js', 'voice-commands.js', 'speed-button.js']) assert.ok(rd('public/sw.js').includes(`'/${f}'`), f);
   assert.match(rd('server.js'), /companion\.route\(/);
   assert.doesNotMatch(rd('public/companion-view.js'), /\p{Extended_Pictographic}|<svg|Walk mode/u);
 });
@@ -206,5 +207,43 @@ test('new task projects: favorites, then the last 5 used, 10 at most', () => {
 
 test('voice speed: 1, 1.2, 1.5, 2 and back to 1; anything else is 1', () => {
   assert.deepEqual([1, 1.2, 1.5, 2].map(nextSpeed), [1.2, 1.5, 2, 1]);
-  assert.equal(speedOf(undefined), 1); assert.equal(speedOf(1.25), 1);
+  assert.equal(speedOf(undefined), 1); assert.equal(speedOf(9), 1);
+  assert.equal(speedOf(1.25), 1.25, 'a spoken speed'); assert.equal(nextSpeed(1.25), 1.5);
+  assert.equal(stepSpeed(1.25, -1), 1.2); assert.equal(stepSpeed(1, -1), 1); assert.equal(stepSpeed(2, 1), 2);
+});
+
+test('voice commands: lists, items, speed, new task', () => {
+  const is = (heard, want, opts) => assert.deepEqual(parseCommand(heard, opts), want, heard);
+  is('Read needs you.', { do: 'read', list: 'need' }); is('Running', { do: 'read', list: 'run' });
+  is('List running', { do: 'list', list: 'run' }); is('List me needs you', { do: 'list', list: 'need' }); is('List done.', { do: 'list', list: 'done' }); is('list', { do: 'list' });
+  is('Last done', { do: 'item', list: 'done', n: 1 }); is('read the second running', { do: 'item', list: 'run', n: 2 }); is('read done 3', { do: 'item', list: 'done', n: 3 });
+  for (const h of ['Read 1', 'select the first item', 'First item.', 'open number one', 'item 1']) is(h, { do: 'item', n: 1 });
+  is('two', null); is('two', { do: 'item', n: 2 }, { bare: true });
+  for (const h of ['Replay', 'Re-read.', 'reread it', 'read again', 'Read']) is(h, { do: 'again' });
+  is('Next', { do: 'next' }); is('Previous one', { do: 'previous' });
+  is('Speed up', { do: 'faster' }); is('speed down', { do: 'slower' }); is('Speed 1', { do: 'speed', value: 1 });
+  for (const h of ['Speed 1.25', 'speed 1,25', 'Speed one point two five.', 'speed one point twenty five']) is(h, { do: 'speed', value: 1.25 });
+  is('Reed needs you.', { do: 'read', list: 'need' }); is('We read.', { do: 'again' }); is('Flair!', { do: 'clear' }); is('Reblast done...', { do: 'item', list: 'done', n: 1 }); is('Speed won.', { do: 'speed', value: 1 }); is('select to', { do: 'item', n: 2 });
+  is('we read the logs', null); is('speed of the build is bad', null);
+  is('Create new for project demo with prompt Fix the Header, then test.', { do: 'create', project: 'demo', text: 'Fix the Header, then test', sure: true });
+  is('New task for demo.', { do: 'create', project: 'demo', text: '', sure: false }); is('new task', { do: 'create', project: '', text: '', sure: true });
+  for (const h of ['create new tests for the header', 'fix the header and read the logs', 'done with that, move on', 'list the files you changed']) is(h, null);
+});
+
+test('voice commands: names of sessions and projects', () => {
+  const data = { need: [{ id: 'n', name: 'alpha web' }], run: [{ id: 'r', name: 'deploy fix' }], done: [], projects: ['virtualpytest', 'demo', 'demo-web'] };
+  assert.equal(understand('select session deploy', data).row.id, 'r'); assert.equal(understand('read deploy', data).list, 'run');
+  assert.equal(understand('open session alfa web', data).row.id, 'n', 'one letter misheard');
+  assert.equal(understand('read the logs', data), null, 'no such session: words for the card');
+  assert.equal(understand('session nowhere', data).row, undefined);
+  assert.equal(understand('create new for project virtual pie test with prompt hello', data).project, 'virtualpytest');
+  assert.equal(understand('create new for project zebra with prompt hello', data).project, null);
+  assert.equal(understand('new task for the header cleanup', data), null);
+  assert.equal(matchName(data.projects, 'demo web'), 2); assert.equal(matchName(data.projects, 'demo'), 1); assert.equal(matchName([], 'x'), -1);
+});
+
+test('list speech: numbered names; a reading adds the line and stops at five', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ name: `s${i + 1}`, say: 'Ok' }));
+  assert.equal(listSpeech(rows.slice(0, 2)), '1, s1. 2, s2.');
+  assert.match(listSpeech(rows, true), /^1, s1\. Ok\. .*5, s5\. Ok\. 2 more\.$/); assert.equal(listSpeech([]), 'Nothing.');
 });
