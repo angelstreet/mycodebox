@@ -39,6 +39,7 @@ import { codeBlockHtml, wireCodeCopy } from '/code-copy.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { firstSentenceOf, pinnedIndexOf } from '/reader-pin.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
+import { createDictation, appendText } from '/dictate.js';
 import { resourcesHtml } from '/resources-view.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText, cpuOverload, startsInCloud, cpuCloudNote } from '/cloud-note.js';
@@ -6675,7 +6676,8 @@ function openNewSession(want) {
       <div class="nsprojectrow"><div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / PDFs / .md here"></textarea>
-        <button type="button" class="icon-btn nsclip" id="nsAttach" aria-label="Attach a file" title="Attach a file">${icon('paperclip', 16)}</button>
+        <div class="nstools"><button type="button" class="icon-btn nsclip" id="nsAttach" aria-label="Attach a file" title="Attach a file">${icon('paperclip', 16)}</button>
+          <button type="button" class="icon-btn nsmic" id="nsMic" aria-label="Dictate the prompt" title="Dictate the prompt">${icon('mic', 16)}</button></div>
         <input type="file" id="nsFile" accept="${UPLOAD_ACCEPT}" multiple hidden></div>
       <div class="nsname"><label class="flab" for="nsName">name</label><input class="sheet-in" id="nsName" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="session name"></div>
       <input type="hidden" id="nsCwd">`;
@@ -6867,6 +6869,22 @@ function openNewSession(want) {
       finally { clip.classList.toggle('busy', --uploading > 0); }
     };
     clip.onclick = () => body.querySelector('#nsFile').click();
+    // dictation: the words land in the prompt box to be read and corrected; only the create button starts the session
+    const mic = body.querySelector('#nsMic');
+    const dictation = createDictation({
+      alive: () => body.isConnected,
+      onText: (text) => { promptIn.value = appendText(promptIn.value, text); promptIn.scrollTop = promptIn.scrollHeight; suggest(); saveDraft(); },
+      onError: (msg) => toast(msg, 4000),
+      onState: (s) => {
+        mic.innerHTML = icon(s === 'recording' ? 'square' : 'mic', 16);
+        mic.classList.toggle('rec', s === 'recording');
+        mic.classList.toggle('busy', s === 'opening' || s === 'busy');
+        mic.title = s === 'recording' ? 'Stop recording' : s === 'busy' ? 'Transcribing…' : 'Dictate the prompt';
+        mic.setAttribute('aria-label', mic.title);
+      },
+    });
+    mic.onpointerdown = (e) => e.preventDefault();   // the phone keyboard stays as it is
+    mic.onclick = () => { if (!foot.querySelector('#nsGo').disabled) dictation.toggle(); };
     body.querySelector('#nsFile').onchange = (e) => { attach(e.target.files); e.target.value = ''; };
     promptIn.addEventListener('paste', (e) => { if (isTextOnlyModel(agent, models[agent])) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
     const drop = body.querySelector('#nsDrop');
@@ -6885,6 +6903,7 @@ function openNewSession(want) {
       if (a === 'cancel') return close();
       if (a !== 'go') return;
       if (uploading) { toast('a file is still uploading — wait a moment'); return; }
+      if (dictation.state() !== 'idle') { toast(dictation.state() === 'recording' ? 'still recording — tap the stop button first' : 'your words are still being written — wait a moment'); return; }
       let name = safeName(nameIn.value);
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!cwd) { toast('pick a project'); return; }
