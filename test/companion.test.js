@@ -21,9 +21,10 @@ test('resultLines: the summary, else the status headline, else the first line', 
   assert.deepEqual(resultLines(''), []);
 });
 
-test('needCard: one sentence, the advice, the choices; a live menu takes no free text', () => {
+test('needCard: one sentence, the context, the choices; a live menu takes no free text', () => {
   const c = needCard(stopItem(), { state: 'waiting' }, '');
-  assert.equal(c.name, 'alpha web'); assert.equal(c.say, 'Ship the new header?'); assert.equal(c.hint, 'Advice: Yes.');
+  assert.equal(c.name, 'alpha web'); assert.equal(c.say, 'Ship the new header?'); assert.equal(c.hint, '', 'the highlighted choice needs no Advice label');
+  assert.equal(needCard(stopItem(), { state: 'waiting' }, 'Summary:\n- Checked on a phone.').hint, 'Checked on a phone.');
   assert.equal(c.options.length, 2); assert.equal(c.menu, true, 'a prompt on screen takes no free text'); assert.equal(c.link, null);
   assert.equal(needCard(stopItem(), { state: 'done' }, '').menu, undefined);
   assert.equal(needCard({ id: 'ask:A-1', kind: 'ask', session: 'boss', question: 'Which?' }, { state: 'waiting' }, '').menu, true);
@@ -118,9 +119,9 @@ test('page: only an exact phrase is a command, anything else is an answer', () =
 });
 
 test('page: a card that reads itself starts with the project, a tapped one is content only', () => {
-  const card = { name: 'alpha web', say: 'Ship the header?', hint: 'Advice: yes' };
-  assert.equal(cardSpeech(card, { auto: true }), 'alpha web. Ship the header? Advice: yes.');
-  assert.equal(cardSpeech(card), 'Ship the header? Advice: yes.');
+  const card = { name: 'alpha web', say: 'Ship the header?', hint: 'Checked on a phone.' };
+  assert.equal(cardSpeech(card, { auto: true }), 'alpha web. Ship the header? Checked on a phone.');
+  assert.equal(cardSpeech(card), 'Ship the header? Checked on a phone.');
 });
 
 test('page: free text never goes into a live menu, a draft or a closed session', () => {
