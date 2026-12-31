@@ -57,6 +57,11 @@ export function ageText(at, now = Date.now()) {
 }
 export const silenceLabel = (ms) => { const s = Math.min(120, Math.max(0, Math.floor(ms / 1000))); return `Silence ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} of 2:00`; };
 
+// Phones: the soft keyboard shrinks the page (resizes-content drops innerHeight; other browsers shrink
+// visualViewport). A keyboard is far taller than the URL bar, and only a focused typing box raises one.
+export const KEYBOARD_MIN = 120;
+export const keyboardShown = ({ focused, base, height }) => !!focused && base - height > KEYBOARD_MIN;
+
 // How words reach a session once they match no choice. kind: 'need' | 'run' | 'done'.
 export function sendPlan(card, kind, status) {
   if (card?.closed || card?.note) return { refuse: card.note ? 'That is a note' : 'That session is closed' };
@@ -97,6 +102,16 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const io = createSpeechIo({ level: (lv) => $('#cmMic')?.style.setProperty('--level', String(Math.min(1, lv * 6))) });
+
+  // the + / Speak / keyboard row steps out of the way while the soft keyboard is up (no room on a phone)
+  let baseH = 0;
+  const syncKeyboard = () => {
+    const h = Math.round(Math.min(globalThis.innerHeight || 0, globalThis.visualViewport?.height || Infinity));
+    if (!h) return;
+    const shown = keyboardShown({ focused: !!$('#cmText:focus'), base: baseH, height: h });
+    root.classList.toggle('kb', shown);
+    if (!shown) baseH = h;
+  };
 
   let snackTimer = null;
   const snack = (t) => { const s = $('#cmSnack'); s.textContent = t; s.classList.add('show'); clearTimeout(snackTimer); snackTimer = setTimeout(() => s.classList.remove('show'), 2600); };
@@ -435,14 +450,19 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   const onVis = () => { if (document.visibilityState === 'visible') { awake(); refresh(); } };
   document.addEventListener('visibilitychange', onVis);
+  globalThis.addEventListener('resize', syncKeyboard);
+  globalThis.visualViewport?.addEventListener('resize', syncKeyboard);
   const timer = setInterval(() => { if (document.visibilityState !== 'hidden') refresh(); }, POLL_MS);
   function close() {
     if (!alive) return;
     if (brain) endBrain();
     alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVis);
+    globalThis.removeEventListener('resize', syncKeyboard);
+    globalThis.visualViewport?.removeEventListener('resize', syncKeyboard);
     io.release(); awake(); root.remove(); onClose();
   }
 
   paint();
+  syncKeyboard();
   refresh().then(() => { if (prefs.hands) { awake(); handsLoop(); } });
 }
