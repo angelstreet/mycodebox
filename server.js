@@ -54,7 +54,7 @@
 //   POST /api/voice/answer      → {id, transcript?|option?, confirm?, pending?, via?}: map a spoken answer to an option of the still-open item and send it (from the dashboard as 'owner-voice'; from a script as 'unnamed', 409 on a draft)
 //   GET  /api/voice/digest?minutes=60 → {text, parts}: deterministic spoken summary (<= 900 chars) of what happened
 //   GET  /api/companion         → {need, later, run, done, projects}: the Companion mode lists (companion.js)
-//   POST /api/companion/clear|later|unlater {id} · /brainstorm {turns} → {say} · /brainstorm/end {turns} → {note} · /task {project, text} → {name} (dashboard only)
+//   POST /api/companion/clear|later|unlater {id} · /task {project, text} → {name} (dashboard only)
 //   GET  /api/manager/log?limit → last stall / outcome records (stalls.jsonl)
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
@@ -364,6 +364,7 @@ import { postBatch as lfPostBatch, traceIdOf } from './usage/lf-common.js';
 import { createLiveConversation, codexIdFromArgs, opencodeIdFromArgs, minimaxIdFromFile, rolloutConversationId } from './live-conversation.js';
 import { approveFromChat } from './owner-chat-approve.js';
 import { createCompanion, orderProjects, taskName } from './companion.js';
+import { BRAINSTORM, ensureBrainstormFolder } from './brainstorm-folder.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -6381,7 +6382,7 @@ const voice = createVoice({
   },
 });
 
-// Companion mode (companion.js): the three lists, Brainstorm and "new task". Answers go through /api/voice/answer and /api/send.
+// Companion mode (companion.js): the three lists and "new task" (a brainstorm is one, in its own folder: brainstorm-folder.js). Answers go through /api/voice/answer and /api/send.
 // The projects of Companion's New task: the checkouts, plus a starred folder that is none of them
 async function companionProjects() {
   const roots = await projectRoots(), { favDirs = [] } = await layoutStore.get();
@@ -6403,14 +6404,14 @@ const companion = createCompanion({
     return await transcriptReplyOf(name).catch(() => '') || closingTextOf(st?.stall) || '';
   },
   projects: async () => orderProjects({ ...(await companionProjects()), sessions: history.instances() }),
-  ask: (prompt, { system }) => askOpusOnAccounts(prompt, { system, model: 'sonnet', timeoutMs: 60000, accounts: () => usableAccounts(STATE_DIR),
-    onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'brainstorm'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in a brainstorm' }).catch(() => {}); } }),
   startTask: async (project, text, { owner }) => {
-    const root = (await companionProjects()).roots.get(project);
+    const brainstorm = project === BRAINSTORM;
+    const root = brainstorm ? join(HOME, BRAINSTORM) : (await companionProjects()).roots.get(project);
     if (!root) throw httpError(404, 'no such project');
     await diskGuard.assertStart('Starting a new session');
-    const name = taskName(text, new Set(Object.keys((latest || lastPolled)?.status || {})));
-    await createSession({ name, agent: 'claude', cwd: root, prompt: text }, { owner, bot: 'owner' });
+    if (brainstorm) await ensureBrainstormFolder(root, (args, cwd) => exec('git', args, { cwd, timeout: 15_000 }));
+    const name = taskName(brainstorm ? `${BRAINSTORM} ${text}` : text, new Set(Object.keys((latest || lastPolled)?.status || {})));
+    await createSession({ name, agent: 'claude', cwd: root, prompt: text, keepDir: brainstorm }, { owner, bot: 'owner' });   // brainstorms share the folder: no worktree
     return name;
   },
 });

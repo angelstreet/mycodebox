@@ -57,6 +57,7 @@ still work: "Do recommended", "Wait", or "Speak it" when you pick the phone up.
 ## Companion mode (`/?companion=1`, More menu)
 
 The whole fleet on one phone screen: Needs you, Running and Done, one big Speak button and a keyboard.
+The top bar starts something new (+ and the lightning) and holds the settings; the bottom bar (Speak, keyboard) talks to the card on screen.
 
 - A question shows its choices as buttons. Speech and typed text are answers too; spoken text is shown with Send and Change first.
 - Text never goes into a live menu on the terminal, a session with an unsent draft, or a closed session.
@@ -66,8 +67,9 @@ The whole fleet on one phone screen: Needs you, Running and Done, one big Speak 
 - **New task** (+): pick a project chip (starred ones first, then the last 5 used, 10 at most; More shows all), then say or type the task.
   Picking a project starts listening at once: Stop, or 20 s of quiet, ends it (3 minutes at most). The server cuts the silence
   before and after the speech and stores it as small Opus (`/api/transcribe?trim=1`), then the text shows with Send or Change.
-- **Brainstorm** (lightning button): a bot (one `claude -p` call per turn, no tools) talks with you; Stop or 2 minutes of silence ends it and the
-  ideas worth keeping become a note in Done.
+- **Brainstorm** (lightning button): a new task without the project choice. Say the idea, then Send: a normal session starts in
+  `~/brainstorm`, one local git folder shared by every brainstorm (notes, rules and memory; `brainstorm-folder.js` creates it at the
+  first use). No worktree, no remote, and a hook refuses a push. Its questions and results come back as cards like any session's.
 - The voice reads content only: project, question, result. A tapped card does not repeat the project.
 - It works with the screen on (the page holds a wake lock). It is not a call: with the phone locked it stops listening.
 
