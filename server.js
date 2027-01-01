@@ -103,6 +103,7 @@
 //   GET  /api/reporter/:session → latest reported turn / prompt / waiting / agents of a session
 //   GET  /api/usage also carries `minimax` (per-session calls this 5h window / 24 h, minimax-meter.js)
 //   GET  /api/quota             → plan windows (codex / claude / minimax); also pushed on /ws/status
+//   *    /api/boss/*            → Boss cover (boss-cover-routes.js, docs/BOSS-COVER.md): heartbeat, status, mode, ledger, queue, run, runs
 //   GET  /api/grokbot-usage     → {ok, snapshot}: the latest Grok Bot usage snapshot (grokbot-usage.js); 404 {ok:false, error:'no snapshot yet'} until one is pushed
 //   POST /api/grokbot-usage     → store ONE snapshot (% shares of the Grok Bot included usage, not tokens); {ok, receivedAt}; 400 on a bad snapshot; nothing polls; the snapshot is also pushed to every dashboard as grokbot on /ws/status
 //   GET  /api/bot-scoring       → fleet scoring view for the Bot scoring page (bot-scoring.js): stored feeds merged with live quota, sessions and history
@@ -181,12 +182,15 @@ const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C'
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 // a lane text's "Running dashboard: ..." sentence read again now (kept wakes, the send queue; dashboard-load.js)
 const freshDashboardText = createFreshDashboardText({ request: (id) => integrationLane.get(id), dashboardLoad: (r) => dashboardLoad(r) });
-import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
+import { createSuggestionTriage, askOpusOnAccounts, claudeBin } from './suggestion-triage.js';
 import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, workingNames, createStartSlots, waitForRoom, cbsessionStartTimeoutMs } from './session-cap.js';
 import { idleParkConfig, idleParkRows, idleParkPass } from './idle-park.js';
+import { createBossCover } from './boss-cover.js';
+import { createBossCoverRoutes, BOSS_API } from './boss-cover-routes.js';
+import { createSeatQuestion, createBossDispatch } from './boss-cover-host.js';
 import { decideRoute, isOwnerLaunch } from './launch-route.js';
 import { launchingBot } from './launching-bot.js';
 import { readCloudStarts } from './cloud-first.js';
@@ -3765,6 +3769,31 @@ const discoveryRoutes = createDiscoveryRoutes({
   readBody: (r) => readJsonBody(r),
 });
 
+// Boss cover (boss-cover.js, docs/BOSS-COVER.md): Boss's routine heartbeats and ledger, and the Hermes jobs that shadow or
+// take over. Subscription seats only. The 60 s tick starts with the server and stops on shutdown.
+const BOSS_SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), 'scripts');
+const bossCover = createBossCover({
+  stateDir: STATE_DIR,
+  quota: () => quota.get(),
+  claudeAccounts: () => claudeAccounts.view(),
+  grokbot: () => grokbotUsage.get(),
+  sessions: {
+    rows: () => idleParkRowsNow() || [],
+    isOwner: (n) => isOwnersSession(n),
+    parkConfig: () => { try { return idleParkConfig(readManagerConfig().autoParkDone, process.env); } catch { return null; } },
+    park: async (n) => { await withSessionGate(n, () => parkSession(n)); await dropAsksOfStopped(n, 'archived'); logEvent({ type: 'idle-parked', session: n, by: 'boss-cover' }); },
+  },
+  capState: () => localCapState(),
+  generate: createSeatQuestion({ accounts: () => claudeAccounts.config().accounts, bin: () => claudeBin() }),
+  dispatch: createBossDispatch({
+    accounts: () => claudeAccounts.config().accounts, createSession: (...a) => createSession(...a), claim: (n) => startSlots.claim(n),
+    checkCloudStart, startCloud, checkCodexCloudStart, startCodexCloud, exec: (...a) => exec(...a),
+    cloudScript: join(BOSS_SCRIPTS, 'cloud-start'), codexScript: join(BOSS_SCRIPTS, 'codex-cloud-start'),
+  }),
+  notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
+});
+const bossCoverRoutes = createBossCoverRoutes({ cover: bossCover });
+
 // ---------------------------------------------------------------------------
 // Session lifecycle + directory picker
 // ---------------------------------------------------------------------------
@@ -4231,20 +4260,27 @@ async function autoParkTick() {
   });
 }
 
+const isOwnersSession = (n) => isOwnerStarted(n) || sessionMeta.requestedBy(n) === 'owner' || history.openOf(n)?.bot === 'owner';
+// The sessions as idle-park.js judges them; null while the status or the lane list cannot be read (then nothing is parked).
+function idleParkRowsNow() {
+  const status = (latest || lastPolled)?.status;
+  if (!status) return null;
+  let lane = [];
+  try { lane = integrationLane.list({ limit: 500 }).filter((r) => !LANE_FINAL.includes(r.state)); } catch { return null; }
+  return idleParkRows(status, { managers: loadManagerSessions(), pendingLane: lane.map((r) => r.forSession || r.session),
+    starterOf: (n) => sessionMeta.startedBy(n), ownerStarted: isOwnersSession,
+    startOf: (n) => history.openOf(n)?.start || 0, waiting: (n) => reporter.waitingNow(n, 0), working: (n) => !!reporter.activityOf(n)?.working,
+    statusKind: (st) => lastStatus(closingTextOf(st.stall) || '')?.kind || null });
+}
+
 // Done and idle sessions are parked (idle-park.js, owner 2026-12-30); the worktree stays and Resume brings them back.
 const idleParkSeen = new Map();
 async function idleParkTick() {
   let raw;
   try { raw = readManagerConfig().autoParkDone; } catch { return; }   // unreadable settings: park nothing
   const cfg = idleParkConfig(raw, process.env);
-  const status = (latest || lastPolled)?.status;
-  if (!cfg || !status) return;
-  let lane = [];
-  try { lane = integrationLane.list({ limit: 500 }).filter((r) => !LANE_FINAL.includes(r.state)); } catch { return; }
-  const rows = idleParkRows(status, { managers: loadManagerSessions(), pendingLane: lane.map((r) => r.forSession || r.session),
-    starterOf: (n) => sessionMeta.startedBy(n), ownerStarted: (n) => isOwnerStarted(n) || sessionMeta.requestedBy(n) === 'owner' || history.openOf(n)?.bot === 'owner',
-    startOf: (n) => history.openOf(n)?.start || 0, waiting: (n) => reporter.waitingNow(n, 0), working: (n) => !!reporter.activityOf(n)?.working,
-    statusKind: (st) => lastStatus(closingTextOf(st.stall) || '')?.kind || null });
+  const rows = cfg && idleParkRowsNow();
+  if (!rows) return;
   await idleParkPass({ rows, cfg, seen: idleParkSeen, log: (m) => console.error(m),
     park: (n) => withSessionGate(n, () => parkSession(n)),
     parked: async (n) => { await dropAsksOfStopped(n, 'archived'); logEvent({ type: 'idle-parked', session: n, idleMin: cfg.idleMin }); } });
@@ -4867,6 +4903,9 @@ async function handleHttp(req, res) {
 
   // --- Discovery Harness (discovery-routes.js): bearer bots / dashboard owner ---
   if (p === '/api/discovery' || p.startsWith('/api/discovery/')) return discoveryRoutes.handle(req, res, p);
+
+  // --- Boss cover (boss-cover-routes.js): Boss's own bearer token, or the dashboard ---
+  if (p.startsWith(BOSS_API)) return bossCoverRoutes.handle(req, res, p);
 
   // --- V2 task routes (behind the Origin + JSON content-type checks above) ---
   if (p.startsWith('/api/v2/')) {
@@ -6908,6 +6947,7 @@ server.listen(PORT, HOST, async () => {
   try { const r = await unifiedMoves.recover(); if (r.committed.length || r.rolledBack.length || r.failed.length) console.log('[unified-move] recovered', JSON.stringify(r)); }
   catch (e) { console.error('[unified-move] recover', e.message); }
   setInterval(tick, TICK_MS);
+  bossCover.start();
   leaseTick();
   setInterval(leaseTick, 15000);
   setInterval(() => autoParkTick().catch((e) => console.error('[auto-park]', e.message)), 30000).unref?.();
@@ -7086,6 +7126,7 @@ if (existsSync(TLS_KEY) && existsSync(TLS_CERT)) {
 for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, async () => {
     console.log(`[ghosty] ${s}, shutting down`);
+    bossCover.stop();
     wss.clients.forEach((c) => c.close());
     // nor in the middle of an archive (parking.js idle)
     if (!(await parking.idle())) console.error('[ghosty] an archive is still running; restarting anyway');

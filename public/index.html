@@ -141,6 +141,9 @@
   <!-- disk-space safety policy: shown while the watched volume is low (reason code disk_low); tap for the detail -->
   <button class="diskan hidden" id="diskBanner" aria-label="Disk space low"></button>
 
+  <!-- Boss cover (boss-cover.js): shown while Hermes covers for Boss; links to the panel -->
+  <a class="bossban hidden" id="bossBanner" href="/discovery.html#boss-cover" role="status"></a>
+
   <!-- attention banner: sessions waiting on you -->
   <!-- four status tiles (owner 2026-11-29, option A of /p/topstrip-mockup/): count, name, one line; the detail opens in a dropdown; an empty tile is hidden (owner 2026-11-29) -->
   <div class="alertrow tiles" id="alertRow">
@@ -268,5 +271,6 @@
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/xterm-addon-fit.js"></script>
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/boss-cover.js"></script>
 </body>
 </html>
