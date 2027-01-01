@@ -2272,7 +2272,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   body.side-dockable .dock-only{ display:inline-flex; }
   body.side-docked #side{ transform:none; top:calc(var(--top-h) + env(safe-area-inset-top)); width:var(--sidew); max-width:none; padding-top:0; z-index:8; box-shadow:none; }
   body.side-docked #side:has(.session-list li:hover){ z-index:31; }   /* the row actions float out of the list: above an open bot card (z 30) */
-  body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
+  body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #bossBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
   body.side-docked .side-back, body.side-docked #edgeSwipe{ display:none !important; }
   #sideResize{ display:none; }
   body.side-docked #sideResize{ display:block; position:absolute; top:0; bottom:0; right:-3px; width:7px; cursor:col-resize; z-index:9; touch-action:none; }
@@ -3311,6 +3311,9 @@ body.reading #topbar, body.reading #health, body.reading #filterBar, body.readin
 
 /* Disk-space safety policy (disk-guard.js): a persistent strip while the watched volume is low.
    Amber while the work is only warned about, red while new work is refused (reason code disk_low). */
+.bossban{ display:block; flex-shrink:0; padding:7px 12px; font-size:12px; font-weight:600; color:var(--accent); text-decoration:none;
+  background:rgba(232,154,74,.14); border-bottom:1px solid rgba(232,154,74,.45); }
+.bossban.hidden{ display:none; }
 .diskan{
   display:flex; gap:8px; align-items:center; width:100%; margin:0; padding:7px 10px;
   border:none; border-bottom:1px solid var(--line-2); background:rgba(232,154,74,.12);

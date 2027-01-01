@@ -163,6 +163,16 @@
   .pcard.decided .actions .btn, .pcard.decided .actions .reason, .pcard.decided .actions .err { display: none; }
   .pcard.decided .decision { display: flex; }
 
+  /* Hermes Cover panel */
+  .boss { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+  .boss h2 { margin: 0; font-size: 14px; }
+  .boss h3 { margin: 4px 0 0; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .boss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .boss .btn.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .boss details { border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
+  .boss summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .boss pre { margin: 8px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+
   /* Nav drawer */
   .nav-drawer { background: #131316; border-left: 1px solid var(--border); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
   .nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; color: #c8c8d0; font-size: 12px; cursor: pointer; user-select: none; }
@@ -203,6 +213,7 @@
     <main class="main">
       <section class="strip" id="strip"></section>
       <section class="queue" id="queue"></section>
+      <section class="boss" id="boss-cover"></section>
     </main>
 
     <aside class="nav-drawer" id="navDrawer">
@@ -268,5 +279,6 @@
   </div>
 </div>
 <script type="module" src="/discovery.js"></script>
+<script type="module" src="/boss-cover.js"></script>
 </body>
 </html>
