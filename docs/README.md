@@ -17,6 +17,7 @@ Start here to choose the right guide. Examples use placeholders; replace them lo
 | Understand a session stuck on "waiting for integration" | [TASK-73 analysis](tasks/TASK-73-integration-wait-stuck.md) | Why a card keeps waiting on a lane request that already finished: the claim, the three delivery paths, the typing gates, the measured numbers and the options |
 | Cover Boss's routines with Hermes | [Boss cover](BOSS-COVER.md) | Heartbeats, ledger mirror, shadow and takeover, the Boss token, the API |
 | Understand the Bots tab | [Bots](BOTS.md) | What a bot is, its files, one turn from message to reply, how a turn survives a dashboard restart |
+| See how the bot scores are computed | [Bot scoring by Hermes](BOT-SCORING-HERMES.md) | Score model, daily schedule, manual run and dry run |
 | Find implementation code | [Repository map](MAP.md) | Components, data flow, state and test locations |
 | Read how the Map view is built | [Map view](MAP-VIEW.md) | The repository as a picture: the builder, the routes, what it shows, what is left and the next goals |
 | Read what the Map work did, step by step | [Map history](MAP-HISTORY.md) | The worklog: the matrix and the chain, the live layer, Harness, the graph mockup, the agent skills, the kept picture, one map per project, and what each step measures |

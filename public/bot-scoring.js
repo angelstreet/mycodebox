@@ -18,6 +18,9 @@ const scoreOf = (b, mode) => {
   return num(b?.weekly?.score);
 };
 
+const SOURCE_LABELS = { hermes: 'Hermes', boss: 'Boss' };
+const sourceTag = (s) => (SOURCE_LABELS[s?.source] ? `<em class="src"${s.computedAt ? ` title="${esc(s.computedAt)}"` : ''}>${SOURCE_LABELS[s.source]}</em>` : '');
+
 export function sparkline(vals) {
   const nums = Array.isArray(vals) ? vals.map((v) => num(v)) : [];
   const present = nums.map((v, i) => ({ v, i })).filter((p) => p.v != null);
@@ -65,7 +68,7 @@ export function renderTable(data, mode = 'weekly', selectedId = '') {
     return (sb ?? -Infinity) - (sa ?? -Infinity);
   });
   const rowCls = (b) => `bot-row${b.id === selectedId ? ' selected' : ''}`;
-  const botCell = (b, tn) => `<td><span class="bot-cell"><i class="status-dot ${tn}"></i>${esc(b.name)}</span></td>`;
+  const botCell = (b, tn) => `<td><span class="bot-cell"><i class="status-dot ${tn}"></i>${esc(b.name)}${sourceTag(b[mode])}</span></td>`;
   const idAttr = (b) => `data-id="${esc(b.id)}"`;
 
   if (mode === 'daily') {

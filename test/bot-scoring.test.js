@@ -232,7 +232,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   assert.equal(mc.daily.pulse, 'ok');
   assert.equal(mc.daily.quota, 80);
   assert.equal(mc.daily.userBugs, 2);
-  assert.deepEqual(mc.monthly, { weeks: [76, 79, 81, 84], delta: 8 });
+  assert.deepEqual(mc.monthly, { source: 'boss', computedAt: null, weeks: [76, 79, 81, 84], delta: 8 });
   assert.equal(mc.live.sessions.month, 1);
   assert.equal(mc.live.archived.month.archived, 1);
   assert.equal(mc.live.archived.month.pct, 100);
@@ -283,7 +283,7 @@ test('builder: merges stored feeds with live quota, sessions, archived % and use
   assert.equal(boss.daily.goals, 0);
   assert.equal(boss.daily.pulse, null);
   assert.equal(boss.daily.archivedPct, null);
-  assert.deepEqual(boss.monthly, { weeks: [null, null, null, null], delta: null });
+  assert.deepEqual(boss.monthly, { source: null, computedAt: null, weeks: [null, null, null, null], delta: null });
   assert.deepEqual(empty.quotas, []);
   assert.equal(empty.kpis.quotaFillPct, null);
   assert.deepEqual(empty.kpis, {
@@ -492,6 +492,9 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   const unknown = await post('other', { bot: 'mycodebox' });
   assert.equal(unknown.status, 404);
 
+  // manual Hermes run: a dry run writes nothing, a real one stamps the snapshots
+  const stored = () => fs.readFileSync(path.join(state, 'bot-scoring.json'), 'utf8');
+  const run = async (q) => (await post(`hermes/run${q}`, {})).json();
   const view = await (await fetch(`${base}/api/bot-scoring`)).json();
   assert.equal(view.ok, true);
   const mc = view.bots.find((b) => b.id === 'mycodebox');
@@ -500,7 +503,7 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   assert.equal(mc.daily.goals, 4);
   assert.equal(mc.daily.pulse, 'ok');
   assert.equal(mc.daily.bg, 1);
-  assert.deepEqual(mc.monthly, { weeks: [70, 74, 79, 83], delta: 13 });
+  assert.deepEqual(mc.monthly, { source: 'boss', computedAt: null, weeks: [70, 74, 79, 83], delta: 13 });
   assert.equal(mc.weekly.detail.approved, 1);
   assert.equal(mc.weekly.detail.refused, 1);
   assert.equal(mc.weekly.detail.refusalReason, 'scope-hold');
@@ -521,4 +524,9 @@ test('routes: the page is served, API writes persist to bot-scoring.json and sho
   assert.equal(raw.ok, true);
   assert.equal(raw.state.alignment[1].reason, 'scope-hold');
   assert.equal((await fetch(`${base}/api/bot-scoring/nope`)).status, 404);
+  const before = stored();
+  assert.equal((await run('?dryRun=1')).source, 'hermes');
+  assert.equal(stored(), before);
+  assert.equal((await run('')).ok, true);
+  assert.equal((await (await fetch(`${base}/api/bot-scoring`)).json()).bots[0].daily.source, 'hermes');
 });
