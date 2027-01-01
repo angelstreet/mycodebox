@@ -204,6 +204,9 @@ export function validateAlignment(body, { now = Date.now() } = {}) {
   return event;
 }
 
+// A stored entry minus the Hermes job's stamp: a POST on top of it makes it the poster's (source boss) again.
+const unstamped = (v) => { if (!isObj(v)) return {}; const { source, computedAt, deliveryBase, ...rest } = v; return rest; };
+
 export function createBotScoring({ file, now = () => Date.now() } = {}) {
   if (!file) throw new Error('bot-scoring: file required');
   let queue = Promise.resolve();
@@ -221,7 +224,7 @@ export function createBotScoring({ file, now = () => Date.now() } = {}) {
   async function mutate(fn) {
     return serial(async () => {
       const state = await load();
-      const result = fn(state);
+      const result = await fn(state);
       await save(state);
       return result;
     });
@@ -229,11 +232,12 @@ export function createBotScoring({ file, now = () => Date.now() } = {}) {
 
   return {
     get: load,
+    update: mutate,   // read-modify-write for server-side jobs (hermes-scoring.js)
     async putDaily(body) {
       const { bot, date, snapshot } = validateDaily(body, { now: now() });
       return mutate((state) => {
         if (!isObj(state.daily[date])) state.daily[date] = {};
-        state.daily[date][bot] = { ...(isObj(state.daily[date][bot]) ? state.daily[date][bot] : {}), ...snapshot };
+        state.daily[date][bot] = { ...unstamped(state.daily[date][bot]), ...snapshot };
         return { bot, date, snapshot: state.daily[date][bot] };
       });
     },
@@ -241,7 +245,7 @@ export function createBotScoring({ file, now = () => Date.now() } = {}) {
       const { bot, week, fields } = validateWeekly(body, { now: now() });
       return mutate((state) => {
         if (!isObj(state.weekly[week])) state.weekly[week] = {};
-        state.weekly[week][bot] = { ...(isObj(state.weekly[week][bot]) ? state.weekly[week][bot] : {}), ...fields };
+        state.weekly[week][bot] = { ...unstamped(state.weekly[week][bot]), ...fields };
         return { bot, week, snapshot: state.weekly[week][bot] };
       });
     },
@@ -454,7 +458,10 @@ export function buildScoringView({ stored, quota, grokbot, liveStatus, instances
     })();
     const weekBg = countBg(weekStart);
 
+    // who wrote the stored snapshot shown: null = none stored, no source = Boss
+    const origin = (raw) => (Object.keys(raw).length ? { source: raw.source ?? 'boss', computedAt: raw.computedAt ?? null } : { source: null, computedAt: null });
     const weekly = {
+      ...origin(weeklyRaw),
       score: weeklyScore,
       pillars: { delivery, usage, autonomy, alignment },
       delta: finiteNum(weeklyRaw.delta),
@@ -475,6 +482,7 @@ export function buildScoringView({ stored, quota, grokbot, liveStatus, instances
       },
     };
     const daily = {
+      ...origin(dailyRaw),
       score: finiteNum(dailyRaw.score) ?? weeklyScore,
       goals: finiteNum(dailyRaw.goals) ?? r.sessions.today,
       quota: finiteNum(dailyRaw.quota) ?? meanQuota,
@@ -486,6 +494,7 @@ export function buildScoringView({ stored, quota, grokbot, liveStatus, instances
     const storedWeeks = Array.isArray(monthlyRaw.weeks) && monthlyRaw.weeks.length === 4 ? monthlyRaw.weeks : null;
     const weeks = storedWeeks ? storedWeeks.map((v) => finiteNum(v)) : [null, null, null, null];
     const monthly = {
+      ...origin(monthlyRaw),
       weeks,
       delta: weeks[0] != null && weeks[3] != null ? weeks[3] - weeks[0] : null,
     };
