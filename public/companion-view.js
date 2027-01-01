@@ -86,6 +86,17 @@ export function swipeTarget(list = [], currentId, dir) {
   return list[(i + dir + list.length) % list.length].id;
 }
 
+// The rows (already in project order, companion.js) cut into one group per project.
+export function projectGroups(rows = []) {
+  const out = [];
+  for (const r of rows) {
+    const project = r.project || 'Other';
+    if (out.at(-1)?.project !== project) out.push({ project, rows: [] });
+    out.at(-1).rows.push(r);
+  }
+  return out;
+}
+
 // ---------- the page (browser only) ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = async (url, body) => { const r = await sendJson(url, body); const j = await readJson(r); return { ...j, _ok: r.ok }; };
@@ -151,6 +162,8 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const who = (name, right, cls = '', acts = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="cm-who-r">${acts}${right ? `<span class="${cls}">${right}</span>` : ''}</span></div>`;
   // no icon that only repeats the selected tab
   const line = (r, attr, ic, cls, label) => `<button type="button" class="cm-row" ${attr}="${esc(r.id)}">${ic ? `<span class="${cls}" title="${label}">${icon(ic, 20)}</span>` : ''}<span class="cm-line"><strong>${esc(r.name)}</strong> <span>${esc(r.say)}</span></span></button>`;
+
+  const listHtml = (list, row) => `<div class="cm-list">${projectGroups(list).map((g) => `<h2 class="cm-group">${esc(g.project)}</h2>${g.rows.map(row).join('')}`).join('')}</div>`;
 
   // shut until tapped; read here, the full session only for what does not fit
   const canLog = (r) => !!r?.session && !r.closed;
@@ -218,14 +231,14 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
         <div class="cm-choices">${done ? '<button type="button" class="cm-primary" data-act="clear">Clear</button>' : ''}<button type="button" data-act="back">Back</button>${sessionBtn(r, true)}</div></div>`;
     }
     if (tab !== 'need') {
-      return rows(tab).length ? `<div class="cm-list">${rows(tab).map((r) => line(r, 'data-open', r.failed ? 'alert' : '', 'need', 'Failed')).join('')}</div>`
+      return rows(tab).length ? listHtml(rows(tab), (r) => line(r, 'data-open', r.failed ? 'alert' : '', 'need', 'Failed'))
         : `<div class="cm-card"><p class="cm-say">${tab === 'run' ? 'Nothing is running.' : 'Nothing new is done.'}</p></div>`;
     }
     const c = needCard();
     if (!c) {
       const later = rows('later');
       return `<div class="cm-card"><p class="cm-say">Nothing needs you.</p>${later.length ? `<p class="cm-hint">${later.length} kept for the screen</p>` : ''}</div>`
-        + (later.length ? `<div class="cm-list">${later.map((r) => line(r, 'data-later', 'eye', 'need', 'Later')).join('')}</div>` : '');
+        + (later.length ? listHtml(later, (r) => line(r, 'data-later', 'eye', 'need', 'Later')) : '');
     }
     const ask = confirm?.id === c.id ? confirm : null;
     const choices = ask
@@ -233,7 +246,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       : `<div class="cm-choices">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">Open</a>` : sessionBtn(c, c.draft || c.menu)}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
     return `<div class="cm-card">${who(c.name, esc(ageText(c.at)), '', replayBtn() + logToggle(c) + openBtn(c))}<p class="cm-say">${esc(c.say)}</p>${bodyHtml(c, c.hint)}${choices}</div>`
-      + (others.length ? `<div class="cm-list">${others.map((r) => line(r, 'data-pick', r.link ? 'eye' : '', 'need', 'Has a page to open')).join('')}</div>` : '');
+      + (others.length ? listHtml(others, (r) => line(r, 'data-pick', r.link ? 'eye' : '', 'need', 'Has a page to open')) : '');
   }
 
   let lastMain = '', lastTabs = '';
