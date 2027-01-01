@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCompanion, needCard, resultLines, cardText, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects } from '../companion.js';
+import { createCompanion, needCard, resultLines, cardText, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects, byProject } from '../companion.js';
 import { ensureBrainstormFolder } from '../brainstorm-folder.js';
-import { matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget } from '../public/companion-view.js';
+import { matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget, projectGroups } from '../public/companion-view.js';
 import { parseCommand, understand, matchName, listSpeech } from '../public/voice-commands.js';
 import { speedOf, nextSpeed, stepSpeed } from '../public/voice-speed.js';
 
@@ -40,6 +40,18 @@ test('lookLink: a published page gets an Open button', () => {
   assert.equal(lookLink('See /p/pricing/ for the numbers'), '/p/pricing/', 'a /p/ address is a page');
   assert.equal(lookLink('Ship it?'), null);
   assert.equal(lookLink('edit src/p/thing.js'), null);
+});
+
+test('rows are grouped per project, in the order of each first row; no project comes last', async () => {
+  const sorted = byProject([{ id: 1 }, { id: 2, project: 'b' }, { id: 3, project: 'a' }, { id: 4, project: 'b' }]);
+  assert.deepEqual(sorted.map((r) => r.id), [2, 4, 3, 1]);
+  assert.deepEqual(projectGroups(sorted).map((g) => [g.project, g.rows.length]), [['b', 2], ['a', 1], ['Other', 1]]);
+  const status = { x: { state: 'working', repo: 'kozy' }, y: { state: 'working', project: 'mycodebox' }, z: { state: 'working', repo: 'kozy' }, d: { ...doneSt(), repo: 'kozy' } };
+  const w = world({ status, now: () => 2000 });
+  const v = await w.c.view();
+  assert.deepEqual(v.run.map((r) => [r.session, r.project]), [['x', 'kozy'], ['z', 'kozy'], ['y', 'mycodebox']]);
+  delete status.d;
+  assert.deepEqual((await w.c.view()).done.map((r) => [r.project, r.closed]), [['kozy', true]], 'a closed session keeps its project');
 });
 
 test('running and done rows', () => {

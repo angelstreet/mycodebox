@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { plainSpeech, trimTo } from './voice.js';
 import { summaryOf } from './public/reader-summary.js';
 import { lastStatus, headlineOf } from './public/status-line.js';
+import { sessionProject } from './public/project-names.js';
 
 export const DONE_TTL_MS = 24 * 3600 * 1000;   // a finished result stays in Done this long unless it is cleared
 export const MARK_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -91,6 +92,15 @@ export function doneRecord(name, st, text) {
 // A session with a finished turn that is neither running nor waiting for the owner.
 export const isDone = (st) => !!st.doneAt && st.state !== 'working' && st.state !== 'waiting' && !isRunning(st);
 
+// Rows of one project together, projects in the order of their first row, no project last. The page, swipe and voice numbers all use this order.
+export function byProject(rows) {
+  const groups = new Map();
+  for (const r of rows) { const k = r.project || ''; groups.set(k, [...(groups.get(k) || []), r]); }
+  const none = groups.get('') || [];
+  groups.delete('');
+  return [...groups.values(), none].flat();
+}
+
 export function createCompanion(deps) {
   const now = deps.now || Date.now;
   const file = deps.file;
@@ -127,7 +137,7 @@ export function createCompanion(deps) {
       if (skipSession(st, name, managers) || !isDone(st)) continue;
       const id = `done:${name}:${st.doneAt || st.lastActivity || 0}`;
       if (s.done[id] || s.cleared[id] || now() - (st.doneAt || 0) > DONE_TTL_MS) continue;
-      s.done[id] = doneRecord(name, st, await textOf(name, st));
+      s.done[id] = { ...doneRecord(name, st, await textOf(name, st)), project: sessionProject(st) };
       changed = true;
     }
     if (changed) save();
@@ -154,7 +164,9 @@ export function createCompanion(deps) {
       .sort((a, b) => b.at - a.at)
       .map((r) => ({ ...r, ...(!status[r.session] ? { closed: true } : {}) }));
     const states = Object.fromEntries(Object.entries(status).map(([name, st]) => [name, st.state]));
-    return { need, later, run, done, states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
+    // a closed session keeps the project its result was saved with
+    const grouped = (rows) => byProject(rows.map((r) => ({ ...r, project: sessionProject(status[r.session]) || r.project || '' })));
+    return { need: grouped(need), later: grouped(later), run: grouped(run), done: grouped(done), states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
   }
 
   function mark(kind, id) {
