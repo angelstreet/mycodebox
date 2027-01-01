@@ -196,8 +196,8 @@ test('sidebar: project null sits under Bots (after Hermes), a project bot first 
   const plan = sidePlan({ names: ['s1'], layout, secOf: () => 'g:mycodebox', groupNames: ['mycodebox'], bots });
   const view = plan.map((p) => (p.hdr ? `#${p.hdr.title}` : p.bot ? `bot:${p.bot}` : p.name));
   assert.deepEqual(view, ['#Bots', 'bot:hermes', 'bot:grokbot-boss', '#mycodebox', 'bot:grokbot-mycodebox', 's1']);
-  const card = chatHeadHtml({ id: 'grokbot-mycodebox', type: 'webhook', status: 'idle', badge: 'Grok Bot' }, [], { asCard: true });
-  assert.match(card, /Grok Bot/); assert.doesNotMatch(card, /data-panel-toggle|data-health/);
+  const card = chatHeadHtml({ id: 'grokbot-mycodebox', type: 'webhook', status: 'idle', label: 'VirtualGrok', badge: 'Grok Bot' }, [], { asCard: true });
+  assert.match(card, /bt-chip grok[^>]*>VirtualGrok</); assert.doesNotMatch(card, />\s*Grok Bot|data-panel-toggle|data-health/);   // the head names the bot, not the generic badge
   assert.equal(hasPanel({ type: 'webhook' }), false); assert.equal(hasPanel({ type: 'hermes' }), true);
 });
 
@@ -219,7 +219,7 @@ test('sync: creates grokbot-mirror, imports messages in time order, re-sync is i
     { id: 'gb-pos-3', role: 'user', text: 'status?', ts: T + 3000 },
   ];
   assert.deepEqual(svc.webhookSync('grokbot-mycodebox', auth, { messages: hist }), { threadId: 'grokbot-mirror', added: 3, updated: 0, total: 3 });
-  assert.deepEqual(svc.threads('grokbot-mycodebox').map((t) => [t.id, t.title]), [['grokbot-mirror', 'Grok Bot chat']]);
+  assert.deepEqual(svc.threads('grokbot-mycodebox').map((t) => [t.id, t.title]), [['grokbot-mirror', 'mycodebox (Grok Bot) chat']]);   // the bot's own name, not "Grok Bot chat"
   assert.deepEqual(svc.thread('grokbot-mycodebox', 'grokbot-mirror').map((m) => [m.id, m.from, m.text]),
     [['gb-pos-1', 'owner', 'hi'], ['gb-pos-2', 'bot', 'Hello Joachim'], ['gb-pos-3', 'owner', 'status?']]);
   assert.equal(posts.length, 0);
@@ -241,6 +241,23 @@ test('sync: creates grokbot-mirror, imports messages in time order, re-sync is i
   // a mirrored message older than the rest is placed by its time
   svc.webhookSync('grokbot-mycodebox', auth, { messages: [{ id: 'gb-pos-0', role: 'user', text: 'first ever', ts: T }] });
   assert.equal(svc.thread('grokbot-mycodebox', 'grokbot-mirror')[0].text, 'first ever');
+});
+
+test('sync: an older mirror thread still on "Grok Bot chat" takes the bot name; a title the owner chose stays', async () => {
+  const { svc, state } = setup();
+  const id = 'grokbot-mycodebox', auth = `Bearer ${TOKEN}`, T = Date.parse('2026-12-11T09:00:00Z');
+  const dir = path.join(state, 'bots', id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify({ threads: [{ id: 'grokbot-mirror', title: 'Grok Bot chat', sessionId: null, createdAt: '2026-12-10T09:00:00.000Z', lastAt: '2026-12-10T09:00:00.000Z', mirror: true }] }));
+  svc.webhookSync(id, auth, { messages: [{ id: 'a', role: 'assistant', text: 'hi', ts: T }] });
+  assert.deepEqual(svc.threads(id).map((t) => [t.id, t.title]), [['grokbot-mirror', 'mycodebox (Grok Bot) chat']]);
+  svc.renameThread(id, 'grokbot-mirror', 'Release notes');
+  svc.webhookSync(id, auth, { messages: [{ id: 'b', role: 'assistant', text: 'later', ts: T + 1000 }] });
+  assert.deepEqual(svc.threads(id).map((t) => [t.id, t.title]), [['grokbot-mirror', 'Release notes']]);
+  // an explicit title in the sync body still wins
+  fs.writeFileSync(path.join(dir, 'threads.json'), JSON.stringify({ threads: [{ id: 'grokbot-mirror', title: 'Grok Bot chat', mirror: true }] }));
+  svc.webhookSync(id, auth, { title: 'Named by the watcher', messages: [] });
+  assert.deepEqual(svc.threads(id).map((t) => [t.id, t.title]), [['grokbot-mirror', 'Named by the watcher']]);
 });
 
 test('sync: new bot answers count as unread; first import, old history, re-sync, answered and copied replies do not', async () => {

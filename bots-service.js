@@ -1057,15 +1057,17 @@ export function createBotsService({ quota = () => null, releaseLeases = releaseB
     const panelFields = pv.fields;
     const wantPanel = Object.keys(panelFields).length > 0;
     const tid = r.threadId;
+    const title = r.title || W.mirrorTitle(b);
     let store = threadsOf(id);
     const th = M.findThread(store, tid);
     let changed = false;
     if (!th) {
-      store = { threads: [...(store.threads || []), { id: tid, title: r.title, sessionId: null, createdAt: iso(), lastAt: iso(), mirror: true }] };
+      store = { threads: [...(store.threads || []), { id: tid, title, sessionId: null, createdAt: iso(), lastAt: iso(), mirror: true }] };
       changed = true;
     } else {
       const next = { ...th };
-      if (!String(th.title || '').trim() || th.title === 'New thread') next.title = r.title;
+      // a thread still on the generic default title takes the bot's name; a title the owner chose stays
+      if (!String(th.title || '').trim() || th.title === 'New thread' || th.title === W.MIRROR_TITLE) next.title = title;
       if (th.closedAt) delete next.closedAt;   // the mirror is the conversation: it stays listed
       if (JSON.stringify(next) !== JSON.stringify(th)) { store = { threads: store.threads.map((t) => (t.id === tid ? next : t)) }; changed = true; }
     }
