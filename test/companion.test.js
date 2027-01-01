@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCompanion, needCard, resultLines, cardText, lookLink, runRow, doneRecord, isDone, isRunning, taskName, orderProjects, byProject } from '../companion.js';
 import { ensureBrainstormFolder } from '../brainstorm-folder.js';
-import { matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget, projectGroups } from '../public/companion-view.js';
+import { matchChoice, cardSpeech, sendPlan, ageText, askPrefix, keyboardShown, logTail, LOG_LINES, LOG_LINE_MAX, swipeDir, swipeTarget, projectGroups, MODELS, modelOf } from '../public/companion-view.js';
+import { CLAUDE_MODELS } from '../new-session.js';
 import { parseCommand, understand, matchName, listSpeech } from '../public/voice-commands.js';
 import { speedOf, nextSpeed, stepSpeed } from '../public/voice-speed.js';
 
@@ -69,7 +70,7 @@ function world({ status, items = [], reply = CLOSING, file = join(dir, `${Math.r
   const c = createCompanion({
     file, now: now || (() => 10_000), status: async () => status, queue: async () => items, managerSessions: () => ['boss'],
     goalOf: () => '', replyText: async () => reply, projects: async () => ({ projects: ['demo'], favProjects: 0, topProjects: 1 }),
-    startTask: async (project, text) => { started.push([project, text]); return 'new-one'; },
+    startTask: async (project, text, { model }) => { started.push([project, text, model]); return 'new-one'; },
   });
   const post = (path, body, owner = true) => c.route({ method: 'POST', path, readBody: async () => body, owner });
   return { c, post, started, file };
@@ -132,7 +133,11 @@ test('new task: from the dashboard, with a project and a text', async () => {
   assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' }, false)).status, 403, 'not from a dashboard');
   assert.equal((await w.post('/api/companion/task', { project: 'demo' })).status, 400);
   assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' })).body.name, 'new-one');
-  assert.deepEqual(w.started, [['demo', 'fix it']]);
+  assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'plan it', model: 'opus' })).status, 200);
+  assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'x', model: 'gpt' })).status, 400);
+  assert.deepEqual(w.started, [['demo', 'fix it', 'sonnet'], ['demo', 'plan it', 'opus']], 'Sonnet unless Settings name another');
+  assert.deepEqual(MODELS.map(([id]) => id).sort(), [...CLAUDE_MODELS].sort());
+  assert.equal(modelOf(null), 'sonnet'); assert.equal(modelOf('opus'), 'opus'); assert.equal(modelOf('gone'), 'sonnet');
   assert.equal(taskName('Please fix the header on the page', new Set(['fix-header-page'])), 'fix-header-page-2');
 });
 
