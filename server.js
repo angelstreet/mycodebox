@@ -190,7 +190,7 @@ import { sessionCapConfig, capState, workingNames, createStartSlots, waitForRoom
 import { idleParkConfig, idleParkRows, idleParkPass } from './idle-park.js';
 import { createBossCover } from './boss-cover.js';
 import { createBossCoverRoutes, BOSS_API } from './boss-cover-routes.js';
-import { createSeatQuestion, createBossDispatch } from './boss-cover-host.js';
+import { createSeatQuestion, createBossDispatch, minimaxSeat } from './boss-cover-host.js';
 import { decideRoute, isOwnerLaunch } from './launch-route.js';
 import { launchingBot } from './launching-bot.js';
 import { readCloudStarts } from './cloud-first.js';
@@ -3788,7 +3788,8 @@ const bossCover = createBossCover({
     park: async (n) => { await withSessionGate(n, () => parkSession(n)); await dropAsksOfStopped(n, 'archived'); logEvent({ type: 'idle-parked', session: n, by: 'boss-cover' }); },
   },
   capState: () => localCapState(),
-  generate: createSeatQuestion({ accounts: () => claudeAccounts.config().accounts, bin: () => claudeBin() }),
+  generate: createSeatQuestion({ accounts: () => claudeAccounts.config().accounts, bin: () => claudeBin(), registry: () => unifiedRegistry(), stateDir: STATE_DIR }),
+  minimax: () => minimaxSeat(unifiedRegistry()),
   dispatch: createBossDispatch({
     accounts: () => claudeAccounts.config().accounts, createSession: (...a) => createSession(...a), claim: (n) => startSlots.claim(n),
     checkCloudStart, startCloud, checkCodexCloudStart, startCodexCloud, exec: (...a) => exec(...a),
