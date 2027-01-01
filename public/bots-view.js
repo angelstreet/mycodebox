@@ -174,9 +174,9 @@ export function chatHeadHtml(b, models, { asCard = false, health = null } = {}) 
   // card head (owner 2026-12-06): no bot icon, no Hermes chip; the thread chips sit in the slot on this same row
   // no model or project chip (owner 2026-12-07): the bot row in the session list already shows both
   // no bot name (owner 2026-12-07): the selected bot row in the session list already names it
-  // a webhook bot (a Grok Bot agent) has no Hermes setup: its badge instead of the health and settings buttons
+  // a webhook bot (a Grok Bot agent) has no Hermes setup: its name chip instead of the health and settings buttons (owner 2027-01-01: the bot's name, not "Grok Bot")
   if (asCard && b.type === 'webhook') return `<span class="dot ${esc(b.status)}"></span>
-    <span class="bt-thslot" data-thslot></span>${watcherDotHtml(b)}<span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico bt-gsync" data-gb-sync aria-label="Refresh the Grok Bot conversation" title="Refresh the Grok Bot conversation">↻</button><button class="bt-ico bt-x" data-close aria-label="Close the bot card" title="Close">×</button>`;
+    <span class="bt-thslot" data-thslot></span>${watcherDotHtml(b)}<span class="bt-chip grok" title="${esc(b.warn || `${b.label} answers through its webhook`)}">${esc(b.label || b.badge || 'Grok Bot')}${b.ready === false ? ' · not set up' : ''}</span><button class="bt-ico bt-gsync" data-gb-sync aria-label="Refresh the Grok Bot conversation" title="Refresh the Grok Bot conversation">↻</button><button class="bt-ico bt-x" data-close aria-label="Close the bot card" title="Close">×</button>`;
   if (asCard) return `<span class="dot ${esc(b.status)}"></span>
     <span class="bt-thslot" data-thslot></span>${healthBtnHtml(health)}<button class="bt-ico" data-panel-toggle aria-label="Bot settings" title="Settings, memory, skills and tools">${GEAR_SVG}</button><button class="bt-ico" data-close aria-label="Close the bot card" title="Close">×</button>`;
   return `<button class="bt-back" data-back aria-label="Back to the bot list">‹</button><span class="dot ${esc(b.status)}"></span><b>${esc(b.label)}</b>

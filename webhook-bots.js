@@ -140,7 +140,9 @@ export function replyBody(b) {
 
 // The history mirror (POST /api/bots/:id/sync): the Grok Bot conversation copied into the thread `grokbot-mirror`.
 export const MIRROR_THREAD = 'grokbot-mirror';
-export const MIRROR_TITLE = 'Grok Bot chat';
+export const MIRROR_TITLE = 'Grok Bot chat';   // the old generic title of the mirror thread; older threads are renamed on their next sync
+// The mirror thread's name: the bot's own name (its label) + " chat", so the chat card head names the bot (owner 2027-01-01).
+export const mirrorTitle = (b) => `${String(b?.label || '').trim() || 'Grok Bot'} chat`;
 export const MAX_SYNC_MESSAGES = 5000;
 // The same message may arrive under two ids (gb-<project>-<pos> from a manual refresh, gbx-<entry_id> from the watcher):
 // same role, same normalized text, timestamps within this window count as one message.
@@ -194,7 +196,7 @@ export function syncBody(b, nowMs = Date.now()) {
     seen.add(m.id);
     out.push({ id: m.id, from: m.role === 'user' ? 'owner' : 'bot', text: m.text, at: new Date(ts).toISOString(), tsGiven: m.ts !== undefined });
   }
-  return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : MIRROR_TITLE, messages: out };
+  return { ok: true, threadId: b.threadId || MIRROR_THREAD, title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : null, messages: out };
 }
 
 // The share of Grok Bot included usage of one webhook bot, from the pushed snapshot <state>/grokbot-usage.json (grokbot-usage.js).
