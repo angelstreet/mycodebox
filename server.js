@@ -6448,14 +6448,14 @@ const companion = createCompanion({
     return await transcriptReplyOf(name).catch(() => '') || closingTextOf(st?.stall) || '';
   },
   projects: async () => orderProjects({ ...(await companionProjects()), sessions: history.instances() }),
-  startTask: async (project, text, { owner }) => {
+  startTask: async (project, text, { owner, model }) => {
     const brainstorm = project === BRAINSTORM;
     const root = brainstorm ? join(HOME, BRAINSTORM) : (await companionProjects()).roots.get(project);
     if (!root) throw httpError(404, 'no such project');
     await diskGuard.assertStart('Starting a new session');
     if (brainstorm) await ensureBrainstormFolder(root, (args, cwd) => exec('git', args, { cwd, timeout: 15_000 }));
     const name = taskName(brainstorm ? `${BRAINSTORM} ${text}` : text, new Set(Object.keys((latest || lastPolled)?.status || {})));
-    await createSession({ name, agent: 'claude', cwd: root, prompt: text, keepDir: brainstorm }, { owner, bot: 'owner' });   // brainstorms share the folder: no worktree
+    await createSession({ name, agent: 'claude', model, cwd: root, prompt: text, keepDir: brainstorm }, { owner, bot: 'owner' });   // brainstorms share the folder: no worktree
     return name;
   },
 });

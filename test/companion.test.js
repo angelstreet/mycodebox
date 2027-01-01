@@ -69,7 +69,7 @@ function world({ status, items = [], reply = CLOSING, file = join(dir, `${Math.r
   const c = createCompanion({
     file, now: now || (() => 10_000), status: async () => status, queue: async () => items, managerSessions: () => ['boss'],
     goalOf: () => '', replyText: async () => reply, projects: async () => ({ projects: ['demo'], favProjects: 0, topProjects: 1 }),
-    startTask: async (project, text) => { started.push([project, text]); return 'new-one'; },
+    startTask: async (project, text, { model }) => { started.push([project, text, model]); return 'new-one'; },
   });
   const post = (path, body, owner = true) => c.route({ method: 'POST', path, readBody: async () => body, owner });
   return { c, post, started, file };
@@ -132,7 +132,10 @@ test('new task: from the dashboard, with a project and a text', async () => {
   assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' }, false)).status, 403, 'not from a dashboard');
   assert.equal((await w.post('/api/companion/task', { project: 'demo' })).status, 400);
   assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it' })).body.name, 'new-one');
-  assert.deepEqual(w.started, [['demo', 'fix it']]);
+  await w.post('/api/companion/task', { project: 'demo', text: 'fix it', model: 'opus' });
+  assert.deepEqual(w.started, [['demo', 'fix it', 'sonnet'], ['demo', 'fix it', 'opus']], 'Sonnet unless another model is picked');
+  assert.equal((await w.post('/api/companion/task', { project: 'demo', text: 'fix it', model: 'gpt; rm' })).status, 400);
+  assert.equal((await w.c.view()).defaultModel, 'sonnet');
   assert.equal(taskName('Please fix the header on the page', new Set(['fix-header-page'])), 'fix-header-page-2');
 });
 

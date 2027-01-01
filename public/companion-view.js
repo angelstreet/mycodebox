@@ -108,13 +108,13 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   if (!document.getElementById('companionCss')) {
     const l = document.createElement('link'); l.id = 'companionCss'; l.rel = 'stylesheet'; l.href = '/companion.css'; document.head.appendChild(l);
   }
-  let prefs = { read: true, hands: false, theme: null };
+  let prefs = { read: true, hands: false, theme: null, model: null };
   try { prefs = { ...prefs, ...JSON.parse(storage?.getItem(PREFS) || '{}') }; } catch { /* first visit */ }
   prefs.theme ||= globalThis.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   const savePrefs = () => { try { storage?.setItem(PREFS, JSON.stringify({ ...prefs, hands: prefs.hands && !handsOnce })); } catch { /* private window */ } };
 
   let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, task = null, more = false;
-  let listening = false, speaking = 0, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
+  let listening = false, speaking = 0, settings = false, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
   let handsOnce = false;   // listening was started by a lightning command: not remembered for the next visit
   let lastSaid = '';
   let log = null;   // the open log: { session, hash, tail, error }
@@ -123,7 +123,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   root.id = 'companionView'; root.className = 'cm'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Companion mode');
   const btn = (id, ic, label, extra = '') => `<button type="button" class="cm-ico" id="${id}" aria-label="${label}" title="${label}"${extra}>${icon(ic, 22)}</button>`;
   // top: start something new, and the settings; bottom: talk to the card on screen (owner 2026-12-31)
-  root.innerHTML = `<div class="cm-app"><header class="cm-head">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Voice command or brainstorm')}<span class="cm-gap"></span>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${speedButtonHtml('cmSpeed')}${btn('cmTheme', 'sun', 'Light or dark')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
+  root.innerHTML = `<div class="cm-app"><header class="cm-head">${btn('cmNew', 'plus', 'New task')}${btn('cmBrain', 'zap', 'Voice command or brainstorm')}<span class="cm-gap"></span>${btn('cmHands', 'headphones', 'Always listening')}${btn('cmRead', 'volume', 'Read aloud')}${speedButtonHtml('cmSpeed')}${btn('cmSettings', 'settings', 'Settings')}${btn('cmClose', 'x', 'Back to the dashboard')}</header>
     <nav class="cm-tabs" role="tablist"></nav><main class="cm-main" id="cmMain" aria-live="polite"></main>
     <footer class="cm-foot"><button type="button" class="cm-mic" id="cmMic">${icon('mic', 24)}<span>Speak</span></button>${btn('cmKey', 'keyboard', 'Type')}</footer>
     <div class="cm-snack" id="cmSnack" role="status"></div></div>`;
@@ -157,7 +157,15 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const needCard = () => rows('need').find((c) => c.id === pick) || rows('need')[0] || null;
   const openRow = () => (open ? rows(open.kind).find((r) => r.id === open.id) || open.row : null);
   // the session speech and text go to: the open card, else the big question
-  const target = () => (open ? { card: openRow(), kind: open.kind } : tab === 'need' && needCard() ? { card: needCard(), kind: 'need' } : null);
+  const target = () => (settings ? null : open ? { card: openRow(), kind: open.kind } : tab === 'need' && needCard() ? { card: needCard(), kind: 'need' } : null);
+  // the model a new task starts with: the one picked here, else the server's default (Sonnet)
+  const model = () => (data?.models?.includes(prefs.model) ? prefs.model : data?.defaultModel);
+  const chip = (attr, value, label, on) => `<button type="button" ${attr}="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
+  function settingsHtml() {
+    const models = (data?.models || []).map((m) => chip('data-model', m, m[0].toUpperCase() + m.slice(1), m === model())).join('');
+    const looks = [['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => chip('data-look', v, label, v === prefs.theme)).join('');
+    return `<div class="cm-card">${who('Settings', '')}<p class="cm-hint">Model for new tasks</p><div class="cm-projects">${models}</div><p class="cm-hint">Theme</p><div class="cm-projects">${looks}</div><div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
+  }
 
   const who = (name, right, cls = '', acts = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="cm-who-r">${acts}${right ? `<span class="${cls}">${right}</span>` : ''}</span></div>`;
   // no icon that only repeats the selected tab
@@ -215,6 +223,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   }
 
   function mainHtml() {
+    if (settings) return settingsHtml();
     if (!data) return `<div class="cm-card"><p class="cm-say">${offline ? 'Server unreachable' : 'Loading'}</p></div>`;
     if (task && !task.project) return projectHtml();
     if (task?.phase) return taskBusy(task.phase);
@@ -291,7 +300,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   // a new question reads itself, as soon as the owner is not in the middle of something
   async function announce() {
-    if (!unread || open || draft || confirm || task || sending || speaking || tab !== 'need') return;
+    if (!unread || settings || open || draft || confirm || task || sending || speaking || tab !== 'need') return;
     const c = rows('need').find((x) => x.id === unread);
     unread = null;
     if (!c) return;
@@ -301,11 +310,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   }
 
   const readCurrent = () => { const t = target(); if (t?.card) say(cardSpeech(t.card)); else if (tab === 'need') say('Nothing needs you.'); };
-  const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; log = null; };
+  const reset = () => { if (task?.phase) { io.cancelListening(); listening = false; } open = null; draft = null; confirm = null; task = null; more = false; log = null; settings = false; };
 
   // swipe left/right: the next/previous card of the same list (wrap around); a single card or a draft stays put
   function stepCard(dir, tell = read) {
-    if (!dir || !data || task || draft) return;
+    if (!dir || !data || task || draft || settings) return;
     if (open) {
       const id = swipeTarget(rows(open.kind), open.id, dir);
       if (!id) return;
@@ -364,7 +373,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     sending = true;
     const me = task; me.phase = 'start'; paint();
     try {
-      const r = await post('/api/companion/task', { project: me.project, text });
+      const r = await post('/api/companion/task', { project: me.project, text, model: model() });
       if (!r._ok) return snack(r.error || 'Not started');
       snack(`Started ${r.name}`); reset(); tab = 'run';
     } catch (e) { snack(`Not sure it started: ${e.message}`); }
@@ -545,11 +554,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   // ----- the lightning: a spoken command for what is on screen, else an idea for a new task in the brainstorm folder -----
   function startBrainstorm() {
     if (task?.phase === 'start') return;
-    const before = task?.phase ? null : { open, draft, confirm, task, log, more };
+    const before = task?.phase ? null : { open, draft, confirm, task, log, more, settings };
     reset(); task = { project: BRAINSTORM };
-    const back = () => { task = null; if (before) ({ open, draft, confirm, task, log, more } = before); };
+    const back = () => { task = null; if (before) ({ open, draft, confirm, task, log, more, settings } = before); };
     return recordTask((heard, ended) => {
-      const asked = before?.confirm || before?.draft, card = !before?.task && (before?.open ? null : tab === 'need' && needCard());
+      const asked = before?.confirm || before?.draft, card = !before?.task && !before?.settings && (before?.open ? null : tab === 'need' && needCard());
       const c = understand(heard, data, { bare: !card && !before?.open && !before?.task });
       const option = !asked && card ? matchChoice(card.options, heard) : null;
       const yesNo = c?.do === 'yes' || c?.do === 'no';
@@ -592,7 +601,10 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmHands') return setHands(!prefs.hands);
     if (b.id === 'cmRead') { prefs.read = !prefs.read; savePrefs(); if (prefs.read) readCurrent(); else io.stopSpeaking(); return paint(); }
     if (b.id === 'cmSpeed') return setRate(nextSpeed(prefs.rate));
-    if (b.id === 'cmTheme') { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; savePrefs(); return paint(); }
+    if (b.id === 'cmSettings') { const on = !settings; reset(); settings = on; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
+    if (d.model) { prefs.model = d.model; savePrefs(); return paint(); }
+    if (d.look) { prefs.theme = d.look; savePrefs(); return paint(); }
+    if (settings && (b.id === 'cmMic' || b.id === 'cmKey')) { settings = false; paint(); }
     if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
     if (b.id === 'cmNew') { reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
     if (b.id === 'cmBrain') return startBrainstorm();

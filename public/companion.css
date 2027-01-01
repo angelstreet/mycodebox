@@ -48,6 +48,7 @@
 .cm-choices:empty{display:none}
 .cm-projects{display:flex;flex-wrap:wrap;gap:var(--cm-s1)}
 .cm .cm-projects button{min-height:44px;max-width:100%;padding:0 12px;border-radius:22px;font-size:var(--cm-f-small);font-weight:600;overflow-wrap:anywhere}
+.cm .cm-projects button[aria-pressed=true]{background:var(--cm-tint);border-color:var(--cm-accent);color:var(--cm-accent)}
 .cm .cm-projects .cm-more{color:var(--cm-muted);border-style:dashed}
 .cm-busy{margin:0;text-align:center;font-weight:600;color:var(--cm-muted)}
 .cm-wave{display:flex;align-items:center;justify-content:center;gap:6px;height:56px}
