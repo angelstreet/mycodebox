@@ -255,7 +255,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       ? `<p class="cm-hint">${esc(ask.label)}?</p><div class="cm-choices"><button type="button" class="cm-primary" data-act="confirm">Confirm</button><button type="button" data-act="cancel">Cancel</button></div>`
       : `<div class="cm-choices">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">Open</a>` : sessionBtn(c, c.draft || c.menu)}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
-    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)), '', replayBtn() + logToggle(c) + openBtn(c))}<p class="cm-say">${esc(c.say)}</p>${bodyHtml(c, c.hint)}${choices}</div>`
+    return `<div class="cm-card">${who(c.name, '', '', replayBtn() + logToggle(c) + openBtn(c))}<p class="cm-say">${esc(c.say)}</p>${bodyHtml(c, c.hint)}${choices}</div>`
       + (others.length ? listHtml(others, (r) => line(r, 'data-pick', r.link ? 'eye' : '', 'need', 'Has a page to open')) : '');
   }
 
