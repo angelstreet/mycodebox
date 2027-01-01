@@ -189,7 +189,7 @@ test('swipe left/right: the next/previous card, wrapping around; a vertical scro
   assert.equal(swipeTarget(list.slice(0, 1), 'a', 1), null, 'one card: nothing to swipe to');
   assert.equal(swipeTarget(list, 'gone', 1), null);
   const rd = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-  assert.match(rd('public/companion.css'), /\.cm-main\{[^}]*touch-action:pan-y/);
+  assert.match(rd('public/companion.css'), /\.cm-main,\.cm-main \*\{touch-action:pan-y/);
   assert.match(rd('public/companion-view.js'), /addEventListener\('pointerup'/);
 });
 

@@ -20,7 +20,9 @@
 .cm-tab span{font-size:var(--cm-f-small);white-space:nowrap}
 .cm .cm-tab[aria-selected=true]{background:var(--cm-tint);border-color:var(--cm-ink)}
 .cm .need{color:var(--cm-need)}.cm .run{color:var(--cm-muted)}.cm .done{color:var(--cm-done)}
-.cm-main{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:var(--cm-s2);touch-action:pan-y}
+.cm-main{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:var(--cm-s2)}
+/* every element: a scrolling card or text inside is its own scroll area and would not inherit it, so the browser took the sideways drag */
+.cm-main,.cm-main *{touch-action:pan-y pinch-zoom}
 .cm-main>*{flex:none}
 .cm-card{display:flex;flex-direction:column;gap:var(--cm-s1);padding:var(--cm-s2);background:var(--cm-card);border:1px solid var(--cm-line);border-radius:var(--cm-r)}
 /* the card takes the free height: its buttons sit at the bottom and a long text scrolls inside it */
