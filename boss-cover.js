@@ -13,6 +13,9 @@ import { decideRoute } from './launch-route.js';
 export const MODES = Object.freeze(['off', 'shadow', 'takeover']);
 export const JOBS = Object.freeze(['daily-report', 'alignment-question', 'session-monitor', 'bg-queue']);
 export const BOSS_SEATS = Object.freeze(['minimax', 'codex', 'claude:team1', 'claude:team2']);
+// Try order, MiniMax always first; claude:default (holiday boost only, see eligibleSeats) is the last Claude fallback.
+export const QUEUE_ORDER = Object.freeze([...BOSS_SEATS, 'claude:default']);
+export const QUESTION_ORDER = Object.freeze(QUEUE_ORDER.filter((s) => s !== 'codex'));   // Codex has no one-shot runner
 export const DEFAULT_GRACE_SEC = 1800;
 export const TICK_MS = 60_000;
 export const PERIOD_MS = 15 * 60_000;
@@ -191,6 +194,9 @@ export function eligibleSeats({ quota, claudeAccounts, stateDir, now }) {
     .map((s) => s.seat);
 }
 
+const inOrder = (order, eligible) => order.filter((s) => eligible.includes(s));
+const withModel = (run) => (run ? { ...run, model: run.model ?? null } : run);   // runs stored before the field
+
 // ---- the service ------------------------------------------------------------------------------------------------------
 
 export function createBossCover({
@@ -199,7 +205,8 @@ export function createBossCover({
   sessions = null,   // { rows() -> idle-park rows, park(name), isOwner(name), parkConfig() -> { idleMin } | null }
   capState = () => ({ held: false }),
   dispatch = null,   // async ({ item, route, seat, name }) -> { url? }
-  generate = null,   // async ({ seat, prompt }) -> text, or null when this seat cannot be asked
+  generate = null,   // async ({ seat, prompt }) -> { text, model }, or null when this seat cannot be asked
+  minimax = () => ({ model: 'MiniMax-M3[1m]' }),   // -> { model } while the unified seat can start M3, else { reason }
   notify = async () => {},
   log = (m) => console.error(m),
 } = {}) {
@@ -236,7 +243,7 @@ export function createBossCover({
 
   function recentOutputs() {
     const out = Object.fromEntries(JOBS.map((j) => [j, { shadow: null, takeover: null }]));
-    for (const r of readRuns().runs) if (out[r.job]) out[r.job][r.mode] = r;   // oldest first: the newest wins
+    for (const r of readRuns().runs) if (out[r.job]) out[r.job][r.mode] = withModel(r);   // oldest first: the newest wins
     return out;
   }
 
@@ -374,14 +381,15 @@ export function createBossCover({
         open: pendingEntries(ledger).slice(-10).map((e) => ({ repo: e.repo, task: e.task, status: e.status })),
         queue: s.c.queue.filter((i) => i.status === 'pending').slice(0, 10).map((i) => i.title),
       })}`;
-      for (const seat of eligible) {
+      for (const seat of inOrder(QUESTION_ORDER, eligible)) {
         try {
-          const q = oneQuestion(await generate({ seat, prompt }));
-          if (q) return { output: q, seat, generatedBy: 'model' };
+          const answer = await generate({ seat, prompt });
+          const q = oneQuestion(answer?.text);
+          if (q) return { output: q, seat, model: answer.model || null, generatedBy: 'model' };
         } catch (e) { log(`[boss-cover] question on ${seat}: ${e.message}`); }
       }
     }
-    return { output: localQuestion(facts), seat: eligible[0] || null, generatedBy: 'local' };
+    return { output: localQuestion(facts), seat: inOrder(QUEUE_ORDER, eligible)[0] || null, generatedBy: 'local' };
   }
 
   async function sessionMonitor(mode) {
@@ -411,36 +419,49 @@ export function createBossCover({
     const pending = c.queue.filter((i) => i.status === 'pending');
     if (c.queuePaused) return { output: `Queue paused, ${pending.length} item(s) waiting.`, dispatched: [], failed: [] };
     if (!pending.length) return { output: 'Queue is empty.', dispatched: [], failed: [] };
-    const lines = [], dispatched = [], failed = [];
+    const lines = [], dispatched = [], failed = [], items = [], planned = [];
+    const order = inOrder(QUEUE_ORDER, eligible);
     for (const item of pending) {
       if (dispatched.length >= DISPATCH_PER_RUN) break;
       const route = decideRoute({ local: item.local, reason: item.localReason, provider: item.provider === 'codex' ? 'codex' : 'claude' });
       if (route.error) { lines.push(`${item.title}: held, ${route.error}`); continue; }
       // cloud runs exist for Claude and Codex only; a named provider is kept
-      const seat = eligible.find((x) => (route.route === 'local' || x !== 'minimax') && (!item.provider || x.split(':')[0] === item.provider));
-      if (!seat) { lines.push(`${item.title}: held, no eligible subscription seat for a ${route.route} start`); continue; }
+      let seats = order.filter((x) => (route.route === 'local' || x !== 'minimax') && (!item.provider || x.split(':')[0] === item.provider));
+      let m3 = null, why = '';
+      if (seats[0] === 'minimax') {
+        const ready = await minimax();
+        if (ready?.model) m3 = ready.model;
+        else { why = ready?.reason || 'MiniMax is not ready'; seats = seats.slice(1); }
+      }
+      const seat = seats[0];
+      if (!seat) { lines.push(`${item.title}: held, ${why || `no eligible subscription seat for a ${route.route} start`}`); continue; }
+      const model = seat === 'minimax' ? m3 : seat === 'codex' ? null : 'sonnet';
       if (route.route === 'local') {
         const cap = capState();
         if (cap.held) { lines.push(`${item.title}: held, ${(cap.reasons || []).join(', ') || 'the host is full'}`); continue; }
       }
       if (mode !== 'takeover' || !dispatch) {
-        lines.push(`${item.title}: would start ${route.route} on ${seat}`);
+        planned.push({ id: item.id, seat, route: route.route, model });
+        lines.push(`${item.title}: would start ${route.route} on ${seat}${model ? ` (${model})` : ''}`);
         continue;
       }
       // marked before the launch: a crash or a second run never starts it twice
       setItem(item.id, { status: 'dispatching', attempts: item.attempts + 1 });
       try {
-        const r = await dispatch({ item, route: route.route, seat, name: `boss-${item.id}`.slice(0, 40) });
-        setItem(item.id, { status: 'dispatched', dispatchedAt: iso(now()), seat, route: route.route, url: r?.url || null });
+        const r = await dispatch({ item, route: route.route, seat, model, name: `boss-${item.id}`.slice(0, 40) });
+        const used = r?.model || model;
+        setItem(item.id, { status: 'dispatched', dispatchedAt: iso(now()), seat, model: used, route: route.route, url: r?.url || null });
         dispatched.push(item.id);
-        lines.push(`${item.title}: started ${route.route} on ${seat}${r?.url ? ` ${r.url}` : ''}`);
+        items.push({ id: item.id, seat, route: route.route, model: used });
+        lines.push(`${item.title}: started ${route.route} on ${seat}${used ? ` (${used})` : ''}${r?.url ? ` ${r.url}` : ''}`);
       } catch (e) {
         setItem(item.id, { status: item.attempts + 1 >= DISPATCH_ATTEMPTS ? 'failed' : 'pending', error: String(e.message).slice(0, 300) });
         failed.push(item.id);
         lines.push(`${item.title}: start failed, ${String(e.message).slice(0, 200)}`);
       }
     }
-    return { output: lines.join('\n') || 'Nothing eligible.', dispatched, failed };
+    const used = [...new Set(items.map((i) => i.model).filter(Boolean))].join(', ');
+    return { output: lines.join('\n') || 'Nothing eligible.', dispatched, failed, items, planned, model: used || null, ...(items.length ? { seat: items[0].seat } : {}) };
   }
 
   async function notifyOnce(key, item) {
@@ -478,7 +499,7 @@ export function createBossCover({
     } else if (job === 'alignment-question') result = await alignmentQuestion(s, eligible);
     else if (job === 'session-monitor') result = await sessionMonitor(mode);
     else result = await backgroundQueue(mode, eligible);
-    const run = { id: `r-${randomBytes(6).toString('hex')}`, job, mode, at: iso(now()), trigger, window: w.key, seat: eligible[0] || null, notified: false, ...result };
+    const run = { id: `r-${randomBytes(6).toString('hex')}`, job, mode, at: iso(now()), trigger, window: w.key, seat: inOrder(QUEUE_ORDER, eligible)[0] || null, model: null, notified: false, ...result };
     // periodic jobs speak only when they did something
     const speaks = job === 'session-monitor' ? run.parked?.length : job === 'bg-queue' ? run.dispatched?.length || run.failed?.length : true;
     if (mode === 'takeover' && speaks) {
@@ -508,7 +529,7 @@ export function createBossCover({
   return {
     auth: (header) => checkBearer(header, loadBossToken({ stateDir, env, token })),
     status, setStatus, setMode, heartbeat, postLedger, getLedger, getQueue, addQueue, pauseQueue, runJob, tick,
-    runs: (limit = 50) => ({ ok: true, runs: readRuns().runs.slice(-Math.min(RUNS_MAX, Math.max(1, Number(limit) || 50))).reverse() }),
+    runs: (limit = 50) => ({ ok: true, runs: readRuns().runs.slice(-Math.min(RUNS_MAX, Math.max(1, Number(limit) || 50))).reverse().map(withModel) }),
     start() { if (!timer) { timer = setInterval(() => { tick().catch((e) => log(`[boss-cover] tick: ${e.message}`)); }, TICK_MS); timer.unref?.(); } },
     stop() { if (timer) clearInterval(timer); timer = null; },
   };

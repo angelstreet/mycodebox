@@ -39,9 +39,21 @@ kept; a repost merges over the stored entry. The newest 20000 entries are kept.
   shadow. It then notifies once per job and window (periodic jobs only when they did something).
 - **Off.** No job runs, forced or not. `force` only repeats a window that already ran.
 - **Covering** (the banner): takeover mode, and out of usage or any tracked routine overdue.
-- **Seats.** Subscriptions only, in order MiniMax, Codex, Claude Team1, Team2. Claude `default` only inside an active
-  holiday boost. Never a metered API. The alignment question asks a Claude seat (`claude -p`, no tools); MiniMax and
-  Codex have no one-shot runner here, and with no Claude seat a fixed local rule writes the question.
+- **Seats.** Subscriptions only, never a metered API or the AI Gateway. Claude `default` only inside an active holiday
+  boost, and then only as the last Claude fallback: MiniMax stays first. Quota limits (`discovery-budget.js`) still apply.
+- **Model calls.** Only the alignment question calls a model (`claude -p`, no tools): MiniMax M3, then Claude Team1, Team2,
+  `default`, then a fixed local rule. It falls through on a missing login, an error or an unusable answer. The daily report
+  and the session monitor use no model.
+- **MiniMax M3.** The one-shot call is built like a `minimax:main` session (`unified-launch.js`,
+  [UNIFIED-CLAUDE-CODE](UNIFIED-CLAUDE-CODE.md)): every model variable is `MiniMax-M3[1m]`, with a throwaway Claude config
+  dir and no Claude credential in its environment. It is skipped unless unified sessions are on and the seat is enabled,
+  signed in, on the MiniMax subscription endpoint and lists M3; never another MiniMax model.
+- **Models on record.** Each run has `model`: what Claude Code reported, else what was invoked, `null` when no model ran
+  (report, monitor, local question, shadow queue). A queue run lists each start in `items`; a shadow preview lists
+  `planned`. A Codex start with no named model reads `codex default`.
 - **Parking.** `idle-park.js` rules; never the owner's (`-O`) sessions. `autoParkDone: "off"` also stops takeover parks.
 - **Queue.** Cloud by default; `local` needs `localReason` and waits for the session cap. At most 2 starts per run,
-  3 attempts per item. MiniMax has no cloud runner, so a cloud item goes to Codex or Claude.
+  3 attempts per item. A named `provider` is kept. With none, a local item starts MiniMax M3 on `minimax:main`, else
+  Codex, Claude Team1, Team2, `default`.
+- **No MiniMax in the cloud.** There is no MiniMax cloud runner (`scripts/cloud-start` is Claude, `codex-cloud-start` is
+  Codex), so a cloud item goes to Codex first, Claude only when Codex is not eligible.

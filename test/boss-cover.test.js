@@ -13,8 +13,9 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { createBossCover, dailyReport, eligibleSeats, jobWindow, keepRuns, parisTime, loadBossToken } from '../boss-cover.js';
 import { createBossCoverRoutes } from '../boss-cover-routes.js';
-import { createSeatQuestion, createBossDispatch, subscriptionEnv, seatAccount } from '../boss-cover-host.js';
-import { bannerText } from '../public/boss-cover.js';
+import { createSeatQuestion, createBossDispatch, subscriptionEnv, seatAccount, minimaxSeat, parseClaudeJson } from '../boss-cover-host.js';
+import { buildRegistry } from '../unified-seats.js';
+import { bannerText, modelLabel } from '../public/boss-cover.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = 'boss-'.repeat(6);
@@ -241,12 +242,14 @@ test('off runs nothing; the scheduler tick starts only due jobs, once per window
 
 test('the question comes from the first seat that can be asked, else from the local rule', async () => {
   const asked = [];
-  const { c } = cover({ generate: async ({ seat }) => { asked.push(seat); return seat.startsWith('claude:') ? 'Ship it today? (yes/no)' : null; } });
+  const { c } = cover({ generate: async ({ seat }) => { asked.push(seat); return seat.startsWith('claude:') ? { text: 'Ship it today? (yes/no)', model: 'claude-haiku' } : null; } });
   const { run } = await c.runJob('alignment-question');
   assert.deepEqual([run.seat, run.generatedBy, run.output], ['claude:team1', 'model', 'Ship it today? (yes/no)']);
-  assert.deepEqual(asked, ['minimax', 'codex', 'claude:team1']);
+  assert.deepEqual(asked, ['minimax', 'claude:team1']);
+  assert.equal(run.model, 'claude-haiku');
   const other = cover({ generate: async () => { throw new Error('down'); } });
-  assert.equal((await other.c.runJob('alignment-question')).run.generatedBy, 'local');
+  const local = (await other.c.runJob('alignment-question')).run;
+  assert.deepEqual([local.generatedBy, local.model], ['local', null]);
 });
 
 test('repeated periodic outputs collapse, and never push another job out', () => {
@@ -267,9 +270,121 @@ test('host side: plan logins only, no metered key in the child, no fallback to t
   const started = [];
   const dispatch = createBossDispatch({ accounts: () => [{ id: 'team1', configDir: '/tmp/team1' }], createSession: async (input, opts) => started.push([input, opts]), claim: () => {} });
   await dispatch({ item: { ...item, prompt: 'p', localReason: 'r' }, route: 'local', seat: 'claude:team1', name: 'boss-q' });
-  assert.deepEqual(started[0][0], { name: 'boss-q', agent: 'claude', cwd: '/tmp/demo', prompt: 'p', claudeAccount: 'team1' });
+  assert.deepEqual(started[0][0], { name: 'boss-q', agent: 'claude', cwd: '/tmp/demo', prompt: 'p', model: 'sonnet', claudeAccount: 'team1' });
   assert.equal(started[0][1].owner, false);
   await assert.rejects(dispatch({ item, route: 'local', seat: 'claude:team2', name: 'n' }), /no login/);
+});
+
+const registryOf = (seat = {}, { signedIn = true, enabled = true } = {}) => buildRegistry({
+  config: { enabled, seats: { 'minimax:main': { enabled: true, ...seat } } }, credentialPresent: () => signedIn,
+});
+const signedInHome = () => {
+  const home = tmp('boss-home-');
+  const dir = path.join(home, '.minimax', 'auth', 'prod', 'en', 'mcode-public');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'auth-state.json'), '{"status":"authenticated"}');
+  return home;
+};
+const reply = (result, model) => JSON.stringify({ is_error: false, result, modelUsage: { [model]: { outputTokens: 5 } } });
+
+test('MiniMax seat: only the enabled, signed-in subscription that lists M3', () => {
+  assert.equal(minimaxSeat(registryOf()).model, 'MiniMax-M3[1m]');
+  for (const r of [registryOf({}, { enabled: false }), registryOf({}, { signedIn: false }), registryOf({ enabled: false }), registryOf({ models: ['MiniMax-M4'] }),
+    registryOf({ billing: 'metered' }), registryOf({ baseUrl: 'https://gateway.example.invalid' }), null]) assert.ok(minimaxSeat(r).reason);
+});
+
+test('MiniMax M3 one-shot: pinned to M3 on its own credentials, no Claude login, temp files removed', async () => {
+  const dir = tmp('boss-bin-');
+  const fake = path.join(dir, 'claude');
+  // stands in for claude: reports what it was given, as the JSON answer
+  fs.writeFileSync(fake, `#!${process.execPath}
+const fs = require('fs'), argv = process.argv.slice(2), at = (f) => argv[argv.indexOf(f) + 1];
+const file = argv.includes('--settings') ? at('--settings') : null;
+const seen = { argv, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC_|CLAUDE_)/.test(k))), settings: file && JSON.parse(fs.readFileSync(file, 'utf8')), settingsFile: file, stdin: fs.readFileSync(0, 'utf8') };
+fs.writeFileSync(${JSON.stringify(path.join(dir, 'seen.json'))}, JSON.stringify(seen));
+process.stdout.write(JSON.stringify({ is_error: false, result: '<think>hmm?</think>\\nGo? (yes/no)', modelUsage: { 'MiniMax-M3': { outputTokens: 3 } } }));
+`, { mode: 0o755 });
+  const base = { PATH: process.env.PATH, ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'y', ANTHROPIC_BASE_URL: 'z', CLAUDE_CODE_OAUTH_TOKEN: 'o', CLAUDE_CONFIG_DIR: '/tmp/claude-login', CLAUDE_CODE_USE_BEDROCK: '1' };
+  const ask = createSeatQuestion({ accounts: () => [], bin: () => fake, registry: () => registryOf(), home: signedInHome(), base });
+  assert.deepEqual(await ask({ seat: 'minimax', prompt: 'the facts' }), { text: 'Go? (yes/no)', model: 'MiniMax-M3' });
+  const seen = JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8'));
+  for (const k of ['ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']) assert.equal(seen.env[k], 'MiniMax-M3[1m]', k);
+  assert.equal(seen.env.ANTHROPIC_BASE_URL, 'https://agent.minimax.io/mavis/api/v1/llm');
+  assert.deepEqual([seen.env.ANTHROPIC_API_KEY, seen.env.ANTHROPIC_AUTH_TOKEN, seen.env.CLAUDE_CODE_OAUTH_TOKEN, seen.env.CLAUDE_CODE_USE_BEDROCK], [undefined, undefined, undefined, undefined]);
+  assert.notEqual(seen.env.CLAUDE_CONFIG_DIR, '/tmp/claude-login');
+  assert.match(seen.settings.apiKeyHelper, /mcode-token\.js/);
+  assert.equal(fs.existsSync(seen.settingsFile), false);
+  assert.equal(fs.existsSync(seen.env.CLAUDE_CONFIG_DIR), false);
+  assert.equal(seen.stdin, 'the facts');
+  assert.equal(seen.argv[seen.argv.indexOf('--model') + 1], 'MiniMax-M3[1m]');
+  assert.equal(seen.argv[seen.argv.indexOf('--setting-sources') + 1], '');
+  // the key-file executor, through the same builder: the key is read by the child shell
+  const home = tmp('boss-key-');
+  fs.mkdirSync(path.join(home, '.config', 'anthropic'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.config', 'anthropic', 'minimax.key'), 'placeholder-key', { mode: 0o600 });
+  const keyed = () => registryOf({ executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:minimax', baseUrl: 'https://api.minimax.io/anthropic' });
+  assert.equal((await createSeatQuestion({ accounts: () => [], bin: () => fake, registry: keyed, home, base })({ seat: 'minimax', prompt: '' })).model, 'MiniMax-M3');
+  const withKey = JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8'));
+  assert.deepEqual([withKey.env.ANTHROPIC_AUTH_TOKEN, withKey.env.ANTHROPIC_MODEL, withKey.env.CLAUDE_CODE_OAUTH_TOKEN], ['placeholder-key', 'MiniMax-M3[1m]', undefined]);
+  const off = createSeatQuestion({ accounts: () => [], bin: () => fake, registry: () => registryOf({}, { signedIn: false }) });
+  assert.equal(await off({ seat: 'minimax', prompt: '' }), null);
+});
+
+test('another model than M3, an error or no JSON from the seat is a failure', async () => {
+  for (const out of [reply('Go? (yes/no)', 'MiniMax-M4'), JSON.stringify({ is_error: true, result: 'no' }), 'plain text']) {
+    const run = (file, args, o, cb) => ({ stdin: { end: () => cb(null, out) } });
+    await assert.rejects(createSeatQuestion({ accounts: () => [], bin: () => 'claude', registry: () => registryOf(), home: signedInHome(), run })({ seat: 'minimax', prompt: '' }));
+  }
+  assert.equal(parseClaudeJson(reply('a <think>b</think> c?', 'm')).text, 'a  c?');
+});
+
+test('the question: MiniMax, Team1, Team2, then default only under an active holiday boost; the model is recorded', async () => {
+  const asked = [];
+  const o = { claudeAccounts: () => accounts('team1', 'team2', 'default'), generate: async ({ seat }) => { asked.push(seat); if (seat === 'minimax') throw new Error('down'); return { text: 'no question here', model: 'm' }; } };
+  const { c, stateDir } = cover(o);
+  await c.runJob('alignment-question');
+  assert.deepEqual(asked.splice(0), ['minimax', 'claude:team1', 'claude:team2']);
+  fs.writeFileSync(path.join(stateDir, 'claude-accounts.json'), JSON.stringify({ holidayBoost: { until: new Date(START + 1000).toISOString(), weekMax: 80, fiveHourMax: 80 } }));
+  await c.runJob('alignment-question', { force: true });
+  assert.deepEqual(asked.splice(0), ['minimax', 'claude:team1', 'claude:team2', 'claude:default']);
+  const ok = cover({ generate: async () => ({ text: 'Go? (yes/no)', model: 'MiniMax-M3' }) });
+  assert.equal((await ok.c.runJob('alignment-question')).run.model, 'MiniMax-M3');
+  assert.equal(ok.c.runs().runs[0].model, 'MiniMax-M3');
+  assert.equal((await ok.c.status()).recentOutputs['alignment-question'].shadow.model, 'MiniMax-M3');
+  // a run stored before the field
+  fs.writeFileSync(path.join(ok.stateDir, 'boss-cover-runs.json'), JSON.stringify({ runs: [{ id: 'old', job: 'bg-queue', mode: 'shadow', output: 'x' }] }));
+  assert.equal(ok.c.runs().runs[0].model, null);
+  assert.deepEqual([modelLabel({}), modelLabel({ model: null, planned: [{ model: 'MiniMax-M3[1m]' }] }), modelLabel({ model: 'm' })], ['no model', 'no model (planned: MiniMax-M3[1m])', 'm']);
+});
+
+test('queue: local starts M3, falls back when MiniMax is not ready; cloud takes Codex; each model is recorded', async () => {
+  let ready = { model: 'MiniMax-M3[1m]' };
+  const inputs = [], cloud = [];
+  const dispatch = createBossDispatch({
+    accounts: () => [{ id: 'team1', configDir: '/tmp/team1' }], claim: () => {},
+    createSession: async (input) => { inputs.push(input); return { model: input.model }; },
+    checkCodexCloudStart: (b) => ({ ok: true, ...b }), startCodexCloud: async (x) => { cloud.push(x); return { ok: true }; },
+  });
+  const { c, stateDir } = cover({ minimax: () => ready, dispatch, claudeAccounts: () => accounts('team1', 'default') });
+  fs.writeFileSync(path.join(stateDir, 'claude-accounts.json'), JSON.stringify({ holidayBoost: { until: new Date(START + 1000).toISOString(), weekMax: 80, fiveHourMax: 80 } }));
+  await c.setMode({ hermesCover: 'takeover' });
+  await c.setStatus({ outOfUsage: true });
+  const local = { ...item, local: true, localReason: 'needs this host' };
+  c.addQueue({ ...local, id: 'l1' });
+  c.addQueue({ ...item, id: 'c1' });
+  const first = (await c.runJob('bg-queue')).run;
+  assert.deepEqual([inputs[0].agent, inputs[0].model], ['minimax', 'MiniMax-M3[1m]']);
+  assert.equal(cloud.length, 1);
+  assert.deepEqual(first.items.map((i) => [i.seat, i.model]), [['minimax', 'MiniMax-M3[1m]'], ['codex', 'codex default']]);
+  assert.equal(first.model, 'MiniMax-M3[1m], codex default');
+  assert.equal(c.getQueue().items[0].model, 'MiniMax-M3[1m]');
+  ready = { reason: 'not signed in' };
+  c.addQueue({ ...local, id: 'l2' });
+  c.addQueue({ ...local, id: 'l3', provider: 'minimax' });
+  const second = (await c.runJob('bg-queue', { force: true })).run;
+  assert.equal(inputs[1].agent, 'codex');
+  assert.equal(inputs.length, 2);   // a named minimax item waits
+  assert.match(second.output, /held, not signed in/);
 });
 
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();

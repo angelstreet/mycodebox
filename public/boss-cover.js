@@ -8,6 +8,13 @@ const when = (iso) => {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
+// What ran. A queue preview shows its planned model as planned, never as run.
+export function modelLabel(run) {
+  if (run?.model) return run.model;
+  const planned = [...new Set((run?.planned || []).map((p) => p.model).filter(Boolean))];
+  return planned.length ? `no model (planned: ${planned.join(', ')})` : 'no model';
+}
+
 // '' = no banner
 export function bannerText(s) {
   if (!s?.covering) return '';
@@ -70,7 +77,8 @@ function paintPanel(root, s, runs, error, act) {
   root.appendChild(el('h3', null, 'Latest by job: shadow / takeover'));
   for (const [job, out] of Object.entries(s.recentOutputs || {})) {
     const row = el('div', 'boss-row');
-    row.append(el('b', null, job), el('span', null, `shadow ${out.shadow ? when(out.shadow.at) : '—'}`), el('span', null, `takeover ${out.takeover ? when(out.takeover.at) : '—'}`));
+    const last = (x) => (x ? `${when(x.at)} · ${modelLabel(x)}` : '—');
+    row.append(el('b', null, job), el('span', null, `shadow ${last(out.shadow)}`), el('span', null, `takeover ${last(out.takeover)}`));
     const run = el('button', 'btn', 'run now');
     run.type = 'button';
     run.disabled = s.mode === 'off';
@@ -86,7 +94,7 @@ function paintPanel(root, s, runs, error, act) {
     d.dataset.id = r.id;
     d.open = open.has(r.id);
     const sum = el('summary');
-    sum.append(el('b', null, r.job), el('span', `pill ${r.mode === 'takeover' ? 'accent' : ''}`, r.mode), el('span', 'pill', r.seat || 'no seat'), el('span', null, when(r.at)));
+    sum.append(el('b', null, r.job), el('span', `pill ${r.mode === 'takeover' ? 'accent' : ''}`, r.mode), el('span', 'pill', r.seat || 'no seat'), el('span', 'pill', modelLabel(r)), el('span', null, when(r.at)));
     d.append(sum, el('pre', null, r.output || ''));
     root.appendChild(d);
   }
