@@ -282,6 +282,8 @@ import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
 import { createGrokbotUsage } from './grokbot-usage.js';
 import { createBotScoring, buildScoringView } from './bot-scoring.js';
+import { createHermesScoring } from './hermes-scoring.js';
+import { startHermesSchedule } from './hermes-scoring-schedule.js';
 import { createUsage, usageFile, fingerprint } from './usage-view.js';
 import { createBehindCheck } from './usage/code-version.js';
 import { createTurnMeter, statusMeterLine } from './turn-meter.js';
@@ -2769,6 +2771,8 @@ const apiCredit = createApiCredit({ stateDir: STATE_DIR, onChange: (c) => broadc
 // Grok Bot usage (grokbot-usage.js): ONE snapshot pushed on demand by its coordinator bot; never polled.
 const grokbotUsage = createGrokbotUsage({ file: join(STATE_DIR, 'grokbot-usage.json') });
 const botScoring = createBotScoring({ file: join(STATE_DIR, 'bot-scoring.json') });
+const scoringView = async (stored, at = Date.now()) => buildScoringView({ stored, quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), now: at });
+const hermesScoring = createHermesScoring({ store: botScoring, view: scoringView });   // daily scores, computed here (docs/BOT-SCORING-HERMES.md)
 const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', alert, onChange: (c) => broadcastStatus({ type: 'credits', credits: c }) });
 const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ type: 'runpod', runpod: c }) });
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
@@ -3728,7 +3732,7 @@ async function readJsonBody(req) {
 const botsLf = { langfuseUrl: (process.env.LANGFUSE_URL || 'http://127.0.0.1:3100').replace(/\/+$/, ''), publicKey: process.env.LANGFUSE_PUBLIC_KEY || '', secretKey: process.env.LANGFUSE_SECRET_KEY || '' };
 const boardsBotsRoutes = createBoardsBotsRoutes({ quota: () => quota.get(), stateDir: STATE_DIR, publicUrl: PUBLIC_URL,
   json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r),
-  scoring: async () => buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), now: Date.now() }),
+  scoring: async () => scoringView(await botScoring.get()),
   projectRoot: (project) => projectRootFor(project),
   onBotsChange: (ev) => broadcastStatus({ type: 'bots', ...ev }),   // a webhook bot's reply: open dashboards repaint at once
   notify: (item) => (isQuietHours(Date.now(), pushTierConfig()) ? push.record(item) : push.notify(item)),
@@ -5967,7 +5971,7 @@ async function handleHttp(req, res) {
   if (p === '/api/bot-scoring' || p.startsWith('/api/bot-scoring/')) {
     if (req.method === 'GET' && p === '/api/bot-scoring') {
       try {
-        const view = buildScoringView({ stored: await botScoring.get(), quota: quota.get(), grokbot: await grokbotUsage.get(), liveStatus: (latest || lastPolled)?.status || {}, instances: history.instances(), cloudStarts: readCloudStarts(STATE_DIR), now: Date.now() });
+        const view = await scoringView(await botScoring.get());
         return json(res, 200, { ok: true, ...view });
       } catch (err) { return json(res, 500, { ok: false, error: err.message }); }
     }
@@ -5979,7 +5983,8 @@ async function handleHttp(req, res) {
       try {
         const body = await readJsonBody(req);
         let result;
-        if (kind === 'daily') result = await botScoring.putDaily(body);
+        if (kind === 'hermes/run') result = await hermesScoring.run({ dryRun: body.dryRun === true || url.searchParams.get('dryRun') === '1' });
+        else if (kind === 'daily') result = await botScoring.putDaily(body);
         else if (kind === 'weekly') result = await botScoring.putWeekly(body);
         else if (kind === 'monthly') result = await botScoring.putMonthly(body);
         else if (kind === 'pausable') result = await botScoring.addPausable(body);
@@ -7052,6 +7057,7 @@ server.listen(PORT, HOST, async () => {
     tellBacklog,
   ] }).start();
   setInterval(quotaTick, 60000);
+  startHermesSchedule({ scoring: hermesScoring, delayMs: Number(process.env.GHOSTY_HERMES_SCORING_DELAY_MS) || undefined });
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {
       const snap = minimaxMeter.snapshot();
