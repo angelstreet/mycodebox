@@ -7,7 +7,7 @@ import { tmp } from './helpers-tmp.js';
 import { createBotScoring, buildScoringView } from '../bot-scoring.js';
 import { createHermesScoring } from '../hermes-scoring.js';
 import { monthWeeks } from '../hermes-scoring-model.js';
-import { nextRunAt } from '../hermes-scoring-schedule.js';
+import { nextRunAt, startHermesSchedule } from '../hermes-scoring-schedule.js';
 import { SCORED_BOTS } from '../hermes-scoring-constants.js';
 import { renderTable } from '../public/bot-scoring.js';
 
@@ -91,13 +91,50 @@ test('store: idempotent per period, dry run writes nothing, source marking and v
   await assert.rejects(store.putDaily({ bot: 'boss', goals: 1, source: 'hermes' }), /unknown field/);
 });
 
-test('monthly: last 4 ISO weeks by Thursday, earlier stored entries kept', async () => {
+test('monthly: last 4 ISO weeks of the UTC month, earlier stored entries kept', async () => {
   assert.deepEqual(monthWeeks(NOW), { month: '2026-12', weeks: ['2026-W50', '2026-W51', '2026-W52', '2026-W53'] });
-  assert.equal(monthWeeks(Date.parse('2027-01-01T18:00:00Z')).month, '2026-12');
   const { store, scoring } = setup();
   await seed(store);
   await store.putMonthly({ bot: 'boss', month: '2026-12', weeks: [60, null, 65, 1] });
   assert.deepEqual((await scoring.run()).monthly.boss.weeks, [60, null, 65, 71]);
+});
+
+test('monthly: on 2027-01-01 the page reads the Hermes snapshot under 2027-01, mid-month fills its own slot', async () => {
+  const { store, scoring, view, clock } = setup();
+  await seed(store);
+  clock.now = Date.parse('2027-01-01T10:54:00Z');
+  const first = await scoring.run();
+  assert.equal(first.month, '2027-01');
+  const jan1 = await view(await store.get(), clock.now);
+  for (const bot of jan1.bots.filter((b) => SCORED_BOTS.includes(b.id))) {
+    assert.equal(bot.monthly.source, 'hermes');
+    assert.deepEqual(bot.monthly.weeks, [first.daily[bot.id].score, null, null, null]);   // 2026-W53: first slot
+  }
+
+  clock.now = Date.parse('2027-01-14T18:00:00Z');   // 2027-W02: second slot
+  const mid = await scoring.run();
+  const saved = await store.get();
+  assert.deepEqual(saved.monthly['2027-01'].boss.weeks, [first.daily.boss.score, mid.daily.boss.score, null, null]);
+  await scoring.run();
+  assert.deepEqual((await store.get()).monthly, saved.monthly);
+});
+
+test('monthly: the last days of a month whose week belongs to the next one take the last slot', async () => {
+  const { store, scoring, clock } = setup();
+  await seed(store);
+  await store.putMonthly({ bot: 'boss', month: '2027-03', weeks: [60, 61, 62, 63] });
+  clock.now = Date.parse('2027-03-30T17:00:00Z');   // 2027-W13, Thursday in April
+  const r = await scoring.run();
+  assert.deepEqual(r.monthly.boss.weeks, [60, 61, 62, r.daily.boss.score]);
+});
+
+test('schedule: the start-up catch-up runs only when today has no Hermes snapshot', async () => {
+  for (const [has, expected] of [[false, 1], [true, 0]]) {
+    let runs = 0;
+    startHermesSchedule({ scoring: { hasToday: async () => has, run: async () => { runs++; } }, delayMs: 1 });
+    await new Promise((done) => setTimeout(done, 20));
+    assert.equal(runs, expected);
+  }
 });
 
 test('schedule: 19:00 Europe/Paris across both DST changes', () => {

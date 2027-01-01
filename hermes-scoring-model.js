@@ -1,5 +1,5 @@
 // The deterministic scoring model: stored state + the live view (buildScoringView) -> the payloads of one run. Pure.
-import { isoWeekOf, weekKey, dayKey } from './bot-scoring.js';
+import { isoWeekOf, weekKey, dayKey, monthKey } from './bot-scoring.js';
 import { HERMES_SOURCE, SCORED_BOTS, USAGE, AUTONOMY, ALIGNMENT, DELIVERY, PULSE_OK_FROM, PILLARS } from './hermes-scoring-constants.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -47,11 +47,9 @@ function alignmentOf(state, bot, now) {
   return decided ? Math.round((ALIGNMENT.max * approved) / decided) : ALIGNMENT.neutral;
 }
 
-// The 4 slots of the month the week belongs to (the month of its Thursday): the month's last 4 ISO weeks.
+// The 4 slots of the UTC calendar month (the key the page reads): its last 4 ISO weeks, by Thursday.
 export function monthWeeks(now) {
-  const d = new Date(now);
-  const thursday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-  const month = new Date(thursday).toISOString().slice(0, 7);
+  const month = monthKey(now);
   const [y, m] = month.split('-').map(Number);
   const weeks = [];
   for (let day = 1; day <= new Date(Date.UTC(y, m, 0)).getUTCDate(); day++) {
@@ -61,6 +59,13 @@ export function monthWeeks(now) {
     weeks.push(`${year}-W${String(week).padStart(2, '0')}`);
   }
   return { month, weeks: weeks.slice(-4) };
+}
+
+// The current week's slot. A week outside the slots (first or last days of a month) takes the nearest end slot.
+function slotOf(slots, week) {
+  const i = slots.indexOf(week);
+  if (i >= 0) return i;
+  return week < slots[0] ? 0 : slots.length - 1;
 }
 
 export function computeScores({ state, view, now }) {
@@ -90,7 +95,8 @@ export function computeScores({ state, view, now }) {
     });
 
     const kept = state.monthly[month]?.[bot]?.weeks;
-    const values = slots.map((w, i) => (w === week ? score : num(kept?.[i]) ?? total(state.weekly[w]?.[bot])));
+    const current = slotOf(slots, week);
+    const values = slots.map((w, i) => (i === current ? score : num(kept?.[i]) ?? total(state.weekly[w]?.[bot])));
     if (values.some((v) => v != null)) out.monthly[bot] = { weeks: values };
   }
   return out;

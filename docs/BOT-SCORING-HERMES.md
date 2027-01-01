@@ -27,6 +27,7 @@ Bots: boss, mycodebox, virtualpytest, konto, voicebox, kozy, qualiai, losingqueu
 - Delivery base: the current week's non-Hermes value (its `userBugs` are already in it), else the last earlier week's value
   (all of this week's bug sessions count). The base is saved as `deliveryBase`, so re-runs do not subtract twice.
   Delivery only goes down until someone posts a new value; post-done bugs have no automatic source and are not counted.
-- monthly: the month holding the week's Thursday; 4 slots = its last 4 ISO weeks. Values already stored are kept,
-  only the current week's slot is rewritten; a week without a score is `null`. In the first days of a month whose week
-  still belongs to the previous one, the new month is empty.
+- monthly: stored under the UTC calendar month (the key the page reads); 4 slots = that month's last 4 ISO weeks (by their
+  Thursday). Values already stored are kept, only the current week's slot is rewritten; a week without a score is `null`.
+  A current week outside the slots goes in the nearest end slot: the first one in the first days of a month (e.g. 1-3
+  January 2027, week 2026-W53), the last one in the last days of a month whose week belongs to the next one.
