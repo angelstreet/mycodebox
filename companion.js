@@ -4,16 +4,17 @@
 //   GET  /api/companion                     -> { need, later, run, done, projects, favProjects, topProjects }
 //   POST /api/companion/clear { id }        -> { ok }
 //   POST /api/companion/later { id }        -> { ok }     (unlater { id }: back to Needs you)
-//   POST /api/companion/task { project, text, model? }                           -> { ok, name }   (no model: Sonnet)
+//   POST /api/companion/task { project, text, model? }                           -> { ok, name }   (model: Sonnet unless the phone's Settings say otherwise)
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { plainSpeech, trimTo } from './voice.js';
 import { summaryOf } from './public/reader-summary.js';
 import { lastStatus, headlineOf } from './public/status-line.js';
 import { sessionProject } from './public/project-names.js';
-import { CLAUDE_MODELS, DEFAULT_MODELS } from './new-session.js';
+import { CLAUDE_MODELS } from './new-session.js';
 
 export const DONE_TTL_MS = 24 * 3600 * 1000;   // a finished result stays in Done this long unless it is cleared
 export const MARK_TTL_MS = 7 * 24 * 3600 * 1000;
+export const TASK_MODEL = 'sonnet';   // what a new task starts with unless Settings name another (owner 2027-01-01)
 const SAY_MAX = 140, MORE_MAX = 260, TEXT_MAX = 2000;
 const WAIT_CASES = new Set(['background_wait', 'own_job_wait', 'needs_manager']);
 
@@ -167,7 +168,7 @@ export function createCompanion(deps) {
     const states = Object.fromEntries(Object.entries(status).map(([name, st]) => [name, st.state]));
     // a closed session keeps the project its result was saved with
     const grouped = (rows) => byProject(rows.map((r) => ({ ...r, project: sessionProject(status[r.session]) || r.project || '' })));
-    return { models: CLAUDE_MODELS, defaultModel: DEFAULT_MODELS.claude, need: grouped(need), later: grouped(later), run: grouped(run), done: grouped(done), states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
+    return { need: grouped(need), later: grouped(later), run: grouped(run), done: grouped(done), states, ...(await deps.projects?.() || { projects: [], favProjects: 0, topProjects: 0 }) };
   }
 
   function mark(kind, id) {
@@ -193,7 +194,7 @@ export function createCompanion(deps) {
       if (path === '/api/companion/task') {
         const text = String(body.text || '').trim();
         if (!text || !body.project) return bad(400, 'project and text required');
-        const model = String(body.model || DEFAULT_MODELS.claude);
+        const model = body.model || TASK_MODEL;
         if (!CLAUDE_MODELS.includes(model)) return bad(400, 'unknown model');
         // as POST /api/sessions: the owner's rights only from an approved screen
         return ok({ name: await deps.startTask(String(body.project), text, { owner, model }) });

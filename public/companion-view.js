@@ -15,6 +15,9 @@ const SPEAK_VAD = { silenceMs: 1600, maxMs: 30000 };
 const TASK_VAD = { silenceMs: 20000, noSpeechMs: 20000, maxMs: 180000 };   // a task is dictated with pauses
 const CREATE_QUIET_MS = 4000;   // a spoken "create new ... with prompt ..." ends after this much quiet
 const POLL_MS = 5000;
+// the models a new task can start with (new-session.js CLAUDE_MODELS); Sonnet unless Settings say otherwise
+export const MODELS = [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku'], ['fable', 'Fable']];
+export const modelOf = (v) => (MODELS.some(([id]) => id === v) ? v : MODELS[0][0]);
 
 // ---------- pure ----------
 const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, first: 1, second: 2, third: 3 };
@@ -111,10 +114,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   let prefs = { read: true, hands: false, theme: null, model: null };
   try { prefs = { ...prefs, ...JSON.parse(storage?.getItem(PREFS) || '{}') }; } catch { /* first visit */ }
   prefs.theme ||= globalThis.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  prefs.model = modelOf(prefs.model);
   const savePrefs = () => { try { storage?.setItem(PREFS, JSON.stringify({ ...prefs, hands: prefs.hands && !handsOnce })); } catch { /* private window */ } };
 
-  let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, task = null, more = false;
-  let listening = false, speaking = 0, settings = false, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
+  let data = null, tab = 'need', pick = null, open = null, draft = null, confirm = null, task = null, more = false, settings = false;
+  let listening = false, speaking = 0, sending = false, alive = true, known = null, unread = null, offline = false, handsRunning = false, wakeLock = null;
   let handsOnce = false;   // listening was started by a lightning command: not remembered for the next visit
   let lastSaid = '';
   let log = null;   // the open log: { session, hash, tail, error }
@@ -158,14 +162,6 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   const openRow = () => (open ? rows(open.kind).find((r) => r.id === open.id) || open.row : null);
   // the session speech and text go to: the open card, else the big question
   const target = () => (settings ? null : open ? { card: openRow(), kind: open.kind } : tab === 'need' && needCard() ? { card: needCard(), kind: 'need' } : null);
-  // the model a new task starts with: the one picked here, else the server's default (Sonnet)
-  const model = () => (data?.models?.includes(prefs.model) ? prefs.model : data?.defaultModel);
-  const chip = (attr, value, label, on) => `<button type="button" ${attr}="${esc(value)}" aria-pressed="${on}">${esc(label)}</button>`;
-  function settingsHtml() {
-    const models = (data?.models || []).map((m) => chip('data-model', m, m[0].toUpperCase() + m.slice(1), m === model())).join('');
-    const looks = [['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => chip('data-look', v, label, v === prefs.theme)).join('');
-    return `<div class="cm-card">${who('Settings', '')}<p class="cm-hint">Model for new tasks</p><div class="cm-projects">${models}</div><p class="cm-hint">Theme</p><div class="cm-projects">${looks}</div><div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
-  }
 
   const who = (name, right, cls = '', acts = '') => `<div class="cm-who"><span>${esc(name)}</span><span class="cm-who-r">${acts}${right ? `<span class="${cls}">${right}</span>` : ''}</span></div>`;
   // no icon that only repeats the selected tab
@@ -214,6 +210,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     return `<div class="cm-card">${who('New task', 'Project')}<div class="cm-projects">${chips}${all.length > shown.length ? `<button type="button" class="cm-more" data-act="more">More (${all.length - shown.length})</button>` : ''}</div><div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
   }
 
+  function settingsHtml() {
+    const chips = (attr, list, now) => `<div class="cm-projects">${list.map(([id, label]) => `<button type="button" ${attr}="${id}" aria-pressed="${id === now}">${label}</button>`).join('')}</div>`;
+    return `<div class="cm-card">${who('Settings', '')}<p class="cm-hint">Model for new tasks</p>${chips('data-model', MODELS, prefs.model)}<p class="cm-hint">Theme</p>${chips('data-look', [['light', 'Light'], ['dark', 'Dark']], prefs.theme)}<div class="cm-choices"><button type="button" data-act="cancel">Back</button></div></div>`;
+  }
+
   const taskTitle = () => (task.project === BRAINSTORM ? 'Brainstorm' : `New task · ${task.project}`);
   // dictating a task: listening until Stop or 20 s of quiet, then the text is made
   function taskBusy(phase) {
@@ -254,7 +255,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
       ? `<p class="cm-hint">${esc(ask.label)}?</p><div class="cm-choices"><button type="button" class="cm-primary" data-act="confirm">Confirm</button><button type="button" data-act="cancel">Cancel</button></div>`
       : `<div class="cm-choices">${c.options.map((o) => `<button type="button" data-choice="${o.n}" class="${o.recommended ? 'cm-primary' : ''}">${esc(o.label)}</button>`).join('')}${c.link ? `<a class="cm-btn" href="${esc(c.link)}" target="_blank" rel="noopener">Open</a>` : sessionBtn(c, c.draft || c.menu)}<button type="button" data-act="later">Later</button></div>`;
     const others = rows('need').filter((x) => x.id !== c.id);
-    return `<div class="cm-card">${who(c.name, esc(ageText(c.at)), '', replayBtn() + logToggle(c) + openBtn(c))}<p class="cm-say">${esc(c.say)}</p>${bodyHtml(c, c.hint)}${choices}</div>`
+    return `<div class="cm-card">${who(c.name, '', '', replayBtn() + logToggle(c) + openBtn(c))}<p class="cm-say">${esc(c.say)}</p>${bodyHtml(c, c.hint)}${choices}</div>`
       + (others.length ? listHtml(others, (r) => line(r, 'data-pick', r.link ? 'eye' : '', 'need', 'Has a page to open')) : '');
   }
 
@@ -278,6 +279,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     mic.disabled = task?.phase === 'process' || task?.phase === 'start';
     $('#cmHands').setAttribute('aria-pressed', String(prefs.hands));
     $('#cmRead').setAttribute('aria-pressed', String(prefs.read));
+    $('#cmSettings').setAttribute('aria-pressed', String(settings));
     paintSpeedButton($('#cmSpeed'), prefs.rate);
   }
 
@@ -314,7 +316,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
 
   // swipe left/right: the next/previous card of the same list (wrap around); a single card or a draft stays put
   function stepCard(dir, tell = read) {
-    if (!dir || !data || task || draft || settings) return;
+    if (!dir || !data || settings || task || draft) return;
     if (open) {
       const id = swipeTarget(rows(open.kind), open.id, dir);
       if (!id) return;
@@ -373,7 +375,7 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     sending = true;
     const me = task; me.phase = 'start'; paint();
     try {
-      const r = await post('/api/companion/task', { project: me.project, text, model: model() });
+      const r = await post('/api/companion/task', { project: me.project, text, model: prefs.model });
       if (!r._ok) return snack(r.error || 'Not started');
       snack(`Started ${r.name}`); reset(); tab = 'run';
     } catch (e) { snack(`Not sure it started: ${e.message}`); }
@@ -554,11 +556,11 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
   // ----- the lightning: a spoken command for what is on screen, else an idea for a new task in the brainstorm folder -----
   function startBrainstorm() {
     if (task?.phase === 'start') return;
-    const before = task?.phase ? null : { open, draft, confirm, task, log, more, settings };
+    const before = task?.phase ? null : { open, draft, confirm, task, log, more };
     reset(); task = { project: BRAINSTORM };
-    const back = () => { task = null; if (before) ({ open, draft, confirm, task, log, more, settings } = before); };
+    const back = () => { task = null; if (before) ({ open, draft, confirm, task, log, more } = before); };
     return recordTask((heard, ended) => {
-      const asked = before?.confirm || before?.draft, card = !before?.task && !before?.settings && (before?.open ? null : tab === 'need' && needCard());
+      const asked = before?.confirm || before?.draft, card = !before?.task && (before?.open ? null : tab === 'need' && needCard());
       const c = understand(heard, data, { bare: !card && !before?.open && !before?.task });
       const option = !asked && card ? matchChoice(card.options, heard) : null;
       const yesNo = c?.do === 'yes' || c?.do === 'no';
@@ -601,10 +603,9 @@ export function openCompanion({ onClose = () => {}, onOpenSession = null, storag
     if (b.id === 'cmHands') return setHands(!prefs.hands);
     if (b.id === 'cmRead') { prefs.read = !prefs.read; savePrefs(); if (prefs.read) readCurrent(); else io.stopSpeaking(); return paint(); }
     if (b.id === 'cmSpeed') return setRate(nextSpeed(prefs.rate));
-    if (b.id === 'cmSettings') { const on = !settings; reset(); settings = on; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
-    if (d.model) { prefs.model = d.model; savePrefs(); return paint(); }
+    if (b.id === 'cmSettings') { const show = !settings; reset(); settings = show; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
+    if (d.model) { prefs.model = modelOf(d.model); savePrefs(); return paint(); }
     if (d.look) { prefs.theme = d.look; savePrefs(); return paint(); }
-    if (settings && (b.id === 'cmMic' || b.id === 'cmKey')) { settings = false; paint(); }
     if (b.id === 'cmMic') { if (task?.phase === 'listen') return io.finishListening(); if (prefs.hands) return io.stopSpeaking(); return speakOnce(); }
     if (b.id === 'cmNew') { reset(); task = {}; io.stopSpeaking(); paint(); $('#cmMain').scrollTop = 0; return; }
     if (b.id === 'cmBrain') return startBrainstorm();
